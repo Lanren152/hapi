@@ -36,11 +36,10 @@ class ThemePrefsTest {
         val firstScope = newScope()
         try {
             val prefs = ThemePrefs(PreferenceDataStoreFactory.create(scope = firstScope) { file })
-            assertEquals(ThemeSettings(ThemeMode.SYSTEM, dynamicColor = true), prefs.settings.first())
+            assertEquals(ThemeSettings(ThemeMode.SYSTEM), prefs.settings.first())
 
-            prefs.setMode(ThemeMode.OLED)
-            prefs.setDynamicColor(false)
-            assertEquals(ThemeSettings(ThemeMode.OLED, dynamicColor = false), prefs.settings.first())
+            prefs.setMode(ThemeMode.DARK)
+            assertEquals(ThemeSettings(ThemeMode.DARK), prefs.settings.first())
         } finally {
             firstScope.coroutineContext[Job]?.cancelAndJoin()
         }
@@ -49,7 +48,7 @@ class ThemePrefsTest {
         val secondScope = newScope()
         try {
             val prefs = ThemePrefs(PreferenceDataStoreFactory.create(scope = secondScope) { file })
-            assertEquals(ThemeSettings(ThemeMode.OLED, dynamicColor = false), prefs.settings.first())
+            assertEquals(ThemeSettings(ThemeMode.DARK), prefs.settings.first())
         } finally {
             secondScope.coroutineContext[Job]?.cancelAndJoin()
         }
@@ -68,6 +67,7 @@ class ThemePrefsTest {
             scope.coroutineContext[Job]?.cancelAndJoin()
         }
     }
+
 
     @Test
     fun `unknown stored values degrade to defaults`() = runTest {

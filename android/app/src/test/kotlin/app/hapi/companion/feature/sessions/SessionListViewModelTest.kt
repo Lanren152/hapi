@@ -74,11 +74,18 @@ private class FakeSessionStore : SessionListStore {
 
     var reopenResult: app.hapi.protocol.wire.ReopenSessionResponse? = null
     var reopenFailure: Exception? = null
+    var forkFailure: Exception? = null
     override suspend fun reopenSession(sessionId: String): app.hapi.protocol.wire.ReopenSessionResponse {
         record("reopen:$sessionId")
         reopenFailure?.let { throw it }
         return reopenResult
             ?: app.hapi.protocol.wire.ReopenSessionResponse(sessionId = sessionId, resumed = true)
+    }
+
+    override suspend fun forkSession(sessionId: String): String {
+        record("fork:$sessionId")
+        forkFailure?.let { throw it }
+        return "forked-$sessionId"
     }
 }
 

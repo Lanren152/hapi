@@ -9,7 +9,10 @@ import app.hapi.companion.feature.pairing.PairingClient
 import app.hapi.companion.feature.pairing.PairingClientFactory
 import app.hapi.companion.feature.settings.AppLanguage
 import app.hapi.companion.feature.settings.LanguagePrefs
+import app.hapi.companion.feature.settings.ChatDisplayPrefs
+import app.hapi.companion.feature.settings.NotificationPrefs
 import app.hapi.companion.feature.settings.ThemePrefs
+import app.hapi.companion.fcm.NotificationSettingsCache
 import app.hapi.data.push.EncryptedPrefsPushIdentityStore
 import app.hapi.data.push.PushIdentityManager
 import app.hapi.data.push.PushMessageDecoder
@@ -96,8 +99,14 @@ class AppGraph(context: Context) {
     /** Appearance choice (B-M4e); MainActivity reads it at setContent. */
     val themePrefs: ThemePrefs = ThemePrefs(appContext.hapiDataStore)
 
+    /** Chat display choices (bubble color, session time groups); Settings writes them. */
+    val chatDisplayPrefs: ChatDisplayPrefs = ChatDisplayPrefs(appContext.hapiDataStore)
+
     /** Language choice (B-M5a: applied via per-app locales; Settings writes it). */
     val languagePrefs: LanguagePrefs = LanguagePrefs(appContext.hapiDataStore)
+
+    /** 通知开关与锁屏隐私（2026-11-03）；FCM 服务同步读缓存。 */
+    val notificationPrefs: NotificationPrefs = NotificationPrefs(appContext.hapiDataStore)
 
     /**
      * Eagerly-cached language for non-composable surfaces (B-M5a): FCM
@@ -137,6 +146,24 @@ class AppGraph(context: Context) {
      * `HapiNavigation` consumes, clears, and opens the chat.
      */
     val pendingOpenSessionId = MutableStateFlow<String?>(null)
+
+    /**
+     * 「新对话」快捷方式（2026-11-03）：桌面长按图标或 `hapicompanion://new`
+     * 落在这里，由导航消费一次。用时间戳而不是布尔，连点两次也能各触发一次。
+     */
+    val pendingNewSession = MutableStateFlow<Long?>(null)
+
+    /**
+     * 系统分享进来的内容（文本/文件）。MainActivity 抄完文件后放进这里，
+     * 会话列表显示「选择一个会话」，聊天页取走并填进输入框。
+     */
+    val pendingShare = MutableStateFlow<app.hapi.companion.SharedIntake?>(null)
+
+    /** 分享内容已经选好目标会话，等聊天页取走并发出去。 */
+    val pendingShareTarget = MutableStateFlow<app.hapi.companion.SharedIntake?>(null)
+
+    /** 分享内容要走「新建对话」：建好之后转成 [pendingShareTarget] 再由聊天页发出去。 */
+    val pendingShareNewSession = MutableStateFlow<app.hapi.companion.SharedIntake?>(null)
 
     /**
      * The session id of the currently composed chat screen, or null. Feeds
@@ -221,6 +248,11 @@ class AppGraph(context: Context) {
 
     /** Idempotent-enough for the single Application.onCreate call site. */
     fun start() {
+        // 通知开关与锁屏隐私：DataStore 是异步的，FCM 服务是同步的。
+        // 这里常驻收集一份到同步缓存，推送到达时直接读。
+        scope.launch {
+            notificationPrefs.settings.collect { NotificationSettingsCache.current = it }
+        }
         scope.launch {
             hubRegistry.load()
             mutableReady.value = true

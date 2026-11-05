@@ -1,5 +1,6 @@
 package app.hapi.data.auth
 
+import app.hapi.protocol.HubAddresses
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -24,11 +25,13 @@ object HubUrls {
             return null
         }
         val scheme = uri.scheme?.lowercase() ?: return null
-        if (scheme != "https") return null
+        if (scheme != "https" && scheme != "http") return null
         // URI.host is null for malformed authorities; IPv6 literals keep their brackets.
         val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+        // Plaintext stays confined to hosts the open internet cannot route to.
+        if (scheme == "http" && !HubAddresses.allowsPlaintext(host)) return null
         val hostForOrigin = if (host.contains(':') && !host.startsWith('[')) "[$host]" else host
-        val defaultPort = 443
+        val defaultPort = if (scheme == "https") 443 else 80
         val port = uri.port
         return if (port == -1 || port == defaultPort) {
             "$scheme://$hostForOrigin"

@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,6 +24,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
+import app.hapi.companion.ui.navigation.hapiEnter
+import app.hapi.companion.ui.navigation.hapiExit
+import app.hapi.companion.ui.navigation.hapiPopEnter
+import app.hapi.companion.ui.navigation.hapiPopExit
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.FullTextAction
 import app.hapi.companion.feature.chat.blocks.*
@@ -33,6 +36,7 @@ import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.ReadingColumn
+import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.protocol.chat.*
 import kotlinx.coroutines.launch
 
@@ -48,6 +52,10 @@ internal fun ChatHost(
     onOpenFiles: () -> Unit,
     onOpenFile: (String, Int?) -> Unit,
     onOpenScratchlist: (() -> Unit)?,
+    /** 导航转场是否已结束；false 时聊天页先画占位，避免和横推动画抢主线程。 */
+    enterSettled: Boolean = true,
+    /** 子会话通知卡里的「调度设置」入口（2026-11-05）。 */
+    onOpenOrchestrationSettings: (() -> Unit)? = null,
 ) {
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
@@ -99,6 +107,11 @@ internal fun ChatHost(
                 viewModel.inspection.retainMessage(id)
                 navigation.navigate("message/${Uri.encode(id)}")
             }
+            override fun openTurn(id: String) {
+                pauseReading()
+                viewModel.inspection.retainTurn(id)
+                navigation.navigate("turn/${Uri.encode(id)}")
+            }
         }
     }
     DisposableEffect(viewModel) {
@@ -126,16 +139,26 @@ internal fun ChatHost(
         LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = openFile),
     ) {
         Box(Modifier.fillMaxSize()) {
-            NavHost(navigation, startDestination = "thread") {
+            NavHost(
+                navigation,
+                startDestination = "thread",
+                enterTransition = { hapiEnter() },
+                exitTransition = { hapiExit() },
+                popEnterTransition = { hapiPopEnter() },
+                popExitTransition = { hapiPopExit() },
+            ) {
                 composable("thread") {
                     ChatScreen(
                         viewModel, media, onBack, snackbarHostState = snackbar,
                         dictation = dictation, onOpenFiles = { pauseReading(); onOpenFiles() }, onOpenFile = openFile,
                         onOpenScratchlist = onOpenScratchlist?.let { open -> { pauseReading(); open() } },
+                        onOpenAgentSummary = actions::openTurn,
                         transcriptList = transcriptList, readingState = reading,
+                        enterSettled = enterSettled,
+                        onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                     )
                 }
-                for (kind in listOf("group", "tool", "process", "message")) {
+                for (kind in listOf("group", "tool", "process", "message", "turn")) {
                     composable("$kind/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { destination ->
                         val id = destination.arguments?.getString("id").orEmpty()
                         val revision by viewModel.inspection.revision.collectAsState()
@@ -151,6 +174,11 @@ internal fun ChatHost(
                                 val message = remember(id, revision) { viewModel.inspection.message(id) }
                                 if (message == null) MissingInspection(back, close)
                                 else MessageReader(message.value.text, message.stale, back, close)
+                            }
+                            "turn" -> {
+                                val turn = remember(id, revision) { viewModel.inspection.turn(id) }
+                                if (turn == null) MissingInspection(back, close)
+                                else AgentReplyDetailsScreen(turn, actions::openTool, back)
                             }
                             else -> {
                                 val tool = remember(id, revision) { viewModel.inspection.tool(id) }
@@ -178,7 +206,8 @@ private fun InspectionScaffold(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+        colors = hapiTopBarColors(),
                 title = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back)) } },
                 actions = {
@@ -214,15 +243,17 @@ internal fun ToolGroupBrowser(
     back: () -> Unit, close: () -> Unit,
 ) {
     val group = inspected.value
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = (group.tools.size - 1).coerceAtLeast(0))
+    // LazyColumn key 唯一性：重复 id 会直接闪退（见 distinctById 的说明）。
+    val tools = remember(group.tools) { group.tools.distinctById { it.id } }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (tools.size - 1).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val resources = LocalContext.current.resources
     LaunchedEffect(Unit) {
-        if (group.tools.isNotEmpty()) list.scrollToItem(group.tools.lastIndex)
+        if (tools.isNotEmpty()) list.scrollToItem(tools.lastIndex)
     }
     InspectionScaffold(stringResource(R.string.chat_group_tools_many, group.summary.totalTools), back, close,
         actions = {
-            IconButton(onClick = { scope.launch { if (group.tools.isNotEmpty()) list.scrollToItem(group.tools.lastIndex) } },
+            IconButton(onClick = { scope.launch { if (tools.isNotEmpty()) list.scrollToItem(tools.lastIndex) } },
                 modifier = Modifier.testTag("inspection-latest-tool")) {
                 Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.chat_latest_tool))
             }
@@ -235,12 +266,12 @@ internal fun ToolGroupBrowser(
                     state = list,
                     modifier = Modifier.weight(1f).fillMaxWidth().testTag("inspection-tools"),
                 ) {
-                    items(group.tools, key = { it.id }, contentType = { "tool-summary" }) { block ->
+                    items(tools, key = { it.id }, contentType = { "tool-summary" }) { block ->
                         val presentation = remember(block.tool.name, block.tool.input, block.tool.description, basePath, resources) {
                             toolSummaryPresentation(block.tool, basePath, resources)
                         }
                         Box(Modifier.testTag("inspection-tool-${block.id}")) {
-                            ToolSummaryRow(presentation, block.tool.state) { select(block.id) }
+                            ToolSummaryRow(presentation, block.tool.state, onClick = { select(block.id) })
                         }
                     }
                 }
@@ -271,9 +302,16 @@ internal fun MessageReader(text: String, stale: Boolean, back: () -> Unit, close
         },
     ) { padding ->
         ReadingColumn(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
-            Column(Modifier.padding(vertical = 16.dp)) {
+            Column(
+                modifier = Modifier.padding(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 InspectionNotice(stale)
-                SelectionContainer { Text(page.text, style = HapiTypography.body, modifier = Modifier.testTag("reader-text")) }
+                // 每段一个焦点：整页塞进单个 [Text] 时读屏只能一次念完，
+                // 没法逐段探索（与聊天正文同一规则）。
+                splitParagraphs(page.text).forEach { paragraph ->
+                    Text(paragraph, style = HapiTypography.body, modifier = Modifier.testTag("reader-text"))
+                }
             }
         }
     }
@@ -289,6 +327,8 @@ private fun ToolReader(
     val path = getInputStringAny(tool.input, listOf("file_path", "path", "notebook_path"))
     val name = toolPresentationName(tool.name)
     val interactions = LocalChatInteractions.current
+    // 进程视图的子项来自侧链消息，重复投递会产生重复 id —— LazyColumn key 必须唯一。
+    val children = remember(block.children) { block.children.distinctById { it.id } }
     InspectionScaffold(stringResource(if (process) R.string.chat_agent_process else R.string.chat_tool_details), back, close) { padding ->
         ReadingColumn(Modifier.padding(padding)) {
             LazyColumn(Modifier.fillMaxSize().testTag("inspection-detail"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -308,9 +348,9 @@ private fun ToolReader(
                         }
                     }
                 }
-                if (process) items(block.children, key = { it.id }, contentType = { it.kind }) { child ->
+                if (process) items(children, key = { it.id }, contentType = { it.kind }) { child ->
                     CompositionLocalProvider(LocalChatInteractions provides interactions.takeUnless { inspected.stale }) {
-                        ChatBlockCard(child, basePath)
+                        ChatBlockCard(child, basePath, flat = true)
                     }
                 }
             }

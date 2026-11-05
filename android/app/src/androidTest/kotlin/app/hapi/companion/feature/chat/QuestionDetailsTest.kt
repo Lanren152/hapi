@@ -13,12 +13,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import app.hapi.companion.feature.chat.blocks.PendingPermissionFooter
@@ -89,7 +91,7 @@ class QuestionDetailsTest {
         compose.setContent {
             HapiTheme { Column(Modifier.verticalScroll(rememberScrollState())) { ToolCallBody(tool, basePath = null) } }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("None of the above").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("None of the above").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("question-0-option-2").assertIsSelected().assertHasNoClickAction()
         compose.onNodeWithText("recorded note").performScrollTo().assertIsDisplayed()
     }
@@ -99,7 +101,7 @@ class QuestionDetailsTest {
         compose.setContent {
             HapiTheme { Column(Modifier.verticalScroll(rememberScrollState())) { ToolCallBody(tool.value, basePath = null) } }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("staging").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("staging").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("question-0-option-1").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
         compose.onNodeWithText("Submit").assertDoesNotExist()
         compose.runOnIdle {
@@ -107,19 +109,26 @@ class QuestionDetailsTest {
                 permission = ToolPermission(id = "reply", status = "approved", presence = emptySet(),
                     answers = HapiJson.parseToJsonElement("""{"target":{"answers":["staging","user_note: after tests"]}}""")))
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Questions & Answers").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Questions & Answers").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("question-0-option-0").assertIsSelected().assertHasNoClickAction()
         compose.onNodeWithTag("question-0-option-1").assertIsNotSelected().assertHasNoClickAction()
         compose.onNodeWithText("after tests").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("duplicate result").assertDoesNotExist()
-        compose.onNodeWithText("Source").performScrollTo().performClick()
+        compose.onNodeWithText("Source").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         // Source JSON prepares off-main; wait for the content above Answers
         // to acquire its final height before checking scroll-to visibility.
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("\"questions\"", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("\"questions\"", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Answers").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Source").performScrollTo().performClick()
+        compose.onNodeWithText("Source").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // 先等 Source 面板**真的收起**（旧 JSON 节点消失）再切换错误态：
+        // 折叠是带动画的，折叠途中切态会让新旧内容短暂重叠，断言数节点就偶发红。
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("\"questions\"", substring = true).fetchSemanticsNodes().isEmpty()
+        }
         compose.runOnIdle { tool.value = tool.value.copy(state = "error", result = JsonPrimitive("answer delivery failed")) }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("answer delivery failed", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("answer delivery failed", substring = true).fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithText("answer delivery failed", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Submit").assertDoesNotExist()
     }

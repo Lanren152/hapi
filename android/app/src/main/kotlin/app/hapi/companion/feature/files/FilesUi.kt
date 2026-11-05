@@ -55,13 +55,17 @@ internal fun statusLetter(status: GitFileChange): String = when (status) {
     GitFileChange.MODIFIED -> "M"
 }
 
-/** Badge tint per status, tuned per theme (web `--app-git-*-color` vars). */
-internal fun statusColor(status: GitFileChange, dark: Boolean): Color = when (status) {
-    GitFileChange.ADDED -> if (dark) Color(0xFF4CC38A) else Color(0xFF1A7F37)
-    GitFileChange.DELETED, GitFileChange.CONFLICTED -> if (dark) Color(0xFFF47067) else Color(0xFFCF222E)
-    GitFileChange.RENAMED -> if (dark) Color(0xFFDBAB0A) else Color(0xFF9A6700)
-    GitFileChange.UNTRACKED -> if (dark) Color(0xFF8E8E93) else Color(0xFF6B7280)
-    GitFileChange.MODIFIED -> if (dark) Color(0xFF539BF5) else Color(0xFF0969DA)
+/**
+ * Badge tint per status —— 统一到 [HapiStatus] 一套语义（2026-10-09 收敛，
+ * 不再单独维护 GitHub Primer 的亮/暗两套）：新增=绿、删除/冲突=红、重命名=橙、
+ * 未跟踪=灰、修改=蓝。这些色在两个主题下都够亮，无需分档。
+ */
+internal fun statusColor(status: GitFileChange, semantic: app.hapi.companion.ui.theme.HapiSemantic): Color = when (status) {
+    GitFileChange.ADDED -> semantic.success
+    GitFileChange.DELETED, GitFileChange.CONFLICTED -> semantic.danger
+    GitFileChange.RENAMED -> semantic.attention
+    GitFileChange.UNTRACKED -> semantic.idle
+    GitFileChange.MODIFIED -> semantic.running
 }
 
 private fun strokeIcon(name: String, pathData: String, strokeWidth: Float = 1.8f): ImageVector =

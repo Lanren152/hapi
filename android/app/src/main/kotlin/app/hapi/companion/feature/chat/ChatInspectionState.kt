@@ -8,14 +8,22 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal data class Inspected<T>(val value: T, val stale: Boolean)
 
+internal data class InspectedMessage(
+    val id: String,
+    val text: String,
+    val createdAt: Long,
+)
+
 /** Screen-owned selection snapshots. Recycled rows never own an inspector or a payload Bundle. */
 internal class ChatInspectionState {
     private var tools = emptyMap<String, ToolCallBlock>()
     private var groups = emptyMap<String, ToolGroupBlock>()
-    private var messages = emptyMap<String, UserTextBlock>()
+    private var messages = emptyMap<String, InspectedMessage>()
     private val savedTools = mutableMapOf<String, ToolCallBlock>()
     private val savedGroups = mutableMapOf<String, ToolGroupBlock>()
-    private val savedMessages = mutableMapOf<String, UserTextBlock>()
+    private val savedMessages = mutableMapOf<String, InspectedMessage>()
+    private var turns = emptyMap<String, AgentReplySummary>()
+    private val savedTurns = mutableMapOf<String, AgentReplySummary>()
     private var epoch: Long? = null
     private val mutableRevision = MutableStateFlow(0L)
     val revision = mutableRevision.asStateFlow()
@@ -31,21 +39,24 @@ internal class ChatInspectionState {
         }
         val nextTools = mutableMapOf<String, ToolCallBlock>()
         val nextGroups = mutableMapOf<String, ToolGroupBlock>()
-        val nextMessages = mutableMapOf<String, UserTextBlock>()
+        val nextMessages = mutableMapOf<String, InspectedMessage>()
         fun collect(block: VisibleChatBlock) {
             when (block) {
                 is ToolCallBlock -> { nextTools[block.id] = block; block.children.forEach(::collect) }
                 is ToolGroupBlock -> { nextGroups[block.id] = block; block.tools.forEach(::collect) }
-                is UserTextBlock -> nextMessages[block.id] = block
+                is UserTextBlock -> nextMessages[block.id] = InspectedMessage(block.id, block.text, block.createdAt)
+                is AgentTextBlock -> nextMessages[block.id] = InspectedMessage(block.id, block.text, block.createdAt)
                 else -> Unit
             }
         }
         blocks.forEach(::collect)
+        turns = buildAgentReplySummaries(blocks)
         tools = nextTools
         groups = nextGroups
         messages = nextMessages
         savedTools.keys.toList().forEach { id -> tools[id]?.let { savedTools[id] = it } }
         savedMessages.keys.toList().forEach { id -> messages[id]?.let { savedMessages[id] = it } }
+        savedTurns.keys.toList().forEach { id -> turns[id]?.let { savedTurns[id] = it } }
         savedGroups.keys.toList().forEach { id ->
             // A missing group keeps its membership, including during regrouping.
             val group = groups[id] ?: savedGroups.getValue(id)
@@ -63,20 +74,25 @@ internal class ChatInspectionState {
     @Synchronized fun group(id: String): Inspected<ToolGroupBlock>? =
         (groups[id] ?: savedGroups[id])?.let { Inspected(it, id !in groups) }
 
-    @Synchronized fun message(id: String): Inspected<UserTextBlock>? =
+    @Synchronized fun message(id: String): Inspected<InspectedMessage>? =
         (messages[id] ?: savedMessages[id])?.let { Inspected(it, id !in messages) }
 
     @Synchronized fun retainTool(id: String) { tool(id)?.value?.let { savedTools[id] = it } }
     @Synchronized fun retainGroup(id: String) { group(id)?.value?.let { savedGroups[id] = it } }
     @Synchronized fun retainMessage(id: String) { message(id)?.value?.let { savedMessages[id] = it } }
 
+    @Synchronized fun turn(id: String): Inspected<AgentReplySummary>? =
+        (turns[id] ?: savedTurns[id])?.let { Inspected(it, id !in turns) }
+
+    @Synchronized fun retainTurn(id: String) { turn(id)?.value?.let { savedTurns[id] = it } }
+
     @Synchronized fun clearSelections() {
-        savedTools.clear(); savedGroups.clear(); savedMessages.clear()
+        savedTools.clear(); savedGroups.clear(); savedMessages.clear(); savedTurns.clear()
     }
 
     @Synchronized fun invalidate() {
         clearSelections()
-        tools = emptyMap(); groups = emptyMap(); messages = emptyMap()
+        tools = emptyMap(); groups = emptyMap(); messages = emptyMap(); turns = emptyMap()
         epoch = null
         mutableReset.value++
         mutableRevision.value++
@@ -90,6 +106,7 @@ internal interface ChatInspectionActions {
     fun openTool(id: String)
     fun openGroup(id: String)
     fun openMessage(id: String)
+    fun openTurn(id: String)
 }
 
 internal val LocalChatInspection = staticCompositionLocalOf<ChatInspectionActions?> { null }

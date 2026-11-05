@@ -324,6 +324,29 @@ class AppendTranscriptTest {
         assertEquals("draft text new words", appendTranscript("draft text", "new words"))
     }
 
+    /**
+     * 听写插入（2026-10-08）：识别结果要落在**光标处**，不是在末尾。
+     * 用户实测：光标放中间时，说的话跑到了最后。
+     */
+    @Test
+    fun `insertTranscript lands at the caret like typing`() {
+        // 光标在中间：插进去，两边按需补空格，光标停在插入内容之后
+        assertEquals(
+            "hello there world" to 11,
+            insertTranscript("hello world", 5, "there"),
+        )
+        // 光标在末尾：与旧的追加行为一致
+        assertEquals("hello world" to 11, insertTranscript("hello", 5, "world"))
+        // 空草稿：直接落下
+        assertEquals("hi" to 2, insertTranscript("", 0, "  hi "))
+        // 光标越界要夹紧
+        assertEquals("hello world" to 11, insertTranscript("hello", 999, "world"))
+        // 识别结果为空：不动文本、不动光标
+        assertEquals(null, insertTranscript("hello", 5, "   "))
+        // 相邻已有空格：不重复补（原有空格保持不动）
+        assertEquals("a  b c" to 4, insertTranscript("a  c", 3, "b"))
+    }
+
     @Test
     fun `does not double separators after trailing whitespace`() {
         assertEquals("draft ok", appendTranscript("draft ", "ok"))

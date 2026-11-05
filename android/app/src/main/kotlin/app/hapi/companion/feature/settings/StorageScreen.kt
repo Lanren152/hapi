@@ -24,9 +24,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
+import app.hapi.companion.ui.theme.hapiTopBarColors
 
 /**
  * Owner-only sqlite storage dashboard (web
@@ -59,9 +65,10 @@ fun StorageScreen(
     LaunchedEffect(viewModel) { viewModel.start() }
     val state by viewModel.state.collectAsState()
 
-    Scaffold(
+    HapiOverlayScaffold(
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+            colors = hapiTopBarColors(),
                 title = { Text(stringResource(R.string.settings_storage)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -77,7 +84,7 @@ fun StorageScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(top = padding.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -87,33 +94,48 @@ fun StorageScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            when (val current = state) {
-                is StorageUiState.Loading -> Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+            // 加载 → 内容 / 出错之间淡换（2026-11-04）。按阶段 key，
+            // 不按 state 对象：下拉刷新会换新对象，按对象 key 会闪。
+            val phase = when (state) {
+                is StorageUiState.Loading -> StoragePhase.Loading
+                is StorageUiState.Error -> StoragePhase.Error
+                is StorageUiState.Data -> StoragePhase.Data
+            }
+            Crossfade(
+                targetState = phase,
+                animationSpec = tween(Motion.Standard),
+                label = "storage-state",
+            ) { currentPhase ->
+                when (currentPhase) {
+                    StoragePhase.Loading -> Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator() }
 
-                is StorageUiState.Error -> DashboardError(
-                    isForbidden = current.isForbidden,
-                    message = current.message,
-                    onRetry = viewModel::refresh,
-                )
-
-                is StorageUiState.Data -> {
-                    StorageUsageCard(usage = current.usage)
-                    Button(
-                        onClick = viewModel::refresh,
-                        enabled = !current.isRefreshing,
-                        modifier = Modifier.align(Alignment.End),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (current.isRefreshing) R.string.settings_storage_refreshing
-                                else R.string.settings_storage_refresh
-                            ),
+                    StoragePhase.Error -> (state as? StorageUiState.Error)?.let { error ->
+                        DashboardError(
+                            isForbidden = error.isForbidden,
+                            message = error.message,
+                            onRetry = viewModel::refresh,
                         )
+                    }
+
+                    StoragePhase.Data -> (state as? StorageUiState.Data)?.let { data ->
+                        StorageUsageCard(usage = data.usage)
+                        Button(
+                            onClick = viewModel::refresh,
+                            enabled = !data.isRefreshing,
+                            modifier = Modifier.align(Alignment.End),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (data.isRefreshing) R.string.settings_storage_refreshing
+                                    else R.string.settings_storage_refresh
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -128,7 +150,7 @@ internal fun DashboardError(
     message: String?,
     onRetry: () -> Unit,
 ) {
-    Surface(
+    PlainSurface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
@@ -162,7 +184,7 @@ internal fun DashboardError(
 @Composable
 internal fun StorageUsageCard(usage: SqliteStorageUsageResponse, modifier: Modifier = Modifier) {
     val slices = StorageMath.slices(usage)
-    Surface(
+    PlainSurface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier.fillMaxWidth(),
@@ -265,6 +287,8 @@ private fun LabeledValueRow(label: String, value: String) {
  * per entity — a missing wal/shm file never repaints its neighbors — and the
  * legend rows carry identity, so color is never the only channel.
  */
+private enum class StoragePhase { Loading, Error, Data }
+
 @Composable
 private fun sliceColor(key: StorageMath.SliceKey): Color = when (key) {
     StorageMath.SliceKey.DATABASE -> MaterialTheme.colorScheme.primary

@@ -1,5 +1,7 @@
 package app.hapi.companion.feature.chat
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -33,9 +35,28 @@ import coil.ImageLoader
 data class ChatMedia(
     val imageLoader: ImageLoader?,
     val generatedImageUrl: (imageId: String) -> String?,
+    /** agent 发来的非图片媒体：下载原始字节（鉴权）。null = 预览/测试环境。 */
+    val fetchBytes: (suspend (imageId: String) -> ByteArray?)? = null,
+    /** 带进度的下载（大文件用）；null ⇒ 退回 [fetchBytes]。 */
+    val fetchBytesProgress: (suspend (imageId: String, onProgress: (Long, Long) -> Unit) -> ByteArray?)? = null,
+    /** 视频流式播放的鉴权请求头（VideoView 用）。 */
+    val streamHeaders: (suspend () -> Map<String, String>)? = null,
+    /** 生成媒体的字节数（卡片副行显示大小）；null = 不去查。 */
+    val fetchSize: (suspend (imageId: String) -> Long?)? = null,
+    /** 本地副本存取（自动下载 / 离线打开）。null = 预览/测试环境。 */
+    val mediaStore: app.hapi.companion.feature.files.DownloadedMediaStore? = null,
 )
 
-val LocalChatMedia = staticCompositionLocalOf { ChatMedia(imageLoader = null) { null } }
+val LocalChatMedia = staticCompositionLocalOf { ChatMedia(imageLoader = null, generatedImageUrl = { null }) }
+
+/**
+ * 查看器/播放器/卡片用的模型：**本地副本优先**，没有才走网络 URL。
+ * 电脑断联时本地这份是唯一还能打开的。
+ */
+fun ChatMedia.modelOf(imageId: String, fileName: String): Any? {
+    mediaStore?.fileFor(imageId)?.let { return it }
+    return generatedImageUrl(imageId)
+}
 
 /** Stable LazyColumn key. */
 val VisibleChatBlock.stableId: String
@@ -52,6 +73,16 @@ val VisibleChatBlock.contentKind: String
     }
 
 /**
+ * LazyColumn 的 key 必须唯一，**重复 id 会让 Compose 直接抛异常闪退**
+ * （"Key ... was already used"）。线数据确实会重复：重放、窗口合并、子代理
+ * 侧链的重复投递都可能让同一个 id 出现两次——列表 key 用它就会在进入那个
+ * 页面时崩（用户侧表现为「点工具调用有几率闪退」）。
+ * 这里按 id 去重，保留第一次出现（后到的重复投递内容相同）。
+ */
+internal fun <T> List<T>.distinctById(id: (T) -> String): List<T> =
+    if (size <= 1) this else distinctBy(id)
+
+/**
  * One thread entry: dispatches a reduced [VisibleChatBlock] to its card —
  * the Compose analogue of the web's block-kind → component mapping
  * (`HappyThread` user/assistant/system messages + `ToolCard`/`ToolGroupCard`).
@@ -63,16 +94,41 @@ fun ChatBlockCard(
     basePath: String?,
     modifier: Modifier = Modifier,
     processSteps: Int? = null,
+    agentSummary: AgentReplySummary? = null,
+    onOpenAgentSummary: (() -> Unit)? = null,
+    /**
+     * Rendered inside an agent's outer bubble (or a tool card): summaries sit
+     * flat on the parent surface instead of stacking another card on top.
+     */
+    flat: Boolean = false,
+    /** 尾部「⋯」（用户消息：引用 / 从这条分叉）。null = 不显示。 */
+    onMore: (() -> Unit)? = null,
 ) {
-    when (block) {
-        is UserTextBlock -> UserTextBlockView(block, modifier)
-        is AgentTextBlock -> AgentTextBlockView(block, modifier)
-        is AgentReasoningBlock -> AgentReasoningBlockView(block, modifier)
-        is AgentEventBlock -> AgentEventBlockView(block, modifier)
-        is CliOutputBlock -> CliOutputBlockView(block, modifier)
-        is GeneratedImageBlock -> GeneratedImageBlockView(block, modifier)
-        is CodexReviewBlock -> CodexReviewBlockView(block, modifier)
-        is ToolCallBlock -> ToolCallBlockView(block, basePath, modifier, processSteps)
-        is ToolGroupBlock -> ToolGroupBlockView(block, basePath, modifier)
+    val render: @Composable (Modifier) -> Unit = { contentModifier ->
+        when (block) {
+            is UserTextBlock -> UserTextBlockView(block, contentModifier, onMore = onMore)
+            is AgentTextBlock -> AgentTextBlockView(
+                block,
+                contentModifier,
+                chrome = if (flat) MessageChrome.INNER else MessageChrome.BUBBLE,
+                showActions = !flat && agentSummary == null,
+            )
+            is AgentReasoningBlock -> AgentReasoningBlockView(block, contentModifier)
+            is AgentEventBlock -> AgentEventBlockView(block, contentModifier)
+            is CliOutputBlock -> CliOutputBlockView(block, contentModifier)
+            is GeneratedImageBlock -> GeneratedImageBlockView(block, contentModifier)
+            is CodexReviewBlock -> CodexReviewBlockView(block, contentModifier)
+            is ToolCallBlock -> ToolCallBlockView(block, basePath, contentModifier, processSteps, flat)
+            is ToolGroupBlock -> ToolGroupBlockView(block, basePath, contentModifier, flat)
+        }
+    }
+    val showSummary = !flat && agentSummary != null && onOpenAgentSummary != null
+    if (showSummary) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            render(Modifier)
+            AgentReplySummaryRow(agentSummary!!, onOpenAgentSummary!!)
+        }
+    } else {
+        render(modifier)
     }
 }

@@ -28,10 +28,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -48,7 +46,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.PillTabs
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.git.GitFileStatus
 import app.hapi.protocol.wire.FileSearchItem
 
@@ -78,10 +81,11 @@ fun FilesScreen(
     val search by viewModel.search.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
-    Scaffold(
+    HapiOverlayScaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+            colors = hapiTopBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.files_back))
@@ -107,13 +111,18 @@ fun FilesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(top = padding.calculateTopPadding()),
         ) {
-            TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.files_tab_changes)) })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.files_tab_browse)) })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.files_tab_search)) })
-            }
+            PillTabs(
+                labels = listOf(
+                    stringResource(R.string.files_tab_changes),
+                    stringResource(R.string.files_tab_browse),
+                    stringResource(R.string.files_tab_search),
+                ),
+                selectedIndex = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             when (tab) {
                 0 -> ChangesTab(changes, onOpenFile)
                 1 -> BrowseTab(
@@ -278,7 +287,7 @@ private fun GitFileRow(file: GitFileStatus, onClick: () -> Unit) {
 
 @Composable
 private fun StatusBadge(file: GitFileStatus) {
-    val color = statusColor(file.status, MaterialTheme.hapi.isDark)
+    val color = statusColor(file.status, MaterialTheme.hapiSemantic)
     Text(
         text = statusLetter(file.status),
         fontSize = 10.sp,

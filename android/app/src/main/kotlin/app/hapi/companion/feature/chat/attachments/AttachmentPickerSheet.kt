@@ -20,6 +20,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 
@@ -37,6 +38,7 @@ fun AttachmentPickerSheet(
     onPickFiles: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        A11yCacheRepair()
         Column(modifier = Modifier.padding(bottom = 20.dp)) {
             Text(
                 text = stringResource(R.string.chat_picker_title),

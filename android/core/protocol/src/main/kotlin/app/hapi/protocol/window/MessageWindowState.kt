@@ -115,4 +115,10 @@ data class PersistedMessageWindow(
     val newestPositionAt: Long? = null,
     val newestPositionSeq: Long? = null,
     val epoch: Long? = null,
+    /**
+     * 关掉 App 前读者是不是在翻历史。恢复时据此决定要不要保留整段窗口
+     * （否则 `activate()` 会削回 400，等于把刚翻出来的历史扔掉）。
+     * 老快照没有这个字段 → 默认 Tail，行为不变。
+     */
+    val viewMode: MessageViewMode = MessageViewMode.Tail,
 )

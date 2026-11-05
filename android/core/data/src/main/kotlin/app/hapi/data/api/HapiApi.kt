@@ -10,12 +10,14 @@ import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DeleteUploadRequest
 import app.hapi.protocol.wire.DeleteUploadResponse
+import app.hapi.protocol.wire.ForkConversationResponse
 import app.hapi.protocol.wire.DenyPermissionRequest
 import app.hapi.protocol.wire.FileReadResponse
 import app.hapi.protocol.wire.FileSearchResponse
 import app.hapi.protocol.wire.GitCommandResponse
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.HubHealthResponse
+import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.ListDirectoryResponse
 import app.hapi.protocol.wire.MachineListDirectoryRequest
 import app.hapi.protocol.wire.MachineListDirectoryResponse
@@ -283,6 +285,24 @@ class HapiApi internal constructor(
     /** `POST /api/sessions/:id/clear` — shared sessions; returns an independent root. */
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse =
         request("POST", url("api", "sessions", sessionId, "clear").build(), EMPTY_JSON)
+
+    /**
+     * `POST /api/sessions/:id/fork` — 从 [messageLocalId] 所指的用户消息**之前**
+     * 分叉；为空则从当前状态分叉。409 = 会话不支持/已分叉过（原生历史不再连续）。
+     */
+    override suspend fun forkConversation(
+        sessionId: String,
+        messageLocalId: String?,
+    ): ForkConversationResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "fork").build(),
+            jsonBody(
+                buildJsonObject {
+                    messageLocalId?.takeIf { it.isNotBlank() }?.let { put("messageLocalId", it) }
+                },
+            ),
+        )
 
     /** CLI validates the proposal, switches to Default, then queues implementation. */
     override suspend fun implementCodexPlan(sessionId: String, planId: String) {
@@ -638,12 +658,49 @@ class HapiApi internal constructor(
             UploadFileRequest(filename, contentBase64, mimeType).toJsonBody(),
         )
 
+    /**
+     * 流式版上传：`content` 字段边读文件边写 base64，内存里只留 12KB 的缓冲。
+     * 几十 MB 的安装包靠这条才发得出去（旧路径要把整份 base64 拼成字符串）。
+     */
+    override suspend fun uploadFileStreaming(
+        sessionId: String,
+        filename: String,
+        file: java.io.File,
+        mimeType: String,
+    ): UploadFileResponse =
+        request(
+            "POST",
+            url("api", "sessions", sessionId, "upload").build(),
+            Base64JsonBody(filename, file, mimeType),
+        )
+
     /** `POST /api/sessions/:id/upload/delete`. */
     override suspend fun deleteUpload(sessionId: String, path: String): DeleteUploadResponse =
         request(
             "POST",
             url("api", "sessions", sessionId, "upload", "delete").build(),
             DeleteUploadRequest(path).toJsonBody(),
+        )
+
+    // ------------------------------------------------------- hub settings --
+    // `GET /api/hub-settings` 任意已认证用户可读；`PUT` 只有 hub 主人能改。
+    // 老版本 hub 没有这条路由（404），调用方据此认为“不支持”，把入口藏起来。
+
+    suspend fun getHubSettings(): HubSettingsResponse =
+        request("GET", url("api", "hub-settings").build())
+
+    suspend fun updateOrchestrationPermissionMode(mode: String): HubSettingsResponse =
+        request(
+            "PUT",
+            url("api", "hub-settings").build(),
+            jsonBody(buildJsonObject { put("orchestrationPermissionMode", mode) }),
+        )
+
+    suspend fun updateOrchestrationDispatcherMode(enabled: Boolean): HubSettingsResponse =
+        request(
+            "PUT",
+            url("api", "hub-settings").build(),
+            jsonBody(buildJsonObject { put("orchestrationDispatcherMode", enabled) }),
         )
 
     // ---------------------------------------------------- usage & storage --
@@ -831,4 +888,45 @@ internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont
         }
     })
     continuation.invokeOnCancellation { cancel() }
+}
+
+/**
+ * `{"filename":…,"content":"<base64>","mimeType":…}` 的流式请求体。
+ * 每 12KB 编一次 base64（3 的倍数，按块编码不会错位），最后一块自带补位。
+ */
+private class Base64JsonBody(
+    private val filename: String,
+    private val file: java.io.File,
+    private val mimeType: String,
+) : okhttp3.RequestBody() {
+    override fun contentType(): okhttp3.MediaType =
+        "application/json; charset=utf-8".toMediaType()
+
+    override fun contentLength(): Long = -1L
+
+    override fun writeTo(sink: okio.BufferedSink) {
+        sink.writeUtf8("{\"filename\":")
+        sink.writeUtf8(JsonPrimitive(filename).toString())
+        sink.writeUtf8(",\"content\":\"")
+        val buffer = ByteArray(3 * 4096)
+        file.inputStream().use { input ->
+            while (true) {
+                var filled = 0
+                while (filled < buffer.size) {
+                    val read = input.read(buffer, filled, buffer.size - filled)
+                    if (read < 0) break
+                    filled += read
+                }
+                if (filled == 0) break
+                sink.writeUtf8(
+                    java.util.Base64.getEncoder()
+                        .encodeToString(if (filled == buffer.size) buffer else buffer.copyOf(filled)),
+                )
+                if (filled < buffer.size) break
+            }
+        }
+        sink.writeUtf8("\",\"mimeType\":")
+        sink.writeUtf8(JsonPrimitive(mimeType).toString())
+        sink.writeUtf8("}")
+    }
 }

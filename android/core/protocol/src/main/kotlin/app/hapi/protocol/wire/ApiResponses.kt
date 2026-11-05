@@ -95,6 +95,15 @@ data class ResumeSessionResponse(
 )
 
 /**
+ * `POST /api/sessions/:id/fork` (`ForkConversationResponseSchema`)。返回**新会话**的
+ * id——发起方负责导航过去（与 [ResumeSessionResponse] 走同一条「会话被替换」通道）。
+ */
+@Serializable
+data class ForkConversationResponse(
+    val sessionId: String,
+)
+
+/**
  * `POST /api/sessions/:id/reopen` (`ReopenSessionResponseSchema`). Same
  * superseding-[sessionId] caveat as [ResumeSessionResponse].
  */
@@ -313,4 +322,27 @@ data class TranscriptionProviderInfo(
     val label: String,
     /** Subset of `standard` / `realtime`; native dictation uses `standard`. */
     val modes: List<String>,
+)
+
+/**
+ * `GET/PUT /api/hub-settings`（2026-11-05）。
+ *
+ * hub 级开关，任意已认证用户可读，只有 hub 主人能改。字段都是加法，
+ * 老版本 hub 没有这条接口时客户端按“不支持”处理。
+ */
+@Serializable
+data class HubSettingsResponse(
+    val sessionSummaryContract: Boolean = false,
+    val sessionSummaryInChat: Boolean = false,
+    /**
+     * 编排权限策略：
+     * - `allow`（默认）：子会话沿用该 agent 的放行模式（Claude = bypassPermissions）。
+     * - `inherit`：子会话跟随父会话当前权限模式，父会话弹授权子会话也弹。
+     */
+    val orchestrationPermissionMode: String = "allow",
+    /**
+     * 调度模式（2026-11-05）：打开后，**新启动的根会话**会拿到一段「调度模式」提示词。
+     * 已打开的会话不受影响；子会话永远不进入调度模式。
+     */
+    val orchestrationDispatcherMode: Boolean = false,
 )

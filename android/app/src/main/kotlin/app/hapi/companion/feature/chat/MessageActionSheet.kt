@@ -1,0 +1,144 @@
+package app.hapi.companion.feature.chat
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.hapi.companion.R
+import app.hapi.companion.ui.components.A11yCacheRepair
+
+/**
+ * 长按菜单对着谁。
+ *
+ * - [Turn]：Agent 回合的某一片。[replyText] 是整回合正文（「复制整条回复」用），
+ *   [paragraph] 是**长按那一片**的纯文本（复制这一段 / 引用这一段用）。
+ * - [User]：用户消息。[localId] 是它的原生落点 id——在
+ *   `metadata.conversationHistoryPoints` 里才允许拿去分叉。
+ */
+internal sealed interface MessageActionTarget {
+    data class Turn(
+        val turnId: String,
+        val replyText: String,
+        val paragraph: String?,
+    ) : MessageActionTarget
+
+    data class User(
+        val localId: String?,
+        val text: String,
+    ) : MessageActionTarget
+}
+
+/** 菜单里的一项。 */
+internal data class MessageActionItem(
+    val label: String,
+    val onSelect: () -> Unit,
+)
+
+/**
+ * 底部操作菜单（2026-10-10）：**长按正文**，或点尾部「⋯」打开。
+ *
+ * 用 [ModalBottomSheet] 而不是弹窗，跟全 app 的选择面板同一套语言；行是普通
+ * `clickable`——这里是**动作**不是选项，所以不做选中态、不用对勾。
+ * 「⋯」是给读屏用户的等效入口：长按在触摸探索里不可发现。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MessageActionSheet(
+    actions: List<MessageActionItem>,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("message-action-sheet"),
+    ) {
+        A11yCacheRepair()
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            actions.forEach { action ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            // 先收起面板再执行：不然面板要等动作跑完才消失。
+                            onDismiss()
+                            action.onSelect()
+                        }
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = action.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Agent 回合的菜单项（2026-10-11）：
+ * 复制整条回复 / 复制这一段 / 引用这一段 / 自由复制 [/ 从这里分叉]。
+ *
+ * 「复制这一段」「引用这一段」「自由复制」只有长按落在**正文片**上才出现——工具卡、
+ * 图片、折叠行都不是可引用的正文。[canForkHere] 由能力位 + 「是不是最后一段」共同决定。
+ */
+@Composable
+internal fun turnMessageActions(
+    target: MessageActionTarget.Turn,
+    canForkHere: Boolean,
+    onCopyReply: () -> Unit,
+    onCopyParagraph: (String) -> Unit,
+    onQuote: (String) -> Unit,
+    onFreeCopy: () -> Unit,
+    onFork: () -> Unit,
+): List<MessageActionItem> = buildList {
+    if (target.replyText.isNotBlank()) {
+        add(MessageActionItem(stringResource(R.string.chat_action_copy_turn)) { onCopyReply() })
+    }
+    val paragraph = target.paragraph
+    if (!paragraph.isNullOrBlank()) {
+        add(MessageActionItem(stringResource(R.string.chat_action_copy_paragraph)) { onCopyParagraph(paragraph) })
+        add(MessageActionItem(stringResource(R.string.chat_action_quote)) { onQuote(paragraph) })
+        add(MessageActionItem(stringResource(R.string.chat_action_select)) { onFreeCopy() })
+    }
+    if (canForkHere) {
+        add(MessageActionItem(stringResource(R.string.chat_action_fork_here)) { onFork() })
+    }
+}
+
+/**
+ * 用户消息的菜单项：复制这条消息 / 引用这条 [/ 从这条分叉]。
+ *
+ * 「从这条分叉」走 `forkAtMessage`——from 这条消息**之前**开一条新会话，这条及其后
+ * 的回合不带过去。只有 [canFork] 为真（能力位开 + 该 localId 是原生落点）才出现。
+ */
+@Composable
+internal fun userMessageActions(
+    target: MessageActionTarget.User,
+    canFork: Boolean,
+    onCopy: () -> Unit,
+    onQuote: () -> Unit,
+    onFork: () -> Unit,
+): List<MessageActionItem> = buildList {
+    if (target.text.isNotBlank()) {
+        add(MessageActionItem(stringResource(R.string.chat_copy_message)) { onCopy() })
+        add(MessageActionItem(stringResource(R.string.chat_action_quote)) { onQuote() })
+    }
+    if (canFork) {
+        add(MessageActionItem(stringResource(R.string.chat_action_fork_message)) { onFork() })
+    }
+}

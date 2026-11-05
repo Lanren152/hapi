@@ -1,4 +1,17 @@
 package app.hapi.companion.feature.chat
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Warning
 
 import app.hapi.companion.feature.chat.blocks.toolPresentationName
 import android.content.res.Resources
@@ -22,26 +35,28 @@ import kotlinx.serialization.json.JsonPrimitive
  * already emits.
  */
 data class ToolCardPresentation(
-    val icon: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val title: String,
     val subtitle: String?,
 )
 
 private object ToolIcons {
-    const val TERMINAL = "💻"
-    const val READ = "📖"
-    const val SEARCH = "🔍"
-    const val EDIT = "✏️"
-    const val WEB = "🌐"
-    const val AGENT = "🚀"
-    const val QUESTION = "❓"
-    const val PLAN = "📋"
-    const val IDEA = "💡"
-    const val PUZZLE = "🧩"
-    const val MESSAGE = "💬"
-    const val TEAM = "👥"
-    const val WARNING = "⚠️"
-    const val WRENCH = "🔧"
+    // 统一成单色矢量图标（2026-11-04）：emoji 在不同 ROM 上字形和配色都不一样，
+    // 而且不吃主题色。这里只从 Material 核心集里选，保证同一套线宽和尺寸。
+    val TERMINAL = androidx.compose.material.icons.Icons.Filled.PlayArrow
+    val READ = androidx.compose.material.icons.Icons.Filled.List
+    val SEARCH = androidx.compose.material.icons.Icons.Filled.Search
+    val EDIT = androidx.compose.material.icons.Icons.Filled.Create
+    val WEB = androidx.compose.material.icons.Icons.Filled.Place
+    val AGENT = androidx.compose.material.icons.Icons.Filled.Face
+    val QUESTION = androidx.compose.material.icons.Icons.Filled.Info
+    val PLAN = androidx.compose.material.icons.Icons.Filled.CheckCircle
+    val IDEA = androidx.compose.material.icons.Icons.Filled.Star
+    val PUZZLE = androidx.compose.material.icons.Icons.Filled.Build
+    val MESSAGE = androidx.compose.material.icons.Icons.Filled.Email
+    val TEAM = androidx.compose.material.icons.Icons.Filled.Person
+    val WARNING = androidx.compose.material.icons.Icons.Filled.Warning
+    val WRENCH = androidx.compose.material.icons.Icons.Filled.Build
 }
 
 // ---------------------------------------------------------------- helpers --

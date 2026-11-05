@@ -23,9 +23,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,8 +40,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.protocol.wire.UsageSummaryBucket
 import app.hapi.protocol.wire.UsageSummaryResponse
+import app.hapi.companion.ui.theme.hapiTopBarColors
 import kotlin.math.max
 
 /**
@@ -55,9 +61,10 @@ fun UsageScreen(
     val range by viewModel.range.collectAsState()
     val state by viewModel.state.collectAsState()
 
-    Scaffold(
+    HapiOverlayScaffold(
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+            colors = hapiTopBarColors(),
                 title = { Text(stringResource(R.string.settings_usage)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -73,35 +80,55 @@ fun UsageScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(top = padding.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             UsageRangeControl(selected = range, onSelect = viewModel::setRange)
 
-            when (val current = state) {
-                is UsageUiState.Loading -> Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+            // 加载 → 内容 / 出错之间淡换（2026-11-04），别一帧硬切。
+            // 按阶段做 key，不按整个 state：刷新时数据对象会换新，按对象
+            // 做 key 会让内容无端闪一下。
+            val phase = when (state) {
+                is UsageUiState.Loading -> UsagePhase.Loading
+                is UsageUiState.Error -> UsagePhase.Error
+                is UsageUiState.Data -> UsagePhase.Data
+            }
+            Crossfade(
+                targetState = phase,
+                animationSpec = tween(Motion.Standard),
+                label = "usage-state",
+            ) { currentPhase ->
+                when (currentPhase) {
+                    UsagePhase.Loading -> Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator() }
 
-                is UsageUiState.Error -> DashboardError(
-                    isForbidden = current.isForbidden,
-                    message = current.message,
-                    onRetry = viewModel::retry,
-                )
+                    UsagePhase.Error -> (state as? UsageUiState.Error)?.let { error ->
+                        DashboardError(
+                            isForbidden = error.isForbidden,
+                            message = error.message,
+                            onRetry = viewModel::retry,
+                        )
+                    }
 
-                is UsageUiState.Data -> UsageSummaryContent(
-                    summary = current.summary,
-                    dailyBars = current.dailyBars,
-                )
+                    UsagePhase.Data -> (state as? UsageUiState.Data)?.let { data ->
+                        UsageSummaryContent(
+                            summary = data.summary,
+                            dailyBars = data.dailyBars,
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+private enum class UsagePhase { Loading, Error, Data }
 
 @Composable
 private fun UsageRangeControl(selected: UsageRange, onSelect: (UsageRange) -> Unit) {
@@ -191,7 +218,7 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
 
 @Composable
 private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
+    PlainSurface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier,
@@ -215,7 +242,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun UsageSection(title: String, content: @Composable () -> Unit) {
-    Surface(
+    PlainSurface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),

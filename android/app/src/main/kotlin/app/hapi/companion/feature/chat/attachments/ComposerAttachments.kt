@@ -2,7 +2,9 @@ package app.hapi.companion.feature.chat.attachments
 
 import app.hapi.data.api.AttachmentUploadApi
 import app.hapi.protocol.wire.AttachmentMetadata
+import java.io.File
 import java.util.Base64
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +88,10 @@ class ComposerAttachments(
     private val encodeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** [discardAllDetached] launch target; null ⇒ GlobalScope (production). */
     private val detachedCleanupScope: CoroutineScope? = null,
+    /** 流式上传的临时目录；null ⇒ 一律走旧的整份 base64（测试/预览）。 */
+    private val uploadTempDir: File? = null,
+    /** 超过这个字节数就走流式上传（测试里调小，好用小文件验证）。 */
+    private val streamThresholdBytes: Long = STREAM_UPLOAD_THRESHOLD,
 ) {
     private class Entry(
         val ui: ComposerAttachmentUi,
@@ -204,14 +210,30 @@ class ComposerAttachments(
 
     private fun upload(id: String, filename: String, mimeType: String, bytes: ByteArray) {
         scope.launch {
-            val base64 = withContext(encodeDispatcher) { Base64.getEncoder().encodeToString(bytes) }
+            var temp: File? = null
             val path = try {
-                val response = api.uploadFile(sessionId, filename, base64, mimeType)
-                if (response.success) response.path else null
+                if (uploadTempDir != null && bytes.size > streamThresholdBytes) {
+                    // 大文件走流式：先把字节落到缓存文件，再边读边编码写请求体。
+                    // 旧路径要把整份内容编成 base64 **字符串**，内存里放大三四倍，
+                    // 几十 MB 的安装包直接 OOM 闪退（2026-11-02 曹大人实测）。
+                    val dir = uploadTempDir.apply { mkdirs() }
+                    val file = File(dir, "upload-${UUID.randomUUID()}")
+                    temp = file
+                    withContext(encodeDispatcher) { file.writeBytes(bytes) }
+                    val response = api.uploadFileStreaming(sessionId, filename, file, mimeType)
+                    if (response.success) response.path else null
+                } else {
+                    val base64 = withContext(encodeDispatcher) { Base64.getEncoder().encodeToString(bytes) }
+                    val response = api.uploadFile(sessionId, filename, base64, mimeType)
+                    if (response.success) response.path else null
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // 内存不够也不许把 App 带崩：降级成「上传失败」，芯片还在、能重试。
                 null
+            } finally {
+                temp?.let { runCatching { it.delete() } }
             }
 
             var applied = false
@@ -234,3 +256,5 @@ class ComposerAttachments(
         }
     }
 }
+
+private const val STREAM_UPLOAD_THRESHOLD = 8L * 1024 * 1024

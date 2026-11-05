@@ -570,4 +570,36 @@
     <string name="sessions_filter_summary">Фильтр: %1$s</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
     <string name="privacy_open_failed">Нет приложения, способного открыть эту ссылку.</string>
+    <string name="session_row_spawned_by">Запущено: %1$s</string>
+    <string name="session_row_children_running">Координация · %1$d подзадач</string>
+    <string name="chat_orchestrator_note">Уведомление дочерней сессии</string>
+    <string name="settings_orchestration_permission">Права дочерних сессий</string>
+    <string name="settings_orchestration_permission_description">Разрешить (по умолчанию): дочерние меняют файлы и запускают команды без запросов. Как у главной: спрашивают там же, где главная.</string>
+    <string name="settings_orchestration_allow">Разрешить</string>
+    <string name="settings_orchestration_inherit">Как у главной</string>
+    <string name="settings_section_orchestration">Дочерние сессии</string>
+    <string name="settings_orchestration_dispatcher">Режим диспетчера</string>
+    <string name="settings_orchestration_dispatcher_desc">Новые сессии сами делят параллельную работу на дочерние сессии и сводят результат.</string>
+    <string name="settings_orchestration_scope">Область: права действуют на новые дочерние сессии; режим диспетчера — на новые сессии. Уже открытые не меняются.</string>
+    <string name="settings_orchestration_running">Координация: %1$d дочерних сессий</string>
+    <string name="settings_orchestration_running_none">Дочерних сессий нет</string>
+    <string name="settings_orchestration_view">Открыть</string>
+    <string name="settings_orchestration_what">Что такое дочерняя сессия</string>
+    <string name="settings_orchestration_what_body">Главная запускает: главная сессия сама создаёт дочерние.
+Общий каталог: дочерние работают в каталоге главной.
+Автоотчёт: после каждого круга приходит отчёт родителю.
+Права по умолчанию разрешены: дочерние работают без запросов.</string>
+    <string name="settings_orchestration_ok">Понятно</string>
+    <string name="settings_orchestration_link">Настройки планирования</string>
+    <string name="settings_new_session_defaults">Значения новых сессий</string>
+    <string name="settings_new_session_defaults_scope">Действует только на сессии, созданные с телефона после изменения. Открытые и созданные на компьютере не меняются.</string>
+    <string name="settings_new_session_agent">Агент</string>
+    <string name="settings_new_session_model">Модель по умолчанию</string>
+    <string name="settings_new_session_effort">Усилие по умолчанию</string>
+    <string name="settings_new_session_permission">Режим прав по умолчанию</string>
+    <string name="settings_new_session_yolo">Без запросов прав</string>
+    <string name="settings_new_session_yolo_desc">Новые сессии выполняют команды и меняют файлы без подтверждения.</string>
+    <string name="settings_new_session_follow_default">Как у агента</string>
+    <string name="settings_new_session_other_hint">Модель и усилие этого агента выбираются в форме новой сессии.</string>
+    <string name="chat_context_remaining_only">осталось %1$d%%</string>
 </resources>

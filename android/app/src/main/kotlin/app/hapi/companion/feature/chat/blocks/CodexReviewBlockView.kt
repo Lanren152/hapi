@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,9 +31,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
+import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.protocol.chat.CodexReview
 import app.hapi.protocol.chat.CodexReviewBlock
 import app.hapi.protocol.chat.CodexReviewFinding
@@ -50,9 +53,10 @@ fun CodexReviewBlockView(block: CodexReviewBlock, modifier: Modifier = Modifier)
     val colors = MaterialTheme.hapi
     var findingsOpen by rememberSaveable(block.id) { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    PlainSurface(
+        shape = RoundedCornerShape(MaterialTheme.radii.block),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.fillMaxWidth().animateContentSize(),
     ) {
         Column {
@@ -120,7 +124,7 @@ private fun VerdictBadge(verdict: String) {
         verdict.contains("incorrect", ignoreCase = true) ->
             MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         verdict.contains("correct", ignoreCase = true) ->
-            Color(0xFF34C759).copy(alpha = 0.18f) to MaterialTheme.colorScheme.onSurface
+            MaterialTheme.hapiSemantic.success.copy(alpha = 0.18f) to MaterialTheme.colorScheme.onSurface
         else ->
             MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -138,9 +142,10 @@ private fun VerdictBadge(verdict: String) {
 @Composable
 private fun FindingRow(finding: CodexReviewFinding) {
     val colors = MaterialTheme.hapi
-    Surface(
+    PlainSurface(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -202,7 +207,11 @@ private fun formatLocation(finding: CodexReviewFinding): String? {
 @Composable
 private fun CodexReviewBlockPreview() {
     HapiTheme {
-        Surface {
+        PlainSurface(
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RectangleShape,
+        ) {
             CodexReviewBlockView(
                 CodexReviewBlock(
                     id = "cr1",

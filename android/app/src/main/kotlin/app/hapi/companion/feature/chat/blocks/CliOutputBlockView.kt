@@ -1,20 +1,21 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.feature.chat.splitParagraphs
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
@@ -33,20 +34,27 @@ fun CliOutputBlockView(block: CliOutputBlock, modifier: Modifier = Modifier) {
 @Composable
 internal fun TerminalText(text: String, modifier: Modifier = Modifier, isError: Boolean = false) {
     val colors = MaterialTheme.hapi
+    // 与代码块同一规则：按空行切段，每段一个焦点，读屏可以逐段探索。
+    val paragraphs = remember(text) { splitParagraphs(text) }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.codeBackground)
-            .horizontalScroll(rememberScrollState()),
+            // 带形状的 background 代替 Modifier.clip：超高终端输出不留超大裁剪层，
+            // 层内内容才点得到（见 PlainSurface 的说明）。
+            .background(colors.codeBackground, RoundedCornerShape(10.dp)),
     ) {
-        Text(
-            text = text,
-            style = HapiTypography.code,
-            softWrap = false,
-            color = if (isError) MaterialTheme.colorScheme.error else colors.inlineCodeForeground,
+        Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            paragraphs.forEach { paragraph ->
+                Text(
+                    text = paragraph,
+                    style = HapiTypography.code,
+                    color = if (isError) MaterialTheme.colorScheme.error else colors.inlineCodeForeground,
+                )
+            }
+        }
     }
 }
 

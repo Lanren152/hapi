@@ -50,6 +50,8 @@ data class SessionSummaryMetadata(
     val agentSessionId: String? = null,
     val lifecycleState: String? = null,
     val hapiMcpUrl: String? = null,
+    /** 编排（2026-11-05）：直接父会话 id；根会话没有这个键。 */
+    val parentSessionId: String? = null,
 )
 
 @Serializable

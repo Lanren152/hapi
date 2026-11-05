@@ -47,6 +47,9 @@ object MessageWindowLogic {
 
     enum class PositionEnd { Oldest, Newest }
 
+    /** 快照里最多留多少条消息（磁盘友好，超出部分下次翻历史再取）。 */
+    const val PERSIST_MESSAGE_CAP: Int = 1_200
+
     fun derivePosition(messages: List<WindowMessage>, end: PositionEnd): MessagePosition? {
         var selected: MessagePosition? = null
         for (message in messages) {
@@ -226,8 +229,11 @@ object MessageWindowLogic {
         }
         val effectiveMode = mode
             ?: if (previous.viewMode == MessageViewMode.History) TrimMode.Prepend else TrimMode.Append
-        val effectiveLimit = regularLimit
-            ?: if (previous.viewMode == MessageViewMode.History) previous.historyRetentionLimit else VISIBLE_WINDOW_SIZE
+        // 2026-10-25：**模式切换不再改变窗口大小**。以前底部模式只留 400，
+        // 读者往上翻时一切模式就从最新那端砍掉一截，屏幕内容当场换人
+        // （设备日志：行数 135 → 38、视口还停在 48）。
+        // 现在两种模式共用 historyRetentionLimit，只有方向不同。
+        val effectiveLimit = regularLimit ?: previous.historyRetentionLimit
         val merged = MessageMerge.mergeMessages(previous.messages, retainedIncoming)
         val (kept, dropped) = trimPreservingQueued(merged, effectiveLimit, effectiveMode).let { it.kept to it.dropped }
         var next = previous.withMessages(kept)
@@ -361,7 +367,7 @@ object MessageWindowLogic {
      * newest cursor so the next tail sync fetches a fresh latest page.
      */
     fun enterTailMode(previous: MessageWindowState): MessageWindowState {
-        val trim = trimPreservingQueued(previous.messages, VISIBLE_WINDOW_SIZE, TrimMode.Append)
+        val trim = trimPreservingQueued(previous.messages, previous.historyRetentionLimit, TrimMode.Append)
         val forceLatest = previous.requiresLatestReset
         val oldest = if (trim.dropped.isNotEmpty()) {
             derivePosition(trim.kept, PositionEnd.Oldest)
@@ -393,7 +399,10 @@ object MessageWindowLogic {
      * first and reconciles it through the reset-preservation path.
      */
     fun activate(previous: MessageWindowState): Activation {
-        val trim = trimPreservingQueued(previous.messages, VISIBLE_WINDOW_SIZE, TrimMode.Append)
+        // 从历史模式恢复的窗口**不要再削到 400**：那等于每次重进会话都把
+        // 读者刚翻出来的历史扔掉（2026-10-23 曹大人：「为什么要裁剪？」）。
+        // 内存上限交给 historyRetentionLimit，它已经按实测算过。
+        val trim = trimPreservingQueued(previous.messages, previous.historyRetentionLimit, TrimMode.Append)
         val forceLatest = previous.requiresLatestReset
         val hasUsableCursor = previous.newestPosition != null && previous.epoch != null && !forceLatest
         val preferLatestOnActivation = hasUsableCursor && trim.kept.isNotEmpty()
@@ -484,7 +493,10 @@ object MessageWindowLogic {
             previous,
             responseMessages,
             mode = TrimMode.Prepend,
-            regularLimit = OLDER_LOAD_WINDOW_SIZE,
+            // 不写死 OLDER_LOAD_WINDOW_SIZE：交给窗口自带的 historyRetentionLimit
+            // （原来那个常量是「照网页端口径」定的，而每端的上限该由各端自己定——
+            // 安卓端在 `:app` 的 `HubGraph` 里按内存实测值设，见那边的注释）。
+            regularLimit = null,
         )
         return merged.copy(
             hasMore = page.hasMore,
@@ -680,15 +692,28 @@ object MessageWindowLogic {
             || state.oldestPosition != null
             || state.newestPosition != null
 
-    fun toPersisted(state: MessageWindowState): PersistedMessageWindow = PersistedMessageWindow(
-        messages = state.messages,
-        hasMore = state.hasMore,
-        oldestPositionAt = state.oldestPosition?.at,
-        oldestPositionSeq = state.oldestPosition?.seq,
-        newestPositionAt = state.newestPosition?.at,
-        newestPositionSeq = state.newestPosition?.seq,
-        epoch = state.epoch,
-    )
+    fun toPersisted(state: MessageWindowState): PersistedMessageWindow {
+        // 快照只留最近一段：整窗写盘在 6000 条时是十几 MB，每翻一页写一次太浪费。
+        // 截掉的是最老的那批，游标要跟着重算，`hasMore` 也要置真。
+        val kept = if (state.messages.size > PERSIST_MESSAGE_CAP) {
+            state.messages.takeLast(PERSIST_MESSAGE_CAP)
+        } else {
+            state.messages
+        }
+        val dropped = kept.size < state.messages.size
+        val oldest = if (dropped) derivePosition(kept, PositionEnd.Oldest) else state.oldestPosition
+        return PersistedMessageWindow(
+            messages = kept,
+            hasMore = state.hasMore || dropped,
+            oldestPositionAt = oldest?.at,
+            oldestPositionSeq = oldest?.seq,
+            newestPositionAt = state.newestPosition?.at,
+            newestPositionSeq = state.newestPosition?.seq,
+            epoch = state.epoch,
+            // 读者关 App 前是不是在翻历史：恢复时靠它决定保不保留整段窗口。
+            viewMode = state.viewMode,
+        )
+    }
 
     /**
      * Rebuild a state from a persisted snapshot (web `hydrateState`):
@@ -708,7 +733,7 @@ object MessageWindowLogic {
         val oldest = pagePosition(persisted.oldestPositionAt, persisted.oldestPositionSeq)
         val newest = pagePosition(persisted.newestPositionAt, persisted.newestPositionSeq)
         val epoch = persisted.epoch?.takeIf { it >= 0 }
-        return createState(sessionId)
+        return createState(sessionId).copy(viewMode = persisted.viewMode)
             .withMessages(MessageMerge.mergeMessages(emptyList(), restored))
             .copy(
                 hasMore = persisted.hasMore,

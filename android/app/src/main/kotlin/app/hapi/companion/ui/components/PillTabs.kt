@@ -1,0 +1,100 @@
+package app.hapi.companion.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.theme.Motion
+
+/**
+ * 胶囊页签（2026-11-03）：一排等宽的胶囊，选中的那颗有一层实心底。
+ *
+ * 用它替代 M3 的 [androidx.compose.material3.TabRow]。下划线页签和这个 App
+ * 的其余部分（微信纸感、圆角卡片、无分割线）不是一套语言，之前聊天记录页
+ * 和会话文件页各顶着一排下划线，看着像另一个 App。
+ *
+ * - 轨道高 44（36 的可见高 + 上下 4 的留白），满足最小触点。
+ * - 选中态用 [MaterialTheme.colorScheme.surface] 实心 + 文字转 onSurface；
+ *   未选中透明 + onSurfaceVariant。颜色切换 [Motion.Short]，不做滑块位移
+ *   （位移要逐帧量宽度，收益不抵复杂度）。
+ * - 整排是一个选择组，读屏会念「已选中」。
+ */
+@Composable
+fun PillTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    // 选中底：在轨道上叠一层 onSurface 的 10%。深色下变亮、浅色下变暗，
+    // 两个主题都读作「按下去了」。直接用 surface 不行：深色里 surface 比
+    // 轨道还黑，选中的那颗会变成一个洞。
+    val thumb = colors.onSurface.copy(alpha = 0.10f)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(percent = 50))
+            .background(colors.surfaceContainerHigh)
+            .padding(4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val background by animateColorAsState(
+                targetValue = if (selected) thumb else Color.Transparent,
+                animationSpec = tween(Motion.Quick),
+                label = "pill-tab-bg-$index",
+            )
+            val foreground by animateColorAsState(
+                targetValue = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                animationSpec = tween(Motion.Quick),
+                label = "pill-tab-fg-$index",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(background)
+                    .selectable(
+                        selected = selected,
+                        role = Role.Tab,
+                        onClick = { if (!selected) onSelect(index) },
+                    )
+                    .heightIn(min = 36.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .testTag("pill-tab-$index"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

@@ -84,7 +84,7 @@ private val SAMPLE_DAILY_BARS: List<UsageMath.DailyBar> =
 @Preview(name = "Usage tiles", showBackground = true)
 @Composable
 private fun UsageStatTilesPreview() {
-    HapiTheme(darkTheme = false, dynamicColor = false) {
+    HapiTheme(darkTheme = false) {
         Surface { UsageStatTiles(summary = SAMPLE_USAGE_SUMMARY) }
     }
 }
@@ -92,7 +92,7 @@ private fun UsageStatTilesPreview() {
 @Preview(name = "Daily bars", showBackground = true)
 @Composable
 private fun DailyBarChartPreview() {
-    HapiTheme(darkTheme = false, dynamicColor = false) {
+    HapiTheme(darkTheme = false) {
         Surface { DailyBarChart(bars = SAMPLE_DAILY_BARS, modifier = Modifier.padding(12.dp)) }
     }
 }
@@ -100,7 +100,7 @@ private fun DailyBarChartPreview() {
 @Preview(name = "Daily bars · dark", showBackground = true, backgroundColor = 0xFF1B1B1F)
 @Composable
 private fun DailyBarChartDarkPreview() {
-    HapiTheme(darkTheme = true, dynamicColor = false) {
+    HapiTheme(darkTheme = true) {
         Surface { DailyBarChart(bars = SAMPLE_DAILY_BARS, modifier = Modifier.padding(12.dp)) }
     }
 }
@@ -108,7 +108,7 @@ private fun DailyBarChartDarkPreview() {
 @Preview(name = "Bar list", showBackground = true)
 @Composable
 private fun UsageBarListPreview() {
-    HapiTheme(darkTheme = false, dynamicColor = false) {
+    HapiTheme(darkTheme = false) {
         Surface { UsageBarList(rows = SAMPLE_USAGE_SUMMARY.byAgent) }
     }
 }
@@ -116,7 +116,7 @@ private fun UsageBarListPreview() {
 @Preview(name = "Usage · full body", showBackground = true, heightDp = 1400)
 @Composable
 private fun UsageSummaryContentPreview() {
-    HapiTheme(darkTheme = false, dynamicColor = false) {
+    HapiTheme(darkTheme = false) {
         Surface {
             UsageSummaryContent(
                 summary = SAMPLE_USAGE_SUMMARY,
@@ -129,7 +129,7 @@ private fun UsageSummaryContentPreview() {
 @Preview(name = "Storage donut", showBackground = true)
 @Composable
 private fun StorageCardPreview() {
-    HapiTheme(darkTheme = false, dynamicColor = false) {
+    HapiTheme(darkTheme = false) {
         Surface { StorageUsageCard(usage = SAMPLE_STORAGE_USAGE) }
     }
 }
@@ -137,7 +137,7 @@ private fun StorageCardPreview() {
 @Preview(name = "Storage donut · OLED", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun StorageCardOledPreview() {
-    HapiTheme(oled = true) {
+    HapiTheme(darkTheme = true) {
         Surface { StorageUsageCard(usage = SAMPLE_STORAGE_USAGE) }
     }
 }

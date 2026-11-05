@@ -36,6 +36,20 @@ class ChatInspectionStateTest {
         assertNull(state.message(message.id))
     }
 
+    @Test fun `agent full text is retained for the message reader`() {
+        val state = ChatInspectionState()
+        val fullText = "# Full response\\n\\n" + "Long paragraph. ".repeat(700)
+        val agent = AgentTextBlock("agent-1", null, 42, null, text = fullText, meta = null)
+        state.update(listOf(agent))
+        state.retainMessage(agent.id)
+        state.update(emptyList())
+
+        val inspected = state.message(agent.id)
+        assertNotNull(inspected)
+        assertTrue(inspected.stale)
+        assertEquals(fullText, inspected.value.text)
+    }
+
     @Test fun `missing group preserves membership while remaining tools keep updating`() {
         val state = ChatInspectionState()
         val members = (1..12).map { tool("read-$it") }

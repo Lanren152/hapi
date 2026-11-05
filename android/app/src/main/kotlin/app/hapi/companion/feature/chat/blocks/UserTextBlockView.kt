@@ -2,39 +2,55 @@ package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import kotlinx.serialization.json.contentOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.di.LocalChatDisplay
+import app.hapi.companion.di.LocalMessageTextScale
 import app.hapi.companion.feature.chat.LocalChatInteractions
 import app.hapi.companion.feature.chat.LocalChatInspection
+import app.hapi.companion.feature.chat.MessageFrame
 import app.hapi.companion.feature.chat.messagePreview
+import app.hapi.companion.feature.chat.splitParagraphs
+import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.HapiTypography
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.feature.chat.attachments.PreviewImage
 import app.hapi.companion.feature.chat.attachments.rememberPreviewImage
 import app.hapi.companion.ui.theme.HapiTheme
@@ -49,63 +65,159 @@ import app.hapi.protocol.chat.UserTextBlock
  * thumbnails appear instantly on send) or filename chips, and a failed-send
  * tap-to-retry hint (B-M3f upgrades the former chips-only rendering).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun UserTextBlockView(block: UserTextBlock, modifier: Modifier = Modifier) {
+fun UserTextBlockView(
+    block: UserTextBlock,
+    modifier: Modifier = Modifier,
+    /** 尾部「⋯」：打开这条消息的操作菜单（引用 / 从这条分叉）。 */
+    onMore: (() -> Unit)? = null,
+) {
+    // 编排通知（2026-11-05）：父会话收到的子会话完成/等待授权消息，角色也是
+    // user，但**不是我说的话**。混进右侧气泡会让人以为自己发过，所以单独
+    // 渲染成一条系统提示。
+    if (block.meta.isOrchestratorNote()) {
+        OrchestratorNote(block.text)
+        return
+    }
     val preview = remember(block.text) { messagePreview(block.text) }
     val inspection = LocalChatInspection.current
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val maxBubbleWidth = maxWidth * 0.85f
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Spacer(modifier = Modifier.width(48.dp).weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp),
-                    modifier = Modifier.widthIn(max = maxBubbleWidth),
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        SelectionContainer {
-                            Text(text = preview.text, style = HapiTypography.body)
-                        }
-                        if (preview.end < block.text.length) {
-                            TextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
-                                Text(stringResource(R.string.chat_view_full_message))
-                            }
-                        }
-                        block.attachments?.takeIf { it.isNotEmpty() }?.let { attachments ->
-                            Column(
-                                modifier = Modifier.padding(top = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                horizontalAlignment = Alignment.End,
-                            ) {
-                                attachments.forEach { AttachmentView(it) }
-                            }
-                        }
-                    }
-                }
-                if (block.status == "failed") {
-                    val interactions = LocalChatInteractions.current
-                    val retryLocalId = block.localId
-                    val retryModifier = if (interactions != null && retryLocalId != null) {
-                        Modifier.clickable { interactions.retryFailedMessage(retryLocalId) }
-                    } else {
-                        Modifier
-                    }
-                    Text(
-                        text = stringResource(
-                            if (interactions != null && retryLocalId != null) {
-                                R.string.chat_not_delivered_retry
-                            } else {
-                                R.string.chat_not_delivered
-                            },
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = retryModifier.padding(top = 2.dp, end = 4.dp),
-                    )
-                }
+    val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
+    val interactions = LocalChatInteractions.current
+    val textScale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
+
+    val fullText = if (showFullTextEntry) preview.text else block.text
+    MessageFrame(
+        text = block.text,
+        isUser = true,
+        createdAt = block.createdAt,
+        modifier = modifier,
+        probeId = block.id,
+        onMore = onMore,
+    ) {
+        // 附件放在文字**上方、横排**（2026-11-04）：原来一张图一行、竖着排，
+        // 四张图就吃掉半屏。横排小图一行最多四张，多了换行。
+        block.attachments?.takeIf { it.isNotEmpty() }?.let { attachments ->
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                maxItemsInEachRow = 4,
+            ) {
+                attachments.forEach { AttachmentView(it) }
             }
+        }
+        // 每段一个焦点：整条 [Text] 会把多段消息合成单一朗读单元，读屏只能
+        // 一次念完、没法逐段探索（这正是「有的对话摸不到」的来源——凡是谁发过
+        // 多段长消息的会话都会中招）。用户消息不走 markdown，按空行切段即可，
+        // 与 Agent 正文的段落规则一致。整条复制仍走尾部的复制按钮。
+        val collapseLong = LocalChatDisplay.current.collapseLongUserMessages
+        UserMessageBody(
+            paragraphs = splitParagraphs(fullText),
+            textScale = textScale,
+            collapse = collapseLong,
+            blockId = block.id,
+        )
+        if (showFullTextEntry && preview.end < block.text.length) {
+            TextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
+                Text(stringResource(R.string.chat_view_full_message))
+            }
+        }
+        if (block.status == "failed") {
+            val retryLocalId = block.localId
+            val retryModifier = if (interactions != null && retryLocalId != null) {
+                Modifier.clickable { interactions.retryFailedMessage(retryLocalId) }
+            } else {
+                Modifier
+            }
+            Text(
+                text = stringResource(
+                    if (interactions != null && retryLocalId != null) {
+                        R.string.chat_not_delivered_retry
+                    } else {
+                        R.string.chat_not_delivered
+                    },
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = retryModifier.padding(top = 2.dp, end = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 用户消息正文（2026-10-18）：超过 5 行先收起，给一个「展开更多」。
+ *
+ * 十几行的提示词在列表里占满屏，翻历史很累——微信那套「长文本折叠」的用法。
+ * 判定靠 `onTextLayout.hasVisualOverflow`：软换行也算行数，不用去数 `\n`。
+ *
+ * 两套渲染：
+ * - 展开 / 短消息：按空行切段，一段一个读屏焦点（a11y 契约）；
+ * - 收起中的长消息：单条 [Text] + `maxLines = 5` + 省略号，才有软换行计数。
+ *   收起态是「我还没读」的预览，展开后立刻回到逐段焦点。
+ */
+@Composable
+private fun UserMessageBody(
+    paragraphs: List<String>,
+    textScale: Float,
+    collapse: Boolean,
+    blockId: String,
+) {
+    val bodyStyle = HapiTypography.body.copy(
+        fontSize = HapiTypography.body.fontSize * textScale,
+        lineHeight = HapiTypography.body.lineHeight * textScale,
+    )
+    if (!collapse) {
+        Paragraphs(paragraphs, bodyStyle)
+        return
+    }
+
+    var expanded by rememberSaveable(blockId) { mutableStateOf(false) }
+    // 折叠态要先量一次才知道超没超 5 行；量完短消息就切回逐段渲染。
+    // **不能**把「没超」也留在单节点分支里——那样短消息永远回不到「一段一焦点」，
+    // 破坏 a11y 契约（ChatFocusGranularityTest 会红）。
+    var measured by remember(blockId) { mutableStateOf(false) }
+    var overflowed by remember(blockId) { mutableStateOf(false) }
+
+    if (expanded || (measured && !overflowed)) {
+        Paragraphs(paragraphs, bodyStyle)
+    } else {
+        Text(
+            text = paragraphs.joinToString("\n\n"),
+            style = bodyStyle,
+            maxLines = COLLAPSED_USER_LINES,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                measured = true
+                overflowed = result.hasVisualOverflow
+            },
+        )
+    }
+
+    if (expanded || overflowed) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("user-message-fold"),
+        ) {
+            Text(
+                stringResource(
+                    if (expanded) R.string.chat_user_collapse
+                    else R.string.chat_user_expand_more,
+                ),
+            )
+        }
+    }
+}
+
+/** 折叠时露出的行数。 */
+private const val COLLAPSED_USER_LINES = 5
+
+@Composable
+private fun Paragraphs(paragraphs: List<String>, style: androidx.compose.ui.text.TextStyle) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        paragraphs.forEach { paragraph ->
+            Text(text = paragraph, style = style)
         }
     }
 }
@@ -127,18 +239,19 @@ private fun AttachmentView(attachment: ChatAttachment) {
         is PreviewImage.Ready -> Image(
             bitmap = state.bitmap,
             contentDescription = attachment.filename,
-            contentScale = ContentScale.Fit,
+            contentScale = ContentScale.Crop,
             alignment = Alignment.CenterEnd,
             modifier = Modifier
-                .heightIn(max = 180.dp)
-                .clip(RoundedCornerShape(10.dp)),
+                .size(72.dp)
+                .clip(RoundedCornerShape(MaterialTheme.radii.small)),
         )
         // Sized placeholder while decoding keeps the bubble from jumping.
-        PreviewImage.Loading -> Surface(
+        PreviewImage.Loading -> PlainSurface(
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f),
-            shape = RoundedCornerShape(10.dp),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(MaterialTheme.radii.small),
         ) {
-            Spacer(modifier = Modifier.size(width = 120.dp, height = 90.dp))
+            Spacer(modifier = Modifier.size(72.dp))
         }
         PreviewImage.Unavailable -> AttachmentChip(attachment)
     }
@@ -146,8 +259,9 @@ private fun AttachmentView(attachment: ChatAttachment) {
 
 @Composable
 private fun AttachmentChip(attachment: ChatAttachment) {
-    Surface(
+    PlainSurface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(8.dp),
     ) {
         Text(
@@ -164,7 +278,11 @@ private fun AttachmentChip(attachment: ChatAttachment) {
 @Composable
 private fun UserTextBlockPreview() {
     HapiTheme {
-        Surface {
+        PlainSurface(
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RectangleShape,
+        ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             UserTextBlockView(
                 UserTextBlock(
@@ -200,6 +318,64 @@ private fun UserTextBlockPreview() {
                     meta = null,
                 ),
             )
+            }
+        }
+    }
+}
+
+/** `meta.sentFrom == "orchestrator"` 判定；meta 是原始 wire JSON。 */
+private fun kotlinx.serialization.json.JsonElement?.isOrchestratorNote(): Boolean {
+    val obj = this as? kotlinx.serialization.json.JsonObject ?: return false
+    val value = obj["sentFrom"] as? kotlinx.serialization.json.JsonPrimitive ?: return false
+    return value.contentOrNull == "orchestrator"
+}
+
+/** 子会话发来的通知：整宽一张浅卡，不再伪装成用户气泡。 */
+@Composable
+private fun OrchestratorNote(text: String) {
+    val label = stringResource(R.string.chat_orchestrator_note)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "$label：$text" },
+    ) {
+        PlainSurface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(MaterialTheme.radii.block),
+            border = app.hapi.companion.ui.theme.hapiCardBorder(),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                // 父会话第一次收到子会话通知时，这里给一个直达「调度设置」的入口。
+                app.hapi.companion.di.LocalOrchestrationSettingsOpener.current?.let { open ->
+                    TextButton(
+                        onClick = open,
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_orchestration_link))
+                    }
+                }
             }
         }
     }

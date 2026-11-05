@@ -9,6 +9,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import app.hapi.companion.MainActivity
 import app.hapi.companion.R
+import app.hapi.companion.feature.settings.NotificationSettings
 import app.hapi.data.push.PushPayload
 import app.hapi.data.push.PushSeverity
 import app.hapi.data.push.PushType
@@ -49,14 +50,32 @@ object PushNotifications {
         null -> null
     }
 
-    /** Renders [payload] (already past the suppress-when-open check). */
-    fun show(context: Context, payload: PushPayload) {
+    /**
+     * Renders [payload] (already past the suppress-when-open check).
+     *
+     * [settings] 决定两件事：这类推送要不要弹（[NotificationSettings.allows]），
+     * 以及通知里能暴露多少内容。通知平时是 `VISIBILITY_PRIVATE`；开了锁屏隐私
+     * 再挂一份白板 `publicVersion`，锁屏上由系统自动换过去——不能在发通知那一刻
+     * 判断「现在锁没锁」，用户可能之后才锁屏。
+     */
+    fun show(
+        context: Context,
+        payload: PushPayload,
+        settings: NotificationSettings = NotificationSettings(),
+    ) {
+        if (!settings.allows(payload.type)) return
+        val body = if (settings.replyPreview) payload.displayBody else hiddenBody(context, payload)
         val builder = baseBuilder(context, payload.channelId, payload.sessionId)
             .setContentTitle(payload.displayTitle)
-            .setContentText(firstLine(payload.displayBody))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(payload.displayBody))
+            .setContentText(firstLine(body))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(payload.sessionName?.takeIf { it != payload.displayTitle })
             .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+
+        if (settings.lockScreenPrivacy) {
+            builder.setPublicVersion(publicVersion(context, payload))
+        }
 
         severityColor(payload.severity)?.let(builder::setColor)
 
@@ -69,6 +88,29 @@ object PushNotifications {
         }
 
         notify(context, payload.notificationTag, builder.build())
+    }
+
+    /**
+     * 锁屏上看到的那一版：只留 App 名和一句「有新消息」，会话名、正文、操作按钮
+     * 全部不出现。点它照旧能进到那条会话。
+     */
+    private fun publicVersion(context: Context, payload: PushPayload): Notification =
+        NotificationCompat.Builder(context, payload.channelId)
+            .setSmallIcon(R.drawable.ic_stat_hapi)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.notif_lock_hidden))
+            .apply { setContentIntent(openSessionIntent(context, payload.sessionId)) }
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .build()
+
+    /** 关掉「附带回复的开头」后的正文：说清是什么事，不带一句内容。 */
+    private fun hiddenBody(context: Context, payload: PushPayload): String = when (payload.type) {
+        PushType.PERMISSION_REQUEST -> context.getString(R.string.notif_hidden_permission)
+        PushType.INPUT_REQUEST -> context.getString(R.string.notif_hidden_input)
+        PushType.READY -> context.getString(R.string.notif_hidden_ready)
+        PushType.TASK_NOTIFICATION -> context.getString(R.string.notif_hidden_task)
+        null -> context.getString(R.string.notif_hidden_generic)
     }
 
     // ------------------------------------------------------ action updates --

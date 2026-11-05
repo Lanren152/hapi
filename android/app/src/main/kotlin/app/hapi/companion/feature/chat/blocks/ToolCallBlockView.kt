@@ -9,11 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,15 +24,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.LocalChatInteractions
+import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.StatusDot
+import app.hapi.companion.ui.components.TapProbe
+import app.hapi.companion.ui.components.probeBounds
+import app.hapi.companion.ui.components.probeShort
+import app.hapi.companion.ui.components.probeTouch
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolPermission
@@ -45,7 +59,14 @@ import kotlinx.serialization.json.JsonPrimitive
  * and retain explicit folding across input updates.
  */
 @Composable
-fun ToolCallBlockView(block: ToolCallBlock, basePath: String?, modifier: Modifier = Modifier, processSteps: Int? = null) {
+fun ToolCallBlockView(
+    block: ToolCallBlock,
+    basePath: String?,
+    modifier: Modifier = Modifier,
+    processSteps: Int? = null,
+    /** Inside an agent bubble: no card chrome, just the summary row. */
+    flat: Boolean = false,
+) {
     val tool = block.tool
     val resources = LocalContext.current.resources
     val presentation = remember(tool.name, tool.input, tool.description, basePath, resources) {
@@ -58,20 +79,39 @@ fun ToolCallBlockView(block: ToolCallBlock, basePath: String?, modifier: Modifie
     // newly recognized plan, but retain explicit folding across input updates.
     var expanded by rememberSaveable(block.id, planProposal) { mutableStateOf(planProposal) }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.fillMaxWidth(),
+    PlainSurface(
+        shape = RoundedCornerShape(if (flat) MaterialTheme.radii.small else MaterialTheme.radii.block),
+        color = if (flat) androidx.compose.ui.graphics.Color.Transparent
+        else app.hapi.companion.ui.theme.hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (flat) null else app.hapi.companion.ui.theme.hapiCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .probeBounds("tool:" + probeShort(block.id)),
     ) {
         Column {
             ToolSummaryRow(
                 presentation, tool.state, expanded = expanded.takeIf { planProposal },
                 onClick = {
+                    TapProbe.record("FIRE tool:" + probeShort(block.id))
                     if (planProposal) expanded = !expanded else inspection?.openTool(block.id)
                 },
+                probeId = block.id,
             )
 
-            if (planProposal && expanded) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = planProposal && expanded,
+                enter = androidx.compose.animation.expandVertically(
+                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                ) + androidx.compose.animation.fadeIn(
+                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                ),
+                exit = androidx.compose.animation.shrinkVertically(
+                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                ) + androidx.compose.animation.fadeOut(
+                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                ),
+            ) {
                 ToolCallBody(
                     tool = tool,
                     basePath = basePath,
@@ -88,7 +128,10 @@ fun ToolCallBlockView(block: ToolCallBlock, basePath: String?, modifier: Modifie
             tool.permission?.let { permission ->
                 val interactions = LocalChatInteractions.current
                 if (permission.status == "pending" && interactions != null) {
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)) {
+                    PlainSurface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    ) {
                         Column {
                             Text(
                                 stringResource(R.string.chat_tool_awaiting_approval),
@@ -122,14 +165,47 @@ internal fun ToolSummaryRow(
     state: String,
     expanded: Boolean? = null,
     onClick: () -> Unit,
+    probeId: String? = null,
+    /** 附加状态（如群组行「已展开/已折叠」），拼在工具状态后面给读屏。 */
+    expansionLabel: String? = null,
 ) {
     val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+    // 运行态的转圈没有任何语义，读屏听不到「还在跑」；把状态挂到整行的
+    // stateDescription 上，焦点扫到工具行就会带上状态。
+    val stateLabel = when (state) {
+        ToolState.RUNNING -> stringResource(R.string.chat_tool_status_running)
+        ToolState.PENDING -> stringResource(R.string.chat_tool_status_pending)
+        ToolState.ERROR -> stringResource(R.string.chat_tool_status_error)
+        else -> null
+    }
+    val described = listOfNotNull(stateLabel, expansionLabel).joinToString(" · ").takeIf { it.isNotEmpty() }
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .then(Modifier.heightIn(min = 48.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            .semantics { described?.let { stateDescription = it } }
+            .then(Modifier.heightIn(min = 48.dp))
+            .probeTouch("trow:" + probeShort(probeId))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(presentation.icon, modifier = Modifier.padding(end = 8.dp))
+            // 24dp 的图标块：阅读模式下没有卡片，工具行需要一个视觉锚点，
+            // 否则一串文字浮在灰底上，看着空。经典模式里它也让行更整齐。
+            Box(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(24.dp)
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        RoundedCornerShape(7.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = presentation.icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
             Column(Modifier.weight(1f)) {
                 Text(presentation.title, style = MaterialTheme.typography.bodyMedium, maxLines = if (stacked) 2 else 1, overflow = TextOverflow.Ellipsis)
                 presentation.subtitle?.let {
@@ -151,42 +227,52 @@ private fun SummaryStatus(state: String, expanded: Boolean?) {
     }
 }
 
+/**
+ * 工具行的状态指示。
+ *
+ * 与状态栏共用同一套语义：**颜色只在圆点上**，文字用常规前景色。
+ * 以前这里是转圈 + 两种药丸 + 对勾混用，同一件事有好几种样子；现在统一成
+ * 「圆点 + 文字」。
+ */
 @Composable
 internal fun ToolStatusIndicator(state: String) {
+    val label: String
+    val color: androidx.compose.ui.graphics.Color
+    val pulsing: Boolean
     when (state) {
-        ToolState.RUNNING -> CircularProgressIndicator(
-            modifier = Modifier.size(14.dp),
-            strokeWidth = 2.dp,
-        )
-        ToolState.PENDING -> StatusChip(
-            text = stringResource(R.string.chat_tool_status_pending),
-            container = MaterialTheme.colorScheme.surfaceContainerHigh,
-            content = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ToolState.ERROR -> StatusChip(
-            text = stringResource(R.string.chat_tool_status_error),
-            container = MaterialTheme.colorScheme.errorContainer,
-            content = MaterialTheme.colorScheme.onErrorContainer,
-        )
-        else -> Text(
-            text = "✓",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.hapi.hint,
+        ToolState.RUNNING -> {
+            label = stringResource(R.string.chat_tool_status_running)
+            color = MaterialTheme.hapiSemantic.running
+            pulsing = true
+        }
+        ToolState.PENDING -> {
+            label = stringResource(R.string.chat_tool_status_pending)
+            color = MaterialTheme.hapiSemantic.attention
+            pulsing = false
+        }
+        ToolState.ERROR -> {
+            label = stringResource(R.string.chat_tool_status_error)
+            color = MaterialTheme.hapiSemantic.danger
+            pulsing = false
+        }
+        else -> {
+            label = stringResource(R.string.chat_tool_status_done)
+            color = MaterialTheme.hapiSemantic.success
+            pulsing = false
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        StatusDot(color = color, pulsing = pulsing, size = 8.dp)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
         )
     }
-}
-
-@Composable
-private fun StatusChip(text: String, container: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = content,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(container)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
 }
 
 /**
@@ -197,7 +283,7 @@ private fun StatusChip(text: String, container: androidx.compose.ui.graphics.Col
 @Composable
 private fun PermissionStateRow(permission: ToolPermission) {
     when (permission.status) {
-        "pending" -> Surface(
+        "pending" -> PlainSurface(
             color = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             modifier = Modifier.fillMaxWidth(),
@@ -261,7 +347,11 @@ internal fun previewToolCall(
 @Composable
 private fun ToolCallBlockPreview() {
     HapiTheme {
-        Surface {
+        PlainSurface(
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RectangleShape,
+        ) {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

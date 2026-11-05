@@ -70,6 +70,13 @@ interface SessionListStore {
      * session is marked active locally (the `session-alive` SSE may lag).
      */
     suspend fun reopenSession(sessionId: String): ReopenSessionResponse
+
+    /**
+     * `POST /sessions/:id/fork` —— 把会话复制成一段**新会话**，返回新会话 id
+     * （调用方导航过去）。原会话原封不动。没有 `messageLocalId` = 从当前状态分叉。
+     * 409 表示原生历史已不连续 / 该 flavor 不支持。
+     */
+    suspend fun forkSession(sessionId: String): String
 }
 
 /**
@@ -352,6 +359,13 @@ class SessionStore(
         // A superseding id will not be in the list yet — refetch covers both.
         scheduleRefresh()
         return response
+    }
+
+    override suspend fun forkSession(sessionId: String): String {
+        val response = api.forkConversation(sessionId)
+        // 子会话是全新的，列表里还没有——和 reopen 一样补一次拉取。
+        scheduleRefresh()
+        return response.sessionId
     }
 
     // ------------------------------------------------------------ internal --

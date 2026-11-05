@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import app.hapi.companion.feature.chat.permissions.parseRequestUserInputQuestion
 import app.hapi.companion.feature.chat.permissions.requestUserInputAnswerValues
 import app.hapi.companion.feature.chat.permissions.selectRequestUserInputOption
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.isAskUserQuestionToolName
@@ -137,25 +139,21 @@ private fun PermissionActionsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedButton(
+        app.hapi.companion.ui.components.HapiPrimaryButton(
+            text = stringResource(R.string.chat_perm_allow),
             onClick = { onAction(requestId, PermissionAction.Allow) },
             enabled = !resolving,
             modifier = Modifier.weight(1f),
-        ) {
-            Text(stringResource(R.string.chat_perm_allow), color = MaterialTheme.colorScheme.primary)
-        }
-        OutlinedButton(
+        )
+        app.hapi.companion.ui.components.HapiSecondaryButton(
+            text = stringResource(if (codex) R.string.chat_perm_abort else R.string.chat_perm_deny),
             onClick = {
                 onAction(requestId, if (codex) PermissionAction.Abort else PermissionAction.Deny)
             },
             enabled = !resolving,
+            contentColor = MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f),
-        ) {
-            Text(
-                stringResource(if (codex) R.string.chat_perm_abort else R.string.chat_perm_deny),
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        )
         if (resolving) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         } else if (codex || canAllowForSession || canAllowAllEdits) {
@@ -348,13 +346,10 @@ private fun AskQuestionSection(
         }
         question.options.forEachIndexed { optionIndex, option ->
             val checked = optionIndex in selectedIndices
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (checked) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
+            PlainSurface(
+                shape = RoundedCornerShape(MaterialTheme.radii.small),
+                // 选中由复选控件表达，不填色（2026-11-04）。
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
                     .fillMaxWidth()
                     .selectable(
@@ -446,8 +441,8 @@ private fun RequestUserInputFooter(
                 question.answerOptions.forEachIndexed { optionIndex, option ->
                     val isOther = question.isOtherOption(optionIndex)
                     val checked = option.label in (selected.value[question.id] ?: emptySet())
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
+                    PlainSurface(
+                        shape = RoundedCornerShape(MaterialTheme.radii.small),
                         color = if (checked) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {

@@ -5,7 +5,9 @@ import app.hapi.protocol.wire.AgentState
 /** Port of `web/src/chat/reducer.ts` — the `reduceChatBlocks` orchestration. */
 
 private fun calculateContextSize(usage: UsageData): Double {
-    usage.contextTokens?.let { return it }
+    // 0 当作「没报」处理（2026-11-05）：新版后端会在某些事件上带一个全零的
+    // usage，如果这里照单全收，状态条会一直停在 0%。
+    usage.contextTokens?.takeIf { it > 0 }?.let { return it }
     // TS `(a || 0) + (b || 0) + input` — || collapses 0/NaN identically for numbers.
     return (usage.cacheCreationInputTokens ?: 0.0) + (usage.cacheReadInputTokens ?: 0.0) + usage.inputTokens
 }
@@ -156,7 +158,9 @@ fun reduceChatBlocks(
     for (i in normalized.indices.reversed()) {
         val msg = normalized[i]
         val usage = msg.usage
-        if (usage != null && isUsageVisibleInParentContext(msg)) {
+        if (usage != null && isUsageVisibleInParentContext(msg) &&
+            calculateContextSize(usage) > 0
+        ) {
             latestUsage = LatestUsage(
                 inputTokens = usage.inputTokens,
                 outputTokens = usage.outputTokens,

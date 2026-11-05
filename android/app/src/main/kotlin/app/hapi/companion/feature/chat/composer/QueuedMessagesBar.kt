@@ -11,18 +11,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.QueuedRowUi
+import app.hapi.companion.feature.chat.mergeEligibleCount
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapi
 import java.text.DateFormat
 import java.util.Date
@@ -41,8 +45,13 @@ fun QueuedMessagesBar(
     onEdit: (messageId: String) -> Unit,
     onCancel: (messageId: String) -> Unit,
     modifier: Modifier = Modifier,
+    onMerge: () -> Unit = {},
+    /** 队列操作飞行中：合并按钮禁用，别让用户点两次。 */
+    mergePending: Boolean = false,
 ) {
     if (rows.isEmpty()) return
+    // 「合并」门槛：**至少两条**能合（网页同款）。不够就不显示按钮。
+    val mergeable = mergeEligibleCount(rows)
 
     Column(
         modifier = modifier
@@ -50,15 +59,27 @@ fun QueuedMessagesBar(
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = if (rows.size == 1) {
-                stringResource(R.string.chat_queued_one)
-            } else {
-                stringResource(R.string.chat_queued_many, rows.size)
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.hapi.hint,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (rows.size == 1) {
+                    stringResource(R.string.chat_queued_one)
+                } else {
+                    stringResource(R.string.chat_queued_many, rows.size)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier.weight(1f),
+            )
+            if (mergeable >= 2) {
+                TextButton(
+                    onClick = onMerge,
+                    enabled = !mergePending,
+                    modifier = Modifier.testTag("chat-queued-merge"),
+                ) {
+                    Text(stringResource(R.string.chat_queued_merge))
+                }
+            }
+        }
         Column(
             modifier = Modifier
                 .heightIn(max = 160.dp)
@@ -80,9 +101,9 @@ private fun QueuedRow(
     onEdit: (String) -> Unit,
     onCancel: (String) -> Unit,
 ) {
-    Surface(
+    PlainSurface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(MaterialTheme.radii.small),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(

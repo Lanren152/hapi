@@ -43,8 +43,50 @@ data class SessionRowUi(
     val flavor: String?,
     val unread: Boolean,
     val machine: MachineFilterUi? = null,
+    /** 编排（2026-11-05）：在树里的层级，根 0、子 1，最多缩进三层。 */
+    val depth: Int = 0,
+    /** 派发它的父会话标题；根会话为 null。父不在列表里时退回 id 前 8 位。 */
+    val parentName: String? = null,
+    /** 名下正在跑（active/thinking）的子会话数量；0 = 不是调度中的父会话。 */
+    val runningChildren: Int = 0,
 ) {
     val id: String get() = summary.id
+}
+
+/**
+ * 根的原始顺序不变，每个根后面紧跟它名下的子会话（递归，最多三层）。
+ * 父不在列表里的孤儿、以及环，按原顺序补在最后，绝不丢行。
+ */
+private fun nestChildrenUnderParents(rows: List<SessionRowUi>): List<SessionRowUi> {
+    val byParent = rows.groupBy { it.summary.metadata?.parentSessionId }
+    val ids = rows.map { it.id }.toSet()
+    val emitted = LinkedHashSet<String>()
+    val out = ArrayList<SessionRowUi>(rows.size)
+    fun emit(row: SessionRowUi) {
+        if (!emitted.add(row.id)) return
+        out.add(row)
+        byParent[row.id].orEmpty().forEach { child ->
+            if (child.summary.metadata?.parentSessionId == row.id) emit(child)
+        }
+    }
+    rows.forEach { row ->
+        val parentId = row.summary.metadata?.parentSessionId
+        if (parentId == null || parentId !in ids) emit(row)
+    }
+    rows.forEach { if (it.id !in emitted) emit(it) }
+    return out
+}
+
+/** 一路沿 parentSessionId 往上数，最多 3 层；环或断链就停。 */
+private fun treeDepth(id: String, byId: Map<String, SessionRowUi>): Int {
+    var depth = 0
+    var current = byId[id]?.summary?.metadata?.parentSessionId
+    val seen = mutableSetOf(id)
+    while (current != null && depth < 3 && seen.add(current)) {
+        depth++
+        current = byId[current]?.summary?.metadata?.parentSessionId
+    }
+    return depth
 }
 
 data class MachineFilterUi(
@@ -54,6 +96,28 @@ data class MachineFilterUi(
     val sessionCount: Int,
     val unnamed: Boolean = false,
 )
+
+/** 归档判定：hub 的 `metadata.lifecycleState`（列表 payload 里就有）。 */
+internal fun SessionRowUi.isArchived(): Boolean = summary.metadata?.lifecycleState == "archived"
+
+/**
+ * 列表实际显示哪些行（2026-10-11 曹大人）。
+ *
+ * [archivedOnly] 是「我就要看归档」的临时视图，**压过**收纳开关——归档会话永远
+ * 有这么一条路能找回来，不然开关一开它们就彻底没有入口了。
+ */
+internal fun visibleSessionRows(
+    rows: List<SessionRowUi>,
+    archivedOnly: Boolean,
+    hideArchived: Boolean,
+): List<SessionRowUi> = when {
+    archivedOnly -> rows.filter { it.isArchived() }
+    hideArchived -> rows.filterNot { it.isArchived() }
+    else -> rows
+}
+
+/** 有条归档会话才值得显示入口；一条都没有时不占地方。 */
+internal fun archivedSessionCount(rows: List<SessionRowUi>): Int = rows.count { it.isArchived() }
 
 data class SessionListUiState(
     val rows: List<SessionRowUi>,
@@ -304,6 +368,23 @@ class SessionListViewModel(
         }
     }
 
+    /**
+     * `POST /sessions/:id/fork` —— 从列表直接分叉（复制**整个**会话，不动原会话）。
+     * 成功把新会话 id 走 [reopened] 那条通道导航过去——两条路对 UI 是同一件事：
+     * 「去这个会话」。
+     */
+    fun forkSession(sessionId: String) {
+        scope.launch {
+            try {
+                _reopened.tryEmit(sessionStore.forkSession(sessionId))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _errors.tryEmit(SessionListError.ForkFailed(sessionId, error.message))
+            }
+        }
+    }
+
     // ------------------------------------------------------------ mapping --
 
     private fun buildUiState(
@@ -377,8 +458,27 @@ class SessionListViewModel(
             )
         }
 
+        // 编排关系（2026-11-05）：hub 在 metadata 上写 parentSessionId，这里只做
+        // 展示推导——层级、父名、"调度中"的子任务数，都不额外存字段。
+        val byId = rows.associateBy { it.id }
+        val descendants = rows.groupBy { it.summary.metadata?.parentSessionId }
+        val treeRows = rows.map { row ->
+            val parentId = row.summary.metadata?.parentSessionId
+            row.copy(
+                depth = treeDepth(row.id, byId),
+                parentName = parentId?.let { id -> byId[id]?.title ?: id.take(8) },
+                runningChildren = descendants[row.id].orEmpty().count { child ->
+                    child.summary.active || child.summary.thinking
+                },
+            )
+        }
+
+        // 分组内嵌套（2026-11-05，对齐 web）：父会话后面紧跟它的子会话。
+        // 只调顺序，不改分组；置顶段和时间分组照旧按根的原始顺序切。
+        val orderedRows = nestChildrenUnderParents(treeRows)
+
         return SessionListUiState(
-            rows = rows,
+            rows = orderedRows,
             machineFilters = filters,
             activeMachineFilter = activeFilter,
             isRefreshing = isRefreshing,
@@ -439,6 +539,9 @@ sealed interface SessionListError {
         val stillActive: Boolean = false,
     ) : SessionListError
     data class ReopenFailed(override val sessionId: String, override val message: String?) : SessionListError
+
+    /** 分叉失败（409 = 原生历史已不连续 / 该 flavor 不支持）。 */
+    data class ForkFailed(override val sessionId: String, override val message: String?) : SessionListError
 
     /** Machines list refresh failed — advisory only, never the offline banner. */
     data class MachinesRefreshFailed(override val message: String?) : SessionListError {

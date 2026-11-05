@@ -225,6 +225,8 @@ private fun normalizeAssistantUsage(message: JsonObject): UsageData? {
         cacheCreationInputTokens = asNumber(usage["cache_creation_input_tokens"]),
         cacheReadInputTokens = asNumber(usage["cache_read_input_tokens"]),
         serviceTier = asString(usage["service_tier"]),
+        // CLI 现在会按 message.id 回填真实 usage，并带上这次调用的上下文大小。
+        contextTokens = asNumber(usage["context_tokens"]),
         contextWindow = asNumber(usage["context_window"]),
     )
 }
@@ -597,14 +599,17 @@ private fun eventMessage(
     event: JsonObject,
     meta: JsonElement?,
     usage: UsageData? = null,
+    model: String? = null,
+    isSidechain: Boolean = false,
 ): NormalizedMessage.Event = NormalizedMessage.Event(
     id = messageId,
     localId = localId,
     createdAt = createdAt,
     event = AgentEvent.of(event),
-    isSidechain = false,
+    isSidechain = isSidechain,
     meta = meta,
     usage = usage,
+    model = model,
 )
 
 @Suppress("CyclomaticComplexMethod", "LongMethod")
@@ -656,11 +661,49 @@ fun normalizeAgentRecord(
             }, meta)
         }
         if (dataType == "system" && subtype == "turn_duration") {
+            // 用量只挂在这一条上（2026-11-05 实查 hub 库：assistant 消息里已经
+            // 没有 usage，turn_duration.resultSummary 才是唯一来源）。不解析它，
+            // 状态条的上下文百分比就永远是空的。
+            val resultSummary = asObject(data["resultSummary"])
+            // 上下文以这两个字段为准（2026-11-05 第四次构建）：usage 是整轮累加，
+            // 这里给的是最后一次主链调用的上下文，分子分母都齐。
+            val summaryContextTokens = resultSummary?.let { asNumber(it["context_tokens"]) }
+            val summaryContextWindow = resultSummary?.let { asNumber(it["context_window"]) }
+            val summaryUsage = resultSummary?.let { asObject(it["usage"]) }
+            val modelUsage = resultSummary?.let { asObject(it["modelUsage"]) }
+            // 一轮里可能有多个模型（子代理用更小的窗口）。取 token 量最大的那个
+            // 当主模型，否则拿子代理的 200k 去除主模型的上下文，百分比会虚高。
+            val mainModelEntry = modelUsage?.entries?.maxByOrNull { entry ->
+                val m = asObject(entry.value)
+                (asNumber(m?.get("inputTokens")) ?: 0.0) +
+                    (asNumber(m?.get("outputTokens")) ?: 0.0) +
+                    (asNumber(m?.get("cacheReadInputTokens")) ?: 0.0)
+            }
+            val contextWindow = summaryContextWindow
+                ?: mainModelEntry?.value?.let(::asObject)?.let { asNumber(it["contextWindow"]) }
+            val modelName = mainModelEntry?.key
+            val usage = summaryUsage?.let { u ->
+                val input = asNumber(u["input_tokens"])
+                val output = asNumber(u["output_tokens"])
+                if (input == null || output == null) {
+                    null
+                } else {
+                    UsageData(
+                        inputTokens = input,
+                        outputTokens = output,
+                        cacheCreationInputTokens = asNumber(u["cache_creation_input_tokens"]),
+                        cacheReadInputTokens = asNumber(u["cache_read_input_tokens"]),
+                        contextTokens = summaryContextTokens?.takeIf { it > 0 },
+                        contextWindow = contextWindow,
+                        serviceTier = asString(u["service_tier"]),
+                    )
+                }
+            }
             return eventMessage(messageId, localId, createdAt, buildJsonObject {
                 put("type", "turn-duration")
                 put("durationMs", jsNumber(asNumber(data["durationMs"]) ?: 0.0))
                 asString(data["messageId"])?.let { put("targetMessageId", it) }
-            }, meta)
+            }, meta, usage = usage, model = modelName, isSidechain = jsTruthy(data["isSidechain"]))
         }
         if (dataType == "system" && subtype == "away_summary") {
             return eventMessage(messageId, localId, createdAt, buildJsonObject {

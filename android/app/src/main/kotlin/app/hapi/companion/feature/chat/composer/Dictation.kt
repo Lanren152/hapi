@@ -26,6 +26,24 @@ fun appendTranscript(text: String, transcript: String): String {
     return "$text$separator$addition"
 }
 
+/**
+ * 听写插入（2026-10-08）：把识别结果插到**光标处**（像键盘打字一样），
+ * 返回「新文本 to 新光标位置」；识别结果为空时返回 null。
+ *
+ * 用户实测的旧行为是无条件追加到末尾——光标放在中间时，说的话会跑到最后。
+ * 空格分隔规则与 [appendTranscript] 一致（只在需要时补空格）。
+ */
+fun insertTranscript(text: String, caret: Int, transcript: String): Pair<String, Int>? {
+    val addition = transcript.trim()
+    if (addition.isEmpty()) return null
+    val at = caret.coerceIn(0, text.length)
+    val before = text.take(at)
+    val after = text.drop(at)
+    val prefix = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+    val suffix = if (after.isNotEmpty() && !after.first().isWhitespace()) " " else ""
+    return (before + prefix + addition + suffix + after) to (at + prefix.length + addition.length)
+}
+
 /** Transport seam over the hub's two dictation endpoints (fake in tests). */
 interface DictationApi {
     /** `GET /api/voice/transcription/providers`. */

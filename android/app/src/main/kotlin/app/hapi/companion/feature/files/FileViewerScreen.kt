@@ -24,7 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +49,9 @@ import app.hapi.companion.ui.components.DiffView
 import app.hapi.companion.ui.markdown.CodeBlock
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import kotlinx.coroutines.delay
 
 /**
@@ -78,10 +81,11 @@ fun FileViewerScreen(
     val state by viewModel.state.collectAsState()
     val colors = MaterialTheme.hapi
 
-    Scaffold(
+    HapiOverlayScaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+            colors = hapiTopBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.files_back))
@@ -114,7 +118,7 @@ fun FileViewerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(top = padding.calculateTopPadding()),
         ) {
             PathRow(path = state.path)
             ModeToggleRow(state, viewModel)

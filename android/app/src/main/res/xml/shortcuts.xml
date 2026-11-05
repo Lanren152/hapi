@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  桌面长按图标的快捷方式（2026-11-03）。
+  只有一个：新对话。图标用 monochrome 版，启动器会按主题着色。
+
+  intent 走自家的 hapicompanion://new，MainActivity 的 handleShortcutIntent 接住，
+  投给 Navigation 打开 Routes.NEW_SESSION。targetPackage 必须是 applicationId。
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_monochrome"
+        android:shortcutId="new_session"
+        android:shortcutLongLabel="@string/shortcut_new_session_long"
+        android:shortcutShortLabel="@string/shortcut_new_session_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="hapicompanion://new"
+            android:targetClass="app.hapi.companion.MainActivity"
+            android:targetPackage="run.hapi.companion" />
+    </shortcut>
+</shortcuts>

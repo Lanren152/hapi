@@ -26,8 +26,17 @@ data class SessionMetadata(
     /** `'local' | 'remote' | 'pty'`. */
     val startingMode: String? = null,
     val lifecycleState: String? = null,
+    /** 编排（2026-11-05）：直接父会话 id；根会话没有这个键。 */
+    val parentSessionId: String? = null,
     val worktree: WorktreeMetadata? = null,
     val capabilities: SessionCapabilities? = null,
+    /**
+     * `MetadataSchema.conversationHistoryPoints` — 哪些用户消息是**可分叉/可回退的
+     * 原生落点**（键 = messageLocalId，值恒为 true）。只有出现在这里的 localId 才
+     * 能当 `POST /api/sessions/:id/fork` 的 `messageLocalId`；不在表里的消息只能
+     * 从当前状态分叉。
+     */
+    val conversationHistoryPoints: Map<String, Boolean>? = null,
     /** Loopback MCP URL when the session's CLI happy server is running. */
     val hapiMcpUrl: String? = null,
     val slashCommands: List<String>? = null,

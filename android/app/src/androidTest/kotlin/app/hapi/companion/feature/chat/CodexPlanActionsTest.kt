@@ -85,7 +85,7 @@ class CodexPlanActionsTest {
     @Test fun continueButtonFocusesTheComposerAndPreservesDraftAtLargeFontScale() {
         val composer = mutableStateOf(ComposerUiState(text = "Refine step two", isSending = false, canSteer = false))
         compose.setContent {
-            HapiTheme(darkTheme = true, dynamicColor = false) {
+            HapiTheme(darkTheme = true) {
                 CompositionLocalProvider(
                     LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
                     LocalChatInteractions provides ChatInteractions(
@@ -98,7 +98,7 @@ class CodexPlanActionsTest {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             ToolCallBlockView(proposal("exit_plan_mode"), null)
                         }
-                        ChatComposer(state = composer.value, onTextChange = {}, onSend = {}, onSendSteer = {}, onAbort = {})
+                        ChatComposer(state = composer.value, onTextChange = { _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {})
                     }
                 }
             }

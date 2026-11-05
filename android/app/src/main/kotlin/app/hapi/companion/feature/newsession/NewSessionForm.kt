@@ -1,6 +1,8 @@
 package app.hapi.companion.feature.newsession
 
 import app.hapi.protocol.catalog.AgentFlavor
+import app.hapi.protocol.catalog.ClaudeEfforts
+import app.hapi.protocol.catalog.ClaudeModels
 import app.hapi.protocol.catalog.PermissionModes
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.SpawnSessionRequest
@@ -45,6 +47,35 @@ const val SESSION_TYPE_SIMPLE = "simple"
 const val SESSION_TYPE_WORKTREE = "worktree"
 
 object NewSessionLogic {
+    /**
+     * 把某个 agent 的默认值套到表单上（2026-11-05）。只改新建时的预填，
+     * 之后用户在表单里的改动不会被写回默认。
+     *
+     * 值先过一遍 catalog：Claude 的模型/强度认不出就退回 auto，避免老版本存下来的
+     * id 在升级后把表单卡住。非 Claude 的模型不在本地 catalog 里，只接受 `auto`。
+     */
+    fun applyDefaults(form: NewSessionForm, defaults: NewSessionDefaults?): NewSessionForm {
+        if (defaults == null) return form
+        val isClaude = form.agent == "claude"
+        val model = when {
+            !isClaude -> "auto"
+            defaults.model == "auto" || defaults.model in ClaudeModels.PRESETS -> defaults.model
+            else -> "auto"
+        }
+        val effort = when {
+            !isClaude -> "auto"
+            defaults.effort == "auto" || defaults.effort in ClaudeEfforts.LEVELS -> defaults.effort
+            else -> "auto"
+        }
+        return form.copy(
+            model = model,
+            effort = effort,
+            modelReasoningEffort = defaults.reasoningEffort,
+            permissionMode = defaults.permissionMode,
+            yolo = defaults.yolo,
+        )
+    }
+
 
     /**
      * Flavors sharing the codex-style native permission select

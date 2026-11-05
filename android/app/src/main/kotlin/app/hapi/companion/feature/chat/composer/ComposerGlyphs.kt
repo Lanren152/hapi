@@ -55,3 +55,12 @@ internal val StopGlyph: ImageVector by lazy {
 internal val ArrowUpGlyph: ImageVector by lazy {
     strokeIcon("HapiArrowUp", "M12 19 L12 5.5 M6.5 11 L12 5.5 L17.5 11", 2.2f)
 }
+
+/** Four corner brackets — opens the near-fullscreen editor. */
+internal val ExpandGlyph: ImageVector by lazy {
+    strokeIcon(
+        "HapiExpand",
+        "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15",
+        1.9f,
+    )
+}

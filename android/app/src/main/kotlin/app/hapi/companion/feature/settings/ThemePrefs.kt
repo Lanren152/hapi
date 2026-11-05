@@ -13,28 +13,26 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * Theme choice (web `ThemeMode` twin plus the Android-only Material You
- * switch). [OLED] is the pure-black variant — it implies dark and disables
- * dynamic color at the [app.hapi.companion.ui.theme.HapiTheme] call site.
+ * Theme choice (web `ThemeMode` twin). 「OLED 纯黑」2026-10-09 已删（曹大人：
+ * 没有必要）——旧存储值 `oled` 迁到 [DARK]，不留悬空枚举。
  */
 enum class ThemeMode(val storageKey: String) {
     SYSTEM("system"),
     LIGHT("light"),
-    DARK("dark"),
-    OLED("oled");
+    DARK("dark");
 
     companion object {
-        /** Unknown/corrupt stored values degrade to [SYSTEM]. */
-        fun fromStorageKey(raw: String?): ThemeMode =
-            entries.firstOrNull { it.storageKey == raw } ?: SYSTEM
+        /** Unknown/corrupt stored values degrade to [SYSTEM]；旧 `oled` → [DARK]。 */
+        fun fromStorageKey(raw: String?): ThemeMode = when (raw) {
+            "oled" -> DARK
+            else -> entries.firstOrNull { it.storageKey == raw } ?: SYSTEM
+        }
     }
 }
 
-/** The persisted appearance choice, defaults = follow system + Material You. */
+/** The persisted appearance choice: 明暗，默认跟随系统。 */
 data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.SYSTEM,
-    /** Material You wallpaper color (effective only on API 31+, non-OLED). */
-    val dynamicColor: Boolean = true,
 )
 
 /**
@@ -50,7 +48,6 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         .map { prefs ->
             ThemeSettings(
                 mode = ThemeMode.fromStorageKey(prefs[MODE_KEY]),
-                dynamicColor = prefs[DYNAMIC_COLOR_KEY] ?: true,
             )
         }
         .distinctUntilChanged()
@@ -59,12 +56,7 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[MODE_KEY] = mode.storageKey }
     }
 
-    suspend fun setDynamicColor(enabled: Boolean) {
-        dataStore.edit { it[DYNAMIC_COLOR_KEY] = enabled }
-    }
-
     companion object {
         val MODE_KEY: Preferences.Key<String> = stringPreferencesKey("theme_mode")
-        val DYNAMIC_COLOR_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_dynamic_color")
     }
 }

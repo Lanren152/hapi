@@ -1,7 +1,10 @@
 package app.hapi.companion.ui.markdown
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,12 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -29,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
+import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.ui.components.FullTextAction
 import app.hapi.companion.ui.theme.hapi
 import dev.snipme.highlights.Highlights
@@ -44,6 +48,9 @@ import kotlinx.coroutines.withContext
 private const val MAX_HIGHLIGHT_LINES = 400
 
 private const val HIGHLIGHT_CACHE_SIZE = 200
+
+/** Blank line (optionally with spaces) separates two code paragraphs. */
+private val PARAGRAPH_BREAK = Regex("\n[ \t]*\n+")
 
 private data class HighlightKey(
     val codeHash: Int,
@@ -70,21 +77,34 @@ private object HighlightCache {
 }
 
 /**
- * Fenced-code surface: language chip + copy button header, horizontally
- * scrolling monospaced body with `highlights`-based syntax coloring computed
- * off the main thread ([produceState] + LRU cache). Long blocks (>
- * [MAX_HIGHLIGHT_LINES] lines) and unknown languages stay plain.
+ * Fenced-code surface: language chip + copy button header, then the body split
+ * into **段落** (blank-line separated runs), horizontally scrolling monospaced
+ * text with `highlights`-based syntax coloring computed off the main thread.
+ *
+ * 无障碍粒度：正文按空行拆成多段，**每段是一个独立的 [Text] = 一个焦点**，
+ * 与 markdown 正文的自然段规则一致；不再把整块代码合成单一朗读单元。
+ * 语言标签是装饰性的（静默），复制按钮是显式操作，保留自己的焦点。
  */
 @Composable
 fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.hapi
+    val display = LocalChatDisplay.current
+    val languageLabel = language ?: stringResource(R.string.code_plain_fallback)
+    val quiet = display.quietMarkdownBlocks
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.codeBackground),
+            // 不用 Modifier.clip：超高内容会建立超大裁剪层，层内按钮/文本的命中测试
+            // 会整体失效（见 PlainSurface 的说明）。带形状的 background/border 画出来
+            // 一样是圆角，且不建立裁剪层。
+            .then(
+                if (quiet) Modifier.border(
+                    androidx.compose.foundation.BorderStroke(1.dp, colors.divider),
+                    RoundedCornerShape(12.dp),
+                ) else Modifier.background(colors.codeBackground, RoundedCornerShape(12.dp)),
+            ),
     ) {
-        Row(
+        if (!quiet) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.codeHeaderBackground)
@@ -92,7 +112,7 @@ fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = (language ?: stringResource(R.string.code_plain_fallback)).uppercase(),
+                text = languageLabel.uppercase(),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -100,28 +120,48 @@ fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
                 color = colors.codeHeaderForeground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                // Fill the remainder so short labels cannot pull the action
-                // away from the trailing edge (weight(fill = false) did).
-                modifier = Modifier.weight(1f),
+                // 语言标签只是装饰，不让读屏单独停在「PYTHON」上。
+                modifier = Modifier
+                    .weight(1f)
+                    .clearAndSetSemantics { },
             )
             FullTextAction(code, compact = true)
         }
         val highlighted = rememberHighlightedCode(code, language, colors.isDark)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-        ) {
-            Text(
-                text = highlighted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                softWrap = false,
+        val paragraphs = remember(highlighted) { splitCodeParagraphs(highlighted) }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            )
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                paragraphs.forEach { paragraph ->
+                    Text(
+                        text = paragraph,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        softWrap = true,
+                    )
+                }
+            }
         }
     }
+}
+
+/** 按空行切段；没有空行时整块就是一段。 */
+internal fun splitCodeParagraphs(code: AnnotatedString): List<AnnotatedString> {
+    val raw = code.text
+    if (raw.isBlank()) return listOf(code)
+    val breaks = PARAGRAPH_BREAK.findAll(raw).map { it.range }.toList()
+    if (breaks.isEmpty()) return listOf(code)
+    val segments = mutableListOf<AnnotatedString>()
+    var start = 0
+    breaks.forEach { range ->
+        if (range.first > start) segments += code.subSequence(start, range.first)
+        start = range.last + 1
+    }
+    if (start < raw.length) segments += code.subSequence(start, raw.length)
+    return segments.ifEmpty { listOf(code) }
 }
 
 @Composable

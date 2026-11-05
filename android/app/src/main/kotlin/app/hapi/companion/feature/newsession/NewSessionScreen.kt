@@ -21,8 +21,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,13 +28,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -53,9 +52,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.SegmentedChoice
+import app.hapi.companion.ui.components.ChoiceSheet
+import app.hapi.companion.ui.components.ChoiceOption
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.clickable
 import app.hapi.companion.feature.directorybrowser.RemoteDirectoryBrowserSheet
 import app.hapi.companion.ui.components.AgentFlavorIcon
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 
 /**
  * NEW SESSION (B-M3d): machine → directory → agent/options → spawn. State
@@ -78,9 +86,10 @@ fun NewSessionScreen(
         viewModel.spawned.collect(onCreated)
     }
 
-    Scaffold(
+    HapiOverlayScaffold(
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+            colors = hapiTopBarColors(),
                 title = { Text(stringResource(R.string.new_session_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -97,7 +106,7 @@ fun NewSessionScreen(
             state = state,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(top = padding.calculateTopPadding()),
             onMachineSelected = viewModel::setMachine,
             onDirectoryChange = viewModel::setDirectory,
             onSuggestionPicked = viewModel::pickSuggestion,
@@ -160,82 +169,104 @@ internal fun NewSessionContent(
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .imePadding(),
     ) {
-        MachineSection(state, onMachineSelected)
-        DirectorySection(
-            state = state,
-            onDirectoryChange = onDirectoryChange,
-            onSuggestionPicked = onSuggestionPicked,
-            onRecentPathPicked = onRecentPathPicked,
-            onBrowseDirectory = onBrowseDirectory,
-        )
-        SessionTypeSection(state, onSessionTypeChange, onWorktreeNameChange)
-        AgentSection(state, onAgentSelected, onRetryAgentAvailability)
-
-        state.modelOptions?.let { options ->
-            OptionDropdown(
-                label = stringResource(R.string.new_session_model),
-                options = options,
-                selected = form.model,
-                enabled = !state.isSpawning && !state.modelsLoading && state.modelsError == null,
-                loading = state.modelsLoading,
-                supportingError = state.modelsError,
-                onSelect = onModelSelected,
-            )
-        }
-        state.effortOptions?.let { options ->
-            OptionDropdown(
-                label = stringResource(R.string.new_session_effort),
-                options = options,
-                selected = form.effort,
-                enabled = !state.isSpawning,
-                onSelect = onEffortSelected,
-            )
-        }
-        state.reasoningEffortOptions?.let { options ->
-            OptionDropdown(
-                label = stringResource(R.string.new_session_reasoning_effort),
-                options = options,
-                selected = form.modelReasoningEffort,
-                enabled = !state.isSpawning && !state.modelsLoading,
-                onSelect = onReasoningEffortSelected,
+        FormBlock(title = stringResource(R.string.new_session_group_place)) {
+            MachineSection(state, onMachineSelected)
+            FormDivider()
+            DirectorySection(
+                state = state,
+                onDirectoryChange = onDirectoryChange,
+                onSuggestionPicked = onSuggestionPicked,
+                onRecentPathPicked = onRecentPathPicked,
+                onBrowseDirectory = onBrowseDirectory,
             )
         }
 
-        PermissionSection(state, onPermissionModeSelected, onYoloToggle)
+        FormBlock(title = stringResource(R.string.new_session_group_type)) {
+            SessionTypeSection(state, onSessionTypeChange, onWorktreeNameChange)
+        }
 
-        if (state.showCollaborationMode) {
-            OptionDropdown(
-                label = stringResource(R.string.new_session_collaboration_mode),
-                options = state.collaborationModeOptions,
-                selected = form.collaborationMode,
-                enabled = !state.isSpawning,
-                onSelect = onCollaborationModeSelected,
-            )
+        FormBlock(title = stringResource(R.string.new_session_group_agent)) {
+            AgentSection(state, onAgentSelected, onRetryAgentAvailability)
+            state.modelOptions?.let { options ->
+                FormDivider()
+                OptionDropdown(
+                    label = stringResource(R.string.new_session_model),
+                    options = options,
+                    selected = form.model,
+                    enabled = !state.isSpawning && !state.modelsLoading && state.modelsError == null,
+                    loading = state.modelsLoading,
+                    supportingError = state.modelsError,
+                    kind = OptionLabelKind.Model,
+                    onSelect = onModelSelected,
+                )
+            }
+            state.effortOptions?.let { options ->
+                FormDivider()
+                OptionDropdown(
+                    label = stringResource(R.string.new_session_effort),
+                    options = options,
+                    selected = form.effort,
+                    enabled = !state.isSpawning,
+                    kind = OptionLabelKind.Effort,
+                    onSelect = onEffortSelected,
+                )
+            }
+            state.reasoningEffortOptions?.let { options ->
+                FormDivider()
+                OptionDropdown(
+                    label = stringResource(R.string.new_session_reasoning_effort),
+                    options = options,
+                    selected = form.modelReasoningEffort,
+                    enabled = !state.isSpawning && !state.modelsLoading,
+                    kind = OptionLabelKind.Effort,
+                    onSelect = onReasoningEffortSelected,
+                )
+            }
+            if (state.showCollaborationMode) {
+                FormDivider()
+                OptionDropdown(
+                    label = stringResource(R.string.new_session_collaboration_mode),
+                    options = state.collaborationModeOptions,
+                    selected = form.collaborationMode,
+                    enabled = !state.isSpawning,
+                    onSelect = onCollaborationModeSelected,
+                )
+            }
+            if (state.showCopilotAgentMode) {
+                FormDivider()
+                OptionDropdown(
+                    label = stringResource(R.string.new_session_copilot_agent_mode),
+                    options = state.copilotAgentModeOptions,
+                    selected = form.copilotAgentMode,
+                    enabled = !state.isSpawning,
+                    onSelect = onCopilotAgentModeSelected,
+                )
+            }
+            if (state.showFastMode) {
+                FormDivider()
+                // 两项：分段控件直接铺开，不用再点开面板。
+                SegmentedChoice(
+                    options = listOf(
+                        ChoiceOption("standard", stringResource(R.string.new_session_fast_mode_standard)),
+                        ChoiceOption("fast", stringResource(R.string.new_session_fast_mode_fast)),
+                    ),
+                    selected = form.serviceTier,
+                    onSelect = { value -> value?.let(onServiceTierSelected) },
+                    enabled = !state.isSpawning,
+                )
+                Text(
+                    text = stringResource(R.string.new_session_fast_mode),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+            }
         }
-        if (state.showCopilotAgentMode) {
-            OptionDropdown(
-                label = stringResource(R.string.new_session_copilot_agent_mode),
-                options = state.copilotAgentModeOptions,
-                selected = form.copilotAgentMode,
-                enabled = !state.isSpawning,
-                onSelect = onCopilotAgentModeSelected,
-            )
-        }
-        if (state.showFastMode) {
-            OptionDropdown(
-                label = stringResource(R.string.new_session_fast_mode),
-                options = listOf(
-                    OptionItem("standard", stringResource(R.string.new_session_fast_mode_standard)),
-                    OptionItem("fast", stringResource(R.string.new_session_fast_mode_fast)),
-                ),
-                selected = form.serviceTier,
-                enabled = !state.isSpawning,
-                onSelect = onServiceTierSelected,
-            )
+
+        FormBlock(title = stringResource(R.string.new_session_group_permission)) {
+            PermissionSection(state, onPermissionModeSelected, onYoloToggle)
         }
 
         state.spawnError?.let { error ->
@@ -243,13 +274,16 @@ internal fun NewSessionContent(
                 text = error,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
 
         Button(
             onClick = onCreate,
             enabled = state.canCreate,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             if (state.isSpawning) {
                 CircularProgressIndicator(
@@ -292,6 +326,7 @@ private fun MachineSection(state: NewSessionUiState, onMachineSelected: (String)
             text = health,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
         )
     }
     state.runnerSpawnError?.let { error ->
@@ -299,6 +334,7 @@ private fun MachineSection(state: NewSessionUiState, onMachineSelected: (String)
             text = stringResource(R.string.new_session_runner_spawn_error, error),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
         )
     }
 }
@@ -314,7 +350,10 @@ private fun DirectorySection(
     onRecentPathPicked: (String) -> Unit,
     onBrowseDirectory: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         OutlinedTextField(
             value = state.form.directory,
             onValueChange = onDirectoryChange,
@@ -337,10 +376,10 @@ private fun DirectorySection(
 
         // Server-side autocomplete (list-directory on the parent path).
         if (state.suggestions.isNotEmpty()) {
-            Surface(
-                tonalElevation = 2.dp,
+            PlainSurface(
                 shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth().shadow(2.dp, MaterialTheme.shapes.small),
             ) {
                 Column {
                     state.suggestions.forEachIndexed { index, suggestion ->
@@ -409,39 +448,27 @@ private fun SessionTypeSection(
     onSessionTypeChange: (String) -> Unit,
     onWorktreeNameChange: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionLabel(stringResource(R.string.new_session_type))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(
-                selected = state.form.sessionType == SESSION_TYPE_SIMPLE,
-                onClick = { onSessionTypeChange(SESSION_TYPE_SIMPLE) },
-                enabled = !state.isSpawning,
-            )
-            Column {
-                Text(stringResource(R.string.new_session_type_simple), style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = stringResource(R.string.new_session_type_simple_desc),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(
-                selected = state.form.sessionType == SESSION_TYPE_WORKTREE,
-                onClick = { onSessionTypeChange(SESSION_TYPE_WORKTREE) },
-                enabled = !state.isSpawning,
-            )
-            Column {
-                Text(stringResource(R.string.new_session_type_worktree), style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = stringResource(R.string.new_session_type_worktree_desc),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (state.form.sessionType == SESSION_TYPE_WORKTREE) {
+    val worktree = state.form.sessionType == SESSION_TYPE_WORKTREE
+    Column {
+        // 两项：分段控件 + 当前项的说明，不用单选行。
+        SegmentedChoice(
+            options = listOf(
+                ChoiceOption(SESSION_TYPE_SIMPLE, stringResource(R.string.new_session_type_simple)),
+                ChoiceOption(SESSION_TYPE_WORKTREE, stringResource(R.string.new_session_type_worktree)),
+            ),
+            selected = state.form.sessionType,
+            onSelect = { value -> value?.let(onSessionTypeChange) },
+            enabled = !state.isSpawning,
+        )
+        Text(
+            text = stringResource(
+                if (worktree) R.string.new_session_type_worktree_desc else R.string.new_session_type_simple_desc,
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
+        if (worktree) {
             OutlinedTextField(
                 value = state.form.worktreeName,
                 onValueChange = onWorktreeNameChange,
@@ -457,7 +484,7 @@ private fun SessionTypeSection(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp),
+                    .padding(top = 6.dp),
             )
         }
     }
@@ -472,8 +499,14 @@ private fun AgentSection(
     onAgentSelected: (String) -> Unit,
     onRetryAvailability: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionLabel(stringResource(R.string.new_session_agent))
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.new_session_agent),
+            style = MaterialTheme.typography.bodyLarge,
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             state.agents.forEach { agent ->
                 FilterChip(
@@ -526,14 +559,16 @@ private fun PermissionSection(
             options = permission.options,
             selected = state.form.permissionMode,
             enabled = !state.isSpawning,
+            kind = OptionLabelKind.Permission,
             onSelect = onPermissionModeSelected,
         )
 
-        is PermissionUi.YoloToggle -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionLabel(stringResource(R.string.new_session_yolo))
+        is PermissionUi.YoloToggle -> Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -557,12 +592,18 @@ private fun PermissionSection(
                     checked = state.form.yolo,
                     onCheckedChange = onYoloToggle,
                     enabled = !state.isSpawning,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+                    ),
                 )
             }
         }
 
-        PermissionUi.Managed -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionLabel(stringResource(R.string.new_session_permission_mode))
+        PermissionUi.Managed -> Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = stringResource(R.string.new_session_permission_managed),
                 style = MaterialTheme.typography.bodyMedium,
@@ -578,16 +619,21 @@ private fun PermissionSection(
 
 // ---------------------------------------------------------------- helpers --
 
+private enum class OptionLabelKind { Generic, Model, Effort, Permission }
+
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+private fun optionLabel(option: OptionItem, kind: OptionLabelKind): String = when (kind) {
+    OptionLabelKind.Model -> app.hapi.companion.ui.text.modelOptionLabel(option.value, option.label)
+    OptionLabelKind.Effort -> app.hapi.companion.ui.text.effortOptionLabel(option.value, option.label)
+    OptionLabelKind.Permission -> app.hapi.companion.ui.text.permissionOptionLabel(option.value, option.label)
+    OptionLabelKind.Generic -> option.label
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 表单里的「当前值 + 点开选择」行（2026-10-09 微信式改版）：值在右侧灰字、
+ * 行尾一个箭头；点开的是全 app 同一个底部选择面板（[ChoiceSheet]）。
+ * 之前是 Material 的下拉框，跟在聊天页/设置页的选择样式对不上。
+ */
 @Composable
 private fun OptionDropdown(
     label: String,
@@ -598,49 +644,92 @@ private fun OptionDropdown(
     loading: Boolean = false,
     supportingError: String? = null,
     selectedLabelFallback: String = "",
+    kind: OptionLabelKind = OptionLabelKind.Generic,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = options.firstOrNull { it.value == selected }?.label ?: selectedLabelFallback
+    val selectedOption = options.firstOrNull { it.value == selected }
+    val selectedLabel = when {
+        loading -> stringResource(R.string.new_session_loading)
+        selectedOption != null -> optionLabel(selectedOption, kind)
+        else -> selectedLabelFallback
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        ExposedDropdownMenuBox(
-            expanded = expanded && enabled,
-            onExpandedChange = { if (enabled) expanded = it },
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled && options.isNotEmpty()) { expanded = true }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
-                value = if (loading) stringResource(R.string.new_session_loading) else selectedLabel,
-                onValueChange = {},
-                readOnly = true,
-                enabled = enabled,
-                label = { Text(label) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled),
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
             )
-            ExposedDropdownMenu(
-                expanded = expanded && enabled,
-                onDismissRequest = { expanded = false },
-            ) {
-                options.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option.label) },
-                        onClick = {
-                            expanded = false
-                            onSelect(option.value)
-                        },
-                    )
-                }
-            }
+            Text(
+                text = selectedLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(start = 6.dp),
+            )
         }
         supportingError?.let { error ->
             Text(
                 text = error,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             )
         }
     }
+
+    if (expanded) {
+        ChoiceSheet(
+            title = label,
+            options = options.map { ChoiceOption(it.value, optionLabel(it, kind)) },
+            selectedValue = selected,
+            onSelect = { value -> value?.let(onSelect) },
+            onDismiss = { expanded = false },
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 分组块 --
+
+/** 白块 + 灰分区标题（与设置页同一套视觉）。 */
+@Composable
+private fun FormBlock(title: String, content: @Composable () -> Unit) {
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+        )
+        PlainSurface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column { content() }
+        }
+    }
+}
+
+@Composable
+private fun FormDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier.padding(start = 16.dp),
+    )
 }
 
 // ---------------------------------------------------------------- preview --

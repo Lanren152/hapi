@@ -7,4 +7,13 @@
     <cache-path
         name="attachment_captures"
         path="attachments/" />
+    <!-- 本地副本（自动下载的图片/视频/文档）：设置里能直接打开、分享。
+         存在 filesDir/downloaded-media/<hub>/<imageId>/ 下。 -->
+    <files-path
+        name="downloaded_media"
+        path="downloaded-media/" />
+    <!-- 临时诊断日志（滚动闪跳排查），分享出去用；定位完删掉。 -->
+    <files-path
+        name="diagnostics"
+        path="diagnostics/" />
 </paths>

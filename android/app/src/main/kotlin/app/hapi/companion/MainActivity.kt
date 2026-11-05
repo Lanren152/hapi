@@ -3,6 +3,7 @@ package app.hapi.companion
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -11,16 +12,23 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.lifecycleScope
 import app.hapi.companion.di.AppGraph
 import app.hapi.companion.di.LocalAppGraph
+import app.hapi.companion.di.LocalChatDisplay
+import app.hapi.companion.di.LocalMessageTextScale
 import app.hapi.companion.fcm.PushNotifications
+import app.hapi.companion.feature.settings.ChatDisplaySettings
 import app.hapi.companion.feature.settings.ThemeMode
 import app.hapi.companion.feature.settings.ThemeSettings
 import app.hapi.companion.push.PushBinding
+import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.protocol.pairing.BindLink
 import kotlinx.coroutines.flow.first
@@ -53,6 +61,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleShareIntent(intent)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 30) {
             // Compose's imePadding is the single keyboard-inset owner. With the
@@ -72,21 +81,39 @@ class MainActivity : AppCompatActivity() {
             // (or re-trigger a notification navigation).
             handleBindIntent(intent)
             handleOpenSessionIntent(intent)
+            handleShortcutIntent(intent)
         }
         setContent {
             // Follow-system default renders for the first frames while the
             // DataStore read completes; the persisted choice then applies.
             val theme by appGraph.themePrefs.settings.collectAsState(initial = ThemeSettings())
-            HapiTheme(
-                darkTheme = when (theme.mode) {
-                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK, ThemeMode.OLED -> true
-                },
-                dynamicColor = theme.dynamicColor,
-                oled = theme.mode == ThemeMode.OLED,
-            ) {
-                CompositionLocalProvider(LocalAppGraph provides appGraph) {
+            val chatDisplay by appGraph.chatDisplayPrefs.settings.collectAsState(initial = ChatDisplaySettings())
+            val darkTheme = when (theme.mode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            // 状态栏/导航栏的图标明暗跟随**应用内主题**：enableEdgeToEdge 默认按
+            // 系统夜间模式判断，白天在应用里切深色时图标会留在深色 → 顶栏看不见字。
+            val hostWindow = window
+            androidx.compose.runtime.LaunchedEffect(darkTheme) {
+                androidx.core.view.WindowCompat.getInsetsController(hostWindow, hostWindow.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+            HapiTheme(darkTheme = darkTheme) {
+                // 窗口底色跟着主题走：转场、系统栏、Compose 还没画上的那一两帧
+                // 露出来的是底色，不是系统默认的黑（2026-11-04 深色顶部黑条）。
+                val windowBackground = MaterialTheme.colorScheme.background
+                SideEffect {
+                    window.setBackgroundDrawable(ColorDrawable(windowBackground.toArgb()))
+                }
+                CompositionLocalProvider(
+                    LocalAppGraph provides appGraph,
+                    LocalChatDisplay provides chatDisplay,
+                    LocalMessageTextScale provides chatDisplay.textScale,
+                ) {
                     HapiNavigation()
                 }
             }
@@ -98,6 +125,40 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         handleBindIntent(intent)
         handleOpenSessionIntent(intent)
+        handleShortcutIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    /**
+     * 桌面快捷方式与 `hapicompanion://new`：直接开「新对话」。
+     *
+     * 和配对链接共用 scheme，靠 host 区分（`bind` vs `new`）。不在这里直接
+     * 导航：Activity 只投递意图，Compose 导航在哪个栈位置上消费由 Navigation 决定。
+     */
+    private fun handleShortcutIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val data = intent.data ?: return
+        if (!BindLink.SCHEME.equals(data.scheme, ignoreCase = true)) return
+        if (!data.host.equals("new", ignoreCase = true)) return
+        appGraph.pendingNewSession.value = System.currentTimeMillis()
+    }
+
+    /** 系统分享：先把文件抄进自己的缓存，再交给会话列表/聊天页。 */
+    private fun handleShareIntent(intent: Intent?) {
+        val intake = SharedIntake.read(intent) ?: return
+        lifecycleScope.launch {
+            val staged = SharedIntake.stage(this@MainActivity, intake.uris)
+            // 文件一个都没抄进来、又没有文字：直接说清楚，别让用户以为「什么都没发生」。
+            if (staged.isEmpty() && intake.uris.isNotEmpty() && intake.text == null) {
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.chat_share_file_failed),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+                return@launch
+            }
+            appGraph.pendingShare.value = intake.copy(uris = staged)
+        }
     }
 
     private fun handleBindIntent(intent: Intent?) {

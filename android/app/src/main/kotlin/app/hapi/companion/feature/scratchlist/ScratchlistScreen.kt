@@ -41,7 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,8 +68,12 @@ import androidx.compose.ui.window.DialogProperties
 import android.content.Context
 import app.hapi.companion.R
 import app.hapi.companion.feature.sessions.localizedRelativeAge
+import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.wire.ScratchlistAttachment
 import app.hapi.protocol.wire.ScratchlistEntry
 import coil.ImageLoader
@@ -124,10 +128,11 @@ fun ScratchlistScreen(
         }
     }
 
-    Scaffold(
+    HapiOverlayScaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+            colors = hapiTopBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.scratchlist_back))
@@ -160,7 +165,7 @@ fun ScratchlistScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(top = padding.calculateTopPadding()),
         ) {
             if (state.uploadsInFlight.isNotEmpty()) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -384,6 +389,8 @@ private fun ScratchlistEditorSheet(
     ) { uri -> uri?.let(onAddAttachment) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        // 弹窗稳定后补一次读屏缓存重建。见 A11yCacheRepair。
+        A11yCacheRepair()
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             Text(
                 text = stringResource(

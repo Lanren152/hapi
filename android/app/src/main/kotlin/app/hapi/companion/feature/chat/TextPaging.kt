@@ -46,3 +46,20 @@ internal fun messagePreview(source: String): TextPage {
     val inline = readTextPage(source, budget = InlineMessageBudget)
     return if (inline.end == source.length) inline else readTextPage(source, budget = MessagePreviewBudget)
 }
+
+/** 空行（可夹空白）分隔的自然段。 */
+private val ParagraphGap = Regex("\\n[ \\t]*\\n+")
+
+/**
+ * 把一块**纯文本**拆成自然段。读屏的触摸探索要求「一个自然段 = 一个焦点」，
+ * 所以用户消息、终端输出这类不走 markdown 的文本块也要按同一规则切段——
+ * 一整条塞进单个 `Text` 会变成一个朗读单元，段落没法单独摸到。
+ */
+internal fun splitParagraphs(source: String): List<String> {
+    val trimmed = source.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    return trimmed.split(ParagraphGap)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .ifEmpty { listOf(trimmed) }
+}

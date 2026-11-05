@@ -122,7 +122,7 @@ private fun AgentFlavorIconStrip() {
 @Preview(showBackground = true, name = "Agent icons · light")
 @Composable
 private fun AgentFlavorIconPreviewLight() {
-    HapiTheme(darkTheme = false, dynamicColor = false) {
+    HapiTheme(darkTheme = false) {
         Surface { AgentFlavorIconStrip() }
     }
 }
@@ -130,7 +130,7 @@ private fun AgentFlavorIconPreviewLight() {
 @Preview(showBackground = true, name = "Agent icons · dark")
 @Composable
 private fun AgentFlavorIconPreviewDark() {
-    HapiTheme(darkTheme = true, dynamicColor = false) {
+    HapiTheme(darkTheme = true) {
         Surface { AgentFlavorIconStrip() }
     }
 }

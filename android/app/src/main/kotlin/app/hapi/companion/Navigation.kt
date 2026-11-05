@@ -1,9 +1,15 @@
 package app.hapi.companion
 
 import android.content.Context
+import java.io.File
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshotFlow
+import app.hapi.companion.ui.navigation.hapiPopExit
+import app.hapi.companion.ui.navigation.hapiPopEnter
+import app.hapi.companion.ui.navigation.hapiExit
+import app.hapi.companion.ui.navigation.hapiEnter
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -133,7 +139,11 @@ object Routes {
     const val PAIRING_MANUAL = "pairing/manual"
 
     /** Settings scaffold + owner-only dashboards (B-M4e). */
-    const val SETTINGS = "settings"
+    /** 设置。可选 page 深链：目前支持 `orchestration`（子会话设置）。 */
+    const val SETTINGS = "settings?page={page}"
+
+    fun settings(page: String? = null): String =
+        if (page.isNullOrBlank()) "settings" else "settings?page=$page"
     const val SETTINGS_USAGE = "settings/usage"
     const val SETTINGS_STORAGE = "settings/storage"
 }
@@ -152,7 +162,10 @@ fun HapiNavigation() {
     val ready by graph.ready.collectAsState()
     if (!ready) {
         // Sub-frame gap while the persisted hub roster loads.
-        Surface(modifier = Modifier.fillMaxSize()) {}
+        PlainSurface(
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxSize(),
+        ) {}
         return
     }
 
@@ -188,6 +201,17 @@ fun HapiNavigation() {
     // against the ACTIVE hub — for a session living on another paired hub the
     // screen shows its not-found state (the workers, by contrast, do resolve
     // across hubs; see PushActionRunner). Unpaired app: ignore.
+    // 系统分享进来：先回到会话列表，那里会弹出「选择会话」页。
+    val pendingShareIntake by graph.pendingShare.collectAsState()
+    LaunchedEffect(pendingShareIntake) {
+        if (pendingShareIntake == null) return@LaunchedEffect
+        if (graph.hubRegistry.activeHubUrl == null) return@LaunchedEffect
+        navController.navigate(Routes.HOME) {
+            popUpTo(Routes.HOME) { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
     val pendingOpenSession by graph.pendingOpenSessionId.collectAsState()
     LaunchedEffect(pendingOpenSession) {
         val sessionId = pendingOpenSession ?: return@LaunchedEffect
@@ -195,6 +219,19 @@ fun HapiNavigation() {
         if (graph.hubRegistry.activeHubUrl != null) {
             navController.navigate(Routes.chat(sessionId)) {
                 // Keep the stack shallow: back always lands on the list.
+                popUpTo(Routes.HOME)
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val pendingNewSession by graph.pendingNewSession.collectAsState()
+    LaunchedEffect(pendingNewSession) {
+        val token = pendingNewSession ?: return@LaunchedEffect
+        graph.pendingNewSession.value = null
+        if (graph.hubRegistry.activeHubUrl != null) {
+            navController.navigate(Routes.newSession()) {
+                // 从任何一页点「新对话」都落到同一个地方：返回键回到会话列表。
                 popUpTo(Routes.HOME)
                 launchSingleTop = true
             }
@@ -219,7 +256,16 @@ fun HapiNavigation() {
         }
     }
 
-    NavHost(navController = navController, startDestination = startDestination) {
+    NavHost(
+        navController = navController,
+        startDestination = startDestination,
+        // 微信式横推（2026-10-09，见 ui/navigation/NavTransitions.kt）：
+        // 之前是 Navigation 默认的 700ms 交叉淡化，慢且没有方向感。
+        enterTransition = { hapiEnter() },
+        exitTransition = { hapiExit() },
+        popEnterTransition = { hapiPopEnter() },
+        popExitTransition = { hapiPopExit() },
+    ) {
         composable(Routes.HOME) {
             val activeHubUrl = registryState.activeHubUrl ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
@@ -237,11 +283,17 @@ fun HapiNavigation() {
                 onSignOut = { scope.launch { graph.signOut(activeHubUrl) } },
                 onOpenSession = { sessionId -> navController.navigate(Routes.chat(sessionId)) },
                 onNewSession = { navController.navigate(Routes.newSession()) },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                onOpenSettings = { navController.navigate(Routes.settings()) },
+                onOpenOrchestrationSettings = { navController.navigate(Routes.settings("orchestration")) },
             )
         }
 
-        composable(Routes.SETTINGS) {
+        composable(
+            route = Routes.SETTINGS,
+            arguments = listOf(
+                navArgument("page") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) { entry ->
             val hubGraph = activeHubGraph ?: return@composable
             val holder = viewModel<SettingsViewModelHolder>(
                 key = "settings:${hubGraph.hubUrl}",
@@ -252,6 +304,9 @@ fun HapiNavigation() {
                 onOpenUsage = { navController.navigate(Routes.SETTINGS_USAGE) },
                 onOpenStorage = { navController.navigate(Routes.SETTINGS_STORAGE) },
                 onBack = { navController.popBackStack() },
+                mediaStore = hubGraph.downloadedMedia,
+                onClearMedia = { hubGraph.clearMediaCaches() },
+                initialPage = entry.arguments?.getString("page"),
             )
         }
 
@@ -303,14 +358,40 @@ fun HapiNavigation() {
                 key = "chat:${hubGraph.hubUrl}:$sessionId",
                 factory = viewModelFactory { ChatViewModelHolder(hubGraph, sessionId, appContext) },
             )
+            // 转场是否结束：聊天页据此决定哪一帧才开始合成正文。
+            val chatTransition = this.transition
+            val chatTransitionSettled by androidx.compose.runtime.produceState(
+                initialValue = chatTransition.currentState == chatTransition.targetState,
+                chatTransition,
+            ) {
+                value = chatTransition.currentState == chatTransition.targetState
+                snapshotFlow { chatTransition.currentState == chatTransition.targetState }
+                    .collect { value = it }
+            }
             ChatHost(
+                enterSettled = chatTransitionSettled,
+                onOpenOrchestrationSettings = { navController.navigate(Routes.settings("orchestration")) },
                 viewModel = holder.viewModel,
                 media = remember(hubGraph, sessionId) {
-                    ChatMedia(hubGraph.imageLoader) { imageId ->
-                        hubGraph.generatedImageUrl(sessionId, imageId)
+                    ChatMedia(
+                        imageLoader = hubGraph.imageLoader,
+                        generatedImageUrl = { imageId -> hubGraph.generatedImageUrl(sessionId, imageId) },
+                        fetchBytes = { imageId -> hubGraph.fetchGeneratedMedia(sessionId, imageId) },
+                        fetchBytesProgress = { imageId, onProgress ->
+                            hubGraph.fetchGeneratedMedia(sessionId, imageId, onProgress)
+                        },
+                        streamHeaders = { hubGraph.mediaStreamHeaders() },
+                        fetchSize = { imageId -> hubGraph.fetchGeneratedMediaSize(sessionId, imageId) },
+                        mediaStore = hubGraph.downloadedMedia,
+                    )
+                },
+                onBack = {
+                    // 归档会话等场景下栈里可能没有上一页，popBackStack 返回 false，
+                    // 系统就会把 App 退掉。这里兜底回会话列表（2026-11-02 曹大人提）。
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Routes.HOME) { popUpTo(0) }
                     }
                 },
-                onBack = { navController.popBackStack() },
                 onNavigateToSession = { supersededId ->
                     // Resume/reopen handed the conversation to a different id:
                     // replace this chat entry with the superseding session.
@@ -472,6 +553,11 @@ fun HapiNavigation() {
                 viewModel = holder.viewModel,
                 onBack = { navController.popBackStack() },
                 onCreated = { sessionId ->
+                    // 分享内容走「新建对话」：建好之后交给聊天页，进去就发出去。
+                    graph.pendingShareNewSession.value?.let { payload ->
+                        graph.pendingShareNewSession.value = null
+                        graph.pendingShareTarget.value = payload
+                    }
                     // Navigate-replace: the form pops so back from the new
                     // chat lands on the session list, not a stale form.
                     navController.navigate(Routes.chat(sessionId)) {
@@ -597,6 +683,8 @@ private class ChatViewModelHolder(
         scope = scope,
         drafts = hubGraph.chatDrafts,
         scratchlist = hubGraph.scratchlistStore,
+        historyIndexStore = hubGraph.chatHistoryIndex,
+        uploadTempDir = File(appContext.cacheDir, "uploads"),
     )
 
     /**
@@ -677,7 +765,9 @@ private class SettingsViewModelHolder(graph: AppGraph, hubGraph: HubGraph) : Vie
 
     val viewModel = SettingsViewModel(
         themePrefs = graph.themePrefs,
+        chatDisplayPrefs = graph.chatDisplayPrefs,
         languagePrefs = graph.languagePrefs,
+        notificationPrefs = graph.notificationPrefs,
         hubUrl = hubGraph.hubUrl,
         currentJwt = {
             // Store reads may block (EncryptedSharedPreferences) and the
@@ -688,6 +778,17 @@ private class SettingsViewModelHolder(graph: AppGraph, hubGraph: HubGraph) : Vie
         },
         fetchHealth = { hubGraph.session.api.health() },
         scope = scope,
+        fetchHubSettings = {
+            runCatching { hubGraph.session.api.getHubSettings() }.getOrNull()
+        },
+        putOrchestrationMode = { mode ->
+            runCatching { hubGraph.session.api.updateOrchestrationPermissionMode(mode) }.getOrNull()
+        },
+        putDispatcherMode = { enabled ->
+            runCatching { hubGraph.session.api.updateOrchestrationDispatcherMode(enabled) }.getOrNull()
+        },
+        sessions = hubGraph.sessionStore.sessions,
+        newSessionPrefs = graph.newSessionPrefs,
     )
 
     override fun onCleared() {

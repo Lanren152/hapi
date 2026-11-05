@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.A11yCacheRepair
 
 /** Reusable presentation for [RemoteDirectoryBrowserController]. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -48,6 +49,7 @@ fun RemoteDirectoryBrowserSheet(
     onSelect: (String) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        A11yCacheRepair()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

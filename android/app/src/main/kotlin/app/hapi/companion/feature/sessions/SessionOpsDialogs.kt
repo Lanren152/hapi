@@ -1,6 +1,10 @@
 package app.hapi.companion.feature.sessions
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -10,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import app.hapi.companion.R
@@ -37,6 +42,24 @@ fun RenameSessionDialog(
                 onValueChange = { name = it.take(255) },
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.sessions_rename_placeholder)) },
+                modifier = androidx.compose.ui.Modifier.testTag("rename-field"),
+                // 默认名是按发送内容第一句起的，往往要整条换掉；
+                // 一键清空比长按全选快（2026-11-02 曹大人提）。
+                trailingIcon = if (name.isEmpty()) {
+                    null
+                } else {
+                    {
+                        IconButton(
+                            onClick = { name = "" },
+                            modifier = androidx.compose.ui.Modifier.testTag("rename-clear"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Clear,
+                                contentDescription = stringResource(R.string.sessions_rename_clear),
+                            )
+                        }
+                    }
+                },
             )
         },
         confirmButton = {

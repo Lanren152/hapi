@@ -5,6 +5,7 @@ import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DeleteUploadResponse
+import app.hapi.protocol.wire.ForkConversationResponse
 import app.hapi.protocol.wire.ResumeSessionResponse
 import app.hapi.protocol.wire.SendMessageRequest
 import app.hapi.protocol.wire.SlashCommandsResponse
@@ -28,6 +29,24 @@ interface AttachmentUploadApi {
         mimeType: String,
     ): UploadFileResponse
 
+    /**
+     * 同一个上传接口的**流式**版本：把文件边读边编码写进请求体，
+     * 不在内存里拼整份 base64（2026-11-02：分享大 APK 闪退，就是内存被放大
+     * 三四倍撑爆的）。默认实现回退到 [uploadFile]，测试替身不用改。
+     */
+    suspend fun uploadFileStreaming(
+        sessionId: String,
+        filename: String,
+        file: java.io.File,
+        mimeType: String,
+    ): UploadFileResponse =
+        uploadFile(
+            sessionId,
+            filename,
+            java.util.Base64.getEncoder().encodeToString(file.readBytes()),
+            mimeType,
+        )
+
     /** `POST /api/sessions/:id/upload/delete` — best-effort orphan cleanup. */
     suspend fun deleteUpload(sessionId: String, path: String): DeleteUploadResponse
 }
@@ -44,6 +63,17 @@ interface AttachmentUploadApi {
 interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     /** Shared root creation; only the initiating client navigates. */
     suspend fun clearConversation(sessionId: String): ResumeSessionResponse
+
+    /**
+     * `POST /api/sessions/:id/fork` — 把一段对话复制成**新会话**，原会话不动。
+     * 返回新会话 id，发起方负责导航过去。[messageLocalId] 为空 = 从当前状态分叉；
+     * 给了 = 从那条用户消息之前分叉（该消息及其后回合不进子会话）。只有
+     * `metadata.conversationHistoryPoints` 里有的 localId 才是合法落点。
+     */
+    suspend fun forkConversation(
+        sessionId: String,
+        messageLocalId: String? = null,
+    ): ForkConversationResponse
 
     /** Shared Codex client action, separate from permissions. Never auto-retry an unconfirmed result. */
     suspend fun implementCodexPlan(sessionId: String, planId: String)

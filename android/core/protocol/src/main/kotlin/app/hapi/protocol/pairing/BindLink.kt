@@ -1,5 +1,6 @@
 package app.hapi.protocol.pairing
 
+import app.hapi.protocol.HubAddresses
 import java.io.UnsupportedEncodingException
 import java.net.URI
 import java.net.URISyntaxException
@@ -46,7 +47,7 @@ data class BindLink(
             val params = parseFormQuery(uri.rawQuery ?: return null) ?: return null
             val hub = params["hub"]?.takeIf { it.isNotBlank() } ?: return null
             val code = params["code"]?.takeIf { it.isNotBlank() } ?: return null
-            if (!isHttpsUrl(hub)) return null
+            if (!HubAddresses.isValidHubUrl(hub)) return null
             return BindLink(hubUrl = hub, accessToken = code)
         }
 
@@ -80,15 +81,5 @@ data class BindLink(
             null // unreachable: UTF-8 is always supported
         }
 
-        internal fun isHttpsUrl(value: String): Boolean {
-            val uri = try {
-                URI(value)
-            } catch (_: URISyntaxException) {
-                return false
-            }
-            val scheme = uri.scheme?.lowercase() ?: return false
-            if (scheme != "https") return false
-            return !(uri.host ?: uri.authority).isNullOrBlank()
-        }
     }
 }

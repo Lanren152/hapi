@@ -103,12 +103,16 @@ class ChatFrameProfileTest {
                 activity.onActivity { host ->
                     host.setContent {
                         list = rememberLazyListState()
-                        HapiTheme(darkTheme = false, dynamicColor = false) {
-                            CompositionLocalProvider(LocalMarkdownRenderCache provides cache) {
+                        HapiTheme(darkTheme = false) {
+                            CompositionLocalProvider(
+                                LocalMarkdownRenderCache provides cache,
+                                app.hapi.companion.di.LocalChatDisplay provides
+                                    app.hapi.companion.feature.settings.ChatDisplaySettings(foldProcess = false),
+                            ) {
                                 ChatTranscript(
                                     state.value, ChatHistoryPagingState(), 0, false,
-                                    onViewport = { _, _ -> }, onLayout = { _, _ -> },
-                                    onRetryHistory = {}, onJumpToLatest = {}, listState = list,
+                                    onViewport = { _, _, _ -> }, onLayout = { _, _ -> },
+                                    onRetryHistory = {}, listState = list,
                                 )
                             }
                         }

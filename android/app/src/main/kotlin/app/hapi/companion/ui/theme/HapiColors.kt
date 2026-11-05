@@ -20,6 +20,12 @@ data class HapiExtendedColors(
     val codeBackground: Color,
     val codeHeaderBackground: Color,
     val codeHeaderForeground: Color,
+    /** 代码井外框的细线。它比阴影安静，又比纯色块清楚。 */
+    val codeBorder: Color,
+    /** 行号。只铺在 [codeBackground] 上，别处不用。 */
+    val lineNumber: Color,
+    /** 禁用态文字。装饰用，永远不承载信息。 */
+    val textDisabled: Color,
     val inlineCodeBackground: Color,
     val inlineCodeForeground: Color,
     val blockquoteBackground: Color,
@@ -33,80 +39,83 @@ data class HapiExtendedColors(
     val diffRemoveBackground: Color,
     val diffRemoveText: Color,
     val diffHunkBackground: Color,
+    /** 正文链接。蓝只服务「可以跳过去看」的文本，不参与任何控件。见 DESIGN §2.7。 */
     val link: Color,
     val hint: Color,
+    /** 用户气泡底（「我说的话」）。唯一保留的高饱和色，见 DESIGN §6。 */
+    val userBubble: Color,
+    val onUserBubble: Color,
+    /** Agent 外层气泡底，比用户气泡轻一档。 */
+    val agentBubble: Color,
+    val onAgentBubble: Color,
+    /** Agent 气泡里的正文内层（再降一档）。 */
+    val agentBubbleInner: Color,
 )
 
 /** Mirrors `:root` (light) tokens in web/src/index.css. */
 val HapiLightExtendedColors = HapiExtendedColors(
     isDark = false,
-    codeBackground = Color(0xFFF5F6F7),
-    codeHeaderBackground = Color(0xFFECEFF2),
-    codeHeaderForeground = Color(0xFF717784),
-    inlineCodeBackground = Color(0xFFEBECEF),
-    inlineCodeForeground = Color(0xFF2D333B),
-    blockquoteBackground = Color(0xFFF1F3F5),
-    blockquoteBar = Color(0xFFC9D0D8),
-    blockquoteForeground = Color(0xFF525965),
-    tableBackground = Color(0xFFF5F6F7),
-    tableHeaderBackground = Color(0xFFECEFF2),
-    divider = Color(0xFFE2E5E9),
-    diffAddBackground = Color(0xFFE6FFED),
-    diffAddText = Color(0xFF24292E),
-    diffRemoveBackground = Color(0xFFFFEEF0),
-    diffRemoveText = Color(0xFF24292E),
-    diffHunkBackground = Color(0xFFECEFF2),
-    link = Color(0xFF111827),
-    hint = Color(0xFF6B7280),
+    codeBackground = Color(0xFFF7F7F7),
+    codeHeaderBackground = Color(0xFFEFEFEF),
+    codeHeaderForeground = Color(0xFF6B6B6B),
+    codeBorder = Color(0xFFE2E2E2),
+    lineNumber = Color(0xFF9A9A9A),
+    textDisabled = Color(0xFFB2B2B2),
+    inlineCodeBackground = Color(0xFFEFEFEF),
+    inlineCodeForeground = Color(0xFF191919),
+    blockquoteBackground = Color(0xFFF2F2F2),
+    blockquoteBar = Color(0xFFD0D0D0),
+    blockquoteForeground = Color(0xFF555555),
+    tableBackground = Color(0xFFF7F7F7),
+    tableHeaderBackground = Color(0xFFEFEFEF),
+    divider = Color(0xFFE5E5E5),
+    diffAddBackground = Color(0xFFE6F7EC),
+    diffAddText = Color(0xFF14532D),
+    diffRemoveBackground = Color(0xFFFDEBEB),
+    diffRemoveText = Color(0xFF8C2F2A),
+    diffHunkBackground = Color(0xFFEFEFEF),
+    link = Color(0xFF1D4ED8),
+    // 三级文字：从 #6B6B6B 提到 #636363，对 #EDEDED 从 4.55:1 到 5.13:1，
+    // 空态说明这类整句正文留出余量（2026-11-04）。
+    hint = Color(0xFF636363),
+    userBubble = Color(0xFF95EC69),
+    onUserBubble = Color(0xFF191919),
+    agentBubble = Color(0xFFFFFFFF),
+    onAgentBubble = Color(0xFF1C1C1E),
+    agentBubbleInner = Color(0xFFF2F2F2),
 )
 
 /** Mirrors `[data-theme="dark"]` tokens in web/src/index.css. */
 val HapiDarkExtendedColors = HapiExtendedColors(
     isDark = true,
-    codeBackground = Color(0xFF2A2F35),
-    codeHeaderBackground = Color(0xFF353B43),
-    codeHeaderForeground = Color(0xFFC4CBD6),
-    inlineCodeBackground = Color(0xFF383E47),
-    inlineCodeForeground = Color(0xFFF5F7FA),
-    blockquoteBackground = Color(0xFF31363D),
-    blockquoteBar = Color(0xFF6B7481),
-    blockquoteForeground = Color(0xFFD7DDE6),
-    tableBackground = Color(0xFF2A2F35),
-    tableHeaderBackground = Color(0xFF353B43),
-    divider = Color(0xFF3A3F45),
-    diffAddBackground = Color(0xFF0D2E1F),
-    diffAddText = Color(0xFFC9D1D9),
-    diffRemoveBackground = Color(0xFF3F1B23),
-    diffRemoveText = Color(0xFFC9D1D9),
-    diffHunkBackground = Color(0xFF353B43),
-    link = Color(0xFFFFFFFF),
-    hint = Color(0xFF8E8E93),
-)
-
-/**
- * Mirrors `[data-theme="oled"]` tokens: pure-black canvas, elevation from
- * borders instead of gray fills.
- */
-val HapiOledExtendedColors = HapiExtendedColors(
-    isDark = true,
-    codeBackground = Color(0xFF0E0E10),
-    codeHeaderBackground = Color(0xFF161618),
-    codeHeaderForeground = Color(0xFFC4CBD6),
-    inlineCodeBackground = Color(0xFF1A1A1D),
-    inlineCodeForeground = Color(0xFFF5F7FA),
-    blockquoteBackground = Color(0xFF131316),
-    blockquoteBar = Color(0xFF3A3A40),
-    blockquoteForeground = Color(0xFFD7DDE6),
-    tableBackground = Color(0xFF0E0E10),
-    tableHeaderBackground = Color(0xFF161618),
-    divider = Color(0xFF26262A),
-    diffAddBackground = Color(0xFF07251A),
-    diffAddText = Color(0xFFC9D1D9),
-    diffRemoveBackground = Color(0xFF2C1217),
-    diffRemoveText = Color(0xFFC9D1D9),
-    diffHunkBackground = Color(0xFF161618),
-    link = Color(0xFF4EA1FF),
-    hint = Color(0xFF8E8E93),
+    // 与 DarkColorScheme 同一套冷石墨（2026-11-05）：代码井比卡片低半档，
+    // 描边跟底色走，别在暗底上压一条硬灰线。
+    codeBackground = Color(0xFF14171A),
+    codeHeaderBackground = Color(0xFF1B1F23),
+    codeHeaderForeground = Color(0xFFA7B0B8),
+    codeBorder = Color(0xFF252B31),
+    lineNumber = Color(0xFF6E7880),
+    textDisabled = Color(0xFF5F666C),
+    inlineCodeBackground = Color(0xFF1F2428),
+    inlineCodeForeground = Color(0xFFE4E9EC),
+    blockquoteBackground = Color(0xFF1A1E21),
+    blockquoteBar = Color(0xFF3A4249),
+    blockquoteForeground = Color(0xFFB7C0C7),
+    tableBackground = Color(0xFF16191C),
+    tableHeaderBackground = Color(0xFF1E2327),
+    divider = Color(0xFF252B31),
+    diffAddBackground = Color(0xFF12301F),
+    diffAddText = Color(0xFF7EE2A8),
+    diffRemoveBackground = Color(0xFF3A1A1A),
+    diffRemoveText = Color(0xFFF0A9A9),
+    diffHunkBackground = Color(0xFF1E2327),
+    link = Color(0xFF93BDF5),
+    hint = Color(0xFF7E878F),
+    userBubble = Color(0xFF2A4C39),
+    onUserBubble = Color(0xFFDCEFE1),
+    agentBubble = Color(0xFF16191C),
+    onAgentBubble = Color(0xFFE9ECEE),
+    agentBubbleInner = Color(0xFF1E2327),
 )
 
 val LocalHapiExtendedColors = staticCompositionLocalOf { HapiLightExtendedColors }

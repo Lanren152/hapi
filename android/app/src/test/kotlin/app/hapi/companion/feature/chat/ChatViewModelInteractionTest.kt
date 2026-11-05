@@ -140,10 +140,17 @@ private class InteractionSessionStore : SessionDetailStore {
 
     var reopenResult: ReopenSessionResponse? = null
     var reopenFailure: Exception? = null
+    var forkFailure: Exception? = null
     override suspend fun reopenSession(sessionId: String): ReopenSessionResponse {
         record("reopen:$sessionId")
         reopenFailure?.let { throw it }
         return reopenResult ?: ReopenSessionResponse(sessionId = sessionId, resumed = true)
+    }
+
+    override suspend fun forkSession(sessionId: String): String {
+        record("fork:$sessionId")
+        forkFailure?.let { throw it }
+        return "forked-$sessionId"
     }
 }
 
@@ -221,6 +228,11 @@ private class RecordingChatApi : ChatSessionApi {
     }
 
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse = error("Unexpected clear")
+
+    override suspend fun forkConversation(
+        sessionId: String,
+        messageLocalId: String?,
+    ): app.hapi.protocol.wire.ForkConversationResponse = error("Unexpected fork")
 
     val planCalls = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     var planGate: CompletableDeferred<Unit>? = null

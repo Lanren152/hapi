@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.hapi.companion.R
+import app.hapi.companion.di.LocalChatDisplay
+import app.hapi.companion.feature.settings.ChatDisplaySettings
 import app.hapi.companion.ui.theme.HapiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -26,14 +28,30 @@ class CodeBlockLayoutTest {
     @Test fun longLanguageAndLargeFontKeepCopyCompact() =
         checkHeader("a-very-long-language-name", 2f)
 
+    @Test fun quietBlocksHideInlineCopyByDefault() {
+        compose.setContent {
+            HapiTheme {
+                CompositionLocalProvider(LocalChatDisplay provides ChatDisplaySettings()) {
+                    CodeBlock("const value = 42", "kotlin", Modifier.testTag("code-block"))
+                }
+            }
+        }
+        compose.onNodeWithTag("code-block").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Copy full content").assertDoesNotExist()
+    }
+
     private fun checkHeader(language: String, fontScale: Float) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val source = "  const value = 42;\r\n\tconsole.log(value);"
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 HapiTheme {
-                    Box(Modifier.width(320.dp)) {
-                        CodeBlock(source, language, Modifier.testTag("code-block"))
+                    CompositionLocalProvider(
+                        LocalChatDisplay provides ChatDisplaySettings(quietMarkdownBlocks = false),
+                    ) {
+                        Box(Modifier.width(320.dp)) {
+                            CodeBlock(source, language, Modifier.testTag("code-block"))
+                        }
                     }
                 }
             }

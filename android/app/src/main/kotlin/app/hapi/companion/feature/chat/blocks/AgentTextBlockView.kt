@@ -1,11 +1,19 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,33 +22,79 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.di.LocalChatDisplay
+import app.hapi.companion.feature.chat.LocalChatInspection
+import app.hapi.companion.feature.chat.MessageChrome
+import app.hapi.companion.feature.chat.MessageFrame
+import app.hapi.companion.feature.chat.messagePreview
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.AgentTextBlock
 
-/** Assistant prose: full-width markdown (the shared M2d1 renderer). */
+/**
+ * Assistant prose: markdown inside the shared message frame (left bubble in
+ * bubble mode, full-width otherwise). 复制按钮与时间在尾部那一行——外壳不注册
+ * 长按手势、也不用 Material3 的 Surface，段落才能各自被读屏独立触摸到。
+ */
 @Composable
-fun AgentTextBlockView(block: AgentTextBlock, modifier: Modifier = Modifier) {
-    Markdown(text = block.text, modifier = modifier.fillMaxWidth())
+fun AgentTextBlockView(
+    block: AgentTextBlock,
+    modifier: Modifier = Modifier,
+    chrome: MessageChrome = MessageChrome.BUBBLE,
+    showActions: Boolean = true,
+) {
+    val inspection = LocalChatInspection.current
+    val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
+    val preview = remember(block.text) { messagePreview(block.text) }
+    val fullText = if (showFullTextEntry) preview.text else block.text
+    MessageFrame(
+        text = block.text,
+        isUser = false,
+        createdAt = block.createdAt,
+        modifier = modifier,
+        chrome = chrome,
+        showActions = showActions,
+        probeId = block.id,
+    ) {
+        Markdown(text = fullText, modifier = Modifier.fillMaxWidth())
+        if (showFullTextEntry && preview.end < block.text.length) {
+            TextButton(
+                onClick = { inspection?.openMessage(block.id) },
+                enabled = inspection != null,
+            ) {
+                Text(stringResource(R.string.chat_view_full_message))
+            }
+        }
+    }
 }
 
 /**
  * Extended thinking: collapsed to a subdued one-liner by default, expands in
  * place to the full reasoning markdown (still subdued — it is meta-content).
+ *
+ * 展开后的正文挂一根与 blockquote 同款的细竖线，视觉上明确「这是一段
+ * 引用的过程材料」；折叠行只占一行、用弱化色，不跟正文抢注意力。
  */
 @Composable
 fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable(block.id) { mutableStateOf(false) }
     val hint = MaterialTheme.hapi.hint
+    val rowState = stringResource(
+        if (expanded) R.string.chat_reasoning_state_expanded else R.string.chat_reasoning_state_collapsed,
+    )
 
     Column(
         modifier = modifier
@@ -50,7 +104,9 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
         Row(
             modifier = Modifier
                 .clickable { expanded = !expanded }
+                .semantics { stateDescription = rowState }
                 .padding(vertical = 2.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(
@@ -61,11 +117,30 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
             )
         }
         if (expanded) {
-            CompositionLocalProvider(LocalContentColor provides hint) {
-                Markdown(
-                    text = block.text,
-                    modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(top = 4.dp),
+            ) {
+                // 引用式竖线（与 Markdown blockquote 同一视觉语言），让展开的
+                // 思考内容一眼读作「背景材料」而不是另一条消息。
+                Box(
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(hint.copy(alpha = 0.30f)),
                 )
+                CompositionLocalProvider(LocalContentColor provides hint) {
+                    Markdown(
+                        text = block.text,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 8.dp),
+                    )
+                }
             }
         }
     }

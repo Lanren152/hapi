@@ -310,6 +310,23 @@ class MessageWindowStore(
 
     // ---------------------------------------------------------- older pages --
 
+    /** 只读一页历史，**不并入窗口**（建聊天记录索引专用）。 */
+    suspend fun peekOlder(beforeAt: Long, beforeSeq: Long, limit: Int): OlderPeek {
+        val response = api.getMessages(
+            sessionId,
+            MessagesQuery.Before(beforeAt = beforeAt, beforeSeq = beforeSeq, limit = limit),
+        )
+        val page = response.page
+        return OlderPeek(
+            messages = response.messages.map { it.asWindowMessage() },
+            hasMore = page.hasMore,
+            nextBeforeAt = page.nextBeforeAt,
+            nextBeforeSeq = page.nextBeforeSeq,
+            epoch = page.epoch,
+        )
+    }
+
+
     /**
      * Load one older page (web `fetchOlderMessages`). On an epoch mismatch
      * the window is invalidated and a full tail sync (`ensureAfterCurrent`)
@@ -648,3 +665,12 @@ class MessageWindowStore(
         const val QUEUED_STATE_BATCH_SIZE = 1000
     }
 }
+
+/** 一页「只看不并」的历史。 */
+data class OlderPeek(
+    val messages: List<WindowMessage>,
+    val hasMore: Boolean,
+    val nextBeforeAt: Long?,
+    val nextBeforeSeq: Long?,
+    val epoch: Long?,
+)

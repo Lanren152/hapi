@@ -209,14 +209,32 @@ class NewSessionViewModel(
             prefsData.value = runCatching { prefs.readPrefs() }.getOrDefault(NewSessionPrefsData())
             val draft = runCatching { prefs.readDraft() }.getOrNull()?.let(NewSessionLogic::sanitizeDraft)
             var initial = draft ?: NewSessionForm()
+            // 草稿被丢弃时（比如属于另一台机器）也回到默认值，否则会留下一个空表单。
+            var seedDefaults = draft == null
             if (initialMachineId != null) {
                 if (draft?.machineId != null && draft.machineId != initialMachineId) {
                     // Draft belongs to another machine (web `newSessionDraftMatchesMachine`).
                     initial = NewSessionForm(machineId = initialMachineId)
                     runCatching { prefs.clearDraft() }
+                    seedDefaults = true
                 } else {
                     initial = initial.copy(machineId = initialMachineId)
                 }
+            }
+            // 没有草稿时才套默认值（2026-11-05）：草稿是用户自己正在填的东西，
+            // 覆盖它等于偷偷改他刚选的选项。
+            if (seedDefaults) {
+                // 上次用的 agent 优先：不然每次都以 claude 开局，别的 agent 的默认值永远用不上。
+                val prefsSnapshot = prefsData.value
+                val lastAgent = prefsSnapshot.lastAgent
+                if (lastAgent != null && AgentFlavor.CREATABLE.any { it.id == lastAgent }) {
+                    initial = initial.copy(agent = lastAgent)
+                }
+                // 优先级（2026-11-05）：设置页里的显式默认 > 上次成功新建的选择 > agent 默认。
+                val explicit = prefsSnapshot.defaults[initial.agent]
+                val remembered = initial.machineId
+                    ?.let { machineId -> prefsSnapshot.launchSettings[machineId]?.get(initial.agent) }
+                initial = NewSessionLogic.applyDefaults(initial, explicit ?: remembered)
             }
             form.value = initial
             refreshAgentAvailability()
@@ -360,6 +378,13 @@ class NewSessionViewModel(
             )
         }
         refreshCodexModelsIfNeeded()
+        // 记住这次选的 agent，下次新建以它开头（只影响预填，不影响已建会话）。
+        scope.launch {
+            val data = runCatching { prefs.readPrefs() }.getOrNull() ?: return@launch
+            if (data.lastAgent != agent) {
+                runCatching { prefs.writePrefs(data.copy(lastAgent = agent)) }
+            }
+        }
     }
 
     fun setModel(model: String) {
@@ -723,10 +748,23 @@ class NewSessionViewModel(
         current.sessionType == SESSION_TYPE_WORKTREE && worktreeNameError(current.worktreeName) != null
 
     private suspend fun persistOnSuccess(machineId: String, directory: String) {
+        val launch = form.value
         val updated = prefsData.value.let { stored ->
+            // 记住这次建成功的启动选择（机器 + agent），下次同一台机器同一个 agent 预填。
+            val byMachine = stored.launchSettings.toMutableMap()
+            val byAgent = (byMachine[machineId] ?: emptyMap()).toMutableMap()
+            byAgent[launch.agent] = NewSessionDefaults(
+                model = launch.model,
+                effort = launch.effort,
+                reasoningEffort = launch.modelReasoningEffort,
+                permissionMode = launch.permissionMode,
+                yolo = launch.yolo,
+            )
+            byMachine[machineId] = byAgent
             stored.copy(
                 lastMachineId = machineId,
                 recentPaths = stored.recentPaths + (machineId to pushRecent(stored.recentPaths[machineId].orEmpty(), directory)),
+                launchSettings = byMachine,
             )
         }
         prefsData.value = updated

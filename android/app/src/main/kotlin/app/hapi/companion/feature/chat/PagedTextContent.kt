@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +44,6 @@ internal fun PagedTextContent(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reader-next"),
             ) { Text(stringResource(R.string.chat_next_part)) }
         }
-        SelectionContainer { content(page.text) }
+        content(page.text)
     }
 }

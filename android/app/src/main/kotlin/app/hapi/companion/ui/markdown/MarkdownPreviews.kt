@@ -94,7 +94,7 @@ index 83db48f..bf269f4 100644
 private fun MarkdownPreviewLight(
     @PreviewParameter(MarkdownPreviewParameterProvider::class) text: String,
 ) {
-    HapiTheme(darkTheme = false, dynamicColor = false) {
+    HapiTheme(darkTheme = false) {
         Surface {
             Markdown(
                 text = text,
@@ -111,7 +111,7 @@ private fun MarkdownPreviewLight(
 private fun MarkdownPreviewDark(
     @PreviewParameter(MarkdownPreviewParameterProvider::class) text: String,
 ) {
-    HapiTheme(darkTheme = true, dynamicColor = false) {
+    HapiTheme(darkTheme = true) {
         Surface {
             Markdown(
                 text = text,
@@ -126,7 +126,7 @@ private fun MarkdownPreviewDark(
 @Preview(name = "Diff + code OLED", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun DiffAndCodeOledPreview() {
-    HapiTheme(darkTheme = true, dynamicColor = false, oled = true) {
+    HapiTheme(darkTheme = true) {
         Surface {
             val file = remember { UnifiedDiffParser.parse(SAMPLE_DIFF).first() }
             Column(

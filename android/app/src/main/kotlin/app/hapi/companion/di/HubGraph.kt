@@ -20,6 +20,7 @@ import app.hapi.data.store.ScratchlistStore
 import app.hapi.data.store.SessionStore
 import app.hapi.data.store.StoreSyncTargets
 import app.hapi.data.store.WindowSnapshots
+import app.hapi.companion.feature.files.DownloadedMediaStore
 import app.hapi.protocol.wire.SyncEvent
 import coil.ImageLoader
 import java.io.Closeable
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 
 /**
  * Everything scoped to the **active** hub. [AppGraph] creates one per
@@ -78,6 +80,27 @@ class HubGraph(
     /** Per-hub snapshot root (filesDir — survives cache pressure). */
     private val snapshotDir: File = File(File(context.filesDir, "hubs"), dirNameFor(session.hubUrl))
 
+    /**
+     * 会话里 agent 发来的媒体的**本地副本**（filesDir，不随缓存被清掉）。
+     * 默认自动下载，电脑断联之后历史里的文件照样能打开。
+     */
+    val downloadedMedia: DownloadedMediaStore = DownloadedMediaStore(
+        File(File(context.filesDir, "downloaded-media"), dirNameFor(session.hubUrl)),
+    )
+
+    /**
+     * 清理：本地副本 + Coil 的磁盘/内存缓存。前者是我们主动存的，
+     * 后者是浏览时留下的缩略图与原图，都算手机空间。
+     */
+    suspend fun clearMediaCaches(): Int {
+        val deleted = downloadedMedia.clearAll()
+        withContext(Dispatchers.IO) {
+            runCatching { imageLoader.diskCache?.clear() }
+            runCatching { imageLoader.memoryCache?.clear() }
+        }
+        return deleted
+    }
+
     val sessionStore: SessionStore = SessionStore(session.api, scope, snapshotDir)
 
     /**
@@ -94,11 +117,30 @@ class HubGraph(
 
     val lastSeenStore: LastSeenStore = LastSeenStore(scope, snapshotDir)
 
+    /** 每个会话的「聊天记录」本地索引（小文件，打开面板时先读它）。 */
+    val chatHistoryIndex: app.hapi.companion.feature.chat.ChatHistoryIndexStore =
+        app.hapi.companion.feature.chat.ChatHistoryIndexStore(File(snapshotDir, "chat-history"))
+
     val messageWindows: MessageWindowStores = MessageWindowStores(
         api = session.api,
         scope = scope,
         snapshots = WindowSnapshots(File(snapshotDir, "windows")),
-        historyRetentionLimit = app.hapi.protocol.window.OLDER_LOAD_WINDOW_SIZE,
+        // 翻历史时窗口最多留多少条（2026-10-13 曹大人报「上滑闪动」后调大）。
+        //
+        // 病根：加载更早的消息是**滑动窗口**——加 200 条就挤掉最新 200 条，而读者刚往上
+        // 滑一点，他正看的那批正好在被挤掉的那一端，于是每次加载眼前内容整个换人。
+        // 上限越大，读者能连续翻的页数越多、越不容易被挤到。
+        //
+        // 定这个数的依据（实测量过，不是拍脑袋）：本机最大的窗口快照
+        // **2.43MB / 800 条**（约 3KB 一条），内存里约是 JSON 的 2–3 倍 → 800 条约 6MB，
+        // 2000 条约 15MB。一个会话一份，离开就释放，这个量级手机扛得住。
+        // 2000 = 10 页（PAGE_SIZE 200）的余量，读者连翻十页都不会碰到挤人。
+        //
+        // 2026-10-23 提到 6000：曹大人一句「为什么要裁剪，手机装不下吗」问到点子上。
+        // 文本不是负担——6000 条约 18MB JSON、内存最坏 50MB 上下，现代手机扛得住；
+        // 400/2000 那套是网页端为省内存定的，在手机上属于过度保守。
+        // 快照仍然只写最近 1200 条（`PERSIST_MESSAGE_CAP`），磁盘不会被撑爆。
+        historyRetentionLimit = 6_000,
     )
 
     private val mutableToasts = MutableSharedFlow<SyncEvent.Toast>(extraBufferCapacity = 16)
@@ -151,6 +193,75 @@ class HubGraph(
     fun generatedImageUrl(sessionId: String, imageId: String): String =
         "${session.hubUrl}/api/sessions/$sessionId/generated-images/$imageId"
 
+    /**
+     * 流式播放生成媒体（视频）用的鉴权请求头：VideoView 走不了 OkHttp 的
+     * 拦截器，只能显式带 token（2026-10-10，agent 发文件功能）。
+     */
+    suspend fun mediaStreamHeaders(): Map<String, String> =
+        session.ensureFreshToken()?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
+
+    /**
+     * 生成媒体的字节数：`Range: bytes=0-0` 的小请求拿 Content-Range 总量
+     * （hub 不支持 Range 时退到 Content-Length）。失败返回 null，卡片就不显示大小。
+     */
+    suspend fun fetchGeneratedMediaSize(sessionId: String, imageId: String): Long? =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(generatedImageUrl(sessionId, imageId))
+                .header("Range", "bytes=0-0")
+                .build()
+            runCatching {
+                session.imageClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val total = response.header("Content-Range")
+                        ?.substringAfterLast('/')
+                        ?.toLongOrNull()
+                    total ?: response.body?.contentLength()?.takeIf { it >= 0 }
+                }
+            }.getOrNull()
+        }
+
+    /**
+     * 下载生成媒体的**原始字节**（不走 Coil 解码，PDF/表格/压缩包都行）。
+     * 工具侧封顶 25MB，这里留到 26MB；失败/超限返回 null。
+     */
+    suspend fun fetchGeneratedMedia(
+        sessionId: String,
+        imageId: String,
+        /** 边下边报进度（已下载字节, 总字节；总字节为 0 表示服务端没给长度）。 */
+        onProgress: ((Long, Long) -> Unit)? = null,
+    ): ByteArray? =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(generatedImageUrl(sessionId, imageId)).build()
+            runCatching {
+                session.imageClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val body = response.body ?: return@use null
+                    val total = body.contentLength().takeIf { it >= 0 } ?: 0L
+                    if (total > MAX_MEDIA_BYTES) return@use null
+                    if (onProgress == null) return@use body.bytes()
+                    // 几十 MB 的包下载要几十秒：把进度报出去，界面上才看得出「在走」。
+                    val sink = java.io.ByteArrayOutputStream(
+                        total.takeIf { it in 1..Int.MAX_VALUE }?.toInt() ?: (64 * 1024),
+                    )
+                    val buffer = ByteArray(64 * 1024)
+                    var read = 0L
+                    body.byteStream().use { input ->
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            read += n
+                            if (read > MAX_MEDIA_BYTES) return@use null
+                            sink.write(buffer, 0, n)
+                            onProgress(read, total)
+                        }
+                    }
+                    sink.toByteArray()
+                }
+            }.getOrNull()
+        }
+
+
     /** Absolute URL of a scratchlist attachment's raw bytes, for [imageLoader]. */
     fun scratchlistAttachmentUrl(sessionId: String, attachmentId: String): String =
         "${session.hubUrl}/api/sessions/$sessionId/scratchlist/attachments/$attachmentId"
@@ -160,12 +271,14 @@ class HubGraph(
 
     override fun close() {
         networkMonitor.close()
+        downloadedMedia.close()
         scope.cancel()
         imageLoader.shutdown()
         session.close()
     }
 
     private companion object {
+        const val MAX_MEDIA_BYTES = 26L * 1024 * 1024
         /**
          * Filesystem-safe per-hub directory name. Distinct hubs must map to
          * distinct directories (OkHttp caches require exclusive dirs);

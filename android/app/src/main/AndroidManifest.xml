@@ -36,8 +36,13 @@
 
     <!-- Paired hubs must use HTTPS. Keep the platform cleartext deny in
          addition to URL validation so future transports cannot regress it. -->
+    <!-- 关闭系统"预测性返回"（2026-11-04）。targetSdk 36 默认开启，返回手势
+         拖到一半系统就会把上一屏铺出来；而设置二级页用的是 BackHandler，
+         松手才动。两套手感并存，一级界面显得"提前泄底"。关掉之后所有返回
+         都走松手后播放同一条转场。 -->
     <application
         android:name=".HapiApp"
+        android:enableOnBackInvokedCallback="false"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -47,15 +52,43 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.HapiCompanion"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 系统分享：别的应用把文本/文件发给 HAPI（2026-10-25）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+            <!-- 有的文件管理器分享时不报具体类型（只给 */*），没有这条就不会出现在分享面板里。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
             <!-- Pairing deep link: hapicompanion://bind?hub=<url>&code=<accessToken> -->
             <intent-filter>
@@ -66,6 +99,19 @@
                     android:host="bind"
                     android:scheme="hapicompanion" />
             </intent-filter>
+            <!-- 「新对话」快捷方式与外部入口（2026-11-03）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="new"
+                    android:scheme="hapicompanion" />
+            </intent-filter>
+            <!-- 长按桌面图标：新对话。 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Composer attachments (B-M3f): scratch Uri for TakePicture camera

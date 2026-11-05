@@ -5,10 +5,11 @@ import app.hapi.companion.feature.chat.attachments.ComposerAttachments
 import app.hapi.companion.feature.chat.blocks.planProposalMarkdown
 import app.hapi.companion.feature.chat.composer.ChatDrafts
 import app.hapi.companion.feature.chat.composer.SlashCommands
-import app.hapi.companion.feature.chat.composer.appendTranscript
+import app.hapi.companion.feature.chat.composer.insertTranscript
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
+import app.hapi.protocol.chat.ChatBlock
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.feature.sessions.formatReopenError
 import app.hapi.data.api.ApiError
@@ -30,8 +31,10 @@ import app.hapi.protocol.catalog.Flavors
 import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
+import app.hapi.protocol.chat.LatestUsage
 import app.hapi.protocol.chat.NormalizedMessage
 import app.hapi.protocol.chat.ToolGroupBlock
+import app.hapi.protocol.chat.UserTextBlock
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolGroupingOptions
 import app.hapi.protocol.chat.VisibleChatBlock
@@ -73,6 +76,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -120,6 +124,66 @@ enum class PermissionRowOverride {
     AlreadyHandled,
 }
 
+data class AgentReplySummary(
+    val id: String,
+    val blockIds: List<String>,
+    val createdAt: Long,
+    val thinkingSegments: Int,
+    val toolBatches: Int,
+    val toolTotal: Int,
+    val toolBlocks: List<ToolCallBlock>,
+    val reasoningBlocks: List<AgentReasoningBlock>,
+    val copyText: String,
+)
+
+internal fun buildAgentReplySummaries(blocks: List<VisibleChatBlock>): Map<String, AgentReplySummary> {
+    val result = linkedMapOf<String, AgentReplySummary>()
+    var replyBlocks = mutableListOf<VisibleChatBlock>()
+    var previousWasTool = false
+    var toolBatches = 0
+
+    fun flush() {
+        if (replyBlocks.isEmpty()) return
+        val reasoning = replyBlocks.filterIsInstance<AgentReasoningBlock>()
+        val tools = linkedMapOf<String, ToolCallBlock>()
+        replyBlocks.forEach { block ->
+            when (block) {
+                is ToolCallBlock -> tools.putIfAbsent(block.tool.id, block)
+                is ToolGroupBlock -> block.tools.forEach { tools.putIfAbsent(it.tool.id, it) }
+                else -> Unit
+            }
+        }
+        val id = replyBlocks.first().stableId
+        result[id] = AgentReplySummary(
+            id = id,
+            blockIds = replyBlocks.map { it.stableId },
+            createdAt = replyBlocks.firstOrNull()?.let { (it as? ChatBlock)?.createdAt } ?: 0L,
+            thinkingSegments = reasoning.map { it.id }.distinct().size,
+            toolBatches = toolBatches,
+            toolTotal = tools.size,
+            toolBlocks = tools.values.toList(),
+            reasoningBlocks = reasoning,
+            copyText = replyBlocks.filterIsInstance<AgentTextBlock>().joinToString("\n\n") { it.text },
+        )
+        replyBlocks = mutableListOf()
+        previousWasTool = false
+        toolBatches = 0
+    }
+
+    blocks.forEach { block ->
+        if (block is UserTextBlock) {
+            flush()
+        } else {
+            val isTool = block is ToolCallBlock || block is ToolGroupBlock
+            if (isTool && !previousWasTool) toolBatches++
+            replyBlocks += block
+            previousWasTool = isTool
+        }
+    }
+    flush()
+    return result
+}
+
 /** What [ChatScreen] renders. */
 data class ChatUiState(
     val sessionId: String,
@@ -129,6 +193,8 @@ data class ChatUiState(
     /** Workspace root, for path display in tool cards. */
     val basePath: String?,
     val blocks: List<VisibleChatBlock>,
+    val agentSummaries: Map<String, AgentReplySummary> = emptyMap(),
+    val summaryByBlockId: Map<String, AgentReplySummary> = emptyMap(),
     /** Per-request optimistic permission state, keyed by request id. */
     val permissionOverrides: Map<String, PermissionRowOverride>,
     val hasMore: Boolean,
@@ -146,6 +212,28 @@ data class ChatUiState(
     val messagesVersion: Long = 0,
     val requiresLatestReset: Boolean = false,
     val processSteps: Map<String, Int> = emptyMap(),
+    /**
+     * Latest parent-context token usage from the reducer (web StatusBar
+     * parity). Null until the first assistant message reports usage.
+     */
+    val latestUsage: LatestUsage? = null,
+    /**
+     * Pending tool-permission / user-input requests the agent is blocked on —
+     * drives the status line's "permission required" phase, exactly like the
+     * web `StatusBar`.
+     */
+    val pendingPermissions: Int = 0,
+    /**
+     * 会话分叉能力（`metadata.capabilities.conversationHistory`）——原样来自 hub，
+     * **只有 supported 才会是 true，绝不做乐观假设**。决定菜单里出不出「分叉」。
+     */
+    val forkCurrent: Boolean = false,
+    val forkAtMessage: Boolean = false,
+    /**
+     * 可分叉/可回退的用户消息 localId（`metadata.conversationHistoryPoints`）。
+     * 不在这个集合里的消息不是原生落点，不能拿去当 `messageLocalId`。
+     */
+    val historyPoints: Set<String> = emptySet(),
 )
 
 /** Composer bar state (M3a). */
@@ -157,6 +245,11 @@ data class ComposerUiState(
     val canSteer: Boolean,
     /** Local focus intent; does not replace or send the draft. */
     val focusRequest: Long = 0,
+    /**
+     * 输入框当前光标位置。听写插入点要用——纯 String 的外部替换会让 Compose
+     * 把光标按旧索引保留（乱跳），所以位置必须显式随状态走（2026-10-08）。
+     */
+    val caret: Int = 0,
 )
 
 /** One row of the queued-messages bar (uninvoked sends). */
@@ -175,7 +268,31 @@ data class QueuedRowUi(
     val canSteer: Boolean,
     /** Native delivery outcome is unknown; show explicit retry instead of normal Steer. */
     val indeterminate: Boolean = false,
+    /**
+     * 可参与「合并」（2026-10-11，web `getMergeEligibleMessages`）：立即排队、
+     * 不是 indeterminate、纯文本非空。定时 / 带附件 / 扣住的留在队列里不动。
+     */
+    val canMerge: Boolean = false,
 )
+
+/**
+ * 可合并资格（网页 `getMergeEligibleMessages` 的同口径判定）。
+ *
+ * 定时发送的不能合（合并会把它变成立即发送）、结果未确认的不能合（状态还没定）、
+ * 带附件的不能合（合并只拼文本，附件会丢）。四条全满足才算。
+ */
+internal fun isMergeEligible(
+    scheduledAt: Long?,
+    indeterminate: Boolean,
+    text: String,
+    attachmentNames: List<String>,
+): Boolean = scheduledAt == null &&
+    !indeterminate &&
+    text.isNotEmpty() &&
+    attachmentNames.isEmpty()
+
+/** 队列头「合并」按钮的门槛：**至少两条**可合并才出现（网页同款）。 */
+internal fun mergeEligibleCount(rows: List<QueuedRowUi>): Int = rows.count { it.canMerge }
 
 /** Session config sheet model (M3b switching). */
 data class SessionConfigUi(
@@ -224,6 +341,9 @@ sealed interface ChatNotice {
     data object ResumeFailed : ChatNotice
     data object QueuedEditKeptDraft : ChatNotice
     data object QueuedAlreadyDelivered : ChatNotice
+
+    /** 合并时某条被扣住（发送结果未确认）：没并入，行已还原。 */
+    data object QueuedMergeBusy : ChatNotice
     data object PermissionAlreadyHandled : ChatNotice
 
     /** `DELETE` answered 409 — the session is still active (archive first). */
@@ -233,6 +353,9 @@ sealed interface ChatNotice {
     data class RenameFailed(val detail: String?) : ChatNotice
     data class DeleteFailed(val detail: String?) : ChatNotice
     data class ReopenFailed(val detail: String?) : ChatNotice
+
+    /** 分叉失败（409 = 原生历史已不连续 / 该 flavor 不支持历史落点）。 */
+    data class ForkFailed(val detail: String?) : ChatNotice
     data class CancelQueuedFailed(val detail: String?) : ChatNotice
     data class SteerFailed(val detail: String?) : ChatNotice
     data class PermissionRequestFailed(val detail: String?) : ChatNotice
@@ -329,6 +452,10 @@ class ChatViewModel(
     private val drafts: ChatDrafts? = null,
     /** null ⇒ scratchlist UI hidden (badge, park) — tests/previews without a store. */
     private val scratchlist: SessionScratchlist? = null,
+    /** 聊天记录索引的落盘；null = 测试/预览，只在内存里。 */
+    private val historyIndexStore: ChatHistoryIndexStore? = null,
+    /** 大附件流式上传的临时目录；null = 测试/预览，走整份 base64。 */
+    private val uploadTempDir: java.io.File? = null,
     private val pipelineDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val pipelineIntervalMs: Long = PIPELINE_INTERVAL_MS,
     private val draftSaveDebounceMs: Long = DRAFT_SAVE_DEBOUNCE_MS,
@@ -367,6 +494,22 @@ class ChatViewModel(
     private var windowModeJob: Job? = null
     private var historyGate: AtomicBoolean? = null
     private var historyDemand = false
+
+    /** 转录区短到两个方向都滑不动（内容不满一屏）。 */
+    private var viewportShort = false
+
+    /** 「聊天记录」面板正在把历史翻到底（面板上显示进度，翻完为止）。 */
+    private var indexingHistory = false
+
+    private val mutableHistoryIndexing = MutableStateFlow(false)
+
+    /** 面板读取全量历史时的进度状态。 */
+    val historyIndexing: StateFlow<Boolean> = mutableHistoryIndexing.asStateFlow()
+
+    private val mutableHistoryIndex = MutableStateFlow<ChatHistoryIndex?>(null)
+
+    /** 聊天记录的本地索引：先渲染它，再后台补新的。 */
+    val historyIndex: StateFlow<ChatHistoryIndex?> = mutableHistoryIndex.asStateFlow()
     private var readerFollowsTail = true
     private var transcriptVisible = true
     internal val inspection = ChatInspectionState()
@@ -379,6 +522,7 @@ class ChatViewModel(
         transcriptVisible = visible
         if (!visible) {
             historyDemand = false
+            viewportShort = false
             cancelHistory()
         }
     }
@@ -388,7 +532,7 @@ class ChatViewModel(
         jumpJob?.cancel()
         jumpJob = null
         mutableJumpingLatest.value = false
-        readingViewportChanged(followsTail = false, needsOlder = false)
+        readingViewportChanged(followsTail = false, needsOlder = false, short = false)
         setTranscriptVisible(false)
     }
     private var historyPumpScheduled = false
@@ -401,13 +545,20 @@ class ChatViewModel(
     // ------------------------------------------------------------ M3 state --
 
     private val composerText = MutableStateFlow("")
+    /** 输入框光标位置（用户每次输入/移动都会回报；程序化替换文本时归末尾）。 */
+    private val composerCaret = MutableStateFlow(0)
     private val sendInFlight = MutableStateFlow(false)
 
     /**
      * Composer attachment tray (B-M3f). The screen feeds prepared picks in
      * and renders `attachments.items`; [sendMessage] consumes the Ready set.
      */
-    val attachments = ComposerAttachments(api = api, sessionId = sessionId, scope = scope)
+    val attachments = ComposerAttachments(
+        api = api,
+        sessionId = sessionId,
+        scope = scope,
+        uploadTempDir = uploadTempDir,
+    )
     private val queuedOpPending = MutableStateFlow(false)
     private val permissionOverrides = MutableStateFlow<Map<String, PermissionRowOverride>>(emptyMap())
     private val configOpPending = MutableStateFlow(false)
@@ -488,15 +639,17 @@ class ChatViewModel(
     /** Composer bar state (text is VM-owned so drafts and edit-prefill flow through it). */
     val composer: StateFlow<ComposerUiState> = combine(
         composerText,
+        composerCaret,
         sendInFlight,
         sessionStateFlow(),
         composerFocusRequest,
-    ) { text, sending, session, focusRequest ->
+    ) { text, caret, sending, session, focusRequest ->
         ComposerUiState(
             text = text,
             isSending = sending,
             canSteer = session.thinking && session.active,
             focusRequest = focusRequest,
+            caret = caret.coerceIn(0, text.length),
         )
     }.stateIn(scope, SharingStarted.Eagerly, ComposerUiState(text = "", isSending = false, canSteer = false))
 
@@ -511,8 +664,10 @@ class ChatViewModel(
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Plan availability updates independently of the transcript pipeline. */
-    val codexPlanActions: StateFlow<CodexPlanActions> = combine(
+    /** 队列操作飞行中——「合并」按钮据此禁用（web `queuedOperationPending`）。 */
+    val queuedOpInFlight: StateFlow<Boolean> = queuedOpPending.asStateFlow()
+
+    /** Plan availability updates independently of the transcript pipeline. */    val codexPlanActions: StateFlow<CodexPlanActions> = combine(
         sessionStore.sessionDetail(sessionId), codexPlanOperations, sendInFlight, configOpPending,
     ) { detail, operations, sending, configuring ->
         buildCodexPlanActions(detail, operations, sending || configuring)
@@ -565,6 +720,13 @@ class ChatViewModel(
         val preservingHistory = everStarted && (!readerFollowsTail || windowStore.value?.state?.value?.requiresLatestReset == true)
         started = true
         everStarted = true
+
+        // 索引先读出来：面板第一次组合就能用上，不用等磁盘读完再闪一下。
+        if (mutableHistoryIndex.value == null) {
+            uiScope.launch {
+                historyIndexStore?.load(sessionId)?.let { mutableHistoryIndex.value = it }
+            }
+        }
 
         initJob = uiScope.launch {
             val store = withContext(workerContext) {
@@ -681,12 +843,146 @@ class ChatViewModel(
         scheduleHistoryPump()
     }
 
+    /**
+     * 打开「聊天记录」面板时把历史翻到底（有上限）。
+     *
+     * 为什么需要：打开会话只预载最近几十条，`uiState.blocks` 就是这几十条。
+     * 面板的「我的消息 / 日期 / 文件」如果只看这一段，装了几天之后打开就
+     * **只剩今天的**——曹大人 2026-10-18 报的正是这个。
+     *
+     * 上限卡在 `historyRetentionLimit` 以下：滑动窗口一旦超限会从**最新那端**
+     * 挤掉内容，正好是读者正在看的那批，所以宁可少翻几页也不能越界。
+     * 面板关掉时调用方取消这个协程，翻页就停。
+     */
+    suspend fun loadFullHistory() {
+        if (mutableHistoryIndexing.value) return
+        mutableHistoryIndexing.value = true
+        indexingHistory = true
+        try {
+            val store = windowStore.value ?: return
+            val loaded = historyIndexStore?.load(sessionId)
+
+            // 先用手上有的（上次落的盘 + 窗口里的新消息）把面板填上。
+            var index = mergeIntoIndex(loaded ?: emptyIndex(), complete = loaded?.complete ?: false)
+            mutableHistoryIndex.value = index
+            if (index.complete) {
+                historyIndexStore?.save(sessionId, index)
+                return
+            }
+
+            // 继续往下翻。**绕开窗口直接分页读**（`peekOlder`），
+            // 窗口在底部只留 400 条、历史模式上限 2000 条，装不下几个月的记录；
+            // 而且边翻边挤，永远翻不完。只看不并就没有这些限制。
+            var beforeAt = index.nextBeforeAt
+            var beforeSeq = index.nextBeforeSeq
+            if (beforeAt <= 0) {
+                store.state.value.oldestPosition?.let {
+                    beforeAt = it.at
+                    beforeSeq = it.seq
+                }
+            }
+            var epoch = index.epoch
+            var complete = false
+            val deadline = System.currentTimeMillis() + HISTORY_INDEX_BUDGET_MS
+
+            while (System.currentTimeMillis() < deadline) {
+                if (beforeAt <= 0) {
+                    complete = true
+                    break
+                }
+                val page = withContext(workerContext) {
+                    store.peekOlder(beforeAt, beforeSeq, HISTORY_INDEX_PAGE)
+                }
+                // 游标 epoch 变了说明对不上号了：停下，下次从窗口最老那条重来。
+                if (epoch >= 0 && page.epoch != null && page.epoch != epoch) break
+                epoch = page.epoch ?: epoch
+                val nextAt = page.nextBeforeAt
+                val nextSeq = page.nextBeforeSeq
+                if (page.messages.isNotEmpty()) {
+                    index = index.copy(
+                        records = mergeHistoryRecords(index.records, recordsFromMessages(page.messages)),
+                        savedAt = System.currentTimeMillis(),
+                        nextBeforeAt = nextAt ?: 0,
+                        nextBeforeSeq = nextSeq ?: 0,
+                        epoch = epoch,
+                    )
+                    mutableHistoryIndex.value = index
+                    // 每翻一页就落一次盘：中途关掉也不白翻。
+                    historyIndexStore?.save(sessionId, index)
+                }
+                val stalled = nextAt == null || nextSeq == null ||
+                    (nextAt == beforeAt && nextSeq == beforeSeq)
+                if (!page.hasMore || stalled) {
+                    complete = true
+                    break
+                }
+                beforeAt = nextAt
+                beforeSeq = nextSeq
+            }
+
+            if (complete) {
+                index = index.copy(complete = true, savedAt = System.currentTimeMillis())
+                mutableHistoryIndex.value = index
+                historyIndexStore?.save(sessionId, index)
+            }
+        } finally {
+            indexingHistory = false
+            mutableHistoryIndexing.value = false
+        }
+    }
+
+    /** 一页原始消息 → 索引记录（走和主界面同一条归一化管线）。 */
+    private fun recordsFromMessages(messages: List<WindowMessage>): List<ChatHistoryRecord> {
+        if (messages.isEmpty()) return emptyList()
+        val normalized = messages.mapNotNull { normalizeDecryptedMessage(it.wire) }
+        if (normalized.isEmpty()) return emptyList()
+        val reduced = reduceChatBlocks(normalized, agentState = null)
+        val blocks = buildVisibleChatBlocks(
+            reduced.blocks,
+            ToolGroupingOptions(hasMoreMessages = true),
+        )
+        return buildHistoryRecords(blocks)
+    }
+
+    private fun emptyIndex() = ChatHistoryIndex(emptyList(), complete = false, savedAt = 0)
+
+    /** 把窗口里现有的块并进索引（去重、按时间倒序）。 */
+    private fun mergeIntoIndex(cached: ChatHistoryIndex, complete: Boolean): ChatHistoryIndex =
+        ChatHistoryIndex(
+            records = mergeHistoryRecords(cached.records, buildHistoryRecords(uiState.value.blocks)),
+            complete = complete,
+            savedAt = System.currentTimeMillis(),
+        )
+
+    /**
+     * 跳到某条记录前，确保它在窗口里。不在就往上翻（临时放宽保留量，
+     * 否则翻出来的会被立刻挤掉）。返回是否找到了。
+     */
+    suspend fun ensureMessageLoaded(blockId: String): Boolean {
+        if (uiState.value.blocks.any { it.stableId == blockId }) return true
+        val store = windowStore.value ?: return false
+        if (!store.state.value.hasMore) return false
+        withContext(workerContext) { store.setViewMode(MessageViewMode.History) }
+        repeat(MAX_INDEX_PAGES) {
+            if (uiState.value.blocks.any { it.stableId == blockId }) return true
+            if (!store.state.value.hasMore) return false
+            val outcome = withContext(workerContext) { store.fetchOlder() }
+            if (outcome !is OlderLoadOutcome.Applied) return false
+        }
+        return uiState.value.blocks.any { it.stableId == blockId }
+    }
+
     @MainThread
-    fun readingViewportChanged(followsTail: Boolean, needsOlder: Boolean) {
+    fun readingViewportChanged(followsTail: Boolean, needsOlder: Boolean, short: Boolean) {
         if (!transcriptVisible) return
         val changed = readerFollowsTail != followsTail
         readerFollowsTail = followsTail
         historyDemand = needsOlder
+        // 「内容短到根本滑不动」是**持续状态**，不是一次性需求：补一页还不够就继续补。
+        // 一次性需求每翻一页会被清掉（2026-10-12 防抽干历史），那套不能承载这种场景
+        // —— 2026-10-23 设备日志里就卡在这：翻一页 → 需求清零 → 再没人重新提。
+        // 内容一旦能滑动，下一次报告会把 short 置回 false，pump 自然停。
+        viewportShort = short
         val store = windowStore.value
         if (changed && !mutableJumpingLatest.value && store != null) {
             if (followsTail && store.state.value.requiresLatestReset) { jumpToLatest(); return }
@@ -729,12 +1025,45 @@ class ChatViewModel(
         }
     }
 
+    private var lastPumpBlock: String? = null
+
     private fun pumpHistory() {
         val store = windowStore.value ?: return
         val window = store.state.value
-        if (!started || !transcriptVisible || mutableJumpingLatest.value || !historyDemand || !window.hasMore ||
-            window.isSyncingTail || window.isLoadingMore || olderJob != null ||
-            mutableHistoryPaging.value.phase != ChatHistoryPagingState.Phase.Idle) return
+        // 内容不满一屏时不能停在「继续加载」上等人点：这是自动补齐，不是读者在翻页。
+        if (viewportShort && mutableHistoryPaging.value.phase == ChatHistoryPagingState.Phase.Paused) {
+            mutableHistoryPaging.value = mutableHistoryPaging.value.resume()
+        }
+        val blocked = when {
+            !started -> "not-started"
+            !transcriptVisible -> "invisible"
+            mutableJumpingLatest.value -> "jumping"
+            !historyDemand && !viewportShort -> "no-demand"
+            !window.hasMore -> "exhausted"
+            window.isSyncingTail -> "syncing"
+            window.isLoadingMore -> "loading"
+            olderJob != null -> "busy"
+            indexingHistory -> "indexing"
+            mutableHistoryPaging.value.phase != ChatHistoryPagingState.Phase.Idle ->
+                "phase=" + mutableHistoryPaging.value.phase
+            else -> null
+        }
+        if (blocked != lastPumpBlock) {
+            lastPumpBlock = blocked
+            DiagnosticTrace.log("pump", "blocked=$blocked demand=$historyDemand more=${window.hasMore} " +
+                "msgs=${window.messages.size} n=${uiState.value.blocks.size}")
+        }
+        if (blocked != null) return
+        // 补页期间把窗口切到历史模式（上限 2000）：底部模式只留 400，
+        // 每预置一页就从**最新那端**裁掉一截，屏幕上的内容反而变少
+        // （2026-10-23 日志：块数 104 → 1、reset=true）。
+        if (viewportShort && window.viewMode != MessageViewMode.History) {
+            val previousModeJob = windowModeJob
+            windowModeJob = uiScope.launch {
+                previousModeJob?.join()
+                withContext(workerContext) { store.setViewMode(MessageViewMode.History) }
+            }
+        }
         val request = mutableHistoryPaging.value.begin()
         mutableHistoryPaging.value = request
         val gate = AtomicBoolean(true)
@@ -750,6 +1079,11 @@ class ChatViewModel(
             olderJob = null
             historyGate = null
             mutableHistoryPaging.value = mutableHistoryPaging.value.received(outcome, request.generation)
+            // **需求是一次性的**：一页落地就清掉，等读者下次真的再滑（或位置真变了）
+            // 才由 `readingViewportChanged` 重新置位。不清的话，「读者停在顶部」这个
+            // 永久为真的条件会让 pump 一页接一页连发到把历史抽干——每页还会换掉整个
+            // 窗口，屏幕上就是快速闪动（2026-10-12 曹大人实测 + 日志坐实）。
+            historyDemand = false
             acknowledgeHistoryLayout()
             // Tail sync may have completed while olderJob blocked observer
             // pumps. An invalidated page has no layout callback to wake us.
@@ -827,7 +1161,19 @@ class ChatViewModel(
 
     // ------------------------------------------------------------- composer --
 
+    /** 程序化替换输入框文本（斜杠命令、编辑队列消息、清空…）：光标归末尾。 */
     fun setComposerText(text: String) {
+        composerCaret.value = text.length
+        publishComposerText(text)
+    }
+
+    /** 用户在输入框里打字/移动光标：文本与光标一起回报（听写插入点要用）。 */
+    fun setComposerInput(text: String, caret: Int) {
+        composerCaret.value = caret.coerceIn(0, text.length)
+        publishComposerText(text)
+    }
+
+    private fun publishComposerText(text: String) {
         // Fetch the RPC command list on the transition INTO slash mode (the
         // web refetches when the menu opens) — not on every keystroke, so a
         // wedged CLI cannot be hammered while the user types a command.
@@ -843,9 +1189,37 @@ class ChatViewModel(
         }
     }
 
-    /** Dictation transcript arrived: append with a space separator (web `appendTranscript`). */
+    /**
+     * 听写结果落地：**插在光标处**（像键盘打字一样），插入后光标停在插入文字之后。
+     * 2026-10-08 之前是无条件追加到末尾——用户把光标放中间时，说的话会跑到最后。
+     */
     fun appendDictatedText(transcript: String) {
-        setComposerText(appendTranscript(composerText.value, transcript))
+        val (text, caret) = insertTranscript(composerText.value, composerCaret.value, transcript) ?: return
+        composerCaret.value = caret
+        publishComposerText(text)
+    }
+
+    /**
+     * 「引用这一段」（2026-10-10）：把正文以 markdown 引用块插到**光标处**，
+     * 光标落在引用块之后（中间留一个空行），用户接着往下写就行。与前一段内容
+     * 之间按需补空行，避免粘连成同一段。
+     */
+    fun quoteIntoComposer(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val body = trimmed.lines().joinToString("\n") { "> " + it.trimEnd() }.trimEnd()
+        val current = composerText.value
+        val at = composerCaret.value.coerceIn(0, current.length)
+        val before = current.take(at)
+        val after = current.drop(at)
+        val lead = when {
+            before.isEmpty() || before.endsWith("\n\n") -> ""
+            before.endsWith("\n") -> "\n"
+            else -> "\n\n"
+        }
+        val block = lead + body + "\n\n"
+        composerCaret.value = at + block.length
+        publishComposerText(before + block + after)
     }
 
     /**
@@ -1198,8 +1572,33 @@ class ChatViewModel(
         }
     }
 
-    // ----------------------------------------------------------- queued bar --
+    /**
+     * `POST /fork`：把这段对话复制成**新会话**，原会话原封不动。成功后导航到子会话。
+     *
+     * [messageLocalId] 为空 = 从当前状态分叉（`forkCurrent`）；给了 = 从那条用户消息
+     * **之前**分叉（`forkAtMessage`）。调用方负责先确认该 localId 在
+     * [ChatUiState.historyPoints] 里——那不是 UI 的礼貌，是接口的硬要求。
+     *
+     * 子会话是**另一段对话**（只有前缀），所以不 seed 消息窗口、也不搬草稿：
+     * 打开新会话时照常从 hub 拉自己的历史。409（原生历史已不连续）报错不重试。
+     */
+    fun forkSession(messageLocalId: String? = null) {
+        if (!sessionOpPending.compareAndSet(expect = false, update = true)) return
+        scope.launch {
+            try {
+                val result = api.forkConversation(sessionId, messageLocalId)
+                _events.tryEmit(ChatEvent.SessionSuperseded(result.sessionId))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.ForkFailed(error.message)))
+            } finally {
+                sessionOpPending.value = false
+            }
+        }
+    }
 
+    // ----------------------------------------------------------- queued bar --
     /**
      * Cancel one queued message: optimistic removal, `DELETE`; an `invoked`
      * answer means the agent already consumed it — ingest the authoritative
@@ -1290,6 +1689,54 @@ class ChatViewModel(
     }
 
     /**
+     * 合并排队消息（2026-10-11，对齐 web `handleMerge`）：把**真正取消成功**的可合并项
+     * 按原顺序用空行拼成一条，回填输入框——复用单条编辑那条管道和它的草稿保护。
+     *
+     * 安卓的取消是串行的（`queuedOpPending` 那把锁一次只放一个），所以逐条来；语义与
+     * 网页的并行版一致：被 invoked / busy 扣住的、取消失败的都不进合并，各走既有提示；
+     * **草稿基线在最后一次取消之后**才比对（中途用户可能一直在打字）。
+     */
+    fun mergeQueuedMessages() {
+        scope.launch {
+            val store = awaitWindowStore()
+            val eligible = store.state.value.messages
+                .filter { it.isQueuedForInvocation }
+                .sortedWith(queuedOrder)
+                .map { it to queuedPreview(it) }
+                .filter { (row, preview) ->
+                    isMergeEligible(
+                        scheduledAt = row.wire.scheduledAt,
+                        indeterminate = row.status == MessageStatus.Indeterminate,
+                        text = preview.text,
+                        attachmentNames = preview.attachmentNames,
+                    )
+                }
+            if (eligible.size < 2) return@launch
+            val composerAtMerge = composerText.value
+            val merged = mutableListOf<String>()
+            var invoked = false
+            var heldBusy = false
+            for ((row, preview) in eligible) {
+                when (cancelQueuedInternal(row.id)) {
+                    "cancelled" -> merged += preview.text
+                    "invoked" -> invoked = true
+                    "busy" -> heldBusy = true
+                    else -> Unit
+                }
+            }
+            if (invoked) _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedAlreadyDelivered))
+            if (heldBusy) _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedMergeBusy))
+            if (merged.isEmpty()) return@launch
+            if (composerText.value != composerAtMerge) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedEditKeptDraft))
+                return@launch
+            }
+            setComposerText(merged.joinToString("\n\n"))
+            composerFocusRequest.update { it + 1 }
+        }
+    }
+
+    /**
      * Steer one queued message into the active turn. Non-optimistic: the
      * `messages-consumed` event settles the row (web `useSteerQueuedMessage`);
      * an `invoked` answer reconciles a missed consume.
@@ -1342,6 +1789,14 @@ class ChatViewModel(
         )
     }
 
+    /**
+     * 队列顺序（web `sortQueuedMessages`）：立即排队的在前、按提交先后；定时发送的
+     * 在后、按触发时间。渲染和**合并拼接顺序**共用这一份——顺序错了拼出来的话就是乱的。
+     */
+    private val queuedOrder: Comparator<WindowMessage> =
+        compareBy<WindowMessage> { it.wire.scheduledAt != null }
+            .thenBy { it.wire.scheduledAt ?: it.createdAt }
+
     private fun buildQueuedRows(
         window: MessageWindowState,
         opPending: Boolean,
@@ -1350,10 +1805,7 @@ class ChatViewModel(
         val queued = window.messages.filter { it.isQueuedForInvocation }
         // Web `sortQueuedMessages`: immediate first (submission order), then
         // scheduled by fire time.
-        val sorted = queued.sortedWith(
-            compareBy<WindowMessage> { it.wire.scheduledAt != null }
-                .thenBy { it.wire.scheduledAt ?: it.createdAt },
-        )
+        val sorted = queued.sortedWith(queuedOrder)
         return sorted.map { row ->
             val preview = queuedPreview(row)
             val hasServerEcho = row.localId == null || row.id != row.localId
@@ -1368,6 +1820,12 @@ class ChatViewModel(
                 canSteer = canAct && thinking && row.wire.scheduledAt == null
                     && row.status != MessageStatus.Indeterminate,
                 indeterminate = row.status == MessageStatus.Indeterminate,
+                canMerge = isMergeEligible(
+                    scheduledAt = row.wire.scheduledAt,
+                    indeterminate = row.status == MessageStatus.Indeterminate,
+                    text = preview.text,
+                    attachmentNames = preview.attachmentNames,
+                ),
             )
         }
     }
@@ -1725,9 +2183,24 @@ class ChatViewModel(
 
     // ------------------------------------------------------------- pipeline --
 
+    /**
+     * 进聊天页第一帧的标题（2026-11-04）：先查会话缓存。
+     *
+     * 原来这里写 `sessionId.take(8)`，于是滑进来先看到一串十六进制，等详情
+     * 回来再换成真名——顶栏在 300ms 内变一次字，看着像莫名其妙地闪了一下。
+     */
+    private fun cachedTitle(): String? {
+        sessionStore.currentDetail(sessionId)?.let(::detailTitle)?.let { return it }
+        val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+        return summary?.let(SessionListViewModel::sessionTitle)
+    }
+
     private fun initialState() = ChatUiState(
         sessionId = sessionId,
-        header = ChatHeaderUi(title = sessionId.take(8), subtitle = null, active = false, thinking = false),
+        header = ChatHeaderUi(
+            title = cachedTitle() ?: sessionId.take(8),
+            subtitle = null, active = false, thinking = false,
+        ),
         flavor = null,
         basePath = null,
         blocks = emptyList(),
@@ -1741,8 +2214,19 @@ class ChatViewModel(
         tailRevision = 0,
     )
 
+    private var lastTrace: String? = null
+
     private fun buildUiState(inputs: PipelineInputs): ChatUiState {
         val window = inputs.window
+        // 诊断探针：窗口层面什么时候改内容（模式、历史版本、裁剪、重置标记）。
+        run {
+            val line = "msgs=${window.messages.size} hist=${window.historyVersion} " +
+                "mode=${window.viewMode} more=${window.hasMore} reset=${window.requiresLatestReset}"
+            if (line != lastTrace) {
+                lastTrace = line
+                DiagnosticTrace.log("window", line)
+            }
+        }
 
         // Queued-not-yet-invoked rows belong to the composer bar, not the
         // thread — shared predicate with the window store, like the web.
@@ -1797,15 +2281,26 @@ class ChatViewModel(
         prunePermissionOverrides(agentState, inputs.permissionOverrides)
 
         val isEmpty = visibleBlocks.isEmpty()
+        val summaries = buildAgentReplySummaries(visibleBlocks)
+        val summaryByBlockId = buildMap {
+            summaries.values.forEach { summary ->
+                summary.blockIds.forEach { blockId -> put(blockId, summary) }
+            }
+        }
         // syncGeneration 0 = no tail sync has even begun (the moment between
         // open and syncTail) — still "loading", never a flash of empty state.
         val syncSettled = !window.isSyncingTail && window.syncGeneration > 0
+        // 分叉能力与落点只在会话详情里，摘要没有；没拉到详情就一律当「不支持」。
+        val detailMetadata = inputs.detail?.metadata
+        val history = detailMetadata?.capabilities?.conversationHistory
         return ChatUiState(
             sessionId = sessionId,
             header = buildHeader(inputs),
             flavor = inputs.detail?.metadata?.flavor ?: inputs.summary?.metadata?.flavor,
             basePath = inputs.detail?.metadata?.path ?: inputs.summary?.metadata?.path,
             blocks = transcriptProjection.project(visibleBlocks),
+            agentSummaries = summaries,
+            summaryByBlockId = summaryByBlockId,
             processSteps = visibleBlocks.filterIsInstance<ToolCallBlock>().filter(::opensToolProcess)
                 .associate { it.id to it.children.size },
             permissionOverrides = inputs.permissionOverrides,
@@ -1820,6 +2315,13 @@ class ChatViewModel(
             historyVersion = window.historyVersion,
             messagesVersion = window.messagesVersion,
             requiresLatestReset = window.requiresLatestReset,
+            latestUsage = reduced.latestUsage,
+            pendingPermissions = agentState?.requests?.size ?: 0,
+            // 分叉能力 / 落点：只看会话详情，摘要里没有这些字段。**不做乐观假设**。
+            forkCurrent = history?.forkCurrent == true,
+            forkAtMessage = history?.forkAtMessage == true,
+            historyPoints = detailMetadata?.conversationHistoryPoints
+                ?.filterValues { it }?.keys.orEmpty(),
         )
     }
 
@@ -1884,6 +2386,19 @@ class ChatViewModel(
         const val PIPELINE_INTERVAL_MS: Long = 100
 
         const val DRAFT_SAVE_DEBOUNCE_MS: Long = 300
+
+        /**
+         * 「聊天记录」面板最多再翻几页、总共留多少条。
+         *
+         * 窗口的保留上限是 2000 条（`HubGraph.historyRetentionLimit`），超了会从
+         * 最新那端挤人。8 页 × 200 + 预载 ≈ 1640，留出余量，绝不越界。
+         */
+        const val MAX_INDEX_PAGES: Int = 8
+        const val INDEX_MESSAGE_CAP: Int = 1_600
+
+        /** 建索引时每次「只看不并」取多少条、最多花多久（跨多次打开累计完成）。 */
+        const val HISTORY_INDEX_PAGE: Int = 200
+        const val HISTORY_INDEX_BUDGET_MS: Long = 8_000
 
         fun Exception.isSessionInactive(): Boolean =
             this is ApiError && status == 409 && code == "session_inactive"

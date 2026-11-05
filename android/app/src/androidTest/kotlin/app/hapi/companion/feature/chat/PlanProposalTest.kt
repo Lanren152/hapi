@@ -117,7 +117,7 @@ class PlanProposalTest {
         val plan = "# 实施计划\n\n- Inspect **input.plan**\n\n| Client | Ready |\n| --- | --- |\n| Android | Yes |\n\n```kotlin\nval ready = true\n```\n\n[Documentation](https://hapi.run)\n\nEnd of plan"
         val block = previewToolCall("theme-plan", "ExitPlanMode", input = mapOf("plan" to plan))
         compose.setContent {
-            HapiTheme(darkTheme = dark.value, dynamicColor = false) {
+            HapiTheme(darkTheme = dark.value) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = scale.value)) {
                     Column(Modifier.verticalScroll(rememberScrollState())) { ToolCallBlockView(block, null) }
                 }

@@ -1,5 +1,6 @@
 package app.hapi.protocol.pairing
 
+import app.hapi.protocol.HubAddresses
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -41,7 +42,7 @@ object PairingLinks {
         val params = BindLink.parseFormQuery(uri.rawQuery ?: return null) ?: return null
         val hub = params["hub"]?.takeIf { it.isNotBlank() } ?: return null
         val token = params["token"]?.takeIf { it.isNotBlank() } ?: return null
-        if (!BindLink.isHttpsUrl(hub)) return null
+        if (!HubAddresses.isValidHubUrl(hub)) return null
         return BindLink(hubUrl = hub, accessToken = token)
     }
 }

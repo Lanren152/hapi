@@ -1,44 +1,122 @@
 package app.hapi.companion.feature.chat.blocks
 
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.graphics.drawable.toBitmap
+import app.hapi.companion.R
 import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.feature.chat.modelOf
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.chat.GeneratedImageBlock
-import coil.compose.AsyncImage
+import coil.ImageLoader
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 会话里一张 agent 生成的图片；查看器用它左右翻页（微信式）。 */
+internal data class ChatImageEntry(val imageId: String, val fileName: String)
+
+/** 本会话所有生成图片，按出现顺序——由 ChatTranscript 提供。 */
+internal val LocalChatImageGallery = staticCompositionLocalOf<List<ChatImageEntry>> { emptyList() }
+
+/**
+ * 打开图片查看器（按 imageId）——**状态不在行里**，由 ChatTranscript 持有。
+ *
+ * 病根（2026-10-18 曹大人）：查看器开关原来记在 `GeneratedImageBlockView` 自己的
+ * `remember` 里，也就是记在 LazyColumn 的**某一行**上。新回复一来，转录滚到底，
+ * 那一行离开组合 → 状态没了 → 图片自动消失，人被拽到新消息上。
+ * 开关提到列表外，行被回收也不影响。
+ */
+internal val LocalImageGalleryOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * Hub-generated image (`/api/sessions/:id/generated-images/:imageId`), loaded
- * through the per-hub authed Coil loader ([LocalChatMedia]). Tap opens a
- * simple full-screen viewer dialog. Without a loader (previews/tests) the
- * card degrades to a filename placeholder.
+ * through the per-hub authed Coil loader ([LocalChatMedia]). 加载中有转圈提示，
+ * 失败有明确文案；点开进全屏查看器：**左右翻页（微信式）**、双指缩放、
+ * 双击放大、长按保存。
  */
 @Composable
 fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Modifier) {
     val media = LocalChatMedia.current
+    val gallery = LocalChatImageGallery.current
+    val openGallery = LocalImageGalleryOpener.current
     val url = remember(block.imageId) { media.generatedImageUrl(block.imageId) }
-    var viewerOpen by remember { mutableStateOf(false) }
+    // 本地已有副本就用本地的：断网也打得开。开着自动下载时这里会补下一份。
+    val localFile = rememberLocalMedia(block, media).file
+    // 兜底：外面没挂 opener（预览/测试）时，自己在行内开查看器。
+    var fallbackViewerOpen by remember { mutableStateOf(false) }
 
     if (media.imageLoader == null || url == null) {
         Text(
@@ -50,8 +128,26 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
         return
     }
 
-    AsyncImage(
-        model = url,
+    // 按 mimeType 分流（2026-10-10）：图片走原查看器；视频/音频/其他文件各走
+    // 自己的卡片视图——CLI 的 display_video / display_media 都投递到这条通道。
+    val mime = block.mimeType.orEmpty()
+    when {
+        mime.startsWith("video/") -> {
+            VideoBlockView(block = block, url = url, media = media, modifier = modifier)
+            return
+        }
+        mime.startsWith("audio/") -> {
+            AudioBlockView(block = block, url = url, media = media, modifier = modifier)
+            return
+        }
+        mime.isNotEmpty() && !mime.startsWith("image/") -> {
+            FileBlockView(block = block, url = url, media = media, modifier = modifier)
+            return
+        }
+    }
+
+    SubcomposeAsyncImage(
+        model = localFile ?: url,
         imageLoader = media.imageLoader,
         contentDescription = block.fileName,
         contentScale = ContentScale.Fit,
@@ -59,29 +155,412 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
             .fillMaxWidth()
             .heightIn(max = 360.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable { viewerOpen = true },
+            .testTag("chat-image-" + block.imageId)
+            .clickable {
+                if (openGallery != null) {
+                    openGallery(block.imageId)
+                } else {
+                    fallbackViewerOpen = true
+                }
+            },
+        loading = { ImageLoadingPlaceholder() },
+        error = { ImageLoadFailedPlaceholder() },
     )
 
-    if (viewerOpen) {
-        Dialog(
-            onDismissRequest = { viewerOpen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f))
-                    .clickable { viewerOpen = false },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = url,
-                    imageLoader = media.imageLoader,
-                    contentDescription = block.fileName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(8.dp),
-                )
-            }
+    if (fallbackViewerOpen) {
+        val entries = gallery.ifEmpty { listOf(ChatImageEntry(block.imageId, block.fileName)) }
+        val start = entries.indexOfFirst { it.imageId == block.imageId }.coerceAtLeast(0)
+        ImageGalleryDialog(
+            entries = entries,
+            startIndex = start,
+            imageLoader = media.imageLoader,
+            modelOf = { entry -> media.modelOf(entry.imageId, entry.fileName) },
+            onDismiss = { fallbackViewerOpen = false },
+        )
+    }
+}
+
+/** 加载中：转圈 + 文案——别让人对着空白猜「是不是没发出来」。 */
+@Composable
+private fun ImageLoadingPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(160.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.image_loading),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
+}
+
+@Composable
+private fun ImageLoadFailedPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(120.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.image_load_failed),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+/**
+ * 全屏查看器：**左右翻页**（微信式，顶栏显示「3 / 7」）、每页可缩放，
+ * 长按或「更多」里保存到相册。缩放中暂停翻页，避免拖动图片时误翻页。
+ *
+ * 由 ChatTranscript 在**列表之外**持有（见 [LocalImageGalleryOpener]）：
+ * 新消息把图片那一行滚出视口，查看器也不会被顺手关掉。
+ */
+@Composable
+internal fun ImageGalleryDialog(
+    entries: List<ChatImageEntry>,
+    startIndex: Int,
+    imageLoader: ImageLoader,
+    modelOf: (ChatImageEntry) -> Any?,
+    onDismiss: () -> Unit,
+) {
+    if (entries.isEmpty()) return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = startIndex.coerceIn(0, entries.lastIndex)) {
+        entries.size
+    }
+    var zoomed by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val savedText = stringResource(R.string.image_saved)
+    val failedText = stringResource(R.string.image_save_failed)
+
+    fun save(entry: ChatImageEntry) {
+        val model = modelOf(entry) ?: return
+        if (saving) return
+        saving = true
+        scope.launch {
+            val ok = saveImageToGallery(context, imageLoader, model, entry.fileName)
+            saving = false
+            Toast.makeText(context, if (ok) savedText else failedText, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 进场：淡入 + 0.96→1 轻微放大（2026-10-09，纯 transform，零开销）。
+    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        appear.animateTo(1f, app.hapi.companion.ui.theme.Motion.spec(app.hapi.companion.ui.theme.Motion.Short))
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = appear.value
+                    val scale = 0.96f + 0.04f * appear.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .background(Color.Black.copy(alpha = 0.94f)),
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                // 放大后先拖动图片，不再触发翻页；缩回 1× 恢复翻页。
+                userScrollEnabled = !zoomed,
+                key = { entries[it].imageId },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val entry = entries[page]
+                ZoomableImage(
+                    model = modelOf(entry),
+                    imageLoader = imageLoader,
+                    contentDescription = entry.fileName,
+                    onZoomChanged = { zoomed = it },
+                    onLongPress = { save(entry) },
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.image_page_indicator,
+                        pagerState.currentPage + 1,
+                        entries.size,
+                    ),
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.image_more_actions),
+                        tint = Color.White,
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.image_save_to_device)) },
+                        leadingIcon = { Icon(DownloadIcon, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            entries.getOrNull(pagerState.currentPage)?.let(::save)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.image_close)) },
+                        onClick = {
+                            menuOpen = false
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.image_viewer_hint),
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 缩放/拖动的变换状态（2026-10-14 提出来，方便单测直接断言数值）。
+ *
+ * 三个量就是 `graphicsLayer` 的 transform；原点固定在**节点中心**，
+ * 所以「以手指为锚点缩放」要靠位移补出来（见 [ZoomableImage] 的手势代码）。
+ */
+internal class ZoomTransformState {
+    var scale by mutableFloatStateOf(1f)
+    var offsetX by mutableFloatStateOf(0f)
+    var offsetY by mutableFloatStateOf(0f)
+}
+
+/**
+ * 把一次手势事件并进变换（纯函数，好拿精确数字断言）。
+ *
+ * [pan] 和 [centroid] 都是**局部坐标**——指针事件是按**未缩放**的节点坐标发过来的，
+ * 这是两条行为的共同根源：
+ *
+ * 1. **位移要乘 scale**。放大 6× 时手指在屏幕上走 600px，事件里只有 100px；不乘回去
+ *    就是「越放大越拖不动」（2026-10-14 曹大人实测）。
+ * 2. **以手指中心为锚点缩放**。`graphicsLayer` 的变换原点固定在节点中心，所以要按
+ *    「手指中心相对节点中心」的偏移乘倍数差补进位移，手指下那块内容才原地不动；
+ *    不补就「只能从图片中心放大」（同一天实测的第二条）。[centroid] 传
+ *    [Offset.Unspecified] 表示这一帧没有可用的中心（单指时由位移承担）。
+ */
+internal fun ZoomTransformState.applyGesture(
+    zoomChange: Float,
+    pan: Offset,
+    centroid: Offset,
+    width: Int,
+    height: Int,
+) {
+    val previous = scale
+    scale = (scale * zoomChange).coerceIn(1f, 6f)
+    if (centroid != Offset.Unspecified) {
+        val anchor = (centroid - Offset(width / 2f, height / 2f)) * (previous - scale)
+        offsetX += anchor.x
+        offsetY += anchor.y
+    }
+    offsetX += pan.x * scale
+    offsetY += pan.y * scale
+    val maxX = width * (scale - 1f) / 2f
+    val maxY = height * (scale - 1f) / 2f
+    offsetX = offsetX.coerceIn(-maxX, maxX)
+    offsetY = offsetY.coerceIn(-maxY, maxY)
+}
+
+/** 单张可缩放图片：双指缩放/拖动、双击放大缩小、长按保存。 */
+@Composable
+internal fun ZoomableImage(
+    /** Coil 模型：本地 [java.io.File] 或网络 URL。 */
+    model: Any?,
+    imageLoader: ImageLoader,
+    contentDescription: String,
+    onZoomChanged: (Boolean) -> Unit,
+    onLongPress: () -> Unit,
+    transform: ZoomTransformState = remember { ZoomTransformState() },
+) {
+    var scale by transform::scale
+    var offsetX by transform::offsetX
+    var offsetY by transform::offsetY
+
+    // 缩放状态上报给外层的翻页开关。
+    //
+    // **不能写 `LaunchedEffect(scale) { onZoomChanged(…) }`**：那会在**组合阶段**读
+    // scale，而 LaunchedEffect 的键一变就要重组整个作用域 —— 于是每次缩放变化都把
+    // ZoomableImage 重组一遍，连带里面的 `SubcomposeAsyncImage` 重新子组合、图片请求
+    // 重算。捏合时这是**每帧一次**，就是「放大了之后非常慢、肉机肉的」
+    // （2026-10-14 曹大人反馈）。
+    // 换成 snapshotFlow：组合阶段一次都不读 scale，只在**布尔翻转**时回调一次。
+    val reportZoom by rememberUpdatedState(onZoomChanged)
+    LaunchedEffect(Unit) {
+        snapshotFlow { scale > 1.05f }.distinctUntilChanged().collect { reportZoom(it) }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        SubcomposeAsyncImage(
+            model = model,
+            imageLoader = imageLoader,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp)
+                // **必须用 lambda 版**：非 lambda 的 `graphicsLayer(scaleX = …)` 会在
+                // **组合阶段**读取 scale/offset —— 每一次手势事件都触发一次重组，而
+                // 里面包的是 `SubcomposeAsyncImage`（子组合 + 图片加载管线），等于每帧
+                // 重跑一遍加载。表现就是「缩放后拖动非常慢、不跟手」（2026-10-13 曹大人实测）。
+                // lambda 版把状态读取推迟到**绘制阶段**，重组一次都不发生——相册类应用
+                // 处理手势变换的标准做法。
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
+                }
+                // 手势仲裁（2026-10-08）：`Modifier.transformable` 会把**单指拖动**
+                // 也吃掉，外层翻页器就再也收不到手势（实测翻不动页）。这里自己处理：
+                // 1× 时单指放行给翻页、双指才缩放；放大后单指用来拖动图片。
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var zooming = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } >= 2) zooming = true
+                            if (zooming || transform.scale > 1.01f) {
+                                val zoomChange = event.calculateZoom()
+                                val pan = event.calculatePan()
+                                if (zoomChange != 1f || pan != Offset.Zero) {
+                                    transform.applyGesture(
+                                        zoomChange = zoomChange,
+                                        pan = pan,
+                                        centroid = event.calculateCentroid(useCurrent = true),
+                                        width = size.width,
+                                        height = size.height,
+                                    )
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                            }
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (scale > 1.05f) {
+                                scale = 1f
+                                offsetX = 0f
+                                offsetY = 0f
+                            } else {
+                                scale = 2.5f
+                            }
+                        },
+                        onLongPress = { onLongPress() },
+                    )
+                },
+            loading = { ImageLoadingPlaceholder() },
+            error = { ImageLoadFailedPlaceholder() },
+        )
+    }
+}
+
+/**
+ * 保存到系统相册：API 29+ 走 MediaStore（免权限）；更老的系统退到应用专属目录
+ * （minSdk 26 不想为保存图片再要一个存储权限）。
+ */
+private suspend fun saveImageToGallery(
+    context: Context,
+    loader: ImageLoader,
+    data: Any?,
+    fileName: String,
+): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val request = ImageRequest.Builder(context).data(data).build()
+        val drawable = (loader.execute(request) as? SuccessResult)?.drawable ?: return@runCatching false
+        val bitmap = drawable.toBitmap()
+        val name = fileName.ifBlank { "hapi-image.png" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/HAPI")
+            }
+            val uri = context.contentResolver
+                .insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching false
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            } ?: return@runCatching false
+            true
+        } else {
+            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "HAPI").apply { mkdirs() }
+            File(dir, name).outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            true
+        }
+    }.getOrDefault(false)
+}
+
+/**
+ * 「保存到本地」用的下载图标（Material 基础图标集里没有 Download，
+ * 按 24dp 官方 file_download 路径自绘——与 CopyIcon 的处理一致）。
+ */
+private val DownloadIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Download",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).path(fill = SolidColor(Color.Black)) {
+        moveTo(5f, 20f)
+        horizontalLineTo(19f)
+        verticalLineTo(18f)
+        horizontalLineTo(5f)
+        close()
+        moveTo(19f, 9f)
+        horizontalLineTo(15f)
+        verticalLineTo(3f)
+        horizontalLineTo(9f)
+        verticalLineTo(9f)
+        horizontalLineTo(5f)
+        lineTo(12f, 16f)
+        close()
+    }.build()
 }

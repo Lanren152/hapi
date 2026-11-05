@@ -59,8 +59,9 @@ fun DiffView(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.codeBackground),
+            // 带形状的 background 代替 Modifier.clip：长 diff 不留超大裁剪层，
+            // 层内按钮（展开/收起）才点得到（见 PlainSurface 的说明）。
+            .background(colors.codeBackground, RoundedCornerShape(12.dp)),
     ) {
         DiffHeader(file, colors)
 
@@ -81,8 +82,7 @@ fun DiffView(
 
         Column(
             modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .width(IntrinsicSize.Max)
+                .fillMaxWidth()
                 .padding(vertical = 4.dp),
         ) {
             for (row in visible) {
@@ -96,8 +96,7 @@ fun DiffView(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
-                        softWrap = false,
-                        maxLines = 1,
+                        softWrap = true,
                         modifier = Modifier.padding(horizontal = 10.dp),
                     )
                 }
@@ -188,7 +187,7 @@ private fun buildDiffRows(file: DiffFile, colors: HapiExtendedColors): List<Diff
     val maxNew = file.hunks.maxOf { hunk -> hunk.newStart + hunk.newCount }
     val oldWidth = maxOf(maxOld.toString().length, 2)
     val newWidth = maxOf(maxNew.toString().length, 2)
-    val gutterStyle = SpanStyle(color = colors.hint.copy(alpha = 0.8f))
+    val gutterStyle = SpanStyle(color = colors.lineNumber)
 
     val rows = mutableListOf<DiffRow>()
     for (hunk in file.hunks) {

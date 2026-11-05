@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,15 +37,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,31 +57,46 @@ import androidx.compose.runtime.setValue
 import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
-import app.hapi.companion.feature.chat.composer.DictationErrorKind
 import app.hapi.companion.feature.chat.attachments.AttachmentPickerSheet
+import app.hapi.companion.feature.chat.LocalChatInspection
 import app.hapi.companion.feature.chat.attachments.AttachmentPreparer
 import app.hapi.companion.feature.chat.attachments.CameraCapture
 import app.hapi.companion.feature.chat.attachments.PrepareResult
 import app.hapi.companion.feature.chat.composer.ChatComposer
 import app.hapi.companion.feature.chat.composer.DictationController
+import app.hapi.companion.feature.chat.composer.DictationErrorKind
 import app.hapi.companion.feature.chat.composer.DictationEvent
 import app.hapi.companion.feature.chat.composer.DictationState
+import app.hapi.companion.feature.chat.composer.ExpandedComposerDialog
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
 import app.hapi.companion.feature.files.FolderGlyph
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
 import app.hapi.companion.feature.sessions.RenameSessionDialog
+import app.hapi.companion.ui.components.A11yCacheRepair
+import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.protocol.catalog.PermissionMode
+import app.hapi.protocol.chat.LatestUsage
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Pending camera capture across rotation/process death: uri + scratch path. */
@@ -108,8 +126,13 @@ internal fun ChatScreen(
     onOpenFile: (path: String, line: Int?) -> Unit = { _, _ -> },
     /** null ⇒ no scratchlist top-bar entry (tests / previews). */
     onOpenScratchlist: (() -> Unit)? = null,
+    onOpenAgentSummary: (String) -> Unit = {},
     transcriptList: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     readingState: TranscriptReadingState = rememberTranscriptReadingState(viewModel.sessionId),
+    /** 导航转场是否已结束；false 时先画占位，等转场结束再合成转录区。 */
+    enterSettled: Boolean = true,
+    /** 子会话通知卡里的「调度设置」入口。 */
+    onOpenOrchestrationSettings: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsState()
     val reconnecting by viewModel.reconnecting.collectAsState()
@@ -119,9 +142,23 @@ internal fun ChatScreen(
     val composerState by viewModel.composer.collectAsState()
     val codexPlanActions by viewModel.codexPlanActions.collectAsState()
     val queuedRows by viewModel.queuedRows.collectAsState()
+    val queuedOpInFlight by viewModel.queuedOpInFlight.collectAsState()
     val configState by viewModel.config.collectAsState()
     val toolbarHeight = maxOf(64.dp, with(LocalDensity.current) { 24.sp.toDp() + 16.sp.toDp() } + 16.dp)
+
+    // 首帧让位（2026-11-05）：从首页点进来，聊天页的第一次合成正好撞上横推
+    // 动画，两边抢主线程，滑动就掉帧。转场没结束时先画一个轻量占位。
+    val navSettled = enterSettled
+    var searchOpen by remember { mutableStateOf(false) }
+    // 聊天记录面板（顶栏入口）：我的消息 / 日期 / 文件。
+    var historyOpen by remember { mutableStateOf(false) }
+    val historyIndexing by viewModel.historyIndexing.collectAsState()
+    val historyIndex by viewModel.historyIndex.collectAsState()
+    // 「跳到某条消息」：等目标进了窗口再交给转录区滚过去。
+    var jumpRequest by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    // 会话设置（权限 + 模型 + 强度）：输入栏入口与右上齿轮开的是同一个面板。
     var configSheetOpen by remember { mutableStateOf(false) }
+    var expandEditorOpen by remember { mutableStateOf(false) }
     var renameDialogOpen by remember { mutableStateOf(false) }
     var deleteDialogOpen by remember { mutableStateOf(false) }
 
@@ -131,6 +168,58 @@ internal fun ChatScreen(
     }
 
     val context = LocalContext.current
+    // 系统分享进来的内容：落进这个会话的输入框（不自动发，让他确认）。
+    val appGraphForShare = app.hapi.companion.di.LocalAppGraph.current
+    LaunchedEffect(Unit) {
+        val intake = appGraphForShare.pendingShareTarget.value ?: return@LaunchedEffect
+        appGraphForShare.pendingShareTarget.value = null
+        intake.text?.let { viewModel.setComposerInput(it, caret = it.length) }
+
+        // 分享过来的文件**每一步失败都要说出来**：以前是静默吞掉，
+        // 用户看到的就是「分享了一个 APK，什么都没发生」。
+        var tooLargeName: String? = null
+        var unreadable = false
+        if (intake.uris.isNotEmpty()) {
+            val preparer = app.hapi.companion.feature.chat.attachments.AttachmentPreparer(context)
+            intake.uris.forEach { uri ->
+                when (val result = preparer.prepare(uri)) {
+                    is app.hapi.companion.feature.chat.attachments.PrepareResult.Ready ->
+                        viewModel.attachments.add(result.attachment)
+                    is app.hapi.companion.feature.chat.attachments.PrepareResult.TooLarge ->
+                        tooLargeName = result.filename
+                    is app.hapi.companion.feature.chat.attachments.PrepareResult.Unreadable ->
+                        unreadable = true
+                }
+            }
+            if (tooLargeName != null || unreadable) {
+                snackbarHostState.showSnackbar(
+                    if (tooLargeName != null) {
+                        context.getString(R.string.chat_share_file_too_large, tooLargeName ?: "")
+                    } else {
+                        context.getString(R.string.chat_share_file_failed)
+                    },
+                )
+                return@LaunchedEffect
+            }
+            // 「发送」按下去就该发出去：等附件传完（最多 15 秒）。
+            kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                viewModel.attachments.items.first { list ->
+                    list.all {
+                        it.status != app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus.Uploading
+                    }
+                }
+            }
+            if (viewModel.attachments.hasUnsettled()) {
+                snackbarHostState.showSnackbar(context.getString(R.string.chat_share_upload_pending))
+                return@LaunchedEffect
+            }
+        }
+        if (intake.text.isNullOrBlank() && intake.uris.isEmpty()) {
+            snackbarHostState.showSnackbar(context.getString(R.string.chat_share_nothing))
+            return@LaunchedEffect
+        }
+        viewModel.sendMessage()
+    }
     // ------------------------------------------------------------ dictation --
     val dictationState = dictation?.state?.collectAsState()?.value ?: DictationState.Idle
     val dictationAvailable = dictation?.isAvailable?.collectAsState()?.value ?: false
@@ -267,49 +356,46 @@ internal fun ChatScreen(
             codexPlanActions = codexPlanActions,
             implementCodexPlan = viewModel::implementCodexPlan,
             continueCodexPlan = viewModel::continueCodexPlan,
+            editInComposer = viewModel::setComposerText,
         )
     }
+    val chatDisplay = app.hapi.companion.di.LocalChatDisplay.current
 
+    // 回合完成提示：thinking 从 true 翻回 false（且会话还在线）即一轮跑完。
+    // 提示音优先——音效不打断读屏正在读的内容；关掉提示音且读屏开着时，
+    // 退化为一句轻量播报（announceForAccessibility 不经过通知，零缓存副作用）。
+    val chimeView = LocalView.current
+    val finishedCue = stringResource(R.string.chat_reply_finished)
+    var wasThinking by remember { mutableStateOf(false) }
+    LaunchedEffect(state.header.thinking, state.header.active) {
+        if (wasThinking && !state.header.thinking && state.header.active) {
+            if (chatDisplay.completionChime) {
+                app.hapi.companion.ui.components.CompletionChime.play()
+            } else {
+                chimeView.announceForAccessibility(finishedCue)
+            }
+        }
+        wasThinking = state.header.thinking
+    }
+    // 输入栏左下角一个入口「模型与权限」（2026-10-09）：模型 / 思考强度 / 权限
+    // 三样合并成一个面板，右上齿轮已删——两个入口看同一个东西是冗余。
+    val modelSummary = if (configState.active) stringResource(R.string.chat_config_entry) else null
+
+    // 页面背景**不画在这一页上**（2026-11-05）：阅读模式原来把整屏渐变画在
+    // 聊天页自己身上，返回首页时这层光跟着页面一起滑走，看着像一块发光的板
+    // 在移动。背景统一交给主题那一层，只跟着整个窗口走，页面切换时只有内容
+    // 在动。阅读模式保留的差异是排版：不套卡片、工具行变细。
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                expandedHeight = toolbarHeight,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
-                    }
-                },
-                title = { ChatTitle(state.header, reconnecting, viewModel::retry) },
-                actions = {
-                    // Two icons max (device feedback: four icons squeezed the
-                    // title out) — gear for the frequent config switches,
-                    // everything else in the overflow menu.
-                    IconButton(onClick = { configSheetOpen = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chat_open_settings))
-                    }
-                    val scratchlistCount by viewModel.scratchlistCount.collectAsState()
-                    SessionOverflowMenu(
-                        active = state.header.active,
-                        onOpenFiles = onOpenFiles,
-                        scratchlistCount = scratchlistCount,
-                        onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
-                        onRename = { renameDialogOpen = true },
-                        onReopen = viewModel::reopenSession,
-                        onDelete = { deleteDialogOpen = true },
-                        // Draft-level action, relocated from the composer's
-                        // own overflow (one less button in the input bar).
-                        onParkDraft = if (viewModel.scratchlistEnabled && composerState.text.isNotBlank()) {
-                            viewModel::parkComposerDraft
-                        } else {
-                            null
-                        },
-                    )
-                },
-            )
-        },
+        // 透明：整页只有主题那一层画布，Scaffold 不再铺自己的底色。
+        // 否则底色会把渐变和光晕盖掉，顶部和底部就成了两块实心板。
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
+            PlainSurface(
+                color = androidx.compose.ui.graphics.Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
             app.hapi.companion.ui.theme.ReadingColumn {
                 // Edge-to-edge (enforced by targetSdk 35+): the bar owns its own
                 // system insets — nav-bar padding when the keyboard is closed,
@@ -329,24 +415,56 @@ internal fun ChatScreen(
                         onRetry = viewModel::retryIndeterminateMessage,
                         onEdit = viewModel::editQueuedMessage,
                         onCancel = viewModel::cancelQueuedMessage,
+                        onMerge = viewModel::mergeQueuedMessages,
+                        mergePending = queuedOpInFlight,
+                    )
+                    // 状态条：跑一轮时显示中文脉冲词，空闲「在线」，
+                    // 有授权请求「等待授权」。权限档位在会话设置面板里，这里不重复。
+                    ChatStatusLine(
+                        active = state.header.active,
+                        thinking = state.header.thinking,
+                        pendingPermissions = state.pendingPermissions,
+                        // 分母：消息自带 contextWindow 优先（服务端实报），拿不到才按
+                        // flavor/model 估；估不出来就只显示 token 数、不显示百分比。
+                        contextSize = state.latestUsage?.contextSize,
+                        contextBudget = state.latestUsage?.let { usage ->
+                            usage.contextWindow
+                                ?: app.hapi.protocol.chat.ContextUsage.budgetTokens(usage.model, state.flavor)
+                        },
+                        cacheRead = state.latestUsage?.cacheRead,
                     )
                     ChatComposer(
                         state = composerState,
-                        onTextChange = viewModel::setComposerText,
-                        onSend = { viewModel.sendMessage() },
-                        onSendSteer = { viewModel.sendMessage(steer = true) },
+                        onTextChange = viewModel::setComposerInput,
+                        onSend = {
+                            if (chatDisplay.sendChime) {
+                                app.hapi.companion.ui.components.CompletionChime.playSend()
+                            }
+                            viewModel.sendMessage()
+                        },
+                        onSendSteer = {
+                            if (chatDisplay.sendChime) {
+                                app.hapi.companion.ui.components.CompletionChime.playSend()
+                            }
+                            viewModel.sendMessage(steer = true)
+                        },
                         onAbort = viewModel::abortSession,
                         attachments = attachmentItems,
                         onAddAttachment = { attachmentSheetOpen = true },
                         onAttachmentRetry = viewModel.attachments::retry,
                         onAttachmentRemove = viewModel.attachments::remove,
+                        modelLabel = modelSummary,
+                        onOpenModelConfig = { configSheetOpen = true },
+                        onExpandEditor = { expandEditorOpen = true },
                         slashSuggestions = slashSuggestions,
                         onSlashCommandSelected = viewModel::selectSlashCommand,
                         dictation = if (dictationAvailable) dictationState else null,
                         onDictationToggle = onDictationToggle,
                         onDictationCancel = { dictation?.cancel() },
+                        hardwareEnterSends = chatDisplay.hardwareEnterSends,
                     )
                 }
+            }
             }
         },
     ) { padding ->
@@ -355,26 +473,116 @@ internal fun ChatScreen(
             LocalChatMedia provides media,
             LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = onOpenFile),
             LocalChatInteractions provides interactions,
+            app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,
         ) {
-            Column(
+            // Repair follows every content revision, including streaming updates that
+            // keep the block count and history page unchanged.
+            A11yCacheRepair(
+                listOf(state.blocks.size, state.historyVersion, state.messagesVersion, state.tailRevision),
+            )
+            // 顶栏浮层（2026-11-04）：消息铺满，滚动时从顶栏背后穿过去。
+            HapiOverlayScaffold(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    when {
-                        state.isInitialLoading -> InitialLoading()
-                        state.loadFailed -> LoadFailed(onRetry = viewModel::retry)
-                        state.blocks.isEmpty() && !state.hasMore -> EmptyChat()
-                        else -> ChatTranscript(
-                            state = state, paging = historyPaging, jumpToken = jumpToken,
-                            jumpingLatest = jumpingLatest,
-                            onViewport = viewModel::readingViewportChanged,
-                            onLayout = viewModel::historyLaidOut,
-                            onRetryHistory = viewModel::loadOlder,
-                            onJumpToLatest = viewModel::jumpToLatest,
-                            listState = transcriptList, readingState = readingState,
+                    .padding(bottom = padding.calculateBottomPadding()),
+                // 遮罩用聊天画布色；跟随主题时画布是透明的，交给主题背景。
+                topBar = {
+            TopAppBar(
+                expandedHeight = toolbarHeight,
+                // Follow the chat canvas so the bar reads as part of the
+                // conversation surface (WeChat-style), not a separate slab.
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
+                    }
+                },
+                title = { ChatTitle(state.header, reconnecting, viewModel::retry) },
+                actions = {
+                    // 顶栏放「聊天记录」（我的消息 / 日期 / 文件）——这是高频入口；
+                    // 关键词搜索挪进 ⋯ 菜单（2026-10-18 曹大人定稿）。
+                    IconButton(onClick = { historyOpen = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.List,
+                            contentDescription = stringResource(R.string.chat_history_find),
                         )
+                    }
+                    val scratchlistCount by viewModel.scratchlistCount.collectAsState()
+                    SessionOverflowMenu(
+                        active = state.header.active,
+                        onOpenFiles = onOpenFiles,
+                        scratchlistCount = scratchlistCount,
+                        onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
+                        onOpenSearch = { searchOpen = true },
+                        onRename = { renameDialogOpen = true },
+                        onReopen = viewModel::reopenSession,
+                        onDelete = { deleteDialogOpen = true },
+                        // Draft-level action, relocated from the composer's
+                        // own overflow (one less button in the input bar).
+                        onParkDraft = if (viewModel.scratchlistEnabled && composerState.text.isNotBlank()) {
+                            viewModel::parkComposerDraft
+                        } else {
+                            null
+                        },
+                    )
+                },
+            )
+                },
+            ) { inner ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    // 加载 → 内容 / 空 / 出错之间淡换（2026-11-04）。之前是
+                    // 一帧硬切：首屏加载完「啪」地换成一片消息，看着像闪屏。
+                    // 只动透明度：转录区是超高列表，做位移会掉帧。
+                    val mode = when {
+                        state.isInitialLoading -> ChatStateMode.Loading
+                        state.loadFailed -> ChatStateMode.Failed
+                        state.blocks.isEmpty() && !state.hasMore -> ChatStateMode.Empty
+                        else -> ChatStateMode.Transcript
+                    }
+                    // 首屏加载完成时**不做淡入**（2026-11-05）：整块转录区做透明度
+                    // 动画要给整屏开一层离屏缓冲，偏偏这时候页面还在横推，两层
+                    // 动画叠在一起就是明显的卡顿。空/出错之间的切换仍然淡。
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = mode,
+                        transitionSpec = {
+                            if (initialState == ChatStateMode.Loading ||
+                                targetState == ChatStateMode.Loading
+                            ) {
+                                androidx.compose.animation.EnterTransition.None togetherWith
+                                    androidx.compose.animation.ExitTransition.None
+                            } else {
+                                androidx.compose.animation.fadeIn(tween(Motion.Standard)) togetherWith
+                                    androidx.compose.animation.fadeOut(tween(Motion.Standard))
+                            }
+                        },
+                        label = "chat-state",
+                    ) { current ->
+                        when (current) {
+                            ChatStateMode.Loading -> InitialLoading()
+                            ChatStateMode.Failed -> LoadFailed(onRetry = viewModel::retry)
+                            ChatStateMode.Empty -> EmptyChat()
+                            ChatStateMode.Transcript -> if (!navSettled) {
+                                // 转场还没结束：先画轻量占位，别在这一帧合成整页消息。
+                                InitialLoading()
+                            } else ChatTranscript(
+                                state = state, paging = historyPaging, jumpToken = jumpToken,
+                                jumpingLatest = jumpingLatest,
+                                onViewport = viewModel::readingViewportChanged,
+                                onLayout = viewModel::historyLaidOut,
+                                onRetryHistory = viewModel::loadOlder,
+                                onJumpToLatest = viewModel::jumpToLatest,
+                                onOpenAgentSummary = onOpenAgentSummary,
+                                onQuote = viewModel::quoteIntoComposer,
+                                onFork = viewModel::forkSession,
+                                onNeedOlder = viewModel::loadOlder,
+                                jumpRequest = jumpRequest,
+                                listState = transcriptList, readingState = readingState,
+                                topInset = inner.calculateTopPadding(),
+                            )
+                        }
                     }
                     if (!state.loadFailed) state.warning?.let { warning ->
                         Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) {
@@ -382,6 +590,7 @@ internal fun ChatScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -406,6 +615,56 @@ internal fun ChatScreen(
             onSetModel = viewModel::setModel,
             onSetEffort = viewModel::setEffort,
             onLoadModelOptions = viewModel::loadModelOptions,
+        )
+    }
+    if (expandEditorOpen) {
+        // 放大编辑：内容与底部输入框共用同一份草稿，关掉即同步。
+        ExpandedComposerDialog(
+            text = composerState.text,
+            onTextChange = viewModel::setComposerText,
+            onDismiss = { expandEditorOpen = false },
+        )
+    }
+    // 跳到某条消息：先确保它在窗口里（索引里的旧消息可能还没加载），
+    // 再让转录区自己换算行号滚过去。手动跳转会离开跟随末尾的状态。
+    val jumpToBlock: (String) -> Unit = { blockId ->
+        readingState.followsTail = false
+        scope.launch {
+            if (viewModel.ensureMessageLoaded(blockId)) {
+                jumpRequest = blockId to System.nanoTime()
+            } else {
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.chat_history_jump_failed),
+                )
+            }
+        }
+    }
+    if (historyOpen) {
+        // 面板打开期间把历史翻到底：不然只索引到预载的那几十条，
+        // 装了几天之后打开就只剩今天的（2026-10-18 曹大人报的）。
+        // 面板一关，这个协程被取消，翻页随之停下。
+        LaunchedEffect(Unit) { viewModel.loadFullHistory() }
+        ChatSearchSheet(
+            blocks = state.blocks,
+            onJump = { blockId ->
+                historyOpen = false
+                jumpToBlock(blockId)
+            },
+            onDismiss = { historyOpen = false },
+            media = media,
+            indexing = historyIndexing,
+            historyIndex = historyIndex,
+        )
+    }
+    if (searchOpen) {
+        ChatSearchSheet(
+            blocks = state.blocks,
+            onJump = { blockId ->
+                searchOpen = false
+                jumpToBlock(blockId)
+            },
+            onDismiss = { searchOpen = false },
+            searchOnly = true,
         )
     }
     if (renameDialogOpen) {
@@ -446,6 +705,8 @@ private fun SessionOverflowMenu(
     scratchlistCount: Int = 0,
     /** null ⇒ scratchlist row hidden (feature off / tests). */
     onOpenScratchlist: (() -> Unit)? = null,
+    /** 查找聊天记录（关键词 / 日期 / 文件）。 */
+    onOpenSearch: () -> Unit = {},
     /** null ⇒ hidden (scratchlist off or empty composer). */
     onParkDraft: (() -> Unit)? = null,
 ) {
@@ -454,6 +715,14 @@ private fun SessionOverflowMenu(
         Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_session_actions))
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.chat_search)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            onClick = {
+                open = false
+                onOpenSearch()
+            },
+        )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.chat_open_files)) },
             leadingIcon = { Icon(FolderGlyph, contentDescription = null) },
@@ -521,8 +790,10 @@ private fun SessionOverflowMenu(
  */
 @Composable
 private fun InactiveSessionBar(onReopen: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    // 不要整条实心带（2026-11-05）：它也压在画布上，多一层色就多一道边。
+    // 只用一行文字 + 动作，让底色透上来。
+    PlainSurface(
+        color = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -558,7 +829,7 @@ private fun ChatTitle(header: ChatHeaderUi, reconnecting: Boolean, retry: () -> 
 
 @Composable
 private fun DegradedBanner(warning: String, onRetry: () -> Unit) {
-    Surface(
+    PlainSurface(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
         modifier = Modifier.fillMaxWidth(),
@@ -648,15 +919,22 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
     ChatNotice.ResumeFailed -> context.getString(R.string.chat_notice_resume_failed)
     ChatNotice.QueuedEditKeptDraft -> context.getString(R.string.chat_notice_edit_kept_draft)
     ChatNotice.QueuedAlreadyDelivered -> context.getString(R.string.chat_notice_already_delivered)
+    ChatNotice.QueuedMergeBusy -> context.getString(R.string.chat_notice_merge_busy)
     ChatNotice.PermissionAlreadyHandled -> context.getString(R.string.chat_notice_request_already_handled)
     ChatNotice.DeleteConflictActive -> context.getString(R.string.sessions_error_delete_active)
     is ChatNotice.AbortFailed -> notice.detail ?: context.getString(R.string.chat_notice_abort_failed)
     is ChatNotice.RenameFailed -> notice.detail ?: context.getString(R.string.chat_notice_rename_failed)
     is ChatNotice.DeleteFailed -> notice.detail ?: context.getString(R.string.chat_notice_delete_failed)
     is ChatNotice.ReopenFailed -> notice.detail ?: context.getString(R.string.sessions_reopen_failed_fallback)
+    is ChatNotice.ForkFailed -> notice.detail ?: context.getString(R.string.chat_notice_fork_failed)
     is ChatNotice.CancelQueuedFailed -> notice.detail ?: context.getString(R.string.chat_notice_cancel_failed)
     is ChatNotice.SteerFailed -> notice.detail ?: context.getString(R.string.chat_notice_steer_failed)
     is ChatNotice.PermissionRequestFailed -> notice.detail ?: context.getString(R.string.chat_notice_request_failed)
     is ChatNotice.ModelsLoadFailed -> notice.detail ?: context.getString(R.string.chat_notice_models_failed)
     is ChatNotice.ConfigUpdateFailed -> notice.detail ?: context.getString(R.string.chat_notice_config_failed)
 }
+
+
+
+/** 聊天区的四种整体状态。只用来做淡换，不参与业务判断。 */
+private enum class ChatStateMode { Loading, Failed, Empty, Transcript }

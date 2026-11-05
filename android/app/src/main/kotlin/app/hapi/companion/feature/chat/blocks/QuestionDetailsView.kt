@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,8 +21,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.radii
 
 /** Static answer cards; no selection or submit callbacks, and no draft/prefill state. */
 @Composable
@@ -33,7 +34,7 @@ internal fun QuestionDetailsView(questions: List<QuestionDetail>) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 question.header?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.hapi.hint) }
                 if (question.question.isNotEmpty()) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.hapi.blockquoteBackground) {
+                    PlainSurface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.hapi.blockquoteBackground) {
                         Column(Modifier.fillMaxWidth().padding(10.dp)) { QuestionMarkdown(question.question) }
                     }
                 }
@@ -73,10 +74,16 @@ private fun QuestionAnswerCard(
     markdown: Boolean = false,
     showControl: Boolean = true,
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.hapi.divider),
+    PlainSurface(
+        shape = RoundedCornerShape(MaterialTheme.radii.small),
+        // 选中不靠填色：白底不变，靠 1.5dp 主色描边 + 单选/复选控件表达。
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.hapi.divider)
+        },
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {
             if (showControl) selected = isSelected
         },

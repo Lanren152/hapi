@@ -2,54 +2,81 @@ package app.hapi.companion.ui.markdown
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import app.hapi.companion.R
+import app.hapi.companion.di.LocalChatDisplay
+import app.hapi.companion.di.LocalMessageTextScale
+import app.hapi.companion.ui.components.CollapsibleDetailSection
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.hapi.companion.ui.theme.HapiExtendedColors
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.markdown.HrefDecision
@@ -132,7 +159,11 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
         }
         cache.cached(text) ?: prepared
     }
-    val baseStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp)
+    val scale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
+    val baseStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 16.sp * scale,
+        lineHeight = 24.sp * scale,
+    )
     CompositionLocalProvider(LocalTextStyle provides baseStyle) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (parsed != null) MarkdownBlockChildren(parsed.document, parsed)
@@ -143,6 +174,118 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
 
 /** Parsed AST plus the task-list markers stripped out of it (identity-keyed). */
 internal class ParsedMarkdown(val document: Node, val taskMarkers: Map<Node, Boolean>)
+
+/**
+ * 顶层 markdown 块数量（转录区「拆行」用，2026-10-08）。
+ *
+ * 缓存命中即返回真实块数；**未命中先返回 1**（整篇当一片渲染）。解析在后台
+ * 落地后块数变化，转录区会重建行——最终态正确即可。
+ */
+internal fun markdownPieceCount(text: String, cache: MarkdownRenderCache?): Int {
+    // 先看**记过账的**片数：树可能已经被 LRU 挤走，但片数不能跟着忘——忘了就会
+    // 从 N 片塌回 1 片，行 key 改变、转录区锚点失效（见 MarkdownRenderCache 的注释）。
+    cache?.knownPieceCount(text)?.let { return it }
+    // **不能**在树被挤走时返回 1（2026-10-25 设备日志坐实）：一个回合会从 N 段
+    // 塌成 1 段，行 key 全变、锚点失效，屏幕当场换内容。
+    // 宁可现解析一次（`document` 会解析并放回缓存），也要让片数只增不减。
+    val parsed = cache?.document(text) ?: return 1
+    var count = 0
+    var child = parsed.document.firstChild
+    while (child != null) {
+        count++
+        child = child.next
+    }
+    val pieces = count.coerceAtLeast(1)
+    cache.rememberPieceCount(text, pieces)
+    return pieces
+}
+
+/**
+ * 顶层第 [index] 个块的**纯文本**（长按菜单的「引用这一段」用，2026-10-10）。
+ *
+ * 缓存未命中或越界返回 null——调用方按「这一片没有可引用文本」处理。长按是交互
+ * 路径，不在这里顺手触发解析。
+ */
+internal fun markdownPieceText(cache: MarkdownRenderCache?, text: String, index: Int): String? {
+    val parsed = cache?.cached(text) ?: return null
+    var child = parsed.document.firstChild
+    var i = 0
+    while (child != null && i < index) {
+        child = child.next
+        i++
+    }
+    val node = child ?: return null
+    return nodePlainText(node).takeIf { it.isNotEmpty() }
+}
+
+/**
+ * 节点及其后代的纯文本：走 markdown 的字面量，软/硬换行与代码块还原成换行，
+ * 内联 HTML 原样保留；图片取 alt（文本在它的子节点里）。逐行清掉行尾空白。
+ */
+internal fun nodePlainText(node: Node): String {
+    val out = StringBuilder()
+    fun visit(current: Node) {
+        when (current) {
+            is MdText -> out.append(current.literal)
+            is Code -> out.append(current.literal)
+            is SoftLineBreak, is HardLineBreak -> out.append('\n')
+            is FencedCodeBlock -> out.append('\n').append(current.literal?.trimEnd().orEmpty()).append('\n')
+            is IndentedCodeBlock -> out.append('\n').append(current.literal?.trimEnd().orEmpty()).append('\n')
+            is HtmlInline -> out.append(current.literal)
+            is HtmlBlock -> out.append('\n').append(current.literal?.trimEnd().orEmpty()).append('\n')
+            else -> Unit
+        }
+        var child = current.firstChild
+        while (child != null) {
+            visit(child)
+            child = child.next
+        }
+    }
+    visit(node)
+    return out.toString().lines().joinToString("\n") { it.trimEnd() }.trim()
+}
+
+/**
+ * 只渲染 markdown 文档的第 [index] 个顶层块——拆行后每个自然段/标题/表格/
+ * 代码块各自成为一个 LazyColumn 行，读屏焦点走到哪，列表就能滚到哪
+ * （「一整个回合 = 一个超高行」时滚动请求不生效，见 A11yFocusScrollTest）。
+ *
+ * 兜底与 [Markdown] 一致：缓存未命中或 index 越界时整篇渲染，等解析落地后
+ * 自动拆开。
+ */
+@Composable
+internal fun MarkdownPiece(text: String, index: Int, modifier: Modifier = Modifier) {
+    val cache = LocalMarkdownRenderCache.current
+    val parsed = if (cache == null) {
+        remember(text) { prepareDocument(text) }
+    } else {
+        val prepared by produceState(cache.cached(text), text, cache) {
+            value = withContext(Dispatchers.Default) { cache.document(text) }
+        }
+        cache.cached(text) ?: prepared
+    }
+    val block = remember(parsed, index) {
+        var child = parsed?.document?.firstChild
+        var i = 0
+        while (child != null && i < index) {
+            child = child.next
+            i++
+        }
+        child
+    }
+    if (parsed == null || block == null) {
+        Markdown(text, modifier)
+        return
+    }
+    val scale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
+    val baseStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 16.sp * scale,
+        lineHeight = 24.sp * scale,
+    )
+    CompositionLocalProvider(LocalTextStyle provides baseStyle) {
+        Column(modifier = modifier) { MarkdownBlock(block, parsed) }
+    }
+}
 
 private val TASK_MARKER = Regex("""^\[([ xX])\]\s+""")
 
@@ -190,8 +333,22 @@ private fun MarkdownBlockChildren(parent: Node, parsed: ParsedMarkdown) {
 @Composable
 private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
     when (node) {
-        is Paragraph -> MarkdownInlineText(node)
-        is Heading -> MarkdownInlineText(node, style = headingStyle(node.level))
+        is Paragraph -> if (looksLikeMachineBlock(node)) {
+            // 纯机器内容（路径清单 / 日志 / 堆栈 / 十六进制），不是人话。
+            // 平铺会把正文淹掉，折成一行，需要时再展开。
+            CollapsibleDetailSection(
+                title = stringResource(R.string.detail_section_raw),
+                itemCount = 1,
+            ) {
+                MarkdownInlineText(node)
+            }
+        } else {
+            MarkdownInlineText(node)
+        }
+        // heading() 让读屏的「按标题跳转」手势能直接落到长回复的各段落标题上。
+        is Heading -> Box(Modifier.semantics { heading() }) {
+            MarkdownInlineText(node, style = headingStyle(node.level))
+        }
         is BlockQuote -> MarkdownBlockQuote(node, parsed)
         is BulletList -> MarkdownList(node, ordered = false, parsed = parsed)
         is OrderedList -> MarkdownList(node, ordered = true, parsed = parsed)
@@ -226,8 +383,9 @@ private fun MarkdownBlockQuote(node: BlockQuote, parsed: ParsedMarkdown) {
     Row(
         modifier = Modifier
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
-            .background(colors.blockquoteBackground),
+            // 带形状的 background 代替 Modifier.clip：长引用块不留超大裁剪层，
+            // 层内段落才点得到（见 PlainSurface 的说明）。
+            .background(colors.blockquoteBackground, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)),
     ) {
         Box(
             Modifier
@@ -270,6 +428,9 @@ private fun MarkdownList(list: Node, ordered: Boolean, parsed: ParsedMarkdown) {
 
 @Composable
 private fun MarkdownListItem(item: ListItem, marker: String, parsed: ParsedMarkdown) {
+    // 普通圆点只是装饰：读屏不该为每个列表项多停一次「•」。
+    // 有序号与任务框（☑/☐）带信息，保留可读。
+    val decorative = marker == "•"
     Row {
         Text(
             text = marker,
@@ -277,7 +438,8 @@ private fun MarkdownListItem(item: ListItem, marker: String, parsed: ParsedMarkd
             color = MaterialTheme.hapi.hint,
             modifier = Modifier
                 .widthIn(min = 22.dp)
-                .padding(end = 4.dp),
+                .padding(end = 4.dp)
+                .then(if (decorative) Modifier.clearAndSetSemantics {} else Modifier),
         )
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MarkdownBlockChildren(item, parsed)
@@ -305,17 +467,148 @@ private class TableRowModel(val isHeader: Boolean, val cells: List<TableCell>)
 @Composable
 private fun MarkdownTable(table: TableBlock) {
     val colors = MaterialTheme.hapi
+    val display = LocalChatDisplay.current
     val rows = remember(table) { collectTableRows(table) }
     if (rows.isEmpty()) return
     val columnCount = rows.maxOf { it.cells.size }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val baseCellStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp)
+    val cellPadding = with(density) { 20.dp.roundToPx() }
+    val cellCap = with(density) { 320.dp.roundToPx() }
+    val minCell = with(density) { 48.dp.roundToPx() }
+    val columnWidths = remember(rows, baseCellStyle, cellCap) {
+        naturalTableWidths(rows, columnCount, measurer, baseCellStyle, cellPadding, cellCap, minCell)
+    }
 
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.tableBackground)
-            .horizontalScroll(rememberScrollState()),
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // 宽表恢复「自然列宽 + 内部横向拖动」（2026-10-08 曹大人定稿）：之前为了
+        // 读屏把列压进屏幕宽度，内容一多表格就被拉得极长、操作效率很差；他实测
+        // 横向拖动下读屏操作无缝。窄表仍然不留任何滚动容器（无谓的滚动会截断
+        // 触摸探索的悬停命中）。想看细节时走「表格预览」全屏页。
+        val available = constraints.maxWidth
+        val needsScroll = available != Constraints.Infinity && columnWidths.sum() > available
+        val scrollState = rememberScrollState()
+        var previewOpen by rememberSaveable { mutableStateOf(false) }
+
+        Column {
+            if (needsScroll && display.tablePreview) {
+                TextButton(
+                    onClick = { previewOpen = true },
+                    modifier = Modifier.testTag("table-preview-open"),
+                ) {
+                    Text(stringResource(R.string.table_preview_open))
+                }
+            }
+            Box(
+                modifier = Modifier
+                    // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
+                    // 表格文字与链接才点得到（见 PlainSurface 的说明）。
+                    .background(colors.tableBackground, RoundedCornerShape(12.dp))
+                    .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
+            ) {
+                TableGrid(rows, columnCount, columnWidths, colors)
+            }
+        }
+        if (previewOpen) TablePreviewDialog(table, onDismiss = { previewOpen = false })
+    }
+}
+
+/** 自然列宽：按最长单元格测量，列宽上限 [cellCap]、下限 [minCell]。 */
+private fun naturalTableWidths(
+    rows: List<TableRowModel>,
+    columnCount: Int,
+    measurer: TextMeasurer,
+    baseCellStyle: TextStyle,
+    cellPadding: Int,
+    cellCap: Int,
+    minCell: Int,
+): IntArray {
+    val widths = IntArray(columnCount)
+    for (r in rows.indices) {
+        for (c in 0 until columnCount) {
+            val cell = rows[r].cells.getOrNull(c) ?: continue
+            val style = if (rows[r].isHeader) {
+                baseCellStyle.copy(fontWeight = FontWeight.SemiBold)
+            } else {
+                baseCellStyle
+            }
+            val measured = measurer.measure(
+                text = AnnotatedString(nodeText(cell).trim()),
+                style = style,
+                softWrap = false,
+            )
+            widths[c] = maxOf(widths[c], minOf(measured.size.width + cellPadding, cellCap))
+        }
+    }
+    for (c in 0 until columnCount) widths[c] = widths[c].coerceAtLeast(minCell)
+    return widths
+}
+
+/**
+ * 全屏表格预览（2026-10-08）：整屏宽高、横竖都能拖，**支持横屏**——主 Activity
+ * 已声明 configChanges，转屏不重建，这个弹窗原地重排。
+ */
+@Composable
+private fun TablePreviewDialog(table: TableBlock, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.hapi
+    val rows = remember(table) { collectTableRows(table) }
+    if (rows.isEmpty()) return
+    val columnCount = rows.maxOf { it.cells.size }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val baseCellStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp)
+    val cellPadding = with(density) { 20.dp.roundToPx() }
+    // 预览列宽上限更宽：整屏 + 横屏时能一口气放下更长的单元格。
+    val cellCap = with(density) { 520.dp.roundToPx() }
+    val minCell = with(density) { 48.dp.roundToPx() }
+    val columnWidths = remember(rows, baseCellStyle, cellCap) {
+        naturalTableWidths(rows, columnCount, measurer, baseCellStyle, cellPadding, cellCap, minCell)
+    }
+    val horizontal = rememberScrollState()
+    val vertical = rememberScrollState()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        TableGrid(rows, columnCount, colors)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .systemBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.table_preview_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("table-preview-close")) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.chat_close_reader),
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.divider)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(vertical)
+                    .horizontalScroll(horizontal)
+                    .padding(8.dp),
+            ) {
+                Box(Modifier.background(colors.tableBackground, RoundedCornerShape(12.dp))) {
+                    TableGrid(rows, columnCount, columnWidths, colors)
+                }
+            }
+        }
     }
 }
 
@@ -348,7 +641,12 @@ private fun collectTableRows(table: TableBlock): List<TableRowModel> {
  * the cells, placed behind them. The whole grid lives in a horizontal scroller.
  */
 @Composable
-private fun TableGrid(rows: List<TableRowModel>, columnCount: Int, colors: HapiExtendedColors) {
+private fun TableGrid(
+    rows: List<TableRowModel>,
+    columnCount: Int,
+    columnWidths: IntArray,
+    colors: HapiExtendedColors,
+) {
     val cellStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp)
     Layout(
         content = {
@@ -384,7 +682,6 @@ private fun TableGrid(rows: List<TableRowModel>, columnCount: Int, colors: HapiE
             }
         },
     ) { measurables, _ ->
-        val cellCap = 320.dp.roundToPx()
         val cells = Array(rows.size) { arrayOfNulls<Measurable>(columnCount) }
         val backgrounds = arrayOfNulls<Measurable>(rows.size)
         for (measurable in measurables) {
@@ -396,14 +693,6 @@ private fun TableGrid(rows: List<TableRowModel>, columnCount: Int, colors: HapiE
             }
         }
 
-        val columnWidths = IntArray(columnCount)
-        for (r in rows.indices) {
-            for (c in 0 until columnCount) {
-                val cell = cells[r][c] ?: continue
-                val intrinsic = cell.maxIntrinsicWidth(Constraints.Infinity)
-                columnWidths[c] = maxOf(columnWidths[c], minOf(intrinsic, cellCap))
-            }
-        }
         val tableWidth = columnWidths.sum()
 
         val placeables = Array(rows.size) { arrayOfNulls<Placeable>(columnCount) }
@@ -439,6 +728,62 @@ private fun TableGrid(rows: List<TableRowModel>, columnCount: Int, colors: HapiE
 }
 
 // ── Inline rendering ─────────────────────────────────────────────────────────
+
+/**
+ * 这一段是不是「纯机器内容」。
+ *
+ * **判定用结构特征，绝不用关键词**。理由：`文件已保存到 C:/app.apk` 可能
+ * 正是用户要的答案，看到路径就藏会误伤正文。
+ *
+ * 只有同时满足下面几条才认定为机器块：
+ * - 至少 3 行，或单行很长；太短不值得折叠；
+ * - 不含句末标点（。！？.!?）收尾的自然语言句子；
+ * - 每一行都「像机器输出」：带路径/十六进制/命令提示符/堆栈帧/JSON 片段，
+ *   或者绝大多数行是短符号行。
+ *
+ * 只要出现一个像人话的句子，就返回 false，原样显示。
+ */
+private fun looksLikeMachineBlock(node: Node): Boolean {
+    val text = nodeText(node).trim()
+    if (text.isEmpty()) return false
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val singleLineLong = lines.size == 1 && text.length >= 240
+    if (lines.size < 3 && !singleLineLong) return false
+
+    var machineLines = 0
+    var humanSentences = 0
+    for (line in lines) {
+        if (PROSE_SENTENCE_END.containsMatchIn(line) && line.count { it == ' ' } >= 3) {
+            humanSentences++
+        }
+        if (MACHINE_LINE_HINT.containsMatchIn(line)) {
+            machineLines++
+        }
+    }
+    if (humanSentences > 0) return false
+    return machineLines >= lines.size * 0.6
+}
+
+/** 句末标点：出现它、且空格够多，才算是自然语言句子。 */
+private val PROSE_SENTENCE_END = Regex("[。！？!?]|\\.[ )\\n]|,\\s")
+
+/** 机器输出的行特征：路径、十六进制、提示符、堆栈帧、键值对、JSON 片段。 */
+private val MACHINE_LINE_HINT = Regex(
+    "([A-Za-z]:[\\\\/]|/[\\w.-]+/|^\\s*\\$ |^\\s*> |0x[0-9a-fA-F]+|" +
+        "\\bat\\s+[\\w.$]+\\(|^\\s*[{}]\\s*$|^\\s*\"[\\w-]+\"\\s*:|" +
+        "[0-9a-fA-F]{16,}|\\bBUILD SUCCESSFUL\\b|\\bBUILD FAILED\\b|^\\s*[-+]\\s)",
+)
+
+private fun nodeText(node: Node): String {
+    val builder = StringBuilder()
+    var child = node.firstChild
+    while (child != null) {
+        if (child is MdText) builder.append(child.literal)
+        else builder.append(nodeText(child))
+        child = child.next
+    }
+    return builder.toString()
+}
 
 @Composable
 private fun MarkdownInlineText(

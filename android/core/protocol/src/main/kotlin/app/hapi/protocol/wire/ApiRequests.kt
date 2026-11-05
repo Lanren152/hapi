@@ -82,6 +82,18 @@ data class RenameSessionRequest(
     val name: String,
 )
 
+/**
+ * `POST /api/sessions/:id/fork` (`ForkConversationRequestSchema`)。
+ *
+ * [messageLocalId] 为空 = **从当前状态**分叉（`forkCurrent`）；给了 = **从那条用户
+ * 消息之前**分叉（`forkAtMessage`，历史分叉不含该消息本身及其后所有回合）。
+ * 只有出现在 `metadata.conversationHistoryPoints` 里的 localId 才是合法落点。
+ */
+@Serializable
+data class ForkConversationRequest(
+    val messageLocalId: String? = null,
+)
+
 /** `PATCH /api/sessions/:id/summary` (`UpdateSessionSummaryRequestSchema`, 1–255 chars). */
 @Serializable
 data class UpdateSessionSummaryRequest(

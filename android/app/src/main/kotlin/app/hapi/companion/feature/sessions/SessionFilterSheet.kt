@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.A11yCacheRepair
 
 @Composable
 internal fun machineFilterLabel(filter: MachineFilterUi): String = when {
@@ -26,6 +27,7 @@ internal fun machineFilterLabel(filter: MachineFilterUi): String = when {
 @Composable
 internal fun SessionFilterSheet(state: SessionListUiState, select: (String?) -> Unit, dismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = dismiss) {
+        A11yCacheRepair()
         Text(stringResource(R.string.sessions_filters), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).selectableGroup().testTag("session-filters")) {
             item("all") {

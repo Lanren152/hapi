@@ -2,6 +2,7 @@ package app.hapi.companion.ui.components
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,44 @@ import kotlinx.coroutines.withContext
 
 internal const val CLIPBOARD_TEXT_LIMIT = 64 * 1024
 
+internal sealed interface FullTextActionResult {
+    data object Copied : FullTextActionResult
+    data object ExportRequired : FullTextActionResult
+}
+
+/** Binder carries only small text or a content URI, never a megabyte log. */
+internal fun copyOrExportText(context: Context, source: String): FullTextActionResult {
+    if (source.length > CLIPBOARD_TEXT_LIMIT) return FullTextActionResult.ExportRequired
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+        ?: return FullTextActionResult.ExportRequired
+    return runCatching {
+        clipboard.setPrimaryClip(ClipData.newPlainText("HAPI", source))
+    }.fold(
+        onSuccess = { FullTextActionResult.Copied },
+        onFailure = { FullTextActionResult.ExportRequired },
+    )
+}
+
+/** Write a UTF-8 export and launch Android's sharesheet with a content URI. */
+internal suspend fun exportFullText(context: Context, source: String) {
+    val file = withContext(Dispatchers.IO) {
+        val directory = File(context.cacheDir, "text-exports").apply { mkdirs() }
+        directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }
+            ?.forEach { it.delete() }
+        File.createTempFile("hapi-", ".txt", directory).apply {
+            writeText(source, Charsets.UTF_8)
+        }
+    }
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".attachments", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri("HAPI", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, null))
+}
+
 /** Binder carries only small text or a content URI, never a megabyte log. */
 @Composable
 internal fun FullTextAction(source: String, compact: Boolean = false) {
@@ -37,28 +76,16 @@ internal fun FullTextAction(source: String, compact: Boolean = false) {
     var failed by remember(source) { mutableStateOf(false) }
     val export = source.length > CLIPBOARD_TEXT_LIMIT || copyFailed
     val action: () -> Unit = {
+        if (TapProbe.enabled) TapProbe.record("FIRE codecopy len=${source.length}")
         if (!export) {
-            copyFailed = runCatching {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("HAPI", source))
-            }.isFailure
-            copied = !copyFailed
+            val result = copyOrExportText(context, source)
+            copyFailed = result == FullTextActionResult.ExportRequired
+            copied = result == FullTextActionResult.Copied
         } else {
             busy = true
             scope.launch {
                 try {
-                    val file = withContext(Dispatchers.IO) {
-                        val directory = File(context.cacheDir, "text-exports").apply { mkdirs() }
-                        directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
-                        File.createTempFile("hapi-", ".txt", directory).apply { writeText(source, Charsets.UTF_8) }
-                    }
-                    val uri = FileProvider.getUriForFile(context, context.packageName + ".attachments", file)
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        clipData = ClipData.newRawUri("HAPI", uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(send, null))
+                    exportFullText(context, source)
                     failed = false
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel

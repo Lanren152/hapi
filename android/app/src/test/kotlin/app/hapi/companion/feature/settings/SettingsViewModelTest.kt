@@ -71,7 +71,9 @@ class SettingsViewModelTest {
             }
             val viewModel = SettingsViewModel(
                 themePrefs = ThemePrefs(dataStore),
+                chatDisplayPrefs = ChatDisplayPrefs(dataStore),
                 languagePrefs = LanguagePrefs(dataStore),
+                notificationPrefs = NotificationPrefs(dataStore),
                 hubUrl = "https://hub.example",
                 currentJwt = { jwt },
                 fetchHealth = health,
@@ -112,13 +114,11 @@ class SettingsViewModelTest {
         jwt = null,
         health = { HubHealthResponse(status = "ok", protocolVersion = 1) },
     ) { viewModel ->
-        viewModel.setThemeMode(ThemeMode.OLED)
-        viewModel.setDynamicColor(false)
+        viewModel.setThemeMode(ThemeMode.DARK)
         viewModel.setLanguage(AppLanguage.SIMPLIFIED_CHINESE)
         advanceUntilIdle()
 
-        assertEquals(ThemeMode.OLED, viewModel.themeSettings.value.mode)
-        assertFalse(viewModel.themeSettings.value.dynamicColor)
+        assertEquals(ThemeMode.DARK, viewModel.themeSettings.value.mode)
         assertEquals(AppLanguage.SIMPLIFIED_CHINESE, viewModel.language.value)
     }
 }

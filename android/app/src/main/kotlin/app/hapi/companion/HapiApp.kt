@@ -33,6 +33,8 @@ class HapiApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // 临时诊断探针（滚动闪跳排查），定位完删掉。
+        app.hapi.companion.feature.chat.DiagnosticTrace.install(this)
         appGraph = AppGraph(this)
         appGraph.start()
         NotificationChannels.ensureCreated(this)

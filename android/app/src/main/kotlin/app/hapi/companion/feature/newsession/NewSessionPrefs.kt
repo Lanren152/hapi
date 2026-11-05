@@ -17,11 +17,39 @@ import kotlinx.serialization.Serializable
  * form draft (web `newSessionFormDraft.ts`, sessionStorage → DataStore) so
  * backing out of the screen loses nothing.
  */
+/**
+ * 新会话默认值（2026-11-05）：按 agent 分开存，因为各家模型/强度不是一套。
+ *
+ * 只在**新建表单没有草稿**时用来预填；用户在表单里改不会反向写这里。
+ */
+@Serializable
+data class NewSessionDefaults(
+    /** `auto` 或 Claude 预设 id。 */
+    val model: String = "auto",
+    /** Claude 启动强度；`auto` = 不传。 */
+    val effort: String = "auto",
+    /** Codex 推理强度；`default` = 不传。 */
+    val reasoningEffort: String = "default",
+    /** Codex 系的原生权限档位；`default` = 不传。 */
+    val permissionMode: String = "default",
+    /** Claude / agy / cursor / pi 的 YOLO 放行。 */
+    val yolo: Boolean = false,
+)
+
 @Serializable
 data class NewSessionPrefsData(
     val lastMachineId: String? = null,
     /** Machine id → most-recent-first spawn directories (cap [NewSessionLogic.MAX_RECENT_PATHS]). */
     val recentPaths: Map<String, List<String>> = emptyMap(),
+    /** agent flavor → 新建默认值。没有条目 = 全部跟随 agent 默认。 */
+    val defaults: Map<String, NewSessionDefaults> = emptyMap(),
+    /** 上次新建用的 agent；下次打开表单以它开头，默认值才有意义。 */
+    val lastAgent: String? = null,
+    /**
+     * 机器 id → agent flavor → 上次成功新建时的选择（2026-11-05 吸收上游 #2138）。
+     * 只在 spawn 成功后写入；设置页里的显式默认优先级更高。
+     */
+    val launchSettings: Map<String, Map<String, NewSessionDefaults>> = emptyMap(),
 )
 
 interface NewSessionPrefs {

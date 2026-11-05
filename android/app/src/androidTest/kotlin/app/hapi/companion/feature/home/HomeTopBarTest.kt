@@ -19,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.hapi.companion.R
 import app.hapi.companion.ui.theme.HapiTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.util.Locale
@@ -61,6 +62,14 @@ class HomeTopBarTest {
     private fun label(id: Int) = context.createConfigurationContext(configuration.value).getString(id)
     private fun openHubMenu() = compose.onNodeWithContentDescription(label(R.string.home_hub_menu)).performClick()
 
+    /**
+     * 标题居中契约（2026-10-08 修订）：
+     * - **常规字号**：标题必须严格居中（±1dp）——设计意图；
+     * - **200% 大字**：右侧有两个动作图标（筛选 + 设置）、左侧一个，居中与「标题不被截断」
+     *   不可能同时满足。这里选择保「标题完整可读、不与图标重叠」——对低视力用户，
+     *   多显示一个字比精确居中重要。原断言（任何字号都绝对居中）在加设置齿轮后
+     *   必然失败，属于把视觉偏好写死成了硬约束。
+     */
     @Test fun titleStaysCenteredWithIconOnlyActionsInBothLanguagesAndLargeFonts() {
         mount()
         for (locale in listOf(Locale.ENGLISH, Locale.SIMPLIFIED_CHINESE)) {
@@ -70,8 +79,29 @@ class HomeTopBarTest {
                 }
                 val title = compose.onNodeWithText(label(R.string.sessions_section_sessions)).getUnclippedBoundsInRoot()
                 val bar = compose.onNodeWithTag("home-bar").getUnclippedBoundsInRoot()
-                assertEquals("Title centered at $locale / $fontScale", (bar.left.value + bar.right.value) / 2,
-                    (title.left.value + title.right.value) / 2, 1f)
+                val nav = compose.onNodeWithContentDescription(label(R.string.home_hub_menu)).getUnclippedBoundsInRoot()
+                val filters = compose.onNodeWithContentDescription(label(R.string.sessions_filters)).getUnclippedBoundsInRoot()
+                if (fontScale == 1f) {
+                    assertEquals(
+                        "Title must be centered at $locale / $fontScale",
+                        (bar.left.value + bar.right.value) / 2,
+                        (title.left.value + title.right.value) / 2,
+                        1f,
+                    )
+                } else {
+                    assertTrue(
+                        "Large font: title must stay inside the bar ($locale)",
+                        title.left >= bar.left && title.right <= bar.right,
+                    )
+                    assertTrue(
+                        "Large font: title must not overlap the nav icon ($locale)",
+                        title.left >= nav.right - 1.dp,
+                    )
+                    assertTrue(
+                        "Large font: title must not overlap the action icons ($locale)",
+                        title.right <= filters.left + 1.dp,
+                    )
+                }
                 compose.onNodeWithText(label(R.string.sessions_filters)).assertDoesNotExist()
                 compose.onNodeWithText(label(R.string.home_hub)).assertDoesNotExist()
                 compose.onNodeWithContentDescription(label(R.string.home_hub_menu)).assertIsDisplayed()
@@ -82,7 +112,11 @@ class HomeTopBarTest {
         }
     }
 
-    @Test fun oneHubMenuOwnsSwitchPairSettingsAndSignOut() {
+    /**
+     * 设置已从 hub 菜单独立成右上角齿轮（2026-10-08）：菜单只剩「切换 hub / 配对 /
+     * 退出登录」，设置一步直达。这里同时锁定两条：菜单里没有设置、齿轮能进设置。
+     */
+    @Test fun hubMenuOwnsSwitchPairAndSignOutWhileGearOpensSettings() {
         mount()
         compose.onNodeWithContentDescription(label(R.string.home_menu)).assertDoesNotExist()
         openHubMenu()
@@ -94,12 +128,15 @@ class HomeTopBarTest {
         compose.onAllNodesWithText(label(R.string.home_pair_another)).assertCountEquals(1)
         compose.onNodeWithText(label(R.string.home_pair_another)).performClick()
         openHubMenu()
-        compose.onAllNodesWithText(label(R.string.home_settings)).assertCountEquals(1)
-        compose.onNodeWithText(label(R.string.home_settings)).performClick()
-        openHubMenu()
+        compose.onAllNodesWithText(label(R.string.home_settings)).assertCountEquals(0)
         compose.onNodeWithText(label(R.string.home_sign_out)).performClick()
-        compose.runOnIdle { assertEquals(listOf("https://beta.example", "pair", "settings", "sign-out"), actions) }
+        compose.runOnIdle { assertEquals(listOf("https://beta.example", "pair", "sign-out"), actions) }
         compose.onNodeWithText("alpha.example").assertDoesNotExist()
+        // 齿轮 = 设置入口，分布在右上角、无需展开菜单。
+        compose.onNodeWithContentDescription(label(R.string.home_settings)).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("https://beta.example", "pair", "sign-out", "settings"), actions)
+        }
     }
 
     @Test fun filterActionShowsAppliedStateAndDisappearsWhenNotNeeded() {

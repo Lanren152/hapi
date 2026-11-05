@@ -41,6 +41,9 @@ import app.hapi.companion.R
 import app.hapi.companion.feature.sessions.SessionFilterSheet
 import app.hapi.companion.feature.sessions.SessionListScreen
 import app.hapi.companion.feature.sessions.SessionListViewModel
+import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 
 /** Session list with one hub/settings menu, centered title and a filter action. */
 @Composable
@@ -56,12 +59,15 @@ fun HomeScreen(
     onNewSession: (() -> Unit)? = null,
     /** Hub menu → settings scaffold (B-M4e). */
     onOpenSettings: (() -> Unit)? = null,
+    /** 「调度中 · N 个子任务」→ 子会话设置（2026-11-05 深链）。 */
+    onOpenOrchestrationSettings: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsState()
     var showFilters by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
     var showSignOutConfirm by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
 
-    Scaffold(
+    // 顶栏浮层（2026-11-04）：列表铺满整屏，滚动时从顶栏背后穿过去。
+    HapiOverlayScaffold(
         topBar = {
             HomeTopBar(
                 activeHubUrl = activeHubUrl,
@@ -79,8 +85,10 @@ fun HomeScreen(
         SessionListScreen(
             viewModel = viewModel,
             onOpenSession = onOpenSession,
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize(),
             onNewSession = onNewSession,
+            topInset = padding.calculateTopPadding(),
+            onOpenOrchestrationSettings = onOpenOrchestrationSettings,
         )
     }
 
@@ -126,6 +134,7 @@ internal fun HomeTopBar(
 ) {
     var menuOpen by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
     CenterAlignedTopAppBar(
+        colors = hapiOverlayTopBarColors(),
         title = {
             Text(stringResource(R.string.sessions_section_sessions), maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
@@ -159,13 +168,6 @@ internal fun HomeTopBar(
                         onClick = { menuOpen = false; onPairAnotherHub() },
                     )
                     HorizontalDivider()
-                    if (onOpenSettings != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.home_settings)) },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            onClick = { menuOpen = false; onOpenSettings() },
-                        )
-                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.home_sign_out), color = MaterialTheme.colorScheme.error) },
                         onClick = { menuOpen = false; onSignOut() },
@@ -180,6 +182,13 @@ internal fun HomeTopBar(
                     BadgedBox(badge = { if (hasActiveFilter) Badge() }) {
                         Icon(painterResource(R.drawable.ic_filter_list), stringResource(R.string.sessions_filters))
                     }
+                }
+            }
+            // 设置从左上角的 hub 菜单里独立出来，固定停在右上角：不用先展开
+            // 菜单就能一步进设置，且和「切换 hub / 退出登录」这类账号操作分开。
+            if (onOpenSettings != null) {
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.home_settings))
                 }
             }
         },

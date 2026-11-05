@@ -128,6 +128,11 @@ private class FakeSessionStore : SessionDetailStore {
         record("reopen")
         return app.hapi.protocol.wire.ReopenSessionResponse(sessionId = sessionId, resumed = true)
     }
+
+    override suspend fun forkSession(sessionId: String): String {
+        record("fork")
+        return "forked-$sessionId"
+    }
 }
 
 private class FakeMachineStore : MachineListStore {
@@ -181,6 +186,11 @@ private open class FakeMessagesApi : ChatSessionApi {
         SteerQueuedMessageResponse(status = "steered", localId = messageId)
     override suspend fun abortSession(sessionId: String) {}
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse = error("Unexpected clear")
+
+    override suspend fun forkConversation(
+        sessionId: String,
+        messageLocalId: String?,
+    ): app.hapi.protocol.wire.ForkConversationResponse = error("Unexpected fork")
     override suspend fun implementCodexPlan(sessionId: String, planId: String) = error("Unexpected plan implementation")
 
     override suspend fun resumeSession(sessionId: String, permissionMode: String?): ResumeSessionResponse =
@@ -362,12 +372,12 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(false, true)
+        h.viewModel.readingViewportChanged(false, true, short = false)
         runCurrent()
         assertEquals(1, api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
         h.viewModel.beginInspection()
         // Layout callbacks from the exiting destination must be ignored.
-        h.viewModel.readingViewportChanged(true, true)
+        h.viewModel.readingViewportChanged(true, true, short = false)
         gate.complete(Unit)
         runCurrent()
         val store = h.messageWindows.open(SESSION_ID)
@@ -379,7 +389,7 @@ class ChatViewModelTest {
         h.viewModel.start() // Host re-entry / rotation is idempotent.
         runCurrent()
         assertEquals(1, api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
-        h.viewModel.readingViewportChanged(false, true)
+        h.viewModel.readingViewportChanged(false, true, short = false)
         h.viewModel.uiState.first { it.historyVersion == 1L }
         assertEquals(2, api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
         assertEquals(1, transport.connects)
@@ -447,7 +457,7 @@ class ChatViewModelTest {
                                 if (version > 0) withContext(ui) { h.viewModel.historyLaidOut(version, true) }
                             }
                         }
-                        withContext(ui) { h.viewModel.readingViewportChanged(false, true) }
+                        withContext(ui) { h.viewModel.readingViewportChanged(false, true, short = false) }
                         store.state.first { it.historyVersion == 20L }
                         h.viewModel.historyPaging.first {
                             it.phase == ChatHistoryPagingState.Phase.Idle && it.generation >= 20
@@ -485,7 +495,7 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true)
+        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true, short = false)
         runCurrent()
         assertEquals(1, h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
 
@@ -525,7 +535,7 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true)
+        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true, short = false)
         val first = h.viewModel.uiState.first { it.historyVersion == 1L }
         runCurrent()
         assertEquals(1, h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
@@ -550,7 +560,7 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(false, false)
+        h.viewModel.readingViewportChanged(false, false, short = false)
         runCurrent()
         val store = h.messageWindows.open(SESSION_ID)
         val retained = store.state.value.messages
