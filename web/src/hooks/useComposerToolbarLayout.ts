@@ -2,10 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 
 export const COMPOSER_TOOLBAR_ITEM_IDS = [
     'attachment',
-    'settings',
+    'sessionConfig',
     'expand',
-    'model',
-    'effort',
     'terminal',
     'abort',
     'switch',
@@ -13,6 +11,17 @@ export const COMPOSER_TOOLBAR_ITEM_IDS = [
     'scratchlist',
     'schedule',
 ] as const
+
+/**
+ * 旧版把「设置 / 模型 / 强度」拆成三个按钮，三个开的都是同一个面板
+ * （2026-10-31 合并成一个「模型与权限」入口，对齐手机端）。
+ * 迁移时把三个旧 id 都折到 sessionConfig，保留第一个出现的位置。
+ */
+const LEGACY_COMPOSER_TOOLBAR_ITEM_IDS: Record<string, ComposerToolbarItemId> = {
+    settings: 'sessionConfig',
+    model: 'sessionConfig',
+    effort: 'sessionConfig',
+}
 
 export type ComposerToolbarItemId = typeof COMPOSER_TOOLBAR_ITEM_IDS[number]
 export type ComposerToolbarLayoutMode = 'left' | 'center' | 'right' | 'split'
@@ -73,6 +82,12 @@ function isItemId(value: unknown): value is ComposerToolbarItemId {
     return typeof value === 'string' && (COMPOSER_TOOLBAR_ITEM_IDS as readonly string[]).includes(value)
 }
 
+function normalizeToolbarItemId(value: unknown): ComposerToolbarItemId | null {
+    if (typeof value !== 'string') return null
+    if (isItemId(value)) return value
+    return LEGACY_COMPOSER_TOOLBAR_ITEM_IDS[value] ?? null
+}
+
 function isLayoutMode(value: unknown): value is ComposerToolbarLayoutMode {
     return value === 'left' || value === 'center' || value === 'right' || value === 'split'
 }
@@ -88,13 +103,14 @@ export function normalizeComposerToolbarLayout(value: unknown): ComposerToolbarL
         if (!Array.isArray(group)) {
             return []
         }
-        return group.filter((item): item is ComposerToolbarItemId => {
-            if (!isItemId(item) || seen.has(item)) {
-                return false
-            }
+        const normalized: ComposerToolbarItemId[] = []
+        for (const raw of group) {
+            const item = normalizeToolbarItemId(raw)
+            if (!item || seen.has(item)) continue
             seen.add(item)
-            return true
-        })
+            normalized.push(item)
+        }
+        return normalized
     }
 
     const left = normalizeGroup(candidate.left)

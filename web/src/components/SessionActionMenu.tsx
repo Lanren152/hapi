@@ -19,6 +19,8 @@ type SessionActionMenuProps = {
     onSetPinMode?: (mode: 'none' | 'project' | 'global') => void
     onExport?: () => void
     onMarkUnread?: () => void
+    /** 打开该会话的工作区文件浏览器（2026-10-31 从顶栏图标并入此菜单）。 */
+    onOpenFiles?: () => void
     onSyncCodex?: () => void
     onSyncPi?: () => void
     onArchive: () => void
@@ -74,6 +76,25 @@ function PinIcon(props: { className?: string; filled?: boolean }) {
             <path d="M12 17v5" />
             <path d="M5 17h14" />
             <path d="M7 4V2h10v2l-2 5v4l2 2H7l2-2V9Z" />
+        </svg>
+    )
+}
+
+function FolderIcon(props: { className?: string }) {
+    return (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={props.className}
+        >
+            <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
         </svg>
     )
 }
@@ -200,6 +221,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         onSetPinMode,
         onExport,
         onMarkUnread,
+        onOpenFiles,
         onSyncCodex,
         onSyncPi,
         onArchive,
@@ -255,6 +277,11 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         onMarkUnread?.()
     }
 
+    const handleOpenFiles = () => {
+        onClose()
+        onOpenFiles?.()
+    }
+
     const handleSyncCodex = () => {
         onClose()
         onSyncCodex?.()
@@ -295,6 +322,16 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                 aria-labelledby={headingId}
                 className="flex flex-col gap-1"
             >
+                <button
+                    type="button"
+                    role="menuitem"
+                    className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
+                    onClick={handleOpenFiles}
+                >
+                    <FolderIcon className="text-[var(--app-hint)]" />
+                    {t('files.page.title')}
+                </button>
+
                 <button
                     type="button"
                     role="menuitem"

@@ -6,7 +6,7 @@ import type { ApiClient } from '@/api/client'
 import type { HappyRuntimeExtras } from '@/lib/assistant-runtime'
 import type { Session, SessionMetadataSummary } from '@/types/api'
 import type { ConversationOutlineItem } from '@/chat/outline'
-import { getConversationMessageAnchorId } from '@/chat/outline'
+import { buildOutlineMonthCells, getConversationMessageAnchorId, groupOutlineItemsByDay, outlineDayKey } from '@/chat/outline'
 import { formatMessageTimestampTitle, formatOutlineTimestamp } from '@/chat/presentation'
 import {
     HappyChatProvider,
@@ -290,7 +290,7 @@ function ScrollToBottomButton(props: { onClick: () => void; count?: number }) {
     const { t } = useTranslation()
     const hasCount = typeof props.count === 'number'
     const label = hasCount
-        ? `${t('misc.newMessage', { n: props.count! })} — ${t('misc.scrollToBottom')}`
+        ? `${t('misc.newMessage', { n: props.count!, s: props.count! === 1 ? '' : 's' })} — ${t('misc.scrollToBottom')}`
         : t('misc.scrollToBottom')
     const buttonClass = hasCount
         ? 'absolute bottom-0 right-2 z-10 h-6 w-6 rounded-full border-[var(--app-button)] bg-[var(--app-button)] px-0 text-[var(--app-button-text)] hover:opacity-90'
@@ -389,8 +389,26 @@ export function ThreadMessagesById({ components }: { components: ThreadMessageCo
     )
 }
 
+type OutlineTab = 'messages' | 'dates' | 'files'
+
+const OUTLINE_FILE_BADGE_COLORS: Record<string, string> = {
+    PDF: '#C4362F',
+    XLS: '#1F8A4C', XLSX: '#1F8A4C', CSV: '#1F8A4C', NUMBERS: '#1F8A4C',
+    DOC: '#2A6FB0', DOCX: '#2A6FB0', TXT: '#2A6FB0', MD: '#2A6FB0', JSON: '#2A6FB0', LOG: '#2A6FB0',
+    PPT: '#C05621', PPTX: '#C05621', KEY: '#C05621',
+    ZIP: '#8A6D3B', RAR: '#8A6D3B', '7Z': '#8A6D3B', TAR: '#8A6D3B', GZ: '#8A6D3B',
+    PNG: '#6D4AC4', JPG: '#6D4AC4', JPEG: '#6D4AC4', WEBP: '#6D4AC4', GIF: '#6D4AC4',
+    MP4: '#6D4AC4', WEBM: '#6D4AC4', MOV: '#6D4AC4',
+    MP3: '#167A8B', WAV: '#167A8B', M4A: '#167A8B', OGG: '#167A8B'
+}
+
+function outlineFileBadgeColor(ext: string | undefined): string {
+    return (ext && OUTLINE_FILE_BADGE_COLORS[ext]) || '#6B7280'
+}
+
 export function ConversationOutlinePanel(props: {
     items: readonly ConversationOutlineItem[]
+    files?: readonly ConversationOutlineItem[]
     hasMoreMessages: boolean
     isLoadingMoreMessages: boolean
     onLoadMore: () => void
@@ -398,6 +416,9 @@ export function ConversationOutlinePanel(props: {
     onClose: () => void
 }) {
     const { t, locale } = useTranslation()
+    const files = props.files ?? []
+    // 三档：我的消息 / 日期日历 / 文件（2026-10-31，对齐手机端 v62 的聊天记录面板）
+    const [tab, setTab] = useState<OutlineTab>('messages')
     const [searchQuery, setSearchQuery] = useState('')
     const normalizedSearchQuery = searchQuery.trim()
     const filteredItems = useMemo(() => {
@@ -408,6 +429,88 @@ export function ConversationOutlinePanel(props: {
             matchesSearchQuery(item.label, normalizedSearchQuery)
         ))
     }, [normalizedSearchQuery, props.items])
+    const filteredFiles = useMemo(() => {
+        if (normalizedSearchQuery.length === 0) {
+            return files
+        }
+        return files.filter((item) => (
+            matchesSearchQuery(item.label, normalizedSearchQuery)
+        ))
+    }, [normalizedSearchQuery, files])
+
+    const dayGroups = useMemo(() => groupOutlineItemsByDay(props.items), [props.items])
+    const dayCountByKey = useMemo(
+        () => new Map(dayGroups.map((group) => [group.key, group.items.length])),
+        [dayGroups]
+    )
+
+    const monthFormatter = useMemo(
+        () => new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long' }),
+        [locale]
+    )
+    const dayFormatter = useMemo(
+        () => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }),
+        [locale]
+    )
+    const weekdayLabels = useMemo(() => {
+        const formatter = new Intl.DateTimeFormat(locale, { weekday: 'narrow' })
+        return Array.from({ length: 7 }, (_, index) => formatter.format(new Date(2024, 0, 7 + index)))
+    }, [locale])
+
+    const [calendarMonth, setCalendarMonth] = useState(() => {
+        const newest = props.items.length > 0 ? props.items[props.items.length - 1] : null
+        const date = new Date(newest ? newest.createdAt : Date.now())
+        return { year: date.getFullYear(), month: date.getMonth() }
+    })
+    const calendarInitializedRef = useRef(props.items.length > 0)
+    useEffect(() => {
+        if (calendarInitializedRef.current || props.items.length === 0) return
+        calendarInitializedRef.current = true
+        const date = new Date(props.items[props.items.length - 1].createdAt)
+        setCalendarMonth({ year: date.getFullYear(), month: date.getMonth() })
+    }, [props.items])
+
+    const monthCells = useMemo(
+        () => buildOutlineMonthCells(calendarMonth.year, calendarMonth.month),
+        [calendarMonth.year, calendarMonth.month]
+    )
+    const todayKey = outlineDayKey(Date.now())
+    const moveMonth = (delta: number) => {
+        setCalendarMonth((current) => {
+            const date = new Date(current.year, current.month + delta, 1)
+            return { year: date.getFullYear(), month: date.getMonth() }
+        })
+    }
+    const selectDay = (key: string) => {
+        const group = dayGroups.find((entry) => entry.key === key)
+        if (group) props.onSelect(group.items[0])
+    }
+
+    const fileGroups = useMemo(() => {
+        const groups = new Map<string, { label: string; items: ConversationOutlineItem[] }>()
+        for (const file of filteredFiles) {
+            const date = new Date(file.createdAt)
+            const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+            const existing = groups.get(key)
+            if (existing) {
+                existing.items.push(file)
+            } else {
+                groups.set(key, { label: monthFormatter.format(date), items: [file] })
+            }
+        }
+        return Array.from(groups.entries())
+            .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+            .map(([key, group]) => ({ key, ...group }))
+    }, [filteredFiles, monthFormatter])
+
+    const tabs: Array<{ value: OutlineTab; label: string }> = [
+        { value: 'messages', label: t('session.outline.tab.messages') },
+        { value: 'dates', label: t('session.outline.tab.dates') },
+        { value: 'files', label: t('session.outline.tab.files') }
+    ]
+    const searchActive = normalizedSearchQuery.length > 0 && tab !== 'dates'
+    const searchMatched = tab === 'files' ? filteredFiles.length : filteredItems.length
+    const searchTotal = tab === 'files' ? files.length : props.items.length
 
     return (
         <aside
@@ -471,54 +574,187 @@ export function ConversationOutlinePanel(props: {
                         <CloseIcon className="h-4 w-4" />
                     </Button>
                 </div>
-                {normalizedSearchQuery.length > 0 ? (
+                {searchActive ? (
                     <div className="mt-1.5 text-right text-xs text-[var(--app-hint)]" aria-live="polite">
                         {t('session.outline.searchResults', {
-                            matched: filteredItems.length,
-                            total: props.items.length
+                            matched: searchMatched,
+                            total: searchTotal
                         })}
                     </div>
                 ) : null}
+                <div role="tablist" aria-label={t('session.outline.title')} className="mt-2 flex gap-1">
+                    {tabs.map((entry) => (
+                        <button
+                            key={entry.value}
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === entry.value}
+                            onClick={() => setTab(entry.value)}
+                            className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] ${
+                                tab === entry.value
+                                    ? 'bg-[var(--app-secondary-bg)] text-[var(--app-fg)]'
+                                    : 'text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)]'
+                            }`}
+                        >
+                            {entry.label}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             <div className="app-scroll-y min-h-0 flex-1 p-2">
-                {props.items.length === 0 ? (
-                    <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
-                        {t('session.outline.empty')}
+                {tab === 'messages' ? (
+                    props.items.length === 0 ? (
+                        <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
+                            {t('session.outline.empty')}
+                        </div>
+                    ) : filteredItems.length === 0 ? (
+                        <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
+                            {t('session.outline.noSearchResults')}
+                        </div>
+                    ) : (
+                        <div className="space-y-1">
+                            {filteredItems.map((item) => {
+                                const createdAt = new Date(item.createdAt)
+                                return (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => props.onSelect(item)}
+                                        className="group block w-full min-w-0 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                                    >
+                                        <span className="flex min-w-0 items-center gap-2 text-[11px] font-medium tabular-nums text-[var(--app-hint)]">
+                                            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--app-button)]" aria-hidden="true" />
+                                            <time
+                                                dateTime={createdAt.toISOString()}
+                                                title={formatMessageTimestampTitle(createdAt)}
+                                                className="truncate"
+                                            >
+                                                {formatOutlineTimestamp(createdAt, locale)}
+                                            </time>
+                                        </span>
+                                        <span className="mt-0.5 line-clamp-2 pl-4 text-sm leading-snug text-[var(--app-fg)]">
+                                            {item.label}
+                                        </span>
+                                    </button>
+                                )
+                            })}
+                        </div>
+                    )
+                ) : null}
+
+                {tab === 'dates' ? (
+                    <div className="px-1">
+                        <div className="mb-2 flex items-center justify-between">
+                            <button
+                                type="button"
+                                aria-label={t('session.outline.prevMonth')}
+                                title={t('session.outline.prevMonth')}
+                                onClick={() => moveMonth(-1)}
+                                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                            >
+                                ‹
+                            </button>
+                            <span className="text-sm font-medium text-[var(--app-fg)]">
+                                {monthFormatter.format(new Date(calendarMonth.year, calendarMonth.month, 1))}
+                            </span>
+                            <button
+                                type="button"
+                                aria-label={t('session.outline.nextMonth')}
+                                title={t('session.outline.nextMonth')}
+                                onClick={() => moveMonth(1)}
+                                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                            >
+                                ›
+                            </button>
+                        </div>
+                        <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[var(--app-hint)]">
+                            {weekdayLabels.map((label, index) => (
+                                <span key={`${label}-${index}`}>{label}</span>
+                            ))}
+                        </div>
+                        <div className="mt-1 grid grid-cols-7 gap-1">
+                            {monthCells.map((cell, index) => {
+                                if (cell.day === null || cell.key === null) {
+                                    return <span key={`pad-${index}`} aria-hidden="true" />
+                                }
+                                const count = dayCountByKey.get(cell.key) ?? 0
+                                const dayLabel = dayFormatter.format(new Date(`${cell.key}T00:00:00`))
+                                const isToday = cell.key === todayKey
+                                return (
+                                    <button
+                                        key={cell.key}
+                                        type="button"
+                                        disabled={count === 0}
+                                        aria-label={count > 0
+                                            ? t('session.outline.dayCount', { date: dayLabel, n: count })
+                                            : t('session.outline.dayEmpty', { date: dayLabel })}
+                                        aria-current={isToday ? 'date' : undefined}
+                                        onClick={() => selectDay(cell.key!)}
+                                        className={`flex h-9 items-center justify-center rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] ${
+                                            count > 0
+                                                ? 'bg-[var(--app-secondary-bg)] font-medium text-[var(--app-fg)] hover:bg-[var(--app-border)]'
+                                                : 'cursor-default text-[var(--app-hint)]/50'
+                                        } ${isToday ? 'ring-1 ring-[var(--app-link)]' : ''}`}
+                                    >
+                                        {cell.day}
+                                    </button>
+                                )
+                            })}
+                        </div>
+                        {dayGroups.length === 0 ? (
+                            <div className="px-2 py-6 text-center text-sm text-[var(--app-hint)]">
+                                {t('session.outline.empty')}
+                            </div>
+                        ) : null}
                     </div>
-                ) : filteredItems.length === 0 ? (
-                    <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
-                        {t('session.outline.noSearchResults')}
-                    </div>
-                ) : (
-                    <div className="space-y-1">
-                        {filteredItems.map((item) => {
-                            const createdAt = new Date(item.createdAt)
-                            return (
-                                <button
-                                    key={item.id}
-                                    type="button"
-                                    onClick={() => props.onSelect(item)}
-                                    className="group block w-full min-w-0 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
-                                >
-                                    <span className="flex min-w-0 items-center gap-2 text-[11px] font-medium tabular-nums text-[var(--app-hint)]">
-                                        <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--app-button)]" aria-hidden="true" />
-                                        <time
-                                            dateTime={createdAt.toISOString()}
-                                            title={formatMessageTimestampTitle(createdAt)}
-                                            className="truncate"
-                                        >
-                                            {formatOutlineTimestamp(createdAt, locale)}
-                                        </time>
-                                    </span>
-                                    <span className="mt-0.5 line-clamp-2 pl-4 text-sm leading-snug text-[var(--app-fg)]">
-                                        {item.label}
-                                    </span>
-                                </button>
-                            )
-                        })}
-                    </div>
-                )}
+                ) : null}
+
+                {tab === 'files' ? (
+                    files.length === 0 ? (
+                        <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
+                            {t('session.outline.filesEmpty')}
+                        </div>
+                    ) : filteredFiles.length === 0 ? (
+                        <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
+                            {t('session.outline.noSearchResults')}
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {fileGroups.map((group) => (
+                                <div key={group.key}>
+                                    <div className="px-2 pb-1 text-[11px] font-semibold text-[var(--app-hint)]">
+                                        {group.label}
+                                    </div>
+                                    <div className="space-y-1">
+                                        {group.items.map((file) => (
+                                            <button
+                                                key={file.id}
+                                                type="button"
+                                                onClick={() => props.onSelect(file)}
+                                                className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                                            >
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[10px] font-semibold text-white"
+                                                    style={{ backgroundColor: outlineFileBadgeColor(file.fileExt) }}
+                                                >
+                                                    {file.fileExt ?? 'FILE'}
+                                                </span>
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="block truncate text-sm text-[var(--app-fg)]">{file.label}</span>
+                                                    <span className="block text-[11px] text-[var(--app-hint)]">
+                                                        {dayFormatter.format(new Date(file.createdAt))}
+                                                    </span>
+                                                </span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )
+                ) : null}
             </div>
         </aside>
     )
@@ -553,6 +789,7 @@ export function HappyThread(props: {
     forceScrollToken: number
     outlineOpen: boolean
     outlineItems: readonly ConversationOutlineItem[]
+    outlineFiles?: readonly ConversationOutlineItem[]
     onOutlineOpenChange: (open: boolean) => void
     onOutlineItemClick?: (item: ConversationOutlineItem) => void
 }) {
@@ -1805,7 +2042,10 @@ export function HappyThread(props: {
                         </div>
                     </div>
                 </ThreadPrimitive.Viewport>
-                <NewMessagesIndicator count={props.unseenCount} onClick={scrollToBottom} />
+                {/* a11y: live region so screen readers hear when new messages land */}
+                <div role="status" aria-live="polite">
+                    <NewMessagesIndicator count={props.unseenCount} onClick={scrollToBottom} />
+                </div>
                 {shouldRenderScrollToBottomButton(showScrollToBottom, props.unseenCount) ? (
                     <ScrollToBottomButton onClick={scrollToBottom} />
                 ) : null}
@@ -1819,6 +2059,7 @@ export function HappyThread(props: {
                         />
                         <ConversationOutlinePanel
                             items={props.outlineItems}
+                            files={props.outlineFiles ?? []}
                             hasMoreMessages={props.hasMoreMessages}
                             isLoadingMoreMessages={props.isLoadingMoreMessages}
                             onLoadMore={() => {

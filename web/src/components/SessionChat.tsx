@@ -23,7 +23,7 @@ import type { Suggestion } from '@/hooks/useActiveSuggestions'
 import { normalizeDecryptedMessage } from '@/chat/normalize'
 import { reduceChatBlocks } from '@/chat/reducer'
 import { reconcileChatBlocks } from '@/chat/reconcile'
-import { buildConversationOutline } from '@/chat/outline'
+import { buildConversationFiles, buildConversationOutline } from '@/chat/outline'
 import { buildVisibleChatBlocks, isToolGroupBlock, type ToolGroupBlock } from '@/chat/toolGroups'
 import { useUnseenBlockCount } from '@/hooks/useUnseenBlockCount'
 import { useCodexExplorationCollapse } from '@/hooks/useCodexExplorationCollapse'
@@ -86,6 +86,7 @@ import { useTranslation } from '@/lib/use-translation'
 import type { SendMessageAcceptance, SendMessageSettlement } from '@/hooks/mutations/useSendMessage'
 import { handoffComposerDraft, transferComposerDraftThenNavigate } from '@/lib/composer-draft-transfer'
 import { SessionHeader } from '@/components/SessionHeader'
+import { useRunAnnouncement } from '@/components/AssistantChat/useRunAnnouncement'
 import { CursorMigrationBanner } from '@/components/CursorMigrationBanner'
 import { TeamPanel } from '@/components/TeamPanel'
 import { SessionStatusPanel } from '@/components/SessionStatusPanel'
@@ -1341,6 +1342,10 @@ function SessionChatInner(props: SessionChatProps) {
         prevThinkingRef.current = props.session.thinking
     }, [props.session.thinking, props.session.id])
 
+    // Screen-reader announcements for run start/finish (a11y) — send →
+    // "started", done → "finished responding".
+    const a11yAnnouncement = useRunAnnouncement(props.session.thinking, props.session.metadata?.flavor)
+
     // Report permission requests to voice assistant
     // Note: voiceHooks internally checks isVoiceSessionStarted() so we don't need to check voice.status here
     const prevRequestIdsRef = useRef<Set<string>>(new Set())
@@ -1536,6 +1541,10 @@ function SessionChatInner(props: SessionChatProps) {
 
     const outlineItems = useMemo(
         () => buildConversationOutline(reconciled.blocks),
+        [reconciled.blocks]
+    )
+    const outlineFiles = useMemo(
+        () => buildConversationFiles(reconciled.blocks),
         [reconciled.blocks]
     )
 
@@ -1917,6 +1926,11 @@ function SessionChatInner(props: SessionChatProps) {
                 }}
             />
 
+            {/* a11y: polite live region — run start/finish announcements for screen readers */}
+            <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {a11yAnnouncement}
+            </div>
+
             <CursorMigrationBanner metadata={props.session.metadata} />
 
             {sessionStatus ? <SessionStatusPanel data={sessionStatus} /> : null}
@@ -1983,6 +1997,7 @@ function SessionChatInner(props: SessionChatProps) {
                         forceScrollToken={forceScrollToken}
                         outlineOpen={outlineOpen}
                         outlineItems={outlineItems}
+                        outlineFiles={outlineFiles}
                         onOutlineOpenChange={setOutlineOpen}
                     />
                     </div>

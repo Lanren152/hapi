@@ -1,4 +1,5 @@
 import { configuration } from '@/configuration';
+import { HAPI_DISPATCHER_MODE_ENV, HAPI_PARENT_SESSION_ID_ENV } from '@hapi/protocol';
 
 /**
  * Canonical env var name exported into the wrapped agent / CLI child process so
@@ -25,11 +26,40 @@ export const HAPI_SESSION_ID_ENV = 'HAPI_SESSION_ID';
  * materialized — exporting the provisional id early makes GET /api/sessions/:id
  * fail until materialize completes.
  */
-export function exportHapiSessionEnv(sessionId: string): void {
+export type HapiSessionEnvOptions = {
+    /**
+     * Direct parent session id when this session was spawned by another
+     * session (orchestration). Undefined leaves the variable untouched;
+     * an explicit empty value clears it.
+     */
+    parentSessionId?: string | null
+    /**
+     * Dispatch-mode flag for a root session. Undefined leaves the variable
+     * untouched; false clears it.
+     */
+    dispatcherMode?: boolean
+}
+
+export function exportHapiSessionEnv(sessionId: string, options: HapiSessionEnvOptions = {}): void {
     if (!sessionId) {
         return;
     }
     process.env[HAPI_SESSION_ID_ENV] = sessionId;
+    if (options.parentSessionId !== undefined) {
+        const parent = options.parentSessionId?.trim();
+        if (parent) {
+            process.env[HAPI_PARENT_SESSION_ID_ENV] = parent;
+        } else {
+            delete process.env[HAPI_PARENT_SESSION_ID_ENV];
+        }
+    }
+    if (options.dispatcherMode !== undefined) {
+        if (options.dispatcherMode) {
+            process.env[HAPI_DISPATCHER_MODE_ENV] = '1';
+        } else {
+            delete process.env[HAPI_DISPATCHER_MODE_ENV];
+        }
+    }
 }
 
 /**

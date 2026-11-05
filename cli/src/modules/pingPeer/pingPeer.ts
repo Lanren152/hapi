@@ -23,6 +23,8 @@ export type PingPeerErrorCode =
     | 'resume_failed'
     | 'timeout'
     | 'send_failed'
+    | 'spawn_failed'
+    | 'permission_failed'
 
 export class PingPeerError extends Error {
     readonly code: PingPeerErrorCode
@@ -46,6 +48,8 @@ export type PingPeerSessionSummary = {
         lifecycleState?: string | null
         piSessionId?: string
         summary?: { text?: string } | null
+        /** Set when this session was spawned by another session (orchestration). */
+        parentSessionId?: string | null
     } | null
 }
 
@@ -89,7 +93,7 @@ const AUTH_RECOVERY_HINT =
     'or run `hapi auth login` to save the token. Inside a HAPI session prefer MCP ' +
     '`list_peers` / `ping_peer` / `inspect_peer`, which use the session CLI credentials.'
 
-function resolveApiUrl(apiUrl?: string): string {
+export function resolveApiUrl(apiUrl?: string): string {
     const raw = (apiUrl ?? configuration.apiUrl).trim().replace(/\/+$/, '')
     if (!raw) {
         throw new PingPeerError(
@@ -102,7 +106,7 @@ function resolveApiUrl(apiUrl?: string): string {
     return raw
 }
 
-function resolveAccessToken(accessToken?: string): string {
+export function resolveAccessToken(accessToken?: string): string {
     let token = ''
     try {
         token = (accessToken ?? getAuthToken()).trim()
@@ -122,7 +126,7 @@ function authFailedMessage(apiUrl: string, detail: string): string {
     return `failed to exchange access token for JWT (${detail}). Hub URL: ${apiUrl}. ${AUTH_RECOVERY_HINT}`
 }
 
-async function exchangeJwt(
+export async function exchangeJwt(
     apiUrl: string,
     accessToken: string,
     http: AxiosInstance
@@ -156,7 +160,7 @@ async function exchangeJwt(
     }
 }
 
-function authHeaders(jwt: string): Record<string, string> {
+export function authHeaders(jwt: string): Record<string, string> {
     return buildHubRequestHeaders({
         Authorization: `Bearer ${jwt}`,
         'Content-Type': 'application/json'
@@ -191,7 +195,7 @@ export function resolveSessionByPrefix(
     return matches[0]!
 }
 
-async function listSessions(
+export async function listSessions(
     apiUrl: string,
     jwt: string,
     http: AxiosInstance,
@@ -235,7 +239,7 @@ async function listSessions(
     return sessions as PingPeerSessionSummary[]
 }
 
-async function getSession(
+export async function getSession(
     apiUrl: string,
     jwt: string,
     sessionId: string,
@@ -286,7 +290,7 @@ async function resumeSession(
     throw new PingPeerError('resume_failed', `resume failed: ${detail}`)
 }
 
-async function waitUntilActive(
+export async function waitUntilActive(
     apiUrl: string,
     jwt: string,
     sessionId: string,
@@ -340,7 +344,7 @@ async function waitForPiReady(
     )
 }
 
-async function sendMessage(
+export async function sendMessage(
     apiUrl: string,
     jwt: string,
     sessionId: string,
@@ -444,7 +448,10 @@ export function formatPeerSessionsList(
     const rows = sorted.slice(0, Math.max(1, maxRows)).map((session) => {
         const flavor = session.metadata?.flavor ?? '?'
         const name = resolvePeerSessionLabel(session)
-        return `  ${session.id}  active=${session.active}  flavor=${flavor}  ${name}`
+        const parent = session.metadata?.parentSessionId
+            ? `  parent=${session.metadata.parentSessionId}`
+            : ''
+        return `  ${session.id}  active=${session.active}  flavor=${flavor}${parent}  ${name}`
     })
     const omitted = sorted.length - rows.length
     if (options.hasMore) {
@@ -536,6 +543,8 @@ export function exitCodeForPingPeerError(error: PingPeerError): number {
             return 3
         case 'timeout':
         case 'send_failed':
+        case 'spawn_failed':
+        case 'permission_failed':
             return 4
         default:
             return 1

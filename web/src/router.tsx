@@ -223,7 +223,8 @@ function SessionsPage() {
     return (
         <>
             <div className="flex h-full min-h-0">
-            <div
+            <nav
+                aria-label={t('a11y.sessionsNav')}
                 className={`${isSessionsIndex ? 'flex' : 'hidden split:flex'} w-full shrink-0 flex-col bg-[var(--app-bg)]`}
                 style={{ '--sidebar-w': `${sidebar.width}px` } as React.CSSProperties}
             >
@@ -286,7 +287,7 @@ function SessionsPage() {
                         machinesById={machinesById}
                     />
                 </div>
-            </div>
+            </nav>
 
             {/* Resize handle - desktop only */}
             <div
@@ -295,11 +296,11 @@ function SessionsPage() {
                 onPointerDown={sidebar.onPointerDown}
             />
 
-            <div className={`${isSessionsIndex ? 'hidden split:flex' : 'flex'} min-w-0 flex-1 flex-col bg-[var(--app-bg)]`}>
+            <main className={`${isSessionsIndex ? 'hidden split:flex' : 'flex'} min-w-0 flex-1 flex-col bg-[var(--app-bg)]`}>
                 <div className="flex-1 min-h-0">
                     <Outlet />
                 </div>
-            </div>
+            </main>
             </div>
         </>
     )
@@ -955,11 +956,13 @@ function NewSessionPage() {
                         type="button"
                         onClick={goBack}
                         className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                        title={t('a11y.backToSessions')}
+                        aria-label={t('a11y.backToSessions')}
                     >
                         <BackIcon />
                     </button>
                 )}
-                <div className="flex-1 font-semibold">{t('newSession.title')}</div>
+                <h1 className="flex-1 font-semibold">{t('newSession.title')}</h1>
             </div>
 
             <div

@@ -42,6 +42,11 @@ export type HappyChatMessageMetadata = {
     attachments?: AttachmentMetadata[]
     invokedAt?: number | null
     steered?: boolean
+    /**
+     * Message provenance from the hub row meta. `orchestrator` marks notices a
+     * supervisor session received about its children (spawn_session).
+     */
+    sentFrom?: string
     durationMs?: number
     usage?: UsageData
     model?: string | null
@@ -490,6 +495,14 @@ function containsActiveAssistantOutput(
         ))
 }
 
+/** Hub message provenance (`meta.sentFrom`) when present; unknown shapes are ignored. */
+/** @internal Exported for unit testing. */
+export function readSentFrom(meta: unknown): string | undefined {
+    if (!meta || typeof meta !== 'object') return undefined
+    const value = (meta as { sentFrom?: unknown }).sentFrom
+    return typeof value === 'string' ? value : undefined
+}
+
 function toThreadMessageLike(
     block: VisibleChatBlock,
     threadMessageId: string,
@@ -509,7 +522,8 @@ function toThreadMessageLike(
                     originalText: block.originalText,
                     attachments: block.attachments,
                     invokedAt: block.invokedAt,
-                    steered: block.steered
+                    steered: block.steered,
+                    sentFrom: readSentFrom(block.meta)
                 } satisfies HappyChatMessageMetadata
             }
         }

@@ -217,6 +217,51 @@ describe('getOrCreateSession: requested identity', () => {
         store.close()
     })
 
+    it('preserves hub-authored parentSessionId and spawn label across adoption', () => {
+        const store = makeStore()
+        const allocatedId = randomUUID()
+        store.sessions.getOrCreateSession(
+            `machine-spawn:${allocatedId}`,
+            {
+                path: '/tmp/project',
+                host: 'localhost',
+                flavor: 'claude',
+                machineId: 'machine-1',
+                startedBy: 'runner',
+                startedFromRunner: true,
+                parentSessionId: 'parent-42',
+                name: '研究员'
+            },
+            null,
+            'default',
+            undefined,
+            undefined,
+            undefined,
+            allocatedId
+        )
+
+        const adopted = store.sessions.adoptPreallocatedSession(
+            allocatedId,
+            randomUUID(),
+            {
+                path: '/tmp/project',
+                host: 'localhost',
+                flavor: 'claude',
+                machineId: 'machine-1',
+                startedBy: 'runner',
+                startedFromRunner: true
+            },
+            {},
+            'default'
+        )
+
+        // The child CLI cannot know these; adoption must not wipe them.
+        const meta = adopted.metadata as { parentSessionId?: string; name?: string }
+        expect(meta.parentSessionId).toBe('parent-42')
+        expect(meta.name).toBe('研究员')
+        store.close()
+    })
+
     it('rejects adopt when the row is not a preallocated stub', () => {
         const store = makeStore()
         const id = randomUUID()

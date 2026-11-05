@@ -1,4 +1,4 @@
-import { MessagePrimitive, useAuiState, type TextMessagePart } from '@assistant-ui/react'
+import { MessagePrimitive, useAuiState, type ReasoningMessagePartProps, type TextMessagePart, type TextMessagePartProps, type ToolCallMessagePartProps } from '@assistant-ui/react'
 import { Reasoning, ReasoningGroup } from '@/components/assistant-ui/reasoning'
 import { HappyToolMessage } from '@/components/AssistantChat/messages/ToolMessage'
 import { CliOutputBlock } from '@/components/CliOutputBlock'
@@ -8,6 +8,9 @@ import { getConversationMessageAnchorId } from '@/chat/outline'
 import { CodexReviewCard } from '@/components/AssistantChat/messages/CodexReviewCard'
 import { MessageActions } from '@/components/AssistantChat/messages/MessageActions'
 import { useHappyChatContext } from '@/components/AssistantChat/context'
+import { useTranslation } from '@/lib/use-translation'
+import { ProcessFoldRow, processFoldGroupBy } from '@/components/AssistantChat/process-fold'
+import { useFoldProcess } from '@/components/AssistantChat/useFoldProcess'
 import { NotifySummaryText } from '@/components/AssistantChat/messages/NotifySummaryText'
 import { useSessionSummaryInChat } from '@/hooks/useSessionSummaryInChat'
 
@@ -24,7 +27,13 @@ const MESSAGE_PART_COMPONENTS = {
 
 export function HappyAssistantMessage() {
     const ctx = useHappyChatContext()
+    const { t } = useTranslation()
     const showSessionSummaryInChat = useSessionSummaryInChat()
+    const agentFlavor = ctx.metadata?.flavor?.trim() ?? ''
+    const agentName = agentFlavor
+        ? agentFlavor.charAt(0).toUpperCase() + agentFlavor.slice(1)
+        : t('a11y.agentGeneric')
+    const { foldProcess } = useFoldProcess()
     const messageId = useAuiState((s) => s.message.id)
     const elementId = getConversationMessageAnchorId(messageId)
     const isCliOutput = useAuiState((s) => {
@@ -78,11 +87,36 @@ export function HappyAssistantMessage() {
             data-hapi-message-role="assistant"
             className={`happy-message ${rootClass} scroll-mt-4`}
         >
+            {!isCliOutput && !codexReview && !toolOnly ? (
+                <span className="sr-only">{t('a11y.agentSaid', { agent: agentName })}</span>
+            ) : null}
             {isCliOutput
                 ? <CliOutputBlock text={cliText} />
                 : codexReview
                     ? <CodexReviewCard review={codexReview} />
-                    : <MessagePrimitive.Content components={MESSAGE_PART_COMPONENTS} />}
+                    : foldProcess
+                        ? (
+                            <MessagePrimitive.GroupedParts
+                                groupBy={processFoldGroupBy}
+                                indicator="never"
+                            >
+                                {({ part, children }) => {
+                                    switch (part.type) {
+                                        case 'group-process':
+                                            return <ProcessFoldRow indices={part.indices}>{children}</ProcessFoldRow>
+                                        case 'text':
+                                            return <NotifySummaryText {...(part as TextMessagePartProps)} />
+                                        case 'reasoning':
+                                            return <Reasoning {...(part as ReasoningMessagePartProps)} />
+                                        case 'tool-call':
+                                            return part.toolUI ?? <HappyToolMessage {...(part as ToolCallMessagePartProps)} />
+                                        default:
+                                            return null
+                                    }
+                                }}
+                            </MessagePrimitive.GroupedParts>
+                        )
+                        : <MessagePrimitive.Content components={MESSAGE_PART_COMPONENTS} />}
             <MessageActions
                 align="start"
                 copyText={copyText || undefined}

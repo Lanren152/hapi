@@ -7,6 +7,7 @@
 
 import { trimIdent } from '@/utils/trimIdent';
 import { buildSessionCitationSteerInstruction } from '@hapi/protocol/sessionCitation';
+import { buildOrchestrationSteerInstruction } from '@hapi/protocol';
 import { HAPI_MCP_BRIDGE_PROMPT } from '@/modules/common/hapiMcpBridgePrompt';
 import {
     DISPLAY_IMAGE_PROMPT_HAPI_MCP,
@@ -30,7 +31,9 @@ export const TITLE_INSTRUCTION = trimIdent(`
 `);
 
 export function getTitleInstruction(env: NodeJS.ProcessEnv = process.env): string {
-    return withSessionSummaryInstruction(TITLE_INSTRUCTION, env)
+    const orchestration = buildOrchestrationSteerInstruction(env)
+    const prompt = orchestration ? `${TITLE_INSTRUCTION}\n\n${orchestration}` : TITLE_INSTRUCTION
+    return withSessionSummaryInstruction(prompt, env)
 }
 
 /**
@@ -50,7 +53,11 @@ export const OPENCODE_NATIVE_TOOL_INSTRUCTION = trimIdent(`
 `);
 
 export function getOpencodeNativeToolInstruction(env: NodeJS.ProcessEnv = process.env): string {
-    return withSessionSummaryInstruction(OPENCODE_NATIVE_TOOL_INSTRUCTION, env)
+    const orchestration = buildOrchestrationSteerInstruction(env)
+    const prompt = orchestration
+        ? `${OPENCODE_NATIVE_TOOL_INSTRUCTION}\n\n${orchestration}`
+        : OPENCODE_NATIVE_TOOL_INSTRUCTION
+    return withSessionSummaryInstruction(prompt, env)
 }
 
 /**

@@ -14,10 +14,8 @@ import { SettingsChoiceGroup } from './SettingsPrimitives'
 
 const ITEM_LABEL_KEYS: Record<ComposerToolbarItemId, string> = {
     attachment: 'settings.chat.composerToolbar.item.attachment',
-    settings: 'settings.chat.composerToolbar.item.settings',
+    sessionConfig: 'settings.chat.composerToolbar.item.sessionConfig',
     expand: 'settings.chat.composerToolbar.item.expand',
-    model: 'settings.chat.composerToolbar.item.model',
-    effort: 'settings.chat.composerToolbar.item.effort',
     terminal: 'settings.chat.composerToolbar.item.terminal',
     abort: 'settings.chat.composerToolbar.item.abort',
     switch: 'settings.chat.composerToolbar.item.switch',

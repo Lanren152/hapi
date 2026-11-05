@@ -100,6 +100,11 @@ export async function buildHapiMcpBridge(
         },
         display_media: {
             approval_mode: 'prompt'
+        },
+        // Orchestration tools start agent processes / settle peer permissions:
+        // keep the same explicit prompt requirement as Claude.
+        spawn_session: {
+            approval_mode: 'prompt'
         }
     };
     if (options.enableChangeTitle !== false) {

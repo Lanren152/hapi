@@ -334,7 +334,8 @@ export function ComposerToolbarItemPreview(props: { item: ComposerToolbarItemId;
     const icon = (() => {
         switch (props.item) {
             case 'attachment': return <AttachmentIcon />
-            case 'settings': return <SettingsIcon />
+            case 'sessionConfig':
+                return <><span className="max-w-24 truncate text-xs font-medium">{props.label}</span><ChevronIcon /></>
             case 'expand': return <ComposerExpandIcon expanded={false} />
             case 'terminal': return <TerminalIcon />
             case 'abort': return <AbortIcon spinning={false} />
@@ -342,12 +343,9 @@ export function ComposerToolbarItemPreview(props: { item: ComposerToolbarItemId;
             case 'voiceMic': return <SpeakerIcon />
             case 'scratchlist': return <ScratchlistToggleIcon />
             case 'schedule': return <ScheduleIcon className="h-[18px] w-[18px]" />
-            case 'model':
-            case 'effort':
-                return <><span className="max-w-24 truncate text-xs font-medium">{props.label}</span><ChevronIcon /></>
         }
     })()
-    const isTextControl = props.item === 'model' || props.item === 'effort'
+    const isTextControl = props.item === 'sessionConfig'
     return (
         <span
             className={`flex h-8 items-center justify-center rounded-full text-[var(--app-fg)]/60 ${isTextControl ? 'gap-1 px-3' : 'w-8'}`}
@@ -601,10 +599,15 @@ export function DictationButton(props: {
 export function ComposerButtons(props: {
     canSend: boolean
     controlsDisabled: boolean
-    showSettingsButton: boolean
-    settingsButtonRef?: Ref<HTMLButtonElement>
-    settingsDisabled?: boolean
-    onSettingsToggle: () => void
+    /**
+     * 单一设置入口「模型与权限」（2026-10-31 合并：原来 settings / model /
+     * effort 三个按钮开的是同一个面板，对齐手机端只留一个入口）。
+     */
+    showSessionConfig?: boolean
+    sessionConfigButtonRef?: Ref<HTMLButtonElement>
+    sessionConfigDisabled?: boolean
+    sessionConfigOpen?: boolean
+    onSessionConfigToggle?: () => void
     expanded: boolean
     onExpandedToggle: () => void
     showTerminalButton: boolean
@@ -634,17 +637,6 @@ export function ComposerButtons(props: {
     // The composer must surface that constraint at UI time so the user never
     // builds a submission the hub will reject — see hub/web/routes/messages.ts.
     hasAttachments?: boolean
-    // Generic model/effort value buttons
-    modelValueLabel?: string
-    modelValueButtonRef?: Ref<HTMLButtonElement>
-    modelValueDisabled?: boolean
-    modelValueOpen?: boolean
-    onModelValueToggle?: () => void
-    effortValueLabel?: string
-    effortValueButtonRef?: Ref<HTMLButtonElement>
-    effortValueDisabled?: boolean
-    effortValueOpen?: boolean
-    onEffortValueToggle?: () => void
     // Scratchlist drawer toggle. When `onScratchlistToggle` is provided, a
     // notepad icon appears next to the schedule-send icon. Click toggles
     // composer-send-routing between chat and scratchlist; SessionChat owns
@@ -656,15 +648,14 @@ export function ComposerButtons(props: {
     const { t } = useTranslation()
     const { layout } = useComposerToolbarLayout()
     const isNarrowViewport = useNarrowViewport()
-    // Narrow viewports collapse the model/effort value buttons into the settings
-    // sheet, so the gear must stay reachable even when a persisted layout hides
-    // it (otherwise no session-settings trigger remains). Wide layouts keep
-    // honoring the user's hidden choice.
-    const effectiveLayout: ComposerToolbarLayout = isNarrowViewport && layout.hidden.includes('settings')
+    // Narrow viewports always keep the single session-config entry reachable,
+    // even when a persisted layout hides it — otherwise no session-settings
+    // trigger remains. Wide layouts keep honoring the user's hidden choice.
+    const effectiveLayout: ComposerToolbarLayout = isNarrowViewport && layout.hidden.includes('sessionConfig')
         ? {
             ...layout,
-            hidden: layout.hidden.filter((item) => item !== 'settings'),
-            left: [...layout.left, 'settings'],
+            hidden: layout.hidden.filter((item) => item !== 'sessionConfig'),
+            left: [...layout.left, 'sessionConfig'],
         }
         : layout
     const isVoiceConnected = props.voiceStatus === 'connected'
@@ -694,18 +685,24 @@ export function ComposerButtons(props: {
                 </ComposerPrimitive.AddAttachment>
                 </ToolbarItemSlot>
 
-                <ToolbarItemSlot item="settings">
-                {props.showSettingsButton ? (
+                <ToolbarItemSlot item="sessionConfig">
+                {props.showSessionConfig ? (
                     <button
-                        ref={props.settingsButtonRef}
+                        ref={props.sessionConfigButtonRef}
                         type="button"
-                        aria-label={t('composer.settings')}
-                        title={t('composer.settings')}
-                        className="settings-button flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)]"
-                        onClick={props.onSettingsToggle}
-                        disabled={props.settingsDisabled ?? props.controlsDisabled}
+                        aria-label={t('composer.sessionConfig')}
+                        title={t('composer.sessionConfig')}
+                        aria-expanded={props.sessionConfigOpen ?? false}
+                        className={`flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium transition-colors ${
+                            props.sessionConfigOpen
+                                ? 'bg-[var(--app-secondary-bg)] text-[var(--app-link)]'
+                                : 'text-[var(--app-fg)]/60 hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)]'
+                        }`}
+                        onClick={props.onSessionConfigToggle}
+                        disabled={props.sessionConfigDisabled ?? props.controlsDisabled}
                     >
-                        <SettingsIcon />
+                        {t('composer.sessionConfig')}
+                        <ChevronIcon />
                     </button>
                 ) : null}
                 </ToolbarItemSlot>
@@ -715,48 +712,6 @@ export function ComposerButtons(props: {
                     expanded={props.expanded}
                     onToggle={props.onExpandedToggle}
                 />
-                </ToolbarItemSlot>
-
-                <ToolbarItemSlot item="model">
-                {props.modelValueLabel ? (
-                    <button
-                        ref={props.modelValueButtonRef}
-                        type="button"
-                        aria-label={props.modelValueLabel}
-                        title={props.modelValueLabel}
-                        className={`flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium transition-colors ${
-                            props.modelValueOpen
-                                ? 'bg-[var(--app-secondary-bg)] text-[var(--app-link)]'
-                                : 'text-[var(--app-fg)]/60 hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)]'
-                        }`}
-                        onClick={props.onModelValueToggle}
-                        disabled={props.modelValueDisabled}
-                    >
-                        {props.modelValueLabel}
-                        <ChevronIcon />
-                    </button>
-                ) : null}
-                </ToolbarItemSlot>
-
-                <ToolbarItemSlot item="effort">
-                {props.effortValueLabel ? (
-                    <button
-                        ref={props.effortValueButtonRef}
-                        type="button"
-                        aria-label={props.effortValueLabel}
-                        title={props.effortValueLabel}
-                        className={`flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium transition-colors ${
-                            props.effortValueOpen
-                                ? 'bg-[var(--app-secondary-bg)] text-[var(--app-link)]'
-                                : 'text-[var(--app-fg)]/60 hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)]'
-                        }`}
-                        onClick={props.onEffortValueToggle}
-                        disabled={props.effortValueDisabled}
-                    >
-                        {props.effortValueLabel}
-                        <ChevronIcon />
-                    </button>
-                ) : null}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="terminal">

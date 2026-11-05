@@ -27,6 +27,9 @@ import {
     SESSION_ID_PREFIX_PARAM_DESCRIPTION,
 } from '@hapi/protocol/sessionCitation'
 import { PingPeerError, formatInspectPeerReport, formatPeerSessionsList, inspectPeer, listPeerSessions, peerListFetchLimit, pingPeer } from "@/modules/pingPeer/pingPeer";
+import { spawnChildSession } from "@/modules/spawnSession/spawnSession";
+import { AgentFlavorSchema } from '@hapi/protocol'
+import { PermissionModeSchema } from '@hapi/protocol/schemas'
 import { applySessionDisplayRename, normalizeSessionDisplayTitle } from "@/agent/sessionDisplayRename";
 
 type StartHappyServerOptions = {
@@ -48,7 +51,10 @@ const CLAUDE_MANUAL_APPROVAL_HAPI_TOOLS = new Set([
     'display_media',
     'display_video',
     'ping_peer',
-    'inspect_peer'
+    'inspect_peer',
+    // Spawning a session starts a new agent process: keep it prompt-required
+    // until the operator opts in with an allow rule.
+    'spawn_session'
 ]);
 
 /**
@@ -131,6 +137,29 @@ function createHapiMcpServer(
     const listPeersInputSchema: z.ZodTypeAny = z.object({
         limit: z.number().int().min(1).max(100).optional().describe(
             'Max sessions to return (default 30, max 100). Newest updatedAt first.'
+        ),
+    });
+
+    const spawnSessionInputSchema: z.ZodTypeAny = z.object({
+        directory: z.string().min(1).optional().describe(
+            'Working directory for the child. Omit to share this session\'s workspace so every member sees the same files; pass another directory only to supervise a different project.'
+        ),
+        prompt: z.string().max(100_000).optional().describe(
+            'First message sent to the child once it comes online. Omit to create the session empty.'
+        ),
+        label: z.string().trim().min(1).max(200).optional().describe(
+            'Title shown in session lists, so the operator can tell children apart.'
+        ),
+        agent: AgentFlavorSchema.optional().describe(
+            'Agent flavor for the child. Defaults to this session\'s flavor.'
+        ),
+        model: z.string().optional().describe('Model id for the child. Defaults to the agent default.'),
+        effort: z.string().optional().describe('Reasoning effort for the child, when the flavor supports it.'),
+        modelReasoningEffort: z.string().optional().describe('Model reasoning effort for the child (Codex family).'),
+        permissionMode: PermissionModeSchema.optional().describe('Permission mode for the child.'),
+        yolo: z.boolean().optional().describe('Run the child without permission prompts.'),
+        sessionType: z.enum(['simple', 'worktree']).optional().describe(
+            'Create a plain session or a git worktree session.'
         ),
     });
 
@@ -420,6 +449,67 @@ function createHapiMcpServer(
         }
     });
 
+    mcp.registerTool<any, any>('spawn_session', {
+        description:
+            'Spawn a child HAPI session on this machine and optionally send it a first prompt. '
+            + 'Use spawn for a new workstream (own context, can run in parallel); use ping_peer to continue an existing child instead of spawning again. '
+            + 'Children share this session\'s workspace by default (same directory on disk, edits visible to everyone); pass directory only to supervise another project. '
+            + 'One assignment per child, name it with label. '
+            + 'Children report back automatically when a turn ends, waits for approval, or exits - do not poll. '
+            + 'Child permission mode follows the hub orchestration policy (allow-all by default; explicit permissionMode wins). '
+            + 'Multi-level: a child may spawn its own children. Requires user approval unless allowed.',
+        title: 'Spawn Child Session',
+        inputSchema: spawnSessionInputSchema,
+    }, async (args: {
+        directory: string;
+        prompt?: string;
+        label?: string;
+        agent?: string;
+        model?: string;
+        effort?: string;
+        modelReasoningEffort?: string;
+        permissionMode?: string;
+        yolo?: boolean;
+        sessionType?: 'simple' | 'worktree';
+    }) => {
+        logger.debug('[hapiMCP] spawn_session:', args.directory);
+        try {
+            const result = await spawnChildSession({
+                parentSessionId: client.sessionId,
+                directory: args.directory,
+                prompt: args.prompt,
+                label: args.label,
+                agent: args.agent,
+                model: args.model,
+                effort: args.effort,
+                modelReasoningEffort: args.modelReasoningEffort,
+                permissionMode: args.permissionMode,
+                yolo: args.yolo,
+                sessionType: args.sessionType,
+            });
+            const lines = [
+                `已创建子会话${result.name ? `「${result.name}」` : ''} (${result.sessionId})。`,
+            ];
+            if (args.prompt) {
+                lines.push(result.promptDelivered ? '首条提示词已送达。' : '首条提示词未送达。');
+            }
+            if (result.warning) {
+                lines.push(result.warning);
+            }
+            lines.push('子会话结束一轮 / 等待授权 / 退出时，这里会收到系统通知，不用轮询。');
+            return {
+                content: [{ type: 'text' as const, text: lines.join('\n') }],
+                isError: false,
+            };
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            logger.debug('[hapiMCP] spawn_session failed:', message);
+            return {
+                content: [{ type: 'text' as const, text: `Failed to spawn session: ${message}` }],
+                isError: true,
+            };
+        }
+    });
 
     if (skillLookup) {
         mcp.registerTool<any, any>('skill_lookup', {
@@ -541,8 +631,8 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
     }));
 
     const toolNames = enableChangeTitle
-        ? ['change_title', 'display_image', 'display_video', 'display_media', 'list_peers', 'ping_peer', 'inspect_peer']
-        : ['display_image', 'display_video', 'display_media', 'list_peers', 'ping_peer', 'inspect_peer'];
+        ? ['change_title', 'display_image', 'display_video', 'display_media', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_session']
+        : ['display_image', 'display_video', 'display_media', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_session'];
     if (options.skillLookup) {
         toolNames.push('skill_lookup');
     }

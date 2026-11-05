@@ -5,10 +5,13 @@ import {
     exportHapiHubAuthEnv,
     exportHapiSessionEnv
 } from './hapiSessionEnv'
+import { HAPI_DISPATCHER_MODE_ENV, HAPI_PARENT_SESSION_ID_ENV } from '@hapi/protocol'
 
 describe('exportHapiSessionEnv', () => {
     afterEach(() => {
         delete process.env[HAPI_SESSION_ID_ENV]
+        delete process.env[HAPI_PARENT_SESSION_ID_ENV]
+        delete process.env[HAPI_DISPATCHER_MODE_ENV]
     })
 
     it('publishes HAPI_SESSION_ID for child agent shells', () => {
@@ -20,6 +23,24 @@ describe('exportHapiSessionEnv', () => {
         delete process.env[HAPI_SESSION_ID_ENV]
         exportHapiSessionEnv('')
         expect(process.env[HAPI_SESSION_ID_ENV]).toBeUndefined()
+    })
+
+    it('exports the parent id and dispatch flag for orchestration', () => {
+        exportHapiSessionEnv('child-1', { parentSessionId: 'parent-1', dispatcherMode: false })
+        expect(process.env[HAPI_PARENT_SESSION_ID_ENV]).toBe('parent-1')
+        expect(process.env[HAPI_DISPATCHER_MODE_ENV]).toBeUndefined()
+
+        exportHapiSessionEnv('root-1', { parentSessionId: null, dispatcherMode: true })
+        expect(process.env[HAPI_PARENT_SESSION_ID_ENV]).toBeUndefined()
+        expect(process.env[HAPI_DISPATCHER_MODE_ENV]).toBe('1')
+    })
+
+    it('leaves orchestration env untouched when options are omitted', () => {
+        process.env[HAPI_PARENT_SESSION_ID_ENV] = 'kept-parent'
+        process.env[HAPI_DISPATCHER_MODE_ENV] = '1'
+        exportHapiSessionEnv('session-xyz')
+        expect(process.env[HAPI_PARENT_SESSION_ID_ENV]).toBe('kept-parent')
+        expect(process.env[HAPI_DISPATCHER_MODE_ENV]).toBe('1')
     })
 })
 

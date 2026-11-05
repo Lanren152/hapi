@@ -30,6 +30,15 @@ function isUsageVisibleInParentContext(msg: NormalizedMessage): boolean {
     return msg.usage?.scope_role !== 'child'
 }
 
+/** Round-summary context fields, when this message is a turn-summary event. */
+function getTurnSummaryContext(msg: NormalizedMessage): { contextTokens?: number; contextWindow?: number } | null {
+    const content = msg.content
+    if (!content || Array.isArray(content)) return null
+    if (content.type !== 'turn-summary') return null
+    const summary = (content as { summary?: { contextTokens?: number; contextWindow?: number } }).summary
+    return summary ?? null
+}
+
 export type LatestUsage = {
     inputTokens: number
     outputTokens: number
@@ -176,8 +185,19 @@ export function reduceChatBlocks(
 
     // Calculate latest usage from messages (find the most recent message with usage data)
     let latestUsage: LatestUsage | null = null
+    let latestTurnSummary: { summary: { contextTokens?: number; contextWindow?: number }; timestamp: number; model: string | null } | null = null
     for (let i = normalized.length - 1; i >= 0; i--) {
         const msg = normalized[i]
+        if (!latestTurnSummary && !msg.isSidechain) {
+            const summary = getTurnSummaryContext(msg)
+            if (summary && summary.contextTokens !== undefined) {
+                latestTurnSummary = {
+                    summary,
+                    timestamp: msg.createdAt,
+                    model: msg.model ?? null
+                }
+            }
+        }
         if (msg.usage && isUsageVisibleInParentContext(msg)) {
             latestUsage = {
                 inputTokens: msg.usage.input_tokens,
@@ -190,6 +210,23 @@ export function reduceChatBlocks(
                 timestamp: msg.createdAt
             }
             break
+        }
+    }
+
+    // Some Claude versions zero per-message usage and only the round summary
+    // carries the last call's context size. Prefer the summary when it is the
+    // newest signal; a newer streaming turn keeps its own usage.
+    if (latestTurnSummary && (!latestUsage || latestTurnSummary.timestamp >= latestUsage.timestamp)) {
+        const summary = latestTurnSummary.summary
+        latestUsage = {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheCreation: 0,
+            cacheRead: 0,
+            contextSize: summary.contextTokens ?? 0,
+            contextWindow: summary.contextWindow ?? latestUsage?.contextWindow ?? null,
+            model: latestUsage?.model ?? latestTurnSummary.model,
+            timestamp: latestTurnSummary.timestamp
         }
     }
 

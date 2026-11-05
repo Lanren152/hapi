@@ -81,7 +81,17 @@ function normalizeRoundSummary(value: unknown): RoundSummary | undefined {
     const totalCostUsd = nonNegativeNumber(value.total_cost_usd)
     const numTurns = nonNegativeSafeInteger(value.num_turns)
     const durationMs = nonNegativeNumber(value.duration_ms)
-    if (!usage && Object.keys(modelUsage).length === 0 && totalCostUsd === undefined && numTurns === undefined && durationMs === undefined) {
+    const contextTokens = nonNegativeSafeInteger(value.context_tokens)
+    const contextWindow = nonNegativeSafeInteger(value.context_window)
+    if (
+        !usage
+        && Object.keys(modelUsage).length === 0
+        && totalCostUsd === undefined
+        && numTurns === undefined
+        && durationMs === undefined
+        && contextTokens === undefined
+        && contextWindow === undefined
+    ) {
         return undefined
     }
 
@@ -90,7 +100,9 @@ function normalizeRoundSummary(value: unknown): RoundSummary | undefined {
         modelUsage,
         totalCostUsd: totalCostUsd && totalCostUsd > 0 ? totalCostUsd : undefined,
         numTurns: numTurns && numTurns > 0 ? numTurns : undefined,
-        durationMs
+        durationMs,
+        contextTokens: contextTokens && contextTokens > 0 ? contextTokens : undefined,
+        contextWindow: contextWindow && contextWindow > 0 ? contextWindow : undefined
     }
 }
 

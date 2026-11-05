@@ -70,10 +70,26 @@ export const CreateSessionResponseSchema = z.object({
 
 export type CreateSessionResponse = z.infer<typeof CreateSessionResponseSchema>
 
+export const OrchestrationPermissionPolicySchema = z.enum(['allow', 'inherit'])
+export type OrchestrationPermissionPolicy = z.infer<typeof OrchestrationPermissionPolicySchema>
+
 export const HubSettingsResponseSchema = z.object({
     sessionSummaryContract: z.boolean(),
     /** Show compact AGENT_NOTIFY_SUMMARY in chat (default off / hide). */
-    sessionSummaryInChat: z.boolean()
+    sessionSummaryInChat: z.boolean(),
+    /**
+     * Permission policy for sessions spawned by another session (MCP
+     * `spawn_session`). `allow` = the child runs in its flavor's allow-all
+     * mode unless the spawn call overrides it; `inherit` = copy the parent's
+     * current permission mode. Default `allow`.
+     */
+    orchestrationPermissionMode: OrchestrationPermissionPolicySchema,
+    /**
+     * Dispatch mode for newly started root sessions: when true, their system
+     * prompt tells the model it may split parallel work into child sessions.
+     * Applies to sessions started after the change. Default false.
+     */
+    orchestrationDispatcherMode: z.boolean()
 })
 
 export type HubSettingsResponse = z.infer<typeof HubSettingsResponseSchema>
@@ -81,10 +97,15 @@ export type HubSettingsResponse = z.infer<typeof HubSettingsResponseSchema>
 export const UpdateHubSettingsRequestSchema = z
     .object({
         sessionSummaryContract: z.boolean().optional(),
-        sessionSummaryInChat: z.boolean().optional()
+        sessionSummaryInChat: z.boolean().optional(),
+        orchestrationPermissionMode: OrchestrationPermissionPolicySchema.optional(),
+        orchestrationDispatcherMode: z.boolean().optional()
     })
     .refine(
-        (data) => data.sessionSummaryContract !== undefined || data.sessionSummaryInChat !== undefined,
+        (data) => data.sessionSummaryContract !== undefined
+            || data.sessionSummaryInChat !== undefined
+            || data.orchestrationPermissionMode !== undefined
+            || data.orchestrationDispatcherMode !== undefined,
         { message: 'At least one hub setting field is required' }
     )
 
@@ -656,6 +677,21 @@ export const SpawnSessionRequestSchema = z.object({
 })
 
 export type SpawnSessionRequest = z.infer<typeof SpawnSessionRequestSchema>
+
+/**
+ * `POST /api/sessions/:id/spawn-child` body. The parent session comes from the
+ * URL and supplies `parentSessionId`, the machine, and the default workspace
+ * (shared with the parent unless `directory` overrides it). `prompt` is
+ * delivered as the child's first user message after it comes online.
+ */
+export const SpawnChildSessionRequestSchema = SpawnSessionRequestSchema.extend({
+    /** Omitted = the parent session's workspace, so the group shares files. */
+    directory: z.string().min(1).optional(),
+    label: z.string().trim().min(1).max(200).optional(),
+    prompt: z.string().max(100_000).optional()
+})
+
+export type SpawnChildSessionRequest = z.infer<typeof SpawnChildSessionRequestSchema>
 
 export const MachineListDirectoryRequestSchema = z.object({
     path: z.string().min(1),

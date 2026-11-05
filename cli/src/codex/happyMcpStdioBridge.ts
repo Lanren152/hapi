@@ -17,13 +17,15 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from '@/modules/common/displayImagePrompt';
+import { AgentFlavorSchema } from '@hapi/protocol';
+import { PermissionModeSchema } from '@hapi/protocol/schemas';
 import {
   INSPECT_PEER_TOOL_DESCRIPTION,
   PING_PEER_TOOL_DESCRIPTION,
   SESSION_ID_PREFIX_PARAM_DESCRIPTION,
 } from '@hapi/protocol/sessionCitation';
 
-const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'list_peers', 'ping_peer', 'inspect_peer'];
+const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_session'];
 
 function parseArgs(argv: string[]): { url: string | null; toolNames: Set<string> } {
   let url: string | null = null;
@@ -281,6 +283,57 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
             return {
               content: [
                 { type: 'text' as const, text: `Failed to list peers: ${error instanceof Error ? error.message : String(error)}` },
+              ],
+              isError: true,
+            };
+          }
+        }
+      );
+    }
+
+    const spawnSessionInputSchema: z.ZodTypeAny = z.object({
+      directory: z.string().min(1).optional().describe(
+        'Working directory for the child. Omit to share this session\'s workspace so every member sees the same files; pass another directory only to supervise a different project.'
+      ),
+      prompt: z.string().max(100_000).optional().describe(
+        'First message sent to the child once it comes online. Omit to create the session empty.'
+      ),
+      label: z.string().trim().min(1).max(200).optional().describe(
+        'Title shown in session lists, so the operator can tell children apart.'
+      ),
+      agent: AgentFlavorSchema.optional().describe('Agent flavor for the child. Defaults to this session\'s flavor.'),
+      model: z.string().optional().describe('Model id for the child. Defaults to the agent default.'),
+      effort: z.string().optional().describe('Reasoning effort for the child, when the flavor supports it.'),
+      modelReasoningEffort: z.string().optional().describe('Model reasoning effort for the child (Codex family).'),
+      permissionMode: PermissionModeSchema.optional().describe('Permission mode for the child.'),
+      yolo: z.boolean().optional().describe('Run the child without permission prompts.'),
+      sessionType: z.enum(['simple', 'worktree']).optional().describe('Create a plain session or a git worktree session.'),
+    });
+
+    if (toolNames.has('spawn_session')) {
+      server.registerTool<any, any>(
+        'spawn_session',
+        {
+          description:
+            'Spawn a child HAPI session on this machine and optionally send it a first prompt. '
+            + 'Use spawn for a new workstream (own context, can run in parallel); use ping_peer to continue an existing child instead of spawning again. '
+            + 'Children share this session\'s workspace by default (same directory on disk, edits visible to everyone); pass directory only to supervise another project. '
+            + 'One assignment per child, name it with label. '
+            + 'Children report back automatically when a turn ends, waits for approval, or exits - do not poll. '
+            + 'Child permission mode follows the hub orchestration policy (allow-all by default; explicit permissionMode wins). '
+            + 'Multi-level: a child may spawn its own children. Requires user approval unless allowed.',
+          title: 'Spawn Child Session',
+          inputSchema: spawnSessionInputSchema,
+        },
+        async (args: Record<string, unknown>) => {
+          try {
+            const client = await ensureHttpClient();
+            const response = await client.callTool({ name: 'spawn_session', arguments: args });
+            return response as any;
+          } catch (error) {
+            return {
+              content: [
+                { type: 'text' as const, text: `Failed to spawn session: ${error instanceof Error ? error.message : String(error)}` },
               ],
               isError: true,
             };

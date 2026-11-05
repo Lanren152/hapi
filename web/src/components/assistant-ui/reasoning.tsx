@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useRef, type FC, type KeyboardEvent, type PropsWithChildren, type UIEvent } from 'react'
+import { useEffect, useRef, useState, type FC, type PropsWithChildren } from 'react'
 import {
     useAuiState,
     type ReasoningGroupProps,
@@ -7,7 +7,6 @@ import {
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown'
 import { cn } from '@/lib/utils'
 import { useReasoningCollapse } from '@/hooks/useReasoningCollapse'
-import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
 import {
     MARKDOWN_CLASSNAME,
     MARKDOWN_COMPONENTS_BY_LANGUAGE,
@@ -94,118 +93,27 @@ export const ReasoningGroup: FC<HappyReasoningGroupProps> = ({
     endIndex,
 }) => {
     const [isOpen, setIsOpen] = useState(false)
-    const scrollRef = useRef<HTMLDivElement | null>(null)
-    const followLatestRef = useRef(true)
-    const pointerActiveRef = useRef(false)
-    const pointerCleanupRef = useRef<(() => void) | null>(null)
-    const followSyncFrameRef = useRef<number | null>(null)
 
     const isStreaming = useAuiState((state) => {
         const parts = state.message.parts.slice(startIndex, endIndex === undefined ? undefined : endIndex + 1)
         return parts.some((part) => part.type === 'reasoning' && part.status.type === 'running')
     })
     const { reasoningCollapsed } = useReasoningCollapse()
-    const chatContext = useOptionalHappyChatContext()
 
     useEffect(() => {
         if (!isStreaming) return
-        const nextOpen = !reasoningCollapsed
-        if (nextOpen) {
-            followLatestRef.current = true
-        }
-        setIsOpen(nextOpen)
+        setIsOpen(!reasoningCollapsed)
     }, [isStreaming, reasoningCollapsed])
 
-    useEffect(() => {
-        if (isOpen || followLatestRef.current) return
-        followLatestRef.current = true
-        chatContext?.onNestedScrollFollowChange?.(true)
-    }, [isOpen, chatContext])
-
-    useLayoutEffect(() => {
-        const scroll = scrollRef.current
-        if (!scroll || !isOpen || !isStreaming || !followLatestRef.current) return
-        scroll.scrollTop = scroll.scrollHeight
-    })
-
     const handleToggle = () => {
-        const nextOpen = !isOpen
-        if (nextOpen && isStreaming) {
-            followLatestRef.current = true
-        }
-        setIsOpen(nextOpen)
+        setIsOpen((open) => !open)
     }
-
-    const syncNestedFollow = useCallback(() => {
-        const scroll = scrollRef.current
-        if (!scroll) return
-        const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 8
-        const followLatest = atBottom && !pointerActiveRef.current
-        followLatestRef.current = followLatest
-        chatContext?.onNestedScrollFollowChange?.(followLatest)
-    }, [chatContext])
-
-    const handleScroll = (_event: UIEvent<HTMLDivElement>) => {
-        syncNestedFollow()
-    }
-
-    const claimNestedScroll = () => {
-        chatContext?.onNestedScrollFollowChange?.(false)
-    }
-
-    const scheduleNestedFollowSync = () => {
-        if (followSyncFrameRef.current !== null) {
-            window.cancelAnimationFrame(followSyncFrameRef.current)
-        }
-        followSyncFrameRef.current = window.requestAnimationFrame(() => {
-            followSyncFrameRef.current = null
-            syncNestedFollow()
-        })
-    }
-
-    const claimNestedPointerScroll = () => {
-        pointerActiveRef.current = true
-        followLatestRef.current = false
-        claimNestedScroll()
-        pointerCleanupRef.current?.()
-
-        const finish = () => {
-            pointerCleanupRef.current?.()
-            pointerActiveRef.current = false
-            syncNestedFollow()
-        }
-        const cleanup = () => {
-            window.removeEventListener('pointerup', finish)
-            window.removeEventListener('pointercancel', finish)
-            pointerCleanupRef.current = null
-        }
-        pointerCleanupRef.current = cleanup
-        window.addEventListener('pointerup', finish, { once: true })
-        window.addEventListener('pointercancel', finish, { once: true })
-    }
-
-    const claimNestedWheelScroll = () => {
-        claimNestedScroll()
-        scheduleNestedFollowSync()
-    }
-
-    const claimNestedKeyboardScroll = (event: KeyboardEvent<HTMLDivElement>) => {
-        if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return
-        claimNestedScroll()
-        scheduleNestedFollowSync()
-    }
-
-    useEffect(() => () => {
-        pointerCleanupRef.current?.()
-        if (followSyncFrameRef.current !== null) {
-            window.cancelAnimationFrame(followSyncFrameRef.current)
-        }
-    }, [])
 
     return (
         <div data-hapi-share-exclude="true" className="aui-reasoning-group my-3 overflow-hidden rounded-2xl bg-[var(--app-reasoning-bg)]">
             <button
                 type="button"
+                aria-expanded={isOpen}
                 onClick={handleToggle}
                 className={cn(
                     'flex w-full items-center gap-1.5 px-3.5 py-2.5 text-left text-xs font-medium',
@@ -222,28 +130,19 @@ export const ReasoningGroup: FC<HappyReasoningGroupProps> = ({
                 )}
             </button>
 
+            {/*
+             * 展开/折叠用 grid-rows 动画（0fr → 1fr），展开后内容自然全高铺开：
+             * 原来的 60vh 内滚区已删除（2026-10-10 a11y 改造——一屏多个嵌套滚动
+             * 区会把读屏的浏览卡在「滚动区域」上；内容高度超出 5000px 的老上限
+             * 也会被静默裁掉）。外层聊天视口的滚动接管一切。
+             */}
             <div
                 className={cn(
-                    'overflow-hidden transition-all duration-200 ease-in-out',
-                    isOpen ? 'max-h-[5000px] opacity-100' : 'max-h-0 opacity-0'
+                    'grid transition-[grid-template-rows,opacity] duration-200 ease-in-out',
+                    isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
                 )}
             >
-                <div
-                    ref={scrollRef}
-                    data-hapi-nested-scroll="true"
-                    tabIndex={isOpen ? 0 : -1}
-                    onScroll={handleScroll}
-                    onPointerDown={claimNestedPointerScroll}
-                    onWheel={claimNestedWheelScroll}
-                    onKeyDown={claimNestedKeyboardScroll}
-                    // No overscroll containment: native scroll chaining must pass
-                    // to the outer chat viewport once the panel reaches its
-                    // bottom (see #1264). The follow-tail coordination above
-                    // (onNestedScrollFollowChange) already pauses the outer
-                    // auto-follow while the user scrolls inside this panel, so
-                    // contain is not needed to stop the two from fighting.
-                    className="aui-reasoning-scroll max-h-[60vh] overflow-y-auto border-t border-[var(--app-divider)] px-3.5 py-3"
-                >
+                <div className="aui-reasoning-scroll min-h-0 overflow-hidden border-t border-[var(--app-divider)] px-3.5 py-3">
                     {children}
                 </div>
             </div>

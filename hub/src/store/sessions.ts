@@ -320,6 +320,24 @@ function preserveHubArchiveOnMerged(prior: unknown, merged: unknown): unknown {
 }
 
 /**
+ * Adoption replaces the stub's metadata with the CLI's create-time payload.
+ * Orchestration fields the CLI cannot know (`parentSessionId`, the spawn label
+ * written as `name`) would be wiped by that overwrite, so keep the hub-authored
+ * values unless the CLI payload supplies its own.
+ */
+function preserveStubOrchestrationMetadata(prior: unknown, next: unknown): unknown {
+    if (!isPlainObject(prior) || !isPlainObject(next)) return next
+    const merged: Record<string, unknown> = { ...next }
+    if (merged.parentSessionId === undefined && typeof prior.parentSessionId === 'string') {
+        merged.parentSessionId = prior.parentSessionId
+    }
+    if (merged.name === undefined && typeof prior.name === 'string') {
+        merged.name = prior.name
+    }
+    return merged
+}
+
+/**
  * Bind a CLI create bootstrap to a hub-preallocated stub row.
  * Overwrites tag + metadata (create-time fields) without minting a new id.
  * Rejects rows that are not machine-spawn stubs — live sessions stay protected.
@@ -364,7 +382,7 @@ export function adoptPreallocatedSession(
         }
 
         const now = Date.now()
-        const metadataJson = JSON.stringify(metadata)
+        const metadataJson = JSON.stringify(preserveStubOrchestrationMetadata(existing.metadata, metadata))
         const agentStateJson = agentState === null || agentState === undefined ? null : JSON.stringify(agentState)
         const stubTag = machineSpawnPreallocTag(id)
 

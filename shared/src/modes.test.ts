@@ -6,6 +6,7 @@ import {
     getPermissionModeLabel,
     getPermissionModeOptionsForFlavor,
     getPermissionModeTone,
+    getAllowAllPermissionModeForFlavor,
     getPermissionModesForFlavor,
     isPermissionModeAllowedForFlavor,
     isSteeringSupportedForFlavor,
@@ -26,6 +27,29 @@ describe('Gemini CLI sunset (read-only, not creatable)', () => {
         for (const flavor of AGENT_FLAVORS) {
             if (flavor === 'gemini') continue
             expect(CREATABLE_AGENT_FLAVORS).toContain(flavor)
+        }
+    })
+})
+
+describe('getAllowAllPermissionModeForFlavor', () => {
+    test('maps each flavor to its allow-all mode', () => {
+        expect(getAllowAllPermissionModeForFlavor('claude')).toBe('bypassPermissions')
+        expect(getAllowAllPermissionModeForFlavor('codex')).toBe('yolo')
+        expect(getAllowAllPermissionModeForFlavor('opencode')).toBe('yolo')
+        expect(getAllowAllPermissionModeForFlavor('agy')).toBe('always-proceed')
+    })
+
+    test('returns undefined where no allow-all mode exists', () => {
+        expect(getAllowAllPermissionModeForFlavor('pi')).toBeUndefined()
+        expect(getAllowAllPermissionModeForFlavor('dsh')).toBeUndefined()
+    })
+
+    test('returns a mode the flavor actually accepts', () => {
+        for (const flavor of AGENT_FLAVORS) {
+            const mode = getAllowAllPermissionModeForFlavor(flavor)
+            if (mode) {
+                expect(getPermissionModesForFlavor(flavor)).toContain(mode)
+            }
         }
     })
 })

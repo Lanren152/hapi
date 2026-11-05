@@ -20,7 +20,6 @@ import {
     useRef,
     useState
 } from 'react'
-import { useNarrowViewport } from '@/hooks/useNarrowViewport'
 import { shouldInvokeComposerDictateShortcut } from '@/lib/composerDictateShortcut'
 import { isRichComposerMentionsEnabled, resolveComposerPlaceholderKey } from '@/lib/composerSegments'
 import type { SessionMentionResolveResult } from '@/components/AssistantChat/RichComposerInput'
@@ -38,12 +37,12 @@ import { useActiveSuggestions } from '@/hooks/useActiveSuggestions'
 import { applySuggestion } from '@/utils/applySuggestion'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePWAInstall } from '@/hooks/usePWAInstall'
-import { supportsEffort, supportsModelChange, PI_THINKING_LEVEL_LABELS } from '@hapi/protocol'
-import type { PiThinkingLevel } from '@hapi/protocol'
+import { supportsEffort, supportsModelChange } from '@hapi/protocol'
 import { markSkillUsed } from '@/lib/recent-skills'
 import { useComposerDraft } from '@/hooks/useComposerDraft'
 import type { AttachmentDraftInput } from '@/lib/composer-attachment-drafts'
 import { persistInactiveComposerAttachments, setComposerDraftSnapshot, updateComposerDraftTextSnapshot, attachmentDraftRevision, resetInactiveComposerAttachmentVisibility } from '@/lib/composer-draft-transfer'
+import { COMPOSER_INSERT_EVENT, appendComposerText, type ComposerInsertDetail } from '@/lib/composer-insert'
 import { useComposerEnterBehavior } from '@/hooks/useComposerEnterBehavior'
 import { FloatingOverlay } from '@/components/ChatInput/FloatingOverlay'
 import { Autocomplete } from '@/components/ChatInput/Autocomplete'
@@ -490,6 +489,37 @@ export function HappyComposer(props: {
     composerTextRef.current = composerText
     const getCurrentComposerText = useCallback(() => composerTextRef.current, [])
     const setComposerText = useCallback((text: string) => api.composer().setText(text), [api])
+    // 引用（2026-10-31）：消息卡片广播 COMPOSER_INSERT_EVENT（消息作用域拿不到
+    // composer），这里把引用块追加到当前草稿末尾，并把焦点交回输入框。
+    useEffect(() => {
+        if (!active) return
+        const handleInsert = (event: Event) => {
+            const detail = (event as CustomEvent<ComposerInsertDetail>).detail
+            const text = detail?.text
+            if (typeof text !== 'string' || text.length === 0) return
+            const current = api.composer().getState().text
+            api.composer().setText(appendComposerText(current, text))
+            // Radix 关闭弹层时会把焦点还给「更多操作」按钮，抢在我们这一次 focus 之后，
+            // 所以隔一会儿再确认一次：只有焦点还停在触发按钮/页面本身时才抢回来，
+            // 用户自己点到别处就尊重用户（读屏靠这个焦点播报插入结果）。
+            let attempts = 0
+            const focusComposer = () => {
+                const input = document.querySelector('[data-testid="composer-shell"] [role="textbox"]')
+                const active = document.activeElement
+                if (input instanceof HTMLElement && active !== input) {
+                    const focusStillOnTrigger = !active
+                        || active === document.body
+                        || active.getAttribute('aria-label') === t('message.more')
+                    if (focusStillOnTrigger) input.focus()
+                }
+                attempts += 1
+                if (attempts < 5) window.setTimeout(focusComposer, 70)
+            }
+            window.setTimeout(focusComposer, 0)
+        }
+        window.addEventListener(COMPOSER_INSERT_EVENT, handleInsert)
+        return () => window.removeEventListener(COMPOSER_INSERT_EVENT, handleInsert)
+    }, [active, api, t])
     const voiceInput = useVoiceInputPreferences(props.voiceTranscriptionApi ?? null)
     const dictationConfig = useMemo(() => ({
         api: props.voiceTranscriptionApi ?? null,
@@ -553,9 +583,6 @@ export function HappyComposer(props: {
     const lastSendAcceptanceRef = useRef(props.sendAcceptance)
     const pendingSendAttemptIdRef = useRef<string | null>(null)
     const [showSettings, setShowSettings] = useState(false)
-    // Anchored settings sheet: the model/effort value buttons open only their
-    // own section; the gear (null) opens the full sheet.
-    const [settingsSection, setSettingsSection] = useState<'model' | 'effort' | null>(null)
     const [isAborting, setIsAborting] = useState(false)
     const [isSwitching, setIsSwitching] = useState(false)
     const [showContinueHint, setShowContinueHint] = useState(false)
@@ -595,8 +622,6 @@ export function HappyComposer(props: {
     const richInputRef = useRef<RichComposerInputHandle>(null)
     const richComposerFueAnchorRef = useRef<HTMLDivElement>(null)
     const settingsButtonRef = useRef<HTMLButtonElement>(null)
-    const modelValueButtonRef = useRef<HTMLButtonElement>(null)
-    const effortValueButtonRef = useRef<HTMLButtonElement>(null)
     const settingsOverlayRef = useRef<HTMLDivElement>(null)
     // `composer.text === ''` alone is not enough to identify the empty state
     // created by a send. A user can type and delete a fresh draft before the
@@ -1432,27 +1457,19 @@ export function HappyComposer(props: {
         }
     }, [api, pendingSchedule])
 
-    // Opens (or closes) the settings sheet. `section` anchors the sheet to a
-    // single section ('model' / 'effort'); the gear passes nothing = full sheet.
-    // Re-clicking with a different anchor while open switches the anchor
-    // instead of closing, so model->effort moves between sections directly.
-    const handleSettingsToggle = useCallback((section: 'model' | 'effort' | null = null) => {
+    // Opens (or closes) the unified session settings sheet. 2026-10-31：
+    // 模型/强度/权限已经合并成一个「模型与权限」入口（对齐手机端），
+    // 入口不再决定面板内容，打开就是完整三列。
+    const handleSettingsToggle = useCallback(() => {
         haptic('light')
-        if (showSettings && section !== settingsSection) {
-            // Open with a different anchor: switch sections, keep the sheet up.
-            setSettingsSection(section)
-            return
-        }
         if (showSettings) {
             setCursorDrillDownBase(null)
             setCursorDrillDownDefaultVariant(null)
             setShowSettings(false)
-            setSettingsSection(null)
             return
         }
-        setSettingsSection(section)
         setShowSettings(true)
-    }, [haptic, showSettings, settingsSection])
+    }, [haptic, showSettings])
 
     const clearCursorDrillDown = useCallback(() => {
         setCursorDrillDownBase(null)
@@ -1462,7 +1479,6 @@ export function HappyComposer(props: {
     const dismissSettings = useCallback(() => {
         clearCursorDrillDown()
         setShowSettings(false)
-        setSettingsSection(null)
     }, [clearCursorDrillDown])
 
     const handleModelChange = useCallback((nextModel: { provider: string; modelId: string } | string | null) => {
@@ -1521,8 +1537,6 @@ export function HappyComposer(props: {
             if (!(target instanceof Node)) return
             if (settingsOverlayRef.current?.contains(target)) return
             if (settingsButtonRef.current?.contains(target)) return
-            if (modelValueButtonRef.current?.contains(target)) return
-            if (effortValueButtonRef.current?.contains(target)) return
             dismissSettings()
         }
 
@@ -1659,65 +1673,16 @@ export function HappyComposer(props: {
         }
     }, [props.dictateHotkeyRef, invokeDictateHotkey])
 
-    // Generic model/effort value buttons. The current value label doubles as
-    // the button caption; clicking opens the settings sheet. Hidden on narrow
-    // viewports where only the settings button remains.
-    const isNarrowViewport = useNarrowViewport()
     // Pi turns run for minutes with thread.isDisabled set the whole time, so
     // Pi keeps its model/effort controls live mid-turn (#1442) — the generic
     // disable rule (controlsDisabled) would lock them for the entire turn.
     const modelEffortControlsDisabled = agentFlavor === 'pi' ? configurationControlsDisabled : controlsDisabled
-    const modelValueLabel = useMemo(() => {
-        if (isNarrowViewport) return undefined
-        if (!onModelChange || !supportsModelChange(agentFlavor)) return undefined
-        // Pi models come from the dynamic piModels catalog; show the
-        // provider-qualified selection name. No button until the catalog
-        // resolves: a bare session model id has no provider and the sheet
-        // would have no Model section to open anyway.
-        if (agentFlavor === 'pi') {
-            if (!selectedPiModel) return undefined
-            return selectedPiModel.name ?? selectedPiModel.modelId
-        }
-        if (modelOptions.length === 0) return undefined
-        const rawKey = selectedModelBase !== undefined ? selectedModelBase : model
-        const normalizedKey = agentFlavor === 'cursor'
-            ? (!rawKey || rawKey === 'auto' || rawKey === 'default' || rawKey === 'default[]' ? 'auto' : rawKey)
-            : (!rawKey || rawKey === 'auto' || rawKey === 'default' ? null : rawKey)
-        const option = modelOptions.find((candidate) => candidate.value === normalizedKey)
-        return option?.label ?? rawKey ?? undefined
-    }, [isNarrowViewport, onModelChange, agentFlavor, selectedPiModel, model, modelOptions, selectedModelBase])
-    const effortValueLabel = useMemo(() => {
-        if (isNarrowViewport) return undefined
-        if (!onEffortChange || !supportsEffort(agentFlavor)) return undefined
-        // Pi: without a resolved catalog entry there is no capability map to
-        // derive levels from; hide the button until the selected model is known.
-        if (agentFlavor === 'pi') {
-            if (!selectedPiModel || selectedPiModel.reasoning === false) return undefined
-            const effectiveLevel = effort && isThinkingLevelSupported(effort, selectedPiModel?.thinkingLevelMap)
-                ? effort
-                : getHighestThinkingLevel(selectedPiModel?.thinkingLevelMap)
-            return effectiveLevel
-                ? (PI_THINKING_LEVEL_LABELS[effectiveLevel as PiThinkingLevel] ?? effectiveLevel)
-                : undefined
-        }
-        const option = claudeEffortOptions.find((candidate) => candidate.value === effort)
-        return option?.label ?? (effort ? effort : undefined)
-    }, [isNarrowViewport, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions])
 
-    // Wrapper for DOM onClick consumers: never leak the MouseEvent into the
-    // `section` parameter (the gear must always open the full sheet).
-    const handleGearToggle = useCallback(() => {
-        handleSettingsToggle(null)
-    }, [handleSettingsToggle])
-
-    const handleModelValueToggle = useCallback(() => {
+    // Wrapper for DOM onClick consumers: the unified entry always opens the
+    // full sheet.
+    const handleSessionConfigToggle = useCallback(() => {
         if (modelEffortControlsDisabled) return
-        handleSettingsToggle('model')
-    }, [modelEffortControlsDisabled, handleSettingsToggle])
-
-    const handleEffortValueToggle = useCallback(() => {
-        if (modelEffortControlsDisabled) return
-        handleSettingsToggle('effort')
+        handleSettingsToggle()
     }, [modelEffortControlsDisabled, handleSettingsToggle])
 
     const overlayPositionClass = isExpanded
@@ -1726,27 +1691,28 @@ export function HappyComposer(props: {
 
     const overlays = useMemo(() => {
         // Unified settings sheet for every flavor (Pi included).
-        // Anchored open (settingsSection): a model/effort value button expands
-        // only its own area; the gear (null) expands the full sheet.
-        const sheetModelAreaOn = settingsSection !== 'effort'
-        const sheetEffortAreaOn = settingsSection !== 'model'
-        const sheetOthersOn = settingsSection === null
-        const sheetModelSettings = showModelSettings && sheetModelAreaOn
-        const sheetModelEffortSettings = showModelEffortSettings && sheetModelAreaOn
-        const sheetModelReasoningEffortSettings = showModelReasoningEffortSettings && sheetEffortAreaOn
-        const sheetEffortSettings = showEffortSettings && sheetEffortAreaOn
-        const sheetPermissionSettings = showPermissionSettings && sheetOthersOn
+        // 2026-10-31：单一「模型与权限」入口 → 永远是完整面板：三栏并排
+        // （模型｜强度｜权限）+ 其它设置区（fast/collab/copilot）。
+        const sheetOthersOn = true
+        const sheetModelSettings = showModelSettings
+        const sheetModelEffortSettings = showModelEffortSettings
+        const sheetModelReasoningEffortSettings = showModelReasoningEffortSettings
+        const sheetEffortSettings = showEffortSettings
+        const sheetPermissionSettings = showPermissionSettings
         const sheetFastModeSettings = showFastModeSettings && sheetOthersOn
         const sheetCollaborationSettings = showCollaborationSettings && sheetOthersOn
         const sheetCopilotAgentModeSettings = showCopilotAgentModeSettings && sheetOthersOn
-        const sheetModelAreaSettings = sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings
+        const sheetUpperSettings = sheetModelSettings || sheetEffortSettings || sheetPermissionSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings
         const sheetOtherSettings = sheetFastModeSettings || sheetCollaborationSettings || sheetCopilotAgentModeSettings
         if (showSettings && (sheetCollaborationSettings || sheetCopilotAgentModeSettings || sheetPermissionSettings || sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings || sheetFastModeSettings)) {
             return (
                 <div ref={settingsOverlayRef} className={`${overlayPositionClass} w-full`}>
                     <FloatingOverlay maxHeight={320}>
+                        {/* 三栏并排：模型 ｜ 强度 ｜ 权限（2026-10-10，对齐手机端定稿）。
+                            打开面板即三列同现；整个面板保持一个滚动区，列内不设嵌套滚动。 */}
+                        <div className="flex flex-wrap items-stretch gap-1 px-1 pt-2 pb-1">
                         {sheetModelSettings ? (
-                            <div className="py-2">
+                            <div className="min-w-0 flex-1 basis-0 py-2">
                                 <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
                                     {t('misc.model')}
                                 </div>
@@ -1836,10 +1802,6 @@ export function HappyComposer(props: {
                             </div>
                         ) : null}
 
-                        {sheetModelSettings && sheetModelEffortSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
                         {sheetModelEffortSettings ? (
                             <ModelEffortSettingsSection
                                 agentFlavor={agentFlavor}
@@ -1859,12 +1821,8 @@ export function HappyComposer(props: {
                             />
                         ) : null}
 
-                        {(sheetModelSettings || sheetModelEffortSettings) && sheetModelReasoningEffortSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
                         {sheetModelReasoningEffortSettings ? (
-                            <div className="py-2">
+                            <div className="min-w-0 flex-1 basis-0 py-2">
                                 <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
                                     {t('misc.reasoningEffort')}
                                 </div>
@@ -1900,12 +1858,8 @@ export function HappyComposer(props: {
                             </div>
                         ) : null}
 
-                        {sheetModelReasoningEffortSettings && sheetEffortSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
                         {sheetEffortSettings ? (
-                            <div className="py-2">
+                            <div className="min-w-0 flex-1 basis-0 py-2">
                                 <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
                                     {t('misc.effort')}
                                 </div>
@@ -1943,12 +1897,8 @@ export function HappyComposer(props: {
                             </div>
                         ) : null}
 
-                        {sheetModelAreaSettings && sheetPermissionSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
                         {sheetPermissionSettings ? (
-                            <div className="py-2">
+                            <div className="min-w-0 flex-1 basis-0 py-2">
                                 <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
                                     {t('misc.permissionMode')}
                                 </div>
@@ -1983,8 +1933,9 @@ export function HappyComposer(props: {
                                 ))}
                             </div>
                         ) : null}
+                        </div>
 
-                        {(sheetPermissionSettings || sheetModelAreaSettings) && sheetOtherSettings ? (
+                        {sheetUpperSettings && sheetOtherSettings ? (
                             <div className="mx-3 h-px bg-[var(--app-divider)]" />
                         ) : null}
 
@@ -2126,7 +2077,6 @@ export function HappyComposer(props: {
         return null
     }, [
         showSettings,
-        settingsSection,
         agentFlavor,
         piModels,
         piSelectedModel,
@@ -2369,12 +2319,11 @@ export function HappyComposer(props: {
                         <ComposerButtons
                             canSend={canSend}
                             controlsDisabled={controlsDisabled}
-                            showSettingsButton={showSettingsButton}
-                            settingsButtonRef={settingsButtonRef}
-                            settingsDisabled={modelEffortControlsDisabled}
-                            modelValueButtonRef={modelValueButtonRef}
-                            effortValueButtonRef={effortValueButtonRef}
-                            onSettingsToggle={handleGearToggle}
+                            showSessionConfig={showSettingsButton}
+                            sessionConfigButtonRef={settingsButtonRef}
+                            sessionConfigDisabled={modelEffortControlsDisabled}
+                            sessionConfigOpen={showSettings}
+                            onSessionConfigToggle={handleSessionConfigToggle}
                             expanded={isExpanded}
                             onExpandedToggle={handleExpandedToggle}
                             showTerminalButton={showTerminalButton}
@@ -2400,14 +2349,6 @@ export function HappyComposer(props: {
                             onSchedule={handleUserSchedule}
                             onClearSchedule={onUserClearSchedule}
                             hasAttachments={blocksScheduling}
-                            modelValueLabel={modelValueLabel}
-                            modelValueDisabled={modelEffortControlsDisabled}
-                            modelValueOpen={showSettings && settingsSection !== 'effort'}
-                            onModelValueToggle={handleModelValueToggle}
-                            effortValueLabel={effortValueLabel}
-                            effortValueDisabled={modelEffortControlsDisabled}
-                            effortValueOpen={showSettings && settingsSection !== 'model'}
-                            onEffortValueToggle={handleEffortValueToggle}
                             scratchlistMode={props.scratchlistMode}
                             scratchlistCount={props.scratchlistCount}
                             onScratchlistToggle={props.onScratchlistToggle}

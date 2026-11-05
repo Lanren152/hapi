@@ -55,6 +55,66 @@ function withPwaBanner(content: ReactNode) {
     )
 }
 
+/**
+ * After a route change, move keyboard focus (and therefore the screen-reader
+ * cursor) to the destination view's heading, falling back to the main landmark
+ * and then the sessions nav. Without this, SPA transitions are silent: NVDA
+ * never hears that navigation happened or where it landed.
+ */
+function RouteFocusOnNavigate() {
+    const pathname = useLocation({ select: (location) => location.pathname })
+    const isFirstRender = useRef(true)
+
+    useEffect(() => {
+        if (isFirstRender.current) {
+            isFirstRender.current = false
+            return
+        }
+
+        let cancelled = false
+        const focusTarget = (allowFallback: boolean) => {
+            if (cancelled) return
+            const candidates: Array<HTMLElement | null> = [
+                document.querySelector('main h1, h1') as HTMLElement | null,
+                allowFallback ? (document.querySelector('nav[aria-label]') as HTMLElement | null) : null,
+                allowFallback ? (document.querySelector('main') as HTMLElement | null) : null
+            ]
+            // Skip candidates that are display:none for the current viewport
+            // (e.g. the main pane on the mobile sessions index).
+            const target = candidates.find(
+                (el): el is HTMLElement => el !== null && el.getClientRects().length > 0
+            )
+            if (!target) return
+            if (!target.hasAttribute('tabindex')) {
+                target.setAttribute('tabindex', '-1')
+            }
+            target.focus({ preventScroll: false })
+        }
+
+        const rafId = window.requestAnimationFrame(() => focusTarget(false))
+        // One retry for views whose content mounts after the first frame, and to
+        // reclaim focus when the composer's own autoFocus grabbed it afterwards
+        // (an empty composer textbox means the user has not started typing).
+        const timeoutId = window.setTimeout(() => {
+            const active = document.activeElement
+            const emptyComposerFocused = active instanceof HTMLElement
+                && active.getAttribute('role') === 'textbox'
+                && (active.textContent ?? '').trim() === ''
+            if (!active || active === document.body || active === document.documentElement || emptyComposerFocused) {
+                focusTarget(true)
+            }
+        }, 350)
+
+        return () => {
+            cancelled = true
+            window.cancelAnimationFrame(rafId)
+            window.clearTimeout(timeoutId)
+        }
+    }, [pathname])
+
+    return null
+}
+
 export function App() {
     return (
         <ToastProvider>
@@ -529,6 +589,7 @@ function AppInner() {
                     isReconnecting={showReconnectingBanner}
                 />
                 <RunnerVersionSkewBanner />
+                <RouteFocusOnNavigate />
                 <div className="h-full min-h-0 flex flex-col">
                     <Outlet />
                 </div>

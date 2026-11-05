@@ -136,7 +136,11 @@ function renderComposer(agentFlavor: string, overrides: Partial<Parameters<typeo
     )
 }
 
-describe('HappyComposer generic model/effort value buttons', () => {
+describe('HappyComposer session config entry', () => {
+    const SESSION_CONFIG_NAME = 'Model & permissions'
+
+    const sessionConfigButton = () => screen.getByRole('button', { name: SESSION_CONFIG_NAME })
+
     afterEach(() => {
         cleanup()
         runtime.setSnapshot = null
@@ -146,73 +150,42 @@ describe('HappyComposer generic model/effort value buttons', () => {
         runtime.sentIntents = []
     })
 
-    it('shows model and effort value buttons for Claude on wide viewports', () => {
+    it('renders one session-config entry instead of separate model/effort/gear buttons', () => {
         renderComposer('claude')
-        expect(screen.getByRole('button', { name: 'Sonnet 4' })).toBeTruthy()
-        expect(screen.getByRole('button', { name: 'High' })).toBeTruthy()
-        expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
-    })
-
-    it('shows only the model button for flavors without effort support', () => {
-        renderComposer('codex')
-        expect(screen.getByRole('button', { name: 'Sonnet 4' })).toBeTruthy()
-        expect(screen.queryByRole('button', { name: 'High' })).toBeNull()
-    })
-
-    it('hides value buttons on narrow viewports, keeping settings', () => {
-        runtime.narrowViewport = true
-        renderComposer('claude')
+        expect(sessionConfigButton()).toBeTruthy()
         expect(screen.queryByRole('button', { name: 'Sonnet 4' })).toBeNull()
         expect(screen.queryByRole('button', { name: 'High' })).toBeNull()
-        expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
     })
 
-    it('opens only the Model section from the model button (anchored open)', () => {
+    it('opens all three columns (Model, Effort, Permission) from the single entry', () => {
         renderComposer('claude')
-        fireEvent.click(screen.getByRole('button', { name: 'Sonnet 4' }))
+        fireEvent.click(sessionConfigButton())
         expect(screen.getByText('Model')).toBeTruthy()
-        // Anchored open: the other sections stay collapsed.
-        expect(screen.queryByText('Permission Mode')).toBeNull()
-        expect(screen.queryByText('Effort')).toBeNull()
-    })
-
-    it('opens only the Effort section from the effort button (anchored open)', () => {
-        renderComposer('claude')
-        fireEvent.click(screen.getByRole('button', { name: 'High' }))
         expect(screen.getByText('Effort')).toBeTruthy()
-        expect(screen.queryByText('Model')).toBeNull()
-        expect(screen.queryByText('Permission Mode')).toBeNull()
+        expect(screen.getByText('Permission Mode')).toBeTruthy()
+        expect(sessionConfigButton().getAttribute('aria-expanded')).toBe('true')
     })
 
-    it('switches from the Model to the Effort section without closing the sheet', () => {
+    it('toggles the sheet closed when the entry is clicked again', () => {
         renderComposer('claude')
-        fireEvent.click(screen.getByRole('button', { name: 'Sonnet 4' }))
+        fireEvent.click(sessionConfigButton())
         expect(screen.getByText('Model')).toBeTruthy()
-        fireEvent.click(screen.getByRole('button', { name: 'High' }))
-        expect(screen.getByText('Effort')).toBeTruthy()
+        fireEvent.click(sessionConfigButton())
         expect(screen.queryByText('Model')).toBeNull()
+        expect(sessionConfigButton().getAttribute('aria-expanded')).toBe('false')
     })
 
-    it('opens the full sheet from the gear with Model before Permission', () => {
+    it('orders Model before Permission Mode in the sheet', () => {
         renderComposer('claude')
-        fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+        fireEvent.click(sessionConfigButton())
         const model = screen.getByText('Model')
         const permission = screen.getByText('Permission Mode')
         expect(model.compareDocumentPosition(permission) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(screen.getByText('Effort')).toBeTruthy()
     })
 
-    it('expands an anchored sheet to the full sheet when the gear is clicked', () => {
-        renderComposer('claude')
-        fireEvent.click(screen.getByRole('button', { name: 'Sonnet 4' }))
-        expect(screen.queryByText('Effort')).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-        expect(screen.getByText('Model')).toBeTruthy()
-        expect(screen.getByText('Effort')).toBeTruthy()
-        expect(screen.getByText('Permission Mode')).toBeTruthy()
-    })
-
-    it('shows generic value buttons for Pi with the provider-qualified model label', () => {
+    it('opens the provider-grouped model rows for Pi from the same entry', () => {
         renderComposer('pi', {
             piModels: [
                 { provider: 'gemini', modelId: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', reasoning: true },
@@ -220,45 +193,32 @@ describe('HappyComposer generic model/effort value buttons', () => {
             ],
             piSelectedModel: { provider: 'gemini', modelId: 'gemini-2.5-pro' },
         })
-        // Pi uses the same value buttons as every other flavor.
-        expect(screen.getByRole('button', { name: 'Gemini 2.5 Pro' })).toBeTruthy()
-        expect(screen.getByRole('button', { name: 'High' })).toBeTruthy()
-        expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
-    })
-
-    it('opens the settings sheet with provider-grouped model rows for Pi', () => {
-        renderComposer('pi', {
-            piModels: [
-                { provider: 'gemini', modelId: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', reasoning: true },
-                { provider: 'vertex', modelId: 'gemini-2.5-pro', name: 'Vertex Gemini 2.5 Pro', reasoning: true },
-            ],
-            piSelectedModel: { provider: 'gemini', modelId: 'gemini-2.5-pro' },
-        })
-        fireEvent.click(screen.getByRole('button', { name: 'Gemini 2.5 Pro' }))
+        fireEvent.click(sessionConfigButton())
         expect(screen.getByText('Model')).toBeTruthy()
-        // The value button label and the matching sheet row share the model name.
-        expect(screen.getAllByText('Gemini 2.5 Pro').length).toBeGreaterThan(1)
+        expect(screen.getAllByText('Gemini 2.5 Pro').length).toBeGreaterThan(0)
         expect(screen.getByText('Vertex Gemini 2.5 Pro')).toBeTruthy()
-        // Anchored open from the model button: the Effort section stays collapsed.
-        expect(screen.queryByText('Effort')).toBeNull()
+        expect(screen.getByText('Effort')).toBeTruthy()
     })
 
-    it('keeps the gear reachable on narrow viewports even when the toolbar layout hides it', () => {
+    it('keeps the entry visible on narrow viewports', () => {
+        runtime.narrowViewport = true
+        renderComposer('claude')
+        expect(sessionConfigButton()).toBeTruthy()
+    })
+
+    it('keeps the entry reachable on narrow viewports even when the toolbar layout hides it', () => {
         runtime.narrowViewport = true
         runtime.toolbarLayout = {
             mode: 'left',
             left: ['attachment', 'expand', 'terminal'],
             right: [],
-            hidden: ['settings', 'abort'],
+            hidden: ['sessionConfig', 'abort'],
         }
         renderComposer('claude')
-        // Narrow mode collapses the value buttons into the settings sheet, so the
-        // gear must stay visible regardless of the persisted layout.
-        expect(screen.queryByRole('button', { name: 'Sonnet 4' })).toBeNull()
-        expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
+        expect(sessionConfigButton()).toBeTruthy()
     })
 
-    it('keeps the Pi settings gear live mid-turn on narrow viewports', () => {
+    it('keeps the Pi entry live mid-turn on narrow viewports', () => {
         runtime.narrowViewport = true
         runtime.snapshot.thread.isDisabled = true
         renderComposer('pi', {
@@ -267,11 +227,10 @@ describe('HappyComposer generic model/effort value buttons', () => {
             ],
             piSelectedModel: { provider: 'gemini', modelId: 'gemini-2.5-pro' },
         })
-        // Value buttons are collapsed on narrow; the gear is the only trigger and
-        // must stay clickable while a Pi turn is running (#1442).
-        const gear = screen.getByRole('button', { name: 'Settings' })
-        expect(gear).not.toBeDisabled()
-        fireEvent.click(gear)
+        // Pi keeps its config controls live while a turn is running (#1442).
+        const entry = sessionConfigButton()
+        expect(entry).not.toBeDisabled()
+        fireEvent.click(entry)
         expect(screen.getByText('Model')).toBeTruthy()
         expect(screen.getByText('Gemini 2.5 Pro')).toBeTruthy()
     })
@@ -284,7 +243,7 @@ describe('HappyComposer generic model/effort value buttons', () => {
             ],
             piSelectedModel: { provider: 'vertex', modelId: 'gemini-2.5-pro' },
         })
-        fireEvent.click(screen.getByRole('button', { name: 'Vertex Gemini 2.5 Pro' }))
+        fireEvent.click(sessionConfigButton())
         const sheetRow = (name: string) => screen.getAllByText(name)
             .map((el) => el.closest('button'))
             .find((btn) => btn?.className.includes('w-full'))!
@@ -301,16 +260,13 @@ describe('HappyComposer generic model/effort value buttons', () => {
             piModels: [],
             piSelectedModel: null,
         })
-        // Without a resolved catalog there are no model or effort settings at
-        // all: the gear is hidden and no provider-less fallback rows can be
-        // reached (selecting one would post a bare model id the Pi runner
-        // cannot resolve to a provider).
-        expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
+        // Without a resolved catalog there is no settings sheet at all.
+        expect(screen.queryByRole('button', { name: SESSION_CONFIG_NAME })).toBeNull()
         expect(screen.queryByText('Model')).toBeNull()
         expect(screen.queryByText('Default')).toBeNull()
     })
 
-    it('clears Cursor variant drill-down when the sheet is closed through the value button', () => {
+    it('clears Cursor variant drill-down when the sheet is closed through the entry', () => {
         renderComposer('cursor', {
             model: 'composer-2.5-fast',
             selectedModelBase: 'composer-2.5',
@@ -326,9 +282,8 @@ describe('HappyComposer generic model/effort value buttons', () => {
                 ]
                 : [],
         })
-        // Open from the value button (label resolves to the selected base).
-        const valueButton = screen.getByRole('button', { name: 'Composer 2.5' })
-        fireEvent.click(valueButton)
+        const entry = sessionConfigButton()
+        fireEvent.click(entry)
         // Drill into the multi-variant base row: the Model section is replaced
         // by the variant sub-list with a back control.
         const baseRow = screen.getAllByRole('button', { name: 'Composer 2.5' })
@@ -336,29 +291,23 @@ describe('HappyComposer generic model/effort value buttons', () => {
         fireEvent.click(baseRow)
         expect(screen.queryByText('Model')).toBeNull()
         expect(screen.getByText('← Models')).toBeTruthy()
-        // Close and reopen through the value button: drill-down must reset to
-        // the base model list (same behavior as the gear toggle).
-        fireEvent.click(valueButton)
-        fireEvent.click(valueButton)
+        // Close and reopen through the same entry: drill-down must reset to the
+        // base model list.
+        fireEvent.click(entry)
+        fireEvent.click(entry)
         expect(screen.queryByText('← Models')).toBeNull()
         expect(screen.getByText('Model')).toBeTruthy()
     })
 
-    it('exposes no effort action while the Pi catalog is unresolved mid-turn', () => {
+    it('exposes no session-config entry while the Pi catalog is unresolved mid-turn', () => {
         runtime.snapshot.thread.isDisabled = true
         renderComposer('pi', {
             model: 'gemini-2.5-pro',
             piModels: [],
             piSelectedModel: null,
         })
-        // With no resolved catalog entry there is no capability map, so no
-        // effort value button and no gear that could open an effort sheet
-        // (the old dedicated control was disabled in this state too). The
-        // model value button must not render either: a bare session id has no
-        // provider and the sheet has no Model section to open.
-        expect(screen.queryByRole('button', { name: 'gemini-2.5-pro' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'High' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
+        expect(screen.queryByRole('button', { name: SESSION_CONFIG_NAME })).toBeNull()
+        expect(screen.queryByText('Model')).toBeNull()
     })
 
     it('clears the Pi thinking level when the selected effort row is clicked again', () => {
@@ -371,11 +320,10 @@ describe('HappyComposer generic model/effort value buttons', () => {
             piSelectedModel: { provider: 'gemini', modelId: 'gemini-2.5-pro' },
             onEffortChange: (level) => effortChanges.push(level),
         })
-        // Open the sheet from the 'High' value button, then re-click the 'High' row.
-        fireEvent.click(screen.getByRole('button', { name: 'High' }))
+        // Open the sheet from the entry, then re-click the selected 'High' row.
+        fireEvent.click(sessionConfigButton())
         const effortRows = screen.getAllByRole('button', { name: 'High' })
-        expect(effortRows.length).toBeGreaterThan(1)
-        // The sheet renders before the toolbar in the DOM, so the first match is the row.
+        expect(effortRows.length).toBeGreaterThan(0)
         fireEvent.click(effortRows[0])
         expect(effortChanges).toEqual([null])
     })
@@ -401,7 +349,7 @@ describe('HappyComposer generic model/effort value buttons', () => {
             </I18nProvider>
         )
         // Open the sheet while controls are live.
-        fireEvent.click(screen.getByRole('button', { name: 'Gemini 2.5 Pro' }))
+        fireEvent.click(sessionConfigButton())
         const sheetRow = () => screen.getAllByRole('button', { name: 'Gemini 2.5 Pro' })
             .find((btn) => btn.className.includes('w-full'))!
         expect(sheetRow()).not.toBeDisabled()
@@ -412,34 +360,5 @@ describe('HappyComposer generic model/effort value buttons', () => {
             </I18nProvider>
         )
         expect(sheetRow()).toBeDisabled()
-    })
-
-    it('maps the default selection (model=null) onto the localized default option label', () => {
-        renderComposer('claude', { model: null })
-        expect(screen.getByRole('button', { name: 'Default' })).toBeTruthy()
-        expect(screen.queryByRole('button', { name: 'Sonnet 4' })).toBeNull()
-    })
-
-    it('maps auto/default wire values onto the localized default option label', () => {
-        renderComposer('claude', { model: 'auto' })
-        expect(screen.getByRole('button', { name: 'Default' })).toBeTruthy()
-    })
-
-    it('toggles the settings sheet closed when the model value button is clicked again', () => {
-        renderComposer('claude')
-        const modelButton = screen.getAllByRole('button', { name: 'Sonnet 4' })[0]
-        fireEvent.click(modelButton)
-        expect(screen.getByText('Model')).toBeTruthy()
-        fireEvent.click(modelButton)
-        expect(screen.queryByText('Model')).toBeNull()
-    })
-
-    it('toggles the settings sheet closed when the effort value button is clicked again', () => {
-        renderComposer('claude')
-        const effortButton = screen.getAllByRole('button', { name: 'High' })[0]
-        fireEvent.click(effortButton)
-        expect(screen.getByText('Effort')).toBeTruthy()
-        fireEvent.click(effortButton)
-        expect(screen.queryByText('Effort')).toBeNull()
     })
 })

@@ -94,6 +94,15 @@ describe('resolveSessionHeaderMachineLabel', () => {
     })
 })
 
+describe('SessionHeader accessibility', () => {
+    it('names the back button and renders the title as a level-1 heading', () => {
+        renderHeader(baseSession())
+
+        expect(screen.getByRole('button', { name: 'Back to sessions' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
+    })
+})
+
 describe('SessionHeader', () => {
     it('does not offer manual Codex sync while the HAPI session is active', () => {
         const api = {

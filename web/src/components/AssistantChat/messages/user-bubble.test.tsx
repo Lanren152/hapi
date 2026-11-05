@@ -64,4 +64,11 @@ describe('UserBubbleContent', () => {
         expect(className).toContain('shadow-none')
         expect(className).toContain('opacity-60')
     })
+
+    it('marks orchestrator notices with the system surface', () => {
+        const className = getUserBubbleClassName(undefined, { system: true })
+        expect(className).toContain('bg-[var(--app-subtle-bg)]')
+        expect(className).toContain('border')
+        expect(className).not.toContain('bg-[var(--app-chat-user-surface-bg)]')
+    })
 })

@@ -7,6 +7,7 @@ import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePic
 import {
     computeCanCancel,
     computeEditPendingSchedule,
+    getMergeEligibleMessages,
     getQueuedMessageEditText,
     getQueuedMessagePreview,
     QueuedMessagesBar,
@@ -867,5 +868,141 @@ describe('QueuedMessagesBar steer action', () => {
             5_000,
         )
         expect(mocks.addToast).not.toHaveBeenCalled()
+    })
+})
+
+describe('QueuedMessagesBar merge (2026-10-11 方案A)', () => {
+    function messageWithText(id: string, text: string, overrides: Partial<DecryptedMessage> = {}): DecryptedMessage {
+        return makeQueuedMessage(null, id, {
+            content: { role: 'user', content: { type: 'text', text } },
+            ...overrides,
+        })
+    }
+
+    function renderMerge(messages: DecryptedMessage[]) {
+        mocks.messageWindowState = { messages }
+        const onEdit = vi.fn()
+        const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+        render(
+            <QueryClientProvider client={queryClient}>
+                <QueuedMessagesBar
+                    sessionId="session-1"
+                    api={null}
+                    pendingSchedule={null}
+                    pendingScheduleRevision={0}
+                    onEdit={onEdit}
+                    canSteer={false}
+                />
+            </QueryClientProvider>
+        )
+        return { onEdit }
+    }
+
+    it('hides the merge button until two eligible rows exist', () => {
+        renderMerge([messageWithText('m1', 'first')])
+        expect(screen.queryByRole('button', { name: 'queuedMessages.merge' })).toBeNull()
+    })
+
+    it('does not count scheduled rows toward the two-eligible threshold', () => {
+        renderMerge([
+            messageWithText('m1', 'first'),
+            messageWithText('m2', 'second', { scheduledAt: Date.now() + 60_000 }),
+        ])
+        expect(screen.queryByRole('button', { name: 'queuedMessages.merge' })).toBeNull()
+    })
+
+    it('cancels every eligible row and prefills blank-line-joined text, leaving scheduled rows alone', async () => {
+        mocks.mutateAsync.mockImplementation(() => Promise.resolve({ status: 'cancelled' }))
+        const { onEdit } = renderMerge([
+            messageWithText('m1', '第一部分'),
+            messageWithText('m2', '第二部分'),
+            messageWithText('m3', '定时的不动', { scheduledAt: Date.now() + 60_000 }),
+        ])
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'queuedMessages.merge' }))
+        })
+
+        expect(mocks.mutateAsync).toHaveBeenCalledTimes(2)
+        const merged = '第一部分\n\n第二部分'
+        expect(mocks.composerSetText).toHaveBeenCalledWith(merged)
+        expect(onEdit).toHaveBeenCalledWith({ text: merged, pendingSchedule: null })
+        expect(mocks.addToast).not.toHaveBeenCalled()
+    })
+
+    it('excludes a row that was already invoked mid-race and toasts the reason', async () => {
+        const resolvers: Array<(result: DeferredCancelResult) => void> = []
+        mocks.mutateAsync.mockImplementation(() => new Promise<DeferredCancelResult>((resolve) => {
+            resolvers.push(resolve)
+        }))
+        const { onEdit } = renderMerge([
+            messageWithText('m1', '第一段'),
+            messageWithText('m2', '第二段'),
+        ])
+        fireEvent.click(screen.getByRole('button', { name: 'queuedMessages.merge' }))
+
+        await act(async () => {
+            resolvers[0]?.({ status: 'cancelled' })
+            resolvers[1]?.({ status: 'invoked' })
+            await Promise.resolve()
+        })
+
+        expect(mocks.composerSetText).toHaveBeenCalledWith('第一段')
+        expect(onEdit).toHaveBeenCalledWith({ text: '第一段', pendingSchedule: null })
+        expect(mocks.addToast).toHaveBeenCalledWith(expect.objectContaining({
+            title: 'queuedMessages.editAlreadyInvoked',
+        }))
+    })
+
+    it('keeps a draft typed while the cancels are pending (no prefill)', async () => {
+        const resolvers: Array<(result: DeferredCancelResult) => void> = []
+        mocks.mutateAsync.mockImplementation(() => new Promise<DeferredCancelResult>((resolve) => {
+            resolvers.push(resolve)
+        }))
+        const { onEdit } = renderMerge([
+            messageWithText('m1', 'A'),
+            messageWithText('m2', 'B'),
+        ])
+        fireEvent.click(screen.getByRole('button', { name: 'queuedMessages.merge' }))
+        // 用户在取消请求还在飞的时候开始打新草稿。
+        mocks.composerText = 'typed while merging'
+
+        await act(async () => {
+            for (const resolve of resolvers) resolve({ status: 'cancelled' })
+            await Promise.resolve()
+        })
+
+        expect(mocks.composerSetText).not.toHaveBeenCalled()
+        expect(onEdit).not.toHaveBeenCalled()
+        expect(mocks.addToast).toHaveBeenCalledWith(expect.objectContaining({
+            title: 'queuedMessages.editCurrentDraftKept',
+        }))
+    })
+
+    it('skips rows whose cancel request fails', async () => {
+        mocks.mutateAsync
+            .mockImplementationOnce(() => Promise.resolve({ status: 'cancelled' }))
+            .mockImplementationOnce(() => Promise.reject(new Error('boom')))
+        const { onEdit } = renderMerge([
+            messageWithText('m1', '成功'),
+            messageWithText('m2', '失败'),
+        ])
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'queuedMessages.merge' }))
+        })
+
+        expect(mocks.composerSetText).toHaveBeenCalledWith('成功')
+        expect(onEdit).toHaveBeenCalledWith({ text: '成功', pendingSchedule: null })
+    })
+
+    it('getMergeEligibleMessages filters scheduled, indeterminate and empty rows', () => {
+        const rows = [
+            messageWithText('m1', 'ok'),
+            messageWithText('m2', 'later', { scheduledAt: Date.now() + 1000 }),
+            messageWithText('m3', 'held', { deliveryState: 'indeterminate' }),
+            messageWithText('m4', '   '),
+        ]
+        expect(getMergeEligibleMessages(rows).map((msg) => msg.id)).toEqual(['m1'])
     })
 })

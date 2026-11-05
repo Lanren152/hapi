@@ -34,6 +34,12 @@ import { selectForkTranscriptPrefix } from './forkTranscript'
 import { buildForkSessionSummary } from './forkSessionSummary'
 import { isMachineSpawnPreallocatedStub } from '../store/sessions'
 import {
+    buildChildNotification,
+    extractLastAssistantText,
+    pendingRequestsOf,
+    type ChildNotification
+} from './orchestration'
+import {
     RpcGateway,
     RpcTargetMissingError,
     type FileSearchOptions,
@@ -539,9 +545,17 @@ export class SyncEngine {
         serviceTier?: string | null
         collaborationMode?: CodexCollaborationMode
     }): void {
+        // Orchestration: capture the edge before the cache mutates the object.
+        const wasThinking = this.sessionCache.getSession(payload.sid)?.thinking ?? false
         this.sessionCache.handleSessionAlive(payload)
         this.messageService.replayImmediateQueuedMessages(payload.sid)
         this.triggerDedupIfNeeded(payload.sid)
+        if (wasThinking) {
+            const session = this.sessionCache.getSession(payload.sid)
+            if (session && !session.thinking) {
+                this.notifyParentOnChildTurnEnd(session)
+            }
+        }
     }
 
     handleSessionReady(payload: { sid: string; time: number }): void {
@@ -587,6 +601,15 @@ export class SyncEngine {
             sessionId: payload.sid,
             reason: payload.reason
         })
+        // Orchestration: a child that exits must tell its supervisor, otherwise
+        // the parent waits forever on a session that is gone.
+        if (before?.metadata?.parentSessionId) {
+            this.deliverChildNotification(buildChildNotification({
+                child: before,
+                kind: 'ended',
+                endReason: payload.reason ?? null
+            }))
+        }
         // Retry dedup now that this session is inactive — a prior dedup may have
         // skipped it because it was still active at the time. Cursor ACP rows that
         // never reached session-ready must not dedup-merge the original on failure.
@@ -613,6 +636,38 @@ export class SyncEngine {
             })
         }
         clearAgentTerminalBuffer(payload.sid)
+    }
+
+    /**
+     * Orchestration: a spawned child finished a turn. Notify the parent with a
+     * short summary, or flag the pending permission/input request when the
+     * turn stopped on one (a blocked child is the supervisor's decision, not
+     * the human's by default).
+     */
+    private notifyParentOnChildTurnEnd(child: Session): void {
+        if (!child.metadata?.parentSessionId) return
+        const pending = pendingRequestsOf(child)
+        const waitingApproval = pending.tools.length > 0 || pending.requestIds.length > 0
+        const summary = waitingApproval
+            ? null
+            : extractLastAssistantText(this.messageService.getMessages(child.id, 50))
+        this.deliverChildNotification(buildChildNotification({
+            child,
+            kind: waitingApproval ? 'waiting-approval' : 'turn-complete',
+            summary
+        }))
+    }
+
+    /** Post the notice as an ordinary message in the parent thread. */
+    private deliverChildNotification(notice: ChildNotification | null): void {
+        if (!notice) return
+        if (!this.sessionCache.getSession(notice.parentSessionId)) return
+        void this.sendMessage(notice.parentSessionId, {
+            text: notice.text,
+            sentFrom: 'orchestrator'
+        }).catch((error) => {
+            console.error('[orchestration] failed to notify parent session', error)
+        })
     }
 
     handleBackgroundTaskDelta(sessionId: string, delta: { started: number; completed: number }): void {
@@ -1061,7 +1116,7 @@ export class SyncEngine {
                 path: string
                 previewUrl?: string
             }>
-            sentFrom?: 'telegram-bot' | 'webapp'
+            sentFrom?: 'telegram-bot' | 'webapp' | 'orchestrator'
             scheduledAt?: number | null
             deliveryMode?: MessageDeliveryMode
         }
@@ -2181,7 +2236,13 @@ export class SyncEngine {
         startingMode?: 'remote' | 'pty',
         // Required for fresh machine spawns so the runner stamps the HAPI id on
         // argv before the first webhook (#1911 Major: unreapable window).
-        namespace?: string
+        namespace?: string,
+        /**
+         * Orchestration: the session that asked for this spawn (MCP
+         * `spawn_session`) plus an optional label stored as the stub title.
+         * Written on the preallocated stub; adoption preserves them.
+         */
+        spawnMeta?: { parentSessionId?: string; label?: string }
     ): ReturnType<RpcGateway['spawnSession']> {
         // Fresh machine spawns historically omitted existingSessionId, so
         // buildCliArgs could not stamp --hapi-session-id / --existing-session-id.
@@ -2203,6 +2264,8 @@ export class SyncEngine {
                     machineId,
                     startedBy: 'runner',
                     startedFromRunner: true,
+                    ...(spawnMeta?.parentSessionId ? { parentSessionId: spawnMeta.parentSessionId } : {}),
+                    ...(spawnMeta?.label ? { name: spawnMeta.label } : {})
                 },
                 null,
                 namespace,

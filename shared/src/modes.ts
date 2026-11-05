@@ -177,6 +177,34 @@ export function isPermissionModeAllowedForFlavor(mode: PermissionMode, flavor?: 
     return getPermissionModesForFlavor(flavor).includes(mode)
 }
 
+/**
+ * The flavor's "allow everything" permission mode (Yolo / bypass). Spawned
+ * child sessions default to this when the hub orchestration policy is `allow`.
+ * Returns undefined for flavors with no such mode (pi already auto-approves,
+ * dsh exposes no permission modes).
+ */
+export function getAllowAllPermissionModeForFlavor(flavor?: string | null): PermissionMode | undefined {
+    switch (flavor) {
+        case 'codex':
+        case 'gemini':
+        case 'kimi':
+        case 'copilot':
+        case 'opencode':
+        case 'cursor':
+            return 'yolo'
+        case 'grok':
+        case 'claude':
+            return 'bypassPermissions'
+        case 'agy':
+            return 'always-proceed'
+        case 'dsh':
+        case 'pi':
+            return undefined
+        default:
+            return 'bypassPermissions'
+    }
+}
+
 /** New Codex sessions use the native shared runtime, without HAPI Safe Yolo. */
 export function getLaunchPermissionModesForFlavor(flavor?: string | null): readonly PermissionMode[] {
     return getPermissionModesForFlavor(flavor).filter(mode => flavor !== 'codex' || mode !== 'safe-yolo')

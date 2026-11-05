@@ -127,6 +127,22 @@ export function getQueuedMessageEditText(preview: { text: string; attachmentName
 }
 
 /**
+ * Rows a merge may take (2026-10-11, 曹大人定稿方案 A):
+ * immediate (non-scheduled), not indeterminate, text-only (v1 has no
+ * composer-restore path for attachments), and carrying actual text.
+ *
+ * @internal Exported for unit testing.
+ */
+export function getMergeEligibleMessages(queued: DecryptedMessage[]): DecryptedMessage[] {
+    return queued.filter((msg) => {
+        if (msg.scheduledAt != null) return false
+        if (msg.deliveryState === 'indeterminate') return false
+        const preview = getQueuedMessagePreview(msg)
+        return preview.text.length > 0 && preview.attachmentNames.length === 0
+    })
+}
+
+/**
  * Computes the PendingSchedule to restore when editing a queued message.
  *
  * - If the message has a future scheduledAt, return { type: 'absolute', ms } so the
@@ -326,6 +342,96 @@ export function QueuedMessagesBar({
         }
     }, [restoreQueuedEditRecovery, sessionId])
 
+    const mergeEligible = useMemo(() => getMergeEligibleMessages(queued), [queued])
+    const mergePending = cancelMutation.isPending || queuedOperationPending
+
+    /**
+     * 合并排队消息（2026-10-11 曹大人定稿方案 A）：并行取消所有可合并项，
+     * 把**真正取消成功**的文本按原顺序用空行拼成一条，回填输入框（复用
+     * 单条编辑的整个管道）。竞态（已被 invoked / busy 扣住）与取消失败的项
+     * 不进合并，各走既有提示；composer/定时基线检查与单条编辑同规。
+     */
+    const handleMerge = async () => {
+        if (mergeEligible.length < 2 || mergePending) return
+        const composerTextAtMerge = assistantApi.composer().getState().text
+        const pendingScheduleAtMerge = pendingScheduleRef.current
+        const pendingScheduleRevisionAtMerge = pendingScheduleRevisionRef.current
+        const token = beginQueuedOperation(sessionId)
+        if (!token) return
+        try {
+            const outcomes = await Promise.all(mergeEligible.map(async (msg) => {
+                const localId = msg.localId ?? msg.id
+                try {
+                    const result = await cancelMutation.mutateAsync({
+                        sessionId,
+                        messageId: msg.id,
+                        localId,
+                        snapshot: msg,
+                    })
+                    return { msg, status: result.status }
+                } catch {
+                    // useCancelQueuedMessage 已把该行还原回队列并给了错误反馈。
+                    return { msg, status: 'error' as const }
+                }
+            }))
+            const mergedTexts = outcomes
+                .filter((outcome) => outcome.status === 'cancelled')
+                .map((outcome) => getQueuedMessagePreview(outcome.msg).text)
+            const anyInvoked = outcomes.some((outcome) => outcome.status === 'invoked')
+            const anyBusyHeld = outcomes.some(
+                (outcome) => outcome.status === 'busy' && outcome.msg.deliveryState === 'indeterminate'
+            )
+            if (anyInvoked && mountedRef.current) {
+                addToast({
+                    title: t('queuedMessages.editAlreadyInvoked'),
+                    body: '',
+                    sessionId,
+                    url: window.location.href,
+                })
+            }
+            if (anyBusyHeld && mountedRef.current) {
+                addToast({
+                    title: t('queuedMessages.editBusyNotRestored'),
+                    body: '',
+                    sessionId,
+                    url: window.location.href,
+                })
+            }
+            if (mergedTexts.length === 0) return
+            const mergedText = mergedTexts.join('\n\n')
+            const currentText = mountedRef.current
+                ? assistantApi.composer().getState().text
+                : composerTextRef.current
+            const composerChanged = currentText !== composerTextAtMerge
+            const scheduleChanged = pendingScheduleRevisionRef.current !== pendingScheduleRevisionAtMerge
+                || !pendingSchedulesEqual(pendingScheduleRef.current, pendingScheduleAtMerge)
+            if (composerChanged || scheduleChanged) {
+                if (mountedRef.current) {
+                    addToast({
+                        title: t('queuedMessages.editCurrentDraftKept'),
+                        body: '',
+                        sessionId,
+                        url: window.location.href,
+                    })
+                }
+                return
+            }
+            if (!mountedRef.current) {
+                saveQueuedEditRecovery(sessionId, {
+                    text: mergedText,
+                    pendingSchedule: null,
+                    composerTextAtEdit: composerTextAtMerge,
+                    pendingScheduleAtEdit: pendingScheduleAtMerge,
+                })
+                return
+            }
+            assistantApi.composer().setText(mergedText)
+            onEdit?.({ text: mergedText, pendingSchedule: null })
+        } finally {
+            endQueuedOperation(sessionId, token)
+        }
+    }
+
     if (queued.length === 0) {
         return null
     }
@@ -340,6 +446,18 @@ export function QueuedMessagesBar({
                 <div className="flex items-center gap-1.5 mb-1.5 text-xs font-medium text-[var(--app-hint)]">
                     <ClockIcon />
                     <span>Queued</span>
+                    {mergeEligible.length >= 2 ? (
+                        <button
+                            type="button"
+                            aria-label={t('queuedMessages.merge')}
+                            disabled={mergePending}
+                            onClick={() => { void handleMerge() }}
+                            onMouseDown={(e) => e.preventDefault()}
+                            className="ml-auto flex h-6 items-center rounded border border-[var(--app-border)] px-2 text-[11px] font-medium text-[var(--app-link)] transition-colors hover:bg-[var(--app-border)] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                            {t('queuedMessages.merge')}
+                        </button>
+                    ) : null}
                 </div>
                 <ul
                     className="flex flex-col gap-1.5 max-h-32 sm:max-h-48 overflow-y-auto"

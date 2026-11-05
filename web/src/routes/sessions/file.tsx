@@ -389,11 +389,13 @@ export default function FilePage() {
                         type="button"
                         onClick={goBack}
                         className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                        title={t('a11y.backToSessions')}
+                        aria-label={t('a11y.backToSessions')}
                     >
                         <BackIcon />
                     </button>
                     <div className="min-w-0 flex-1">
-                        <div className="truncate font-semibold">{fileName}</div>
+                        <h1 className="truncate font-semibold">{fileName}</h1>
                         <div className="truncate text-xs text-[var(--app-hint)]">{fileMetadata ?? (filePath || t('file.page.unknownPath'))}</div>
                     </div>
                 </div>

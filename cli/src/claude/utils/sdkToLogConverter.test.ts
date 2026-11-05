@@ -2,8 +2,12 @@
  * Tests for SDK to Log converter
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { SDKToLogConverter, convertSDKToLog } from './sdkToLogConverter'
+import { resolveClaudeTranscriptPath } from './transcriptUsage'
 import type { SDKMessage, SDKUserMessage, SDKAssistantMessage, SDKSystemMessage, SDKResultMessage } from '@/claude/sdk'
 import type { ClaudePermissionMode } from '@hapi/protocol/types'
 
@@ -1329,5 +1333,106 @@ describe('SDKToLogConverter', () => {
             expect(logMessage).toBeTruthy()
             expect((logMessage as any).mode).toBe('plan')
         })
+    })
+})
+
+describe('Per-call usage from the on-disk transcript', () => {
+    const dirs: string[] = []
+
+    afterEach(() => {
+        for (const dir of dirs.splice(0)) {
+            rmSync(dir, { recursive: true, force: true })
+        }
+        delete process.env.CLAUDE_CONFIG_DIR
+    })
+
+    function setupTranscript(cwd: string, sessionId: string, entries: unknown[]): void {
+        const configDir = mkdtempSync(join(tmpdir(), 'hapi-sdk-usage-'))
+        dirs.push(configDir)
+        process.env.CLAUDE_CONFIG_DIR = configDir
+        const path = resolveClaudeTranscriptPath(cwd, sessionId)
+        if (!path) throw new Error('no transcript path')
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+    }
+
+    function assistantEntry(id: string, usage: Record<string, unknown>, sidechain = false) {
+        return { type: 'assistant', isSidechain: sidechain, message: { id, usage } }
+    }
+
+    it('fills zeroed stream usage from the transcript and adds context_tokens', () => {
+        const cwd = '/test/usage-project'
+        const sessionId = 'usage-session-1'
+        setupTranscript(cwd, sessionId, [
+            assistantEntry('msg-1', {
+                input_tokens: 100,
+                cache_read_input_tokens: 900,
+                cache_creation_input_tokens: 50,
+                output_tokens: 20
+            })
+        ])
+
+        const converter = new SDKToLogConverter({ sessionId, cwd, version: '1.0.0', gitBranch: 'main' })
+        const log = converter.convert({
+            type: 'assistant',
+            message: {
+                role: 'assistant',
+                content: [{ type: 'text', text: 'hi' }],
+                id: 'msg-1',
+                usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+            }
+        } as unknown as SDKAssistantMessage)
+
+        expect((log as any)?.message?.usage).toMatchObject({
+            input_tokens: 100,
+            cache_read_input_tokens: 900,
+            cache_creation_input_tokens: 50,
+            output_tokens: 20,
+            context_tokens: 1050
+        })
+    })
+
+    it('omits a zero placeholder when the transcript has no matching record', () => {
+        const cwd = '/test/usage-project-2'
+        const sessionId = 'usage-session-2'
+        setupTranscript(cwd, sessionId, [])
+
+        const converter = new SDKToLogConverter({ sessionId, cwd, version: '1.0.0', gitBranch: 'main' })
+        const log = converter.convert({
+            type: 'assistant',
+            message: {
+                role: 'assistant',
+                content: [{ type: 'text', text: 'hi' }],
+                id: 'msg-missing',
+                usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+            }
+        } as unknown as SDKAssistantMessage)
+
+        expect((log as any)?.message?.usage).toBeUndefined()
+    })
+
+    it('adds context_tokens to the round summary from the last main-chain call', () => {
+        const cwd = '/test/usage-project-3'
+        const sessionId = 'usage-session-3'
+        setupTranscript(cwd, sessionId, [
+            assistantEntry('msg-main', { input_tokens: 10, cache_read_input_tokens: 90 }),
+            assistantEntry('msg-sub', { input_tokens: 5 }, true)
+        ])
+
+        const converter = new SDKToLogConverter({ sessionId, cwd, version: '1.0.0', gitBranch: 'main' })
+        const log = converter.convert({
+            type: 'result',
+            subtype: 'success',
+            num_turns: 1,
+            usage: { input_tokens: 500, output_tokens: 200 },
+            total_cost_usd: 0.01,
+            duration_ms: 1000,
+            duration_api_ms: 900,
+            is_error: false,
+            session_id: sessionId
+        } as SDKResultMessage)
+
+        expect((log as any)?.resultSummary?.context_tokens).toBe(100)
+        expect((log as any)?.resultSummary?.usage).toEqual({ input_tokens: 500, output_tokens: 200 })
     })
 })

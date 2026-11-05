@@ -444,6 +444,18 @@ describe('formatPeerSessionsList', () => {
         expect(text.split('\n')).toHaveLength(2)
     })
 
+    it('marks spawned children with their parent session id', async () => {
+        const { formatPeerSessionsList } = await import('./pingPeer')
+        const text = formatPeerSessionsList([{
+            id: 'child-1',
+            active: true,
+            updatedAt: 1,
+            metadata: { name: '研究员', flavor: 'claude', parentSessionId: 'parent-42' }
+        }])
+        expect(text).toContain('parent=parent-42')
+        expect(text).toContain('研究员')
+    })
+
     it('uses summary.text when name is unset and collapses multiline titles', async () => {
         const { formatPeerSessionsList, resolvePeerSessionLabel } = await import('./pingPeer')
         const session = {

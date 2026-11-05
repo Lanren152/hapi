@@ -7,6 +7,7 @@ import {
     selectThreadIsRunning,
 } from './MessageActions'
 import { MESSAGE_ACTION_BUTTON_CLASS } from './MessageActionButton'
+import { COMPOSER_INSERT_EVENT } from '@/lib/composer-insert'
 
 const copy = vi.fn()
 const onShareTurn = vi.fn()
@@ -19,7 +20,7 @@ const auiState = {
 }
 
 vi.mock('@assistant-ui/react', () => ({
-    useAuiState: (selector: (state: typeof auiState) => unknown) => selector(auiState)
+    useAuiState: (selector: (state: typeof auiState) => unknown) => selector(auiState),
 }))
 
 vi.mock('@/components/ui/ConfirmDialog', () => ({
@@ -98,6 +99,40 @@ describe('MessageActions', () => {
         expect(copy).toHaveBeenCalledWith('message body')
     })
 
+    it('broadcasts the message as a > quoted block for the composer', () => {
+        const received: string[] = []
+        const listener = (event: Event) => {
+            received.push((event as CustomEvent<{ text: string }>).detail.text)
+        }
+        window.addEventListener(COMPOSER_INSERT_EVENT, listener)
+        renderActions({ align: 'start', copyText: 'line one\nline two' })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Quote' }))
+
+        window.removeEventListener(COMPOSER_INSERT_EVENT, listener)
+        expect(received).toEqual(['> line one\n> line two'])
+    })
+
+    it('keeps blank lines inside the quote as bare > markers', () => {
+        const received: string[] = []
+        const listener = (event: Event) => {
+            received.push((event as CustomEvent<{ text: string }>).detail.text)
+        }
+        window.addEventListener(COMPOSER_INSERT_EVENT, listener)
+        renderActions({ align: 'start', copyText: 'one\n\ntwo' })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Quote' }))
+
+        window.removeEventListener(COMPOSER_INSERT_EVENT, listener)
+        expect(received).toEqual(['> one\n>\n> two'])
+    })
+
+    it('offers no quote action when there is no copy text', () => {
+        renderActions({ align: 'start', copyText: undefined })
+
+        expect(screen.queryByRole('button', { name: 'Quote' })).toBeNull()
+    })
+
     it('shows meaningful assistant metadata in a popover without invoke time', () => {
         renderActions({
             align: 'start',
@@ -108,27 +143,27 @@ describe('MessageActions', () => {
             }
         })
 
-        expect(screen.getByRole('button', { name: 'Message details' })).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy()
         expect(screen.getByText('Duration: 1.3s')).toBeTruthy()
         expect(screen.getByText('Model: gpt-5.2-codex')).toBeTruthy()
         expect(screen.getByText('Tokens: 125 total (100 in / 25 out)')).toBeTruthy()
         expect(screen.queryByText(/^Invoke:/)).toBeNull()
     })
 
-    it('omits the info action when no display metadata exists', () => {
-        renderActions({ align: 'end', copyText: 'message body', metadata: {} })
+    it('omits the more menu when there is nothing extra to offer', () => {
+        renderActions({ align: 'end', copyText: undefined, metadata: {} })
 
-        expect(screen.queryByRole('button', { name: 'Message details' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
     })
 
-    it('keeps the info button reachable on touch devices (no hover-only class)', () => {
+    it('keeps the more menu reachable on touch devices (no hover-only class)', () => {
         renderActions({
             align: 'start',
             copyText: 'message body',
             metadata: { durationMs: 1250, model: 'gpt-5.2-codex' }
         })
 
-        const button = screen.getByRole('button', { name: 'Message details' })
+        const button = screen.getByRole('button', { name: 'More actions' })
         expect(button.className.split(' ')).not.toContain('happy-message-actions-desktop-only')
     })
 
@@ -142,7 +177,7 @@ describe('MessageActions', () => {
             metadata: { durationMs: 1250, model: 'gpt-5.2-codex' }
         })
 
-        const button = screen.getByRole('button', { name: 'Message details' })
+        const button = screen.getByRole('button', { name: 'More actions' })
         const row = button.closest('.happy-message-actions')
         expect(row).not.toBeNull()
         expect(row!.className.split(' ')).not.toContain('happy-message-actions-desktop-only-row')
@@ -333,15 +368,15 @@ describe('MessageActions', () => {
         fireEvent.click(screen.getAllByRole('button', { name: 'Fork' }).at(-1)!)
 
         await waitFor(() => {
-            expect(document.querySelector('.happy-message-actions')?.querySelectorAll('button')).toHaveLength(1)
+            expect(screen.queryByRole('button', { name: 'Fork' })).toBeNull()
+            expect(screen.queryByRole('button', { name: 'Rewind' })).toBeNull()
         })
-        expect(screen.queryByRole('button', { name: 'Rewind' })).toBeNull()
 
         resolveFork?.()
         await waitFor(() => expect(onFork).toHaveBeenCalledTimes(1))
     })
 
-    it('orders user actions as Share, Rewind, Fork, Copy', () => {
+    it('orders actions as Copy, More actions, then the menu entries', () => {
         renderActions({
             align: 'end',
             copyText: 'body',
@@ -355,10 +390,12 @@ describe('MessageActions', () => {
         const row = document.querySelector('.happy-message-actions')
         expect(row).not.toBeNull()
         expect(Array.from(row!.querySelectorAll('button')).map((button) => button.getAttribute('aria-label'))).toEqual([
+            'Copy',
+            'More actions',
             'Share turn as image',
+            'Quote',
             'Rewind',
-            'Fork',
-            'Copy'
+            'Fork'
         ])
     })
 
@@ -373,7 +410,7 @@ describe('MessageActions', () => {
             onRewind: async () => {}
         })
 
-        const buttons = ['Share turn as image', 'Rewind', 'Fork', 'Copy'].map((name) =>
+        const buttons = ['Copy', 'More actions', 'Share turn as image', 'Quote', 'Rewind', 'Fork'].map((name) =>
             screen.getByRole('button', { name })
         )
         expect(new Set(buttons.map((button) => button.className))).toEqual(new Set([MESSAGE_ACTION_BUTTON_CLASS]))
@@ -396,7 +433,7 @@ describe('MessageActions', () => {
             onRewind: async () => {}
         })
 
-        for (const name of ['将本轮对话分享为图片', '回退', '分叉', '复制']) {
+        for (const name of ['复制', '更多操作', '将本轮对话分享为图片', '引用', '回退', '分叉']) {
             expect(screen.getByRole('button', { name })).toHaveAttribute('title', name)
         }
     })

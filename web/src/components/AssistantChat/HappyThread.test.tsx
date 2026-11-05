@@ -151,6 +151,67 @@ function renderPanel(props: Partial<ComponentProps<typeof ConversationOutlinePan
     )
 }
 
+describe('ConversationOutlinePanel chat history tabs', () => {
+    it('renders the three tabs (my messages / dates / files)', () => {
+        renderPanel()
+
+        expect(screen.getByRole('tab', { name: 'My messages' })).toHaveAttribute('aria-selected', 'true')
+        expect(screen.getByRole('tab', { name: 'Dates' })).toBeInTheDocument()
+        expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument()
+    })
+
+    it('lists files on the files tab and selects one', () => {
+        const onSelect = vi.fn()
+        const files: ConversationOutlineItem[] = [{
+            id: 'outline:file:f1',
+            targetMessageId: 'generated-image:f1',
+            kind: 'file',
+            label: 'report.pdf',
+            createdAt: Date.now(),
+            fileExt: 'PDF'
+        }]
+        renderPanel({ files, onSelect })
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
+        fireEvent.click(screen.getByText('report.pdf'))
+
+        expect(onSelect).toHaveBeenCalledWith(files[0])
+    })
+
+    it('shows an empty state when the session has no files', () => {
+        renderPanel()
+        fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
+
+        expect(screen.getByText('No files in this session yet')).toBeInTheDocument()
+    })
+
+    it('renders a month calendar and jumps to the first message of a day', () => {
+        const onSelect = vi.fn()
+        renderPanel({ onSelect })
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Dates' }))
+
+        // Fixture timestamps are 1000/2000ms → 1970-01-01 local, two messages.
+        expect(screen.getByText('January 1970')).toBeInTheDocument()
+        const dayButton = screen.getByRole('button', { name: 'Jan 1, 2 messages' })
+        fireEvent.click(dayButton)
+
+        expect(onSelect).toHaveBeenCalledWith(outlineItems[0])
+    })
+
+    it('moves between months with the navigation buttons', () => {
+        renderPanel()
+        fireEvent.click(screen.getByRole('tab', { name: 'Dates' }))
+        expect(screen.getByText('January 1970')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+        expect(screen.getByText('December 1969')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+        expect(screen.getByText('January 1970')).toBeInTheDocument()
+    })
+})
+
 describe('ConversationOutlinePanel', () => {
     it('renders outline items and selects an item', () => {
         const onSelect = vi.fn()

@@ -28,6 +28,14 @@ export type RoundSummary = {
     totalCostUsd?: number
     numTurns?: number
     durationMs?: number
+    /**
+     * Context size of the last main-chain API call (input + cache tokens).
+     * Claude's `usage` above is the whole-turn cumulative and can exceed the
+     * window on multi-call turns; prefer this for the context bar.
+     */
+    contextTokens?: number
+    /** Context window denominator captured with the summary, when known. */
+    contextWindow?: number
 }
 
 export type AgentEvent =

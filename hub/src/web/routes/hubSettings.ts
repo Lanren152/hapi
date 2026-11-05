@@ -13,7 +13,12 @@ const OWNER_ONLY_ERROR = 'Hub settings are only available to the hub owner'
 function toHubSettings(settings: Settings): HubSettingsResponse {
     return {
         sessionSummaryContract: settings.sessionSummaryContract === true,
-        sessionSummaryInChat: settings.sessionSummaryInChat === true
+        sessionSummaryInChat: settings.sessionSummaryInChat === true,
+        // Spawned children run allow-all by default; the operator can switch
+        // this to `inherit` to mirror the parent's own permission mode.
+        orchestrationPermissionMode: settings.orchestrationPermissionMode === 'inherit' ? 'inherit' : 'allow',
+        // Dispatch mode is opt-in; it only affects sessions started afterwards.
+        orchestrationDispatcherMode: settings.orchestrationDispatcherMode === true
     }
 }
 
@@ -44,6 +49,12 @@ export function createHubSettingsRoutes(dataDir: string): Hono<WebAppEnv> {
             }
             if (parsed.data.sessionSummaryInChat !== undefined) {
                 settings.sessionSummaryInChat = parsed.data.sessionSummaryInChat
+            }
+            if (parsed.data.orchestrationPermissionMode !== undefined) {
+                settings.orchestrationPermissionMode = parsed.data.orchestrationPermissionMode
+            }
+            if (parsed.data.orchestrationDispatcherMode !== undefined) {
+                settings.orchestrationDispatcherMode = parsed.data.orchestrationDispatcherMode
             }
             return {
                 settings,

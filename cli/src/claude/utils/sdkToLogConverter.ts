@@ -15,6 +15,11 @@ import type {
 import type { RawJSONLines } from '@/claude/types'
 import type { ClaudePermissionMode } from '@hapi/protocol/types'
 import { logger } from '@/lib'
+import {
+    TranscriptUsageIndex,
+    computeContextTokens,
+    resolveClaudeTranscriptPath
+} from '@/claude/utils/transcriptUsage'
 
 /**
  * SDK message types this converter knows how to turn into a transcript line.
@@ -79,6 +84,16 @@ function getGitBranch(cwd: string): string | undefined {
 }
 
 /**
+ * A usage payload with every token count at zero is the stream-json placeholder,
+ * not a real API call: some Claude versions write the real numbers only to the
+ * on-disk transcript.
+ */
+function hasNonZeroUsage(usage: Record<string, unknown>): boolean {
+    return ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']
+        .some((key) => typeof usage[key] === 'number' && (usage[key] as number) > 0)
+}
+
+/**
  * SDK to Log converter class
  * Maintains state for parent-child relationships between messages
  */
@@ -103,6 +118,8 @@ export class SDKToLogConverter {
     // — rather than a single sticky number — means a mid-session model switch picks up the
     // new model's own window immediately instead of inheriting the previous model's.
     private modelContextWindows = new Map<string, number>()
+    // Per-call usage from the on-disk transcript (stream-json may zero it).
+    private transcriptUsage = new TranscriptUsageIndex()
 
     constructor(
         context: Omit<ConversionContext, 'parentUuid'>,
@@ -115,6 +132,7 @@ export class SDKToLogConverter {
             parentUuid: null
         }
         this.responses = responses
+        this.transcriptUsage.setPath(resolveClaudeTranscriptPath(this.context.cwd, this.context.sessionId))
     }
 
     /**
@@ -155,6 +173,7 @@ export class SDKToLogConverter {
      */
     updateSessionId(sessionId: string): void {
         this.context.sessionId = sessionId
+        this.transcriptUsage.setPath(resolveClaudeTranscriptPath(this.context.cwd, sessionId))
     }
 
     /**
@@ -316,9 +335,30 @@ export class SDKToLogConverter {
                 const contextWindow = this.resolvedContextWindowKey
                     ? this.modelContextWindows.get(this.resolvedContextWindowKey)
                     : undefined
-                if (contextWindow !== undefined && message && typeof message.usage === 'object' && message.usage !== null) {
-                    const usage = message.usage as Record<string, unknown>
-                    if (usage.context_window === undefined) {
+                // Some Claude versions zero stream-json usage while writing the real
+                // per-call usage to the transcript. Prefer the transcript record for
+                // this message id; drop a zero placeholder so clients do not render
+                // 0% (or a bogus 100% from cumulative numbers).
+                const messageId = message && typeof message.id === 'string' ? message.id : null
+                const transcriptUsage = this.transcriptUsage.lookup(messageId)
+                const rawUsage = message && typeof message.usage === 'object' && message.usage !== null
+                    ? message.usage as Record<string, unknown>
+                    : null
+                if (message) {
+                    if (transcriptUsage) {
+                        const contextTokens = computeContextTokens(transcriptUsage)
+                        message.usage = {
+                            ...rawUsage,
+                            ...transcriptUsage,
+                            ...(contextTokens !== null ? { context_tokens: contextTokens } : {})
+                        }
+                    } else if (rawUsage && !hasNonZeroUsage(rawUsage)) {
+                        delete message.usage
+                    }
+                    const usage = typeof message.usage === 'object' && message.usage !== null
+                        ? message.usage as Record<string, unknown>
+                        : null
+                    if (contextWindow !== undefined && usage && usage.context_window === undefined) {
                         usage.context_window = contextWindow
                     }
                 }
@@ -412,6 +452,10 @@ export class SDKToLogConverter {
                         }
                     }
                 }
+                const contextTokens = computeContextTokens(this.transcriptUsage.latest())
+                const summaryContextWindow = this.resolvedContextWindowKey
+                    ? this.modelContextWindows.get(this.resolvedContextWindowKey)
+                    : undefined
                 logMessage = {
                     ...baseFields,
                     type: 'system',
@@ -419,6 +463,11 @@ export class SDKToLogConverter {
                     durationMs: resultMsg.duration_ms,
                     resultSummary: {
                         usage: resultMsg.usage,
+                        // Last main-chain API call's input+cache tokens: the context
+                        // size clients should show. `usage` above is the whole-turn
+                        // cumulative and can exceed the window on multi-call turns.
+                        ...(contextTokens !== null ? { context_tokens: contextTokens } : {}),
+                        ...(summaryContextWindow !== undefined ? { context_window: summaryContextWindow } : {}),
                         modelUsage: resultMsg.modelUsage,
                         total_cost_usd: resultMsg.total_cost_usd,
                         num_turns: resultMsg.num_turns,

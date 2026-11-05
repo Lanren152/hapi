@@ -12,9 +12,9 @@ vi.mock('@/components/AssistantChat/ComposerButtons', () => ({
     ComposerButtons: (props: {
         expanded: boolean
         onExpandedToggle: () => void
-        showSettingsButton: boolean
-        settingsButtonRef?: Ref<HTMLButtonElement>
-        onSettingsToggle: () => void
+        showSessionConfig?: boolean
+        sessionConfigButtonRef?: Ref<HTMLButtonElement>
+        onSessionConfigToggle?: () => void
     }) => (
         <div>
             <button
@@ -22,12 +22,12 @@ vi.mock('@/components/AssistantChat/ComposerButtons', () => ({
                 aria-label={props.expanded ? 'Collapse message editor' : 'Expand message editor'}
                 onClick={props.onExpandedToggle}
             />
-            {props.showSettingsButton ? (
+            {props.showSessionConfig ? (
                 <button
-                    ref={props.settingsButtonRef}
+                    ref={props.sessionConfigButtonRef}
                     type="button"
                     aria-label="Composer settings"
-                    onClick={props.onSettingsToggle}
+                    onClick={props.onSessionConfigToggle}
                 />
             ) : null}
         </div>

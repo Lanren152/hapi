@@ -5,9 +5,15 @@ import { cn } from '@/lib/utils'
 
 const LEADING_DIRECTIVE_REGEX = /^([$\/][a-z0-9][\w-]*)(?=\s|$)/i
 
-export function getUserBubbleClassName(status?: MessageStatus) {
+export function getUserBubbleClassName(
+    status?: MessageStatus,
+    options?: { system?: boolean }
+) {
     return cn(
-        'happy-user-bubble happy-chat-text ml-auto w-fit min-w-0 max-w-[92%] rounded-2xl bg-[var(--app-chat-user-surface-bg)] px-4 py-2.5 text-[var(--app-chat-user-fg)] shadow-none',
+        'happy-user-bubble happy-chat-text ml-auto w-fit min-w-0 max-w-[92%] rounded-2xl px-4 py-2.5 shadow-none',
+        options?.system
+            ? 'border border-[var(--app-border)] bg-[var(--app-subtle-bg)] text-[var(--app-fg)]'
+            : 'bg-[var(--app-chat-user-surface-bg)] text-[var(--app-chat-user-fg)]',
         status === 'queued' && 'opacity-60'
     )
 }

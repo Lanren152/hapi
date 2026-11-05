@@ -10,10 +10,8 @@ describe('DEFAULT_COMPOSER_TOOLBAR_LAYOUT', () => {
     it('keeps abort last in the default order', () => {
         expect(DEFAULT_COMPOSER_TOOLBAR_LAYOUT.left).toEqual([
             'attachment',
-            'settings',
+            'sessionConfig',
             'expand',
-            'model',
-            'effort',
             'terminal',
             'switch',
             'voiceMic',
@@ -32,15 +30,30 @@ describe('normalizeComposerToolbarLayout', () => {
         expect(normalizeComposerToolbarLayout(null)).toEqual(DEFAULT_COMPOSER_TOOLBAR_LAYOUT)
     })
 
+    it('migrates legacy settings/model/effort ids into one sessionConfig item at the first position', () => {
+        const result = normalizeComposerToolbarLayout({
+            mode: 'left',
+            left: ['attachment', 'settings', 'expand', 'model', 'terminal', 'effort'],
+            right: [],
+            hidden: [],
+        })
+
+        expect(result.left.filter((id) => id === 'sessionConfig')).toHaveLength(1)
+        expect(result.left[1]).toBe('sessionConfig')
+        expect(result.left).not.toContain('settings')
+        expect(result.left).not.toContain('model')
+        expect(result.left).not.toContain('effort')
+    })
+
     it('keeps valid order, removes duplicates, and appends newly introduced items', () => {
         const result = normalizeComposerToolbarLayout({
             mode: 'split',
-            left: ['settings', 'attachment', 'settings', 'unknown'],
+            left: ['sessionConfig', 'attachment', 'sessionConfig', 'unknown'],
             right: ['abort', 'schedule', 'attachment'],
         })
 
         expect(result.mode).toBe('split')
-        expect(result.left.slice(0, 2)).toEqual(['settings', 'attachment'])
+        expect(result.left.slice(0, 2)).toEqual(['sessionConfig', 'attachment'])
         expect(result.right).toEqual(['abort', 'schedule'])
         expect([...result.left, ...result.right, ...result.hidden]).toHaveLength(DEFAULT_COMPOSER_TOOLBAR_LAYOUT.left.length)
     })
@@ -50,12 +63,12 @@ describe('normalizeComposerToolbarLayout', () => {
             mode: 'left',
             left: ['attachment'],
             right: [],
-            hidden: ['settings', 'abort', 'settings'],
+            hidden: ['sessionConfig', 'abort', 'sessionConfig'],
         })
 
-        expect(result.hidden).toEqual(['settings', 'abort'])
+        expect(result.hidden).toEqual(['sessionConfig', 'abort'])
         expect(result.left).toContain('schedule')
-        expect(result.left).not.toContain('settings')
+        expect(result.left).not.toContain('sessionConfig')
     })
 
     it('moves tools between visible and hidden groups without duplication', () => {
@@ -71,22 +84,21 @@ describe('normalizeComposerToolbarLayout', () => {
     it('reorders across a hidden split boundary in single-column modes', () => {
         const layout = normalizeComposerToolbarLayout({
             mode: 'right',
-            left: ['attachment', 'settings', 'model', 'effort', 'terminal'],
+            left: ['attachment', 'sessionConfig', 'terminal'],
             right: ['abort', 'switch', 'voiceMic', 'scratchlist', 'schedule'],
         })
         const result = moveComposerToolbarItemInSingleLayout(layout, 'attachment', 7)
 
-        expect([...result.left, ...result.right].slice(0, 10)).toEqual([
-            'settings',
-            'model',
-            'effort',
+        expect([...result.left, ...result.right]).toEqual([
+            'sessionConfig',
             'terminal',
             'expand',
             'abort',
             'switch',
-            'attachment',
             'voiceMic',
             'scratchlist',
+            'attachment',
+            'schedule',
         ])
         expect(result.left).toHaveLength(layout.left.length)
     })

@@ -41,6 +41,12 @@ export function HappyUserMessage() {
     const steered = useAuiState(({ message }) => (
         message.metadata.custom as Partial<HappyChatMessageMetadata> | undefined
     )?.steered === true)
+    // Orchestration notices from the hub (child finished / waiting approval /
+    // exited) arrive as user messages; mark them so they read as system
+    // events, not as something the human typed.
+    const isOrchestratorNotice = useAuiState(({ message }) => (
+        message.metadata.custom as Partial<HappyChatMessageMetadata> | undefined
+    )?.sentFrom === 'orchestrator')
     const cliText = useAuiState((s) => {
         const custom = s.message.metadata.custom as Partial<HappyChatMessageMetadata> | undefined
         if (custom?.kind !== 'cli-output') return ''
@@ -84,6 +90,7 @@ export function HappyUserMessage() {
                 data-hapi-message-role="user"
                 className="happy-message scroll-mt-4 px-1 min-w-0 max-w-full overflow-x-hidden"
             >
+                <span className="sr-only">{t('a11y.youSaid')}</span>
                 <div className="ml-auto w-full max-w-[92%]">
                     <CliOutputBlock text={cliText} />
                     <MessageActions align="end" copyText={cliText} messageElementId={elementId} />
@@ -101,7 +108,13 @@ export function HappyUserMessage() {
             data-hapi-message-role="user"
             className="happy-message flex flex-col items-end scroll-mt-4"
         >
-            <div className={getUserBubbleClassName(status)}>
+            <span className="sr-only">{isOrchestratorNotice ? t('message.orchestratorNotice') : t('a11y.youSaid')}</span>
+            {isOrchestratorNotice ? (
+                <span className="mb-1 mr-1 inline-flex items-center rounded-full bg-[var(--app-subtle-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--app-hint)]">
+                    {t('message.orchestratorNotice')}
+                </span>
+            ) : null}
+            <div className={getUserBubbleClassName(status, { system: isOrchestratorNotice })}>
                 <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
                         {hasText ? <UserBubbleContent text={text} /> : null}

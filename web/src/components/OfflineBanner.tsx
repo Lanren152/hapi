@@ -11,13 +11,18 @@ export function OfflineBanner({
     const { t } = useTranslation()
     const isOnline = useOnlineStatus()
 
-    if (isOnline || isHubConnected || isReconnecting) {
-        return null
-    }
+    const visible = !isOnline && !isHubConnected && !isReconnecting
 
+    // Keep the alert region mounted (sr-only while hidden) so screen readers
+    // announce it reliably when the connection actually drops.
     return (
-        <div className="fixed top-0 left-0 right-0 bg-amber-500 text-white text-center pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-sm font-medium z-50">
-            {t('offline.message')}
+        <div
+            role="alert"
+            className={visible
+                ? 'fixed top-0 left-0 right-0 bg-amber-500 text-white text-center pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-sm font-medium z-50'
+                : 'sr-only'}
+        >
+            {visible ? t('offline.message') : null}
         </div>
     )
 }

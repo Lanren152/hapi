@@ -62,6 +62,7 @@ import { Spinner } from '@/components/Spinner'
 import { transferComposerDraftThenNavigate } from '@/lib/composer-draft-transfer'
 import { useToast } from '@/lib/toast-context'
 import { getPathDisplayName } from '@/utils/path'
+import { buildSessionTreeMeta, orderSessionsForTree, type SessionTreeMeta } from '@/lib/sessionTree'
 
 export { getWorktreeSessionLabel } from '@/lib/sessionWorktreeLabel'
 
@@ -357,6 +358,12 @@ function groupSessionsByDirectory(sessions: SessionSummary[]): SessionGroup[] {
                 if (rankA !== rankB) return rankA - rankB
                 return b.updatedAt - a.updatedAt
             })
+            // Orchestration: children follow their parent within each pin
+            // partition, so the pin divider keeps its meaning.
+            const treeOrderedSessions = [
+                ...orderSessionsForTree(sortedSessions.filter((session) => session.pinned)),
+                ...orderSessionsForTree(sortedSessions.filter((session) => !session.pinned))
+            ]
             const latestUpdatedAt = group.sessions.reduce(
                 (max, s) => (s.updatedAt > max ? s.updatedAt : max),
                 -Infinity
@@ -370,7 +377,7 @@ function groupSessionsByDirectory(sessions: SessionSummary[]): SessionGroup[] {
                 directory: group.directory,
                 displayName,
                 machineId: group.machineId,
-                sessions: sortedSessions,
+                sessions: treeOrderedSessions,
                 latestUpdatedAt,
                 hasActiveSession,
                 hasPinnedSession
@@ -942,6 +949,8 @@ function SessionItem(props: {
     projectLabel?: string
     machineLabel?: string
     lastSeenVersion: number
+    /** Orchestration tree: indent + parent/child labels (directory groups). */
+    treeMeta?: SessionTreeMeta
 }) {
     const { t } = useTranslation()
     const { addToast } = useToast()
@@ -956,7 +965,8 @@ function SessionItem(props: {
         inRunningSection = false,
         projectLabel,
         machineLabel,
-        lastSeenVersion
+        lastSeenVersion,
+        treeMeta
     } = props
     const { haptic } = usePlatform()
     const [menuOpen, setMenuOpen] = useState(false)
@@ -1066,7 +1076,10 @@ function SessionItem(props: {
                 {...longPressHandlers}
                 data-session-scroll-anchor
                 className={`session-list-item group/session-row flex w-full flex-col gap-1 py-2 pl-2.5 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] select-none rounded-lg ${selected ? 'bg-[var(--app-secondary-bg)]' : ''}`}
-                style={{ WebkitTouchCallout: 'none' }}
+                style={{
+                    WebkitTouchCallout: 'none',
+                    paddingLeft: `${10 + Math.min(treeMeta?.depth ?? 0, 2) * 14}px`
+                }}
                 aria-current={selected ? 'page' : undefined}
                 aria-describedby={describedBy}
             >
@@ -1083,6 +1096,16 @@ function SessionItem(props: {
                     projectLabel={projectLabel}
                     machineLabel={machineLabel}
                 />
+                {treeMeta && (treeMeta.parentName || treeMeta.activeChildCount > 0) ? (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-hint)]">
+                        {treeMeta.parentName ? (
+                            <span>{t('session.tree.dispatchedBy', { name: treeMeta.parentName })}</span>
+                        ) : null}
+                        {treeMeta.activeChildCount > 0 ? (
+                            <span>{t('session.tree.dispatching', { n: treeMeta.activeChildCount })}</span>
+                        ) : null}
+                    </div>
+                ) : null}
             </button>
 
             <SessionActionMenu
@@ -1607,9 +1630,9 @@ export function SessionList(props: {
                     className="group/project sticky top-0 z-10 flex items-center gap-2 bg-[var(--app-bg)] py-1.5 pl-2 pr-2 text-left rounded-lg transition-colors hover:bg-[var(--app-secondary-bg)] min-w-0 w-full select-none"
                     title={group.directory}
                 >
-                    <span className="font-medium text-sm truncate flex-1">
+                    <h2 className="font-medium text-sm truncate flex-1">
                         {groupTitle}
-                    </span>
+                    </h2>
                     <CopyPathButton path={group.directory} className="opacity-0 group-hover/project:opacity-100 transition-opacity duration-150" />
                     {onNewSessionInDirectory && group.directory !== 'Other' ? (
                         <button
@@ -1636,6 +1659,7 @@ export function SessionList(props: {
     const renderDirectoryGroup = (group: SessionGroup) => {
         const isCollapsed = isGroupCollapsed(group)
         const visibleGroupSessions = getVisibleGroupSessions(group)
+        const sessionTreeMeta = buildSessionTreeMeta(group.sessions)
         const hiddenSessionCount = group.sessions.length - visibleGroupSessions.length
         const currentLimit = Math.min(
             getGroupVisibleCount(group),
@@ -1663,9 +1687,9 @@ export function SessionList(props: {
                     title={group.directory}
                 >
                     <ChevronIcon className="h-3.5 w-3.5 text-[var(--app-hint)] shrink-0" collapsed={isCollapsed} />
-                    <span className="font-medium text-sm truncate flex-1">
+                    <h2 className="font-medium text-sm truncate flex-1">
                         {groupTitle}
-                    </span>
+                    </h2>
                     <CopyPathButton path={group.directory} className="opacity-0 group-hover/project:opacity-100 transition-opacity duration-150" />
                     {onNewSessionInDirectory && canStartInGroupDirectory ? (
                         <button
@@ -1711,6 +1735,7 @@ export function SessionList(props: {
                                     selected={s.id === selectedSessionId}
                                     showDetailedStatus={showDetailedStatus}
                                     lastSeenVersion={lastSeenVersion}
+                                    treeMeta={sessionTreeMeta.get(s.id)}
                                 />
                             </div>
                         ))}

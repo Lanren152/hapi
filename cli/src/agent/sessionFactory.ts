@@ -15,6 +15,7 @@ import { getInvokedCwd } from '@/utils/invokedCwd'
 import { readWorktreeEnv } from '@/utils/worktreeEnv'
 import { CURRENT_MACHINE_CAPABILITIES } from '@hapi/protocol/runnerCapabilities'
 import { exportHapiSessionEnv } from '@/agent/hapiSessionEnv'
+import { readOrchestrationHubSettings } from '@/api/hubSettings'
 import packageJson from '../../package.json'
 
 export { HAPI_SESSION_ID_ENV, exportHapiSessionEnv, exportHapiHubAuthEnv } from '@/agent/hapiSessionEnv'
@@ -191,6 +192,11 @@ function pickExistingSessionMetadata(metadata: Metadata | null | undefined): Par
     if (metadata.forkedFrom !== undefined) {
         preserved.forkedFrom = metadata.forkedFrom
     }
+    // Orchestration: the hub writes parentSessionId on the preallocated stub
+    // before this CLI starts; keep it when the child rewrites its metadata.
+    if (metadata.parentSessionId !== undefined) {
+        preserved.parentSessionId = metadata.parentSessionId
+    }
     if (metadata.capabilities?.conversationHistory !== undefined) {
         preserved.capabilities = {
             ...preserved.capabilities,
@@ -223,6 +229,26 @@ async function reportSessionStarted(sessionId: string, metadata: Metadata): Prom
         }
     } catch (error) {
         logger.debug('[START] Failed to report to runner (may not be running):', error)
+    }
+}
+
+/**
+ * Orchestration env for a session at bootstrap: parent id comes from the hub
+ * session row; dispatch mode (root sessions only) is read from hub settings
+ * once. Best-effort — a failed settings read leaves dispatch mode off.
+ */
+async function resolveOrchestrationEnv(
+    parentSessionId: string | null | undefined
+): Promise<{ parentSessionId?: string; dispatcherMode: boolean }> {
+    const parent = parentSessionId?.trim() || undefined
+    if (parent) {
+        return { parentSessionId: parent, dispatcherMode: false }
+    }
+    try {
+        const settings = await readOrchestrationHubSettings()
+        return { dispatcherMode: settings.dispatcherMode }
+    } catch {
+        return { dispatcherMode: false }
     }
 }
 
@@ -269,7 +295,10 @@ export async function bootstrapSession(options: SessionBootstrapOptions): Promis
 
     const session = api.sessionSyncClient(sessionInfo)
 
-    if (options.exportSessionEnv !== false) exportHapiSessionEnv(sessionInfo.id)
+    if (options.exportSessionEnv !== false) {
+        const orchestration = await resolveOrchestrationEnv(sessionInfo.metadata?.parentSessionId)
+        exportHapiSessionEnv(sessionInfo.id, orchestration)
+    }
 
     if (options.reportStarted !== false) await reportSessionStarted(sessionInfo.id, metadata)
 
@@ -328,6 +357,10 @@ export async function bootstrapLazySession(options: SessionBootstrapOptions): Pr
         collaborationMode: undefined
     }
 
+    // Read dispatch mode once; the materialize callback is synchronous, so the
+    // env must be resolved before the agent prompt is built.
+    const lazyOrchestration = await resolveOrchestrationEnv(metadata.parentSessionId)
+
     const session = api.sessionSyncClient(sessionInfo, {
         materialize: async (snapshot, signal) => {
             const materialized = await api.getOrCreateSession({
@@ -354,7 +387,13 @@ export async function bootstrapLazySession(options: SessionBootstrapOptions): Pr
             // Export only after the hub row exists. Exporting the provisional id at
             // bootstrap lets agents inherit HAPI_SESSION_ID before GET /api/sessions/:id
             // can resolve (and before hapiMcpUrl is persisted) — #1119 / PR #1121 Major.
-            if (options.exportSessionEnv !== false) exportHapiSessionEnv(materialized.id)
+            if (options.exportSessionEnv !== false) {
+                const parent = (snapshot.metadata ?? metadata).parentSessionId
+                exportHapiSessionEnv(materialized.id, {
+                    parentSessionId: parent ?? null,
+                    dispatcherMode: parent ? false : lazyOrchestration.dispatcherMode
+                })
+            }
             void reportSessionStarted(materialized.id, snapshot.metadata ?? metadata)
         }
     })
@@ -425,7 +464,10 @@ export async function bootstrapExistingSession(options: {
     const session = api.sessionSyncClient(sessionInfo)
     session.updateMetadata(buildUpdatedMetadata)
 
-    if (options.exportSessionEnv !== false) exportHapiSessionEnv(sessionInfo.id)
+    if (options.exportSessionEnv !== false) {
+        const orchestration = await resolveOrchestrationEnv(sessionInfo.metadata?.parentSessionId)
+        exportHapiSessionEnv(sessionInfo.id, orchestration)
+    }
 
     if (options.reportStarted !== false) await reportSessionStarted(sessionInfo.id, metadata)
 

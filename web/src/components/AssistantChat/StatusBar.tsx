@@ -21,7 +21,9 @@ import { isFastServiceTier } from './codexFastMode'
 import { useTranslation } from '@/lib/use-translation'
 import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'
 
-// Vibing messages for thinking state
+// Vibing messages for thinking state. 2026-10-31（对齐手机端）：中文界面用
+// 五个中文词轮换，不再把英文动词串进中文 UI。
+const VIBING_MESSAGES_ZH = ['思考中', '执行中', '整理中', '生成中', '处理中']
 const VIBING_MESSAGES = [
     "Accomplishing", "Actioning", "Actualizing", "Baking", "Booping", "Brewing",
     "Calculating", "Cerebrating", "Channelling", "Churning", "Clauding", "Coalescing",
@@ -56,7 +58,8 @@ function getConnectionStatus(
     agentState: AgentState | null | undefined,
     voiceStatus: ConversationStatus | undefined,
     backgroundTaskCount: number,
-    t: (key: string) => string
+    t: (key: string) => string,
+    locale?: string
 ): { text: string; color: string; dotColor: string; isPulsing: boolean } {
     const hasPermissions = agentState?.requests && Object.keys(agentState.requests).length > 0
 
@@ -89,7 +92,9 @@ function getConnectionStatus(
     }
 
     if (thinking) {
-        const vibingMessage = VIBING_MESSAGES[Math.floor(Math.random() * VIBING_MESSAGES.length)].toLowerCase() + '…'
+        const vibingMessage = locale === 'zh-CN'
+            ? VIBING_MESSAGES_ZH[Math.floor(Math.random() * VIBING_MESSAGES_ZH.length)] + '…'
+            : VIBING_MESSAGES[Math.floor(Math.random() * VIBING_MESSAGES.length)].toLowerCase() + '…'
         return {
             text: vibingMessage,
             color: 'text-[#007AFF]',
@@ -216,11 +221,11 @@ export function StatusBar(props: {
     agentFlavor?: string | null
     voiceStatus?: ConversationStatus
 }) {
-    const { t } = useTranslation()
+    const { t, locale } = useTranslation()
     const { preferences: headerMetadata } = useSessionHeaderMetadata()
     const connectionStatus = useMemo(
-        () => getConnectionStatus(props.active, props.thinking, props.agentState, props.voiceStatus, props.backgroundTaskCount ?? 0, t),
-        [props.active, props.thinking, props.agentState, props.voiceStatus, props.backgroundTaskCount, t]
+        () => getConnectionStatus(props.active, props.thinking, props.agentState, props.voiceStatus, props.backgroundTaskCount ?? 0, t, locale),
+        [props.active, props.thinking, props.agentState, props.voiceStatus, props.backgroundTaskCount, t, locale]
     )
 
     const contextHeuristicModel = props.contextModel ?? props.model

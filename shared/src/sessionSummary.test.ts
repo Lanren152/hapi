@@ -198,6 +198,18 @@ describe('toSessionSummary', () => {
         expect(summary.metadata?.hapiMcpUrl).toBe('http://127.0.0.1:42133/')
     })
 
+    it('includes parentSessionId in summary metadata for spawned children', () => {
+        const summary = toSessionSummary(makeSession({
+            metadata: {
+                path: '/proj',
+                host: 'local',
+                parentSessionId: 'parent-42'
+            }
+        }))
+
+        expect(summary.metadata?.parentSessionId).toBe('parent-42')
+    })
+
     it('includes structured pendingRequests for hover-tooltip copy', () => {
         const summary = toSessionSummary(makeSession({
             updatedAt: 5000,

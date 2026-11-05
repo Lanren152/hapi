@@ -34,7 +34,9 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(response.headers.get('cache-control')).toBe('no-store')
         expect(await response.json()).toEqual({
             sessionSummaryContract: false,
-            sessionSummaryInChat: false
+            sessionSummaryInChat: false,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: false
         })
     })
 
@@ -48,13 +50,17 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(put.status).toBe(200)
         expect(await put.json()).toEqual({
             sessionSummaryContract: true,
-            sessionSummaryInChat: false
+            sessionSummaryInChat: false,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: false
         })
 
         const get = await app.request('/api/hub-settings')
         expect(await get.json()).toEqual({
             sessionSummaryContract: true,
-            sessionSummaryInChat: false
+            sessionSummaryInChat: false,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: false
         })
     })
 
@@ -70,7 +76,9 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(put.status).toBe(200)
         expect(await put.json()).toEqual({
             sessionSummaryContract: true,
-            sessionSummaryInChat: true
+            sessionSummaryInChat: true,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: false
         })
     })
 
@@ -109,7 +117,9 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(get.status).toBe(200)
         expect(await get.json()).toEqual({
             sessionSummaryContract: false,
-            sessionSummaryInChat: true
+            sessionSummaryInChat: true,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: false
         })
 
         const put = await tenantApp.request('/api/hub-settings', {
@@ -120,6 +130,56 @@ describe('GET/PUT /api/hub-settings', () => {
         expect(put.status).toBe(403)
     })
 
+    it('persists the orchestration permission policy and defaults to allow', async () => {
+        const { app } = await createApp()
+
+        const put = await app.request('/api/hub-settings', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ orchestrationPermissionMode: 'inherit' })
+        })
+        expect(put.status).toBe(200)
+        expect(await put.json()).toEqual({
+            sessionSummaryContract: false,
+            sessionSummaryInChat: false,
+            orchestrationPermissionMode: 'inherit',
+            orchestrationDispatcherMode: false
+        })
+
+        const get = await app.request('/api/hub-settings')
+        expect(await get.json()).toEqual({
+            sessionSummaryContract: false,
+            sessionSummaryInChat: false,
+            orchestrationPermissionMode: 'inherit',
+            orchestrationDispatcherMode: false
+        })
+    })
+
+    it('persists the dispatch mode switch', async () => {
+        const { app } = await createApp()
+
+        const put = await app.request('/api/hub-settings', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ orchestrationDispatcherMode: true })
+        })
+        expect(put.status).toBe(200)
+        expect(await put.json()).toEqual({
+            sessionSummaryContract: false,
+            sessionSummaryInChat: false,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: true
+        })
+
+        const get = await app.request('/api/hub-settings')
+        expect(await get.json()).toEqual({
+            sessionSummaryContract: false,
+            sessionSummaryInChat: false,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: true
+        })
+    })
+
     it('survives a prior write via settings helpers', async () => {
         const { app, dataDir } = await createApp()
         await writeSessionSummaryContractEnabled(dataDir, true)
@@ -127,7 +187,9 @@ describe('GET/PUT /api/hub-settings', () => {
         const response = await app.request('/api/hub-settings')
         expect(await response.json()).toEqual({
             sessionSummaryContract: true,
-            sessionSummaryInChat: true
+            sessionSummaryInChat: true,
+            orchestrationPermissionMode: 'allow',
+            orchestrationDispatcherMode: false
         })
     })
 })

@@ -1,5 +1,6 @@
 import { trimIdent } from "@/utils/trimIdent";
 import { buildSessionCitationSteerInstruction } from "@hapi/protocol/sessionCitation";
+import { buildOrchestrationSteerInstruction } from "@hapi/protocol";
 import { shouldIncludeCoAuthoredBy } from "./claudeSettings";
 import { DISPLAY_IMAGE_PROMPT_CLAUDE, DISPLAY_MEDIA_PROMPT_CLAUDE, DISPLAY_VIDEO_PROMPT_CLAUDE } from "@/modules/common/displayImagePrompt";
 import { withSessionSummaryInstruction } from "@/modules/common/sessionSummaryInstruction";
@@ -37,10 +38,13 @@ const CO_AUTHORED_CREDITS = (() => trimIdent(`
  * Co-Authored-By is read once from Claude settings; session-summary contract
  * is resolved at call time so hub toggle / env apply after session bootstrap.
  */
-export function getSystemPrompt(): string {
+export function getSystemPrompt(env: NodeJS.ProcessEnv = process.env): string {
     const includeCoAuthored = shouldIncludeCoAuthoredBy();
     const base = includeCoAuthored
         ? BASE_SYSTEM_PROMPT + '\n\n' + CO_AUTHORED_CREDITS
         : BASE_SYSTEM_PROMPT;
-    return withSessionSummaryInstruction(base);
+    // Child-session identity or root dispatch mode, when the env says so.
+    const orchestration = buildOrchestrationSteerInstruction(env);
+    const prompt = orchestration ? `${base}\n\n${orchestration}` : base;
+    return withSessionSummaryInstruction(prompt);
 }

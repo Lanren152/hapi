@@ -494,7 +494,9 @@ html:has(.chat-scroll-y) #root {
        424px = 420px min detail pane + 4px resize handle, which preserves the
        previous 1024px worst case (1024 - 600 - 4 = 420) down to 920px. The cap
        is a no-op on desktop where 100vw - 424px exceeds the stored width. */
-    div[style*="--sidebar-w"] {
+    /* Tag-agnostic on purpose: the sidebar root has been a <div> and later a
+       <nav> (a11y landmark). Matching only div silently dropped the width. */
+    [style*="--sidebar-w"] {
         width: min(var(--sidebar-w), calc(100vw - 424px)) !important;
     }
 }

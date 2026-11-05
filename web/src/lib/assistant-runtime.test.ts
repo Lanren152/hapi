@@ -6,7 +6,8 @@ import {
     assignThreadMessageIdsWithStableWrappers,
     findLatestCompletedBoundaryId,
     getBlockPresentationTimestamp,
-    getResponseGroupTimestamps
+    getResponseGroupTimestamps,
+    readSentFrom
 } from './assistant-runtime'
 import type { AgentEventBlock, AgentTextBlock, CliOutputBlock, ToolCallBlock, UserTextBlock } from '@/chat/types'
 import { buildVisibleChatBlocks, type ToolGroupBlock, type VisibleChatBlock } from '@/chat/toolGroups'
@@ -108,6 +109,16 @@ function toolGroup(id: string, tools: ToolCallBlock[], overrides: Partial<ToolGr
         ...overrides
     }
 }
+
+describe('readSentFrom', () => {
+    it('reads orchestrator provenance from hub message meta', () => {
+        expect(readSentFrom({ sentFrom: 'orchestrator' })).toBe('orchestrator')
+        expect(readSentFrom({ sentFrom: 'cli' })).toBe('cli')
+        expect(readSentFrom({ sentFrom: 42 })).toBeUndefined()
+        expect(readSentFrom(null)).toBeUndefined()
+        expect(readSentFrom(undefined)).toBeUndefined()
+    })
+})
 
 describe('assignThreadMessageIds', () => {
     it('suffixes duplicate kind+id pairs so assistant-ui never sees repeated thread ids', () => {

@@ -217,8 +217,8 @@ describe('ComposerButtons responsive toolbar', () => {
                     <ComposerButtons
                         canSend
                         controlsDisabled={false}
-                        showSettingsButton
-                        onSettingsToggle={noop}
+                        showSessionConfig
+                        onSessionConfigToggle={noop}
                         expanded={false}
                         onExpandedToggle={noop}
                         showTerminalButton

@@ -47,6 +47,18 @@ export interface Settings {
      */
     sessionSummaryInChat?: boolean
     /**
+     * Permission policy for sessions spawned by another session
+     * (`spawn_session`). `allow` (default) = child runs in its flavor's
+     * allow-all mode; `inherit` = copy the parent's current mode.
+     */
+    orchestrationPermissionMode?: 'allow' | 'inherit'
+    /**
+     * Dispatch mode for newly started root sessions. When true, the session
+     * system prompt tells the model it may split parallel work into child
+     * sessions. Default false; applies to sessions started after the change.
+     */
+    orchestrationDispatcherMode?: boolean
+    /**
      * Hub-side provider API keys / endpoints managed from Settings.
      * Env vars still win when set at process start (ops override).
      */

@@ -244,6 +244,84 @@ describe('reduceChatBlocks', () => {
         })
     })
 
+    it('falls back to the round summary context size when per-message usage is zeroed', () => {
+        const messages: NormalizedMessage[] = [
+            {
+                id: 'assistant-zero',
+                localId: null,
+                createdAt: 1_700_000_000_000,
+                role: 'agent',
+                content: [],
+                isSidechain: false,
+                usage: { input_tokens: 0, output_tokens: 0, context_window: 1_000_000 }
+            },
+            {
+                id: 'turn-summary',
+                localId: null,
+                createdAt: 1_700_000_001_000,
+                role: 'event',
+                content: {
+                    type: 'turn-summary',
+                    summary: {
+                        usage: { input_tokens: 500, output_tokens: 20 },
+                        modelUsage: {},
+                        contextTokens: 420_000,
+                        contextWindow: 1_000_000
+                    }
+                },
+                isSidechain: false
+            }
+        ] as NormalizedMessage[]
+
+        const reduced = reduceChatBlocks(messages, null)
+
+        expect(reduced.latestUsage).toMatchObject({
+            contextSize: 420_000,
+            contextWindow: 1_000_000
+        })
+    })
+
+    it('keeps a newer streaming turn over an older round summary', () => {
+        const messages: NormalizedMessage[] = [
+            {
+                id: 'turn-summary',
+                localId: null,
+                createdAt: 1_700_000_000_000,
+                role: 'event',
+                content: {
+                    type: 'turn-summary',
+                    summary: {
+                        usage: { input_tokens: 500, output_tokens: 20 },
+                        modelUsage: {},
+                        contextTokens: 420_000,
+                        contextWindow: 1_000_000
+                    }
+                },
+                isSidechain: false
+            },
+            {
+                id: 'streaming-turn',
+                localId: null,
+                createdAt: 1_700_000_002_000,
+                role: 'agent',
+                content: [],
+                isSidechain: false,
+                usage: {
+                    input_tokens: 10,
+                    output_tokens: 1,
+                    cache_read_input_tokens: 430_000,
+                    context_window: 1_000_000
+                }
+            }
+        ] as NormalizedMessage[]
+
+        const reduced = reduceChatBlocks(messages, null)
+
+        expect(reduced.latestUsage).toMatchObject({
+            contextSize: 430_010
+        })
+    })
+
     it('keeps active goals visible across later normal user messages', () => {
         const reduced = reduceChatBlocks([
             goalMessage('goal-active', 'active', 1),

@@ -15,4 +15,10 @@ describe('ReconnectingBanner', () => {
 
         expect(screen.queryByText(/reconnecting/i)).toBeNull()
     })
+
+    it('announces through a status live region while reconnecting', () => {
+        render(<I18nProvider><ReconnectingBanner isReconnecting reason="error" /></I18nProvider>)
+
+        expect(screen.getByRole('status')).toHaveTextContent(/reconnecting/i)
+    })
 })

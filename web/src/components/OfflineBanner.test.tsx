@@ -37,4 +37,18 @@ describe('OfflineBanner', () => {
 
         expect(screen.queryByText(/currently offline/i)).toBeNull()
     })
+
+    it('exposes an alert live region with the message while offline', () => {
+        useOnlineStatusMock.mockReturnValue(false)
+
+        render(<I18nProvider><OfflineBanner isHubConnected={false} isReconnecting={false} /></I18nProvider>)
+
+        expect(screen.getByRole('alert')).toHaveTextContent(/currently offline/i)
+    })
+
+    it('keeps the alert region mounted but empty while online', () => {
+        render(<I18nProvider><OfflineBanner isHubConnected={true} isReconnecting={false} /></I18nProvider>)
+
+        expect(screen.getByRole('alert')).toBeEmptyDOMElement()
+    })
 })
