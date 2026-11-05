@@ -36,6 +36,7 @@ const runtime = vi.hoisted(() => ({
     sentIntents: [] as ComposerSendIntent[],
     narrowViewport: false,
     toolbarLayout: null as ComposerToolbarLayout | null,
+    cancelRun: vi.fn(),
 }))
 
 vi.mock('@assistant-ui/react', async () => {
@@ -60,7 +61,7 @@ vi.mock('@assistant-ui/react', async () => {
                 },
                 addAttachment: async () => {},
             }),
-            thread: () => ({ cancelRun: () => {} }),
+            thread: () => ({ cancelRun: runtime.cancelRun }),
         }),
         useAuiState: (selector: (state: typeof runtime.snapshot) => unknown) => selector(runtime.snapshot),
         ComposerPrimitive: {
@@ -146,6 +147,9 @@ describe('HappyComposer session config entry', () => {
         runtime.setSnapshot = null
         runtime.narrowViewport = false
         runtime.toolbarLayout = null
+        runtime.snapshot.thread.isRunning = false
+        runtime.cancelRun.mockClear()
+        localStorage.removeItem('hapi.fue.v1.rich-composer-mentions')
         runtime.snapshot.thread.isDisabled = false
         runtime.sentIntents = []
     })

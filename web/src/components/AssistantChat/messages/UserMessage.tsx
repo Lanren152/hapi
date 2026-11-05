@@ -14,7 +14,12 @@ export function HappyUserMessage() {
     const { t } = useTranslation()
     const role = useAuiState((s) => s.message.role)
     const messageId = useAuiState((s) => s.message.id)
+    const threadIsRunning = useAuiState((s) => s.thread.isRunning)
     const elementId = getConversationMessageAnchorId(messageId)
+    const sourceMessageIds = useAuiState((s) => {
+        const custom = s.message.metadata.custom as Partial<HappyChatMessageMetadata> | undefined
+        return custom?.sourceMessageIds
+    })
     const text = useAuiState((s) => {
         if (s.message.role !== 'user') return ''
         return s.message.content.find((part): part is TextMessagePart => part.type === 'text')?.text ?? ''
@@ -57,22 +62,29 @@ export function HappyUserMessage() {
     const onRetry = canRetry ? () => ctx.onRetryMessage!(localId) : undefined
     const showStatus = shouldShowMessageStatus(status)
 
-    const history = ctx.metadata?.capabilities?.conversationHistory
+    const history = ctx.allowInactiveFork
+        ? { forkCurrent: true, forkAtMessage: true, rewindToMessage: false }
+        : ctx.metadata?.capabilities?.conversationHistory
     const hasNativePoint = typeof localId === 'string'
         && localId.length > 0
         && ctx.metadata?.conversationHistoryPoints?.[localId] === true
     const isLatestBoundary = ctx.isLatestCompletedBoundary?.(messageId) === true
+    const forkEnabled = !ctx.disabled || ctx.allowInactiveFork === true
+    // A user-only finished turn can be the latest completed boundary while
+    // another turn runs. Branch before that user turn, never from the live tail.
+    const runningCodex = threadIsRunning && ctx.metadata?.flavor === 'codex'
     const showCurrentFork = Boolean(
         history?.forkCurrent
         && isLatestBoundary
-        && !ctx.disabled
+        && !runningCodex
+        && forkEnabled
         && ctx.onForkConversation
     )
     const showHistoricalFork = Boolean(
         history?.forkAtMessage
         && hasNativePoint
-        && !isLatestBoundary
-        && !ctx.disabled
+        && (!isLatestBoundary || runningCodex)
+        && forkEnabled
         && ctx.onForkConversation
     )
     const showFork = showCurrentFork || showHistoricalFork
@@ -88,6 +100,7 @@ export function HappyUserMessage() {
             <MessagePrimitive.Root
                 id={elementId}
                 data-hapi-message-role="user"
+                data-hapi-source-message-ids={sourceMessageIds?.join(' ') || undefined}
                 className="happy-message scroll-mt-4 px-1 min-w-0 max-w-full overflow-x-hidden"
             >
                 <span className="sr-only">{t('a11y.youSaid')}</span>
@@ -106,6 +119,7 @@ export function HappyUserMessage() {
         <MessagePrimitive.Root
             id={elementId}
             data-hapi-message-role="user"
+            data-hapi-source-message-ids={sourceMessageIds?.join(' ') || undefined}
             className="happy-message flex flex-col items-end scroll-mt-4"
         >
             <span className="sr-only">{isOrchestratorNotice ? t('message.orchestratorNotice') : t('a11y.youSaid')}</span>
@@ -140,6 +154,7 @@ export function HappyUserMessage() {
                 copyText={hasText ? text : undefined}
                 messageElementId={elementId}
                 showFork={showFork}
+                allowForkWhileRunning={showHistoricalFork && ctx.metadata?.flavor === 'codex'}
                 showRewind={showRewind}
                 historyActionPending={ctx.historyActionPending}
                 onFork={showCurrentFork

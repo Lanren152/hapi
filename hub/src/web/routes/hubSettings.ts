@@ -1,11 +1,13 @@
 import { Hono } from 'hono'
 import { UpdateHubSettingsRequestSchema, type HubSettingsResponse } from '@hapi/protocol'
+import { mergePeerSpawnDefaults } from '@hapi/protocol/peerSpawnDefaults'
 import {
     getSettingsFile,
-    readSettingsOrThrow,
+    readSettingsOrThrowCached,
     updateSettings,
     type Settings
 } from '../../config/settings'
+import { applyPeerSpawnDefaultsPatch } from '../../config/peerSpawnDefaults'
 import type { WebAppEnv } from '../middleware/auth'
 
 const OWNER_ONLY_ERROR = 'Hub settings are only available to the hub owner'
@@ -18,7 +20,8 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
         // this to `inherit` to mirror the parent's own permission mode.
         orchestrationPermissionMode: settings.orchestrationPermissionMode === 'inherit' ? 'inherit' : 'allow',
         // Dispatch mode is opt-in; it only affects sessions started afterwards.
-        orchestrationDispatcherMode: settings.orchestrationDispatcherMode === true
+        orchestrationDispatcherMode: settings.orchestrationDispatcherMode === true,
+        peerSpawnDefaults: mergePeerSpawnDefaults(settings.peerSpawnDefaults)
     }
 }
 
@@ -29,7 +32,7 @@ export function createHubSettingsRoutes(dataDir: string): Hono<WebAppEnv> {
     // flags. Mutations stay owner-only below.
     app.get('/hub-settings', async (c) => {
         c.header('Cache-Control', 'no-store')
-        const settings = await readSettingsOrThrow(getSettingsFile(dataDir))
+        const settings = await readSettingsOrThrowCached(getSettingsFile(dataDir))
         return c.json(toHubSettings(settings))
     })
 
@@ -55,6 +58,12 @@ export function createHubSettingsRoutes(dataDir: string): Hono<WebAppEnv> {
             }
             if (parsed.data.orchestrationDispatcherMode !== undefined) {
                 settings.orchestrationDispatcherMode = parsed.data.orchestrationDispatcherMode
+            }
+            if (parsed.data.peerSpawnDefaults !== undefined) {
+                settings.peerSpawnDefaults = applyPeerSpawnDefaultsPatch(
+                    current,
+                    parsed.data.peerSpawnDefaults
+                )
             }
             return {
                 settings,

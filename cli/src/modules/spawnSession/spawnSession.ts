@@ -12,6 +12,7 @@
  * failing the whole spawn.
  */
 
+import { randomUUID } from 'node:crypto'
 import axios, { type AxiosInstance } from 'axios'
 import {
     PingPeerError,
@@ -170,7 +171,7 @@ export async function spawnChildSession(options: SpawnChildSessionOptions): Prom
                 parentSessionId: options.parentSessionId,
                 directory: options.directory
             })
-            await sendMessage(apiUrl, jwt, sessionId, `${header}\n\n${prompt}`, http)
+            await sendMessage(apiUrl, jwt, sessionId, `${header}\n\n${prompt}`, randomUUID(), http, 'queue')
             promptDelivered = true
             const after = await readSession()
             if (after?.metadata?.name?.trim()) {

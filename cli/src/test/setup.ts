@@ -25,6 +25,10 @@ process.env.HAPI_API_URL = `http://127.0.0.1:${config.port}`
 process.env.CLI_API_TOKEN = config.token
 process.env.HAPI_HOME = config.tmpHome
 process.env.HAPI_BUN_EXEC = config.bunExec
+// Ambient orchestration env from a wrapped HAPI session must not leak into
+// prompt/config tests (they assert the base prompt).
+delete process.env.HAPI_PARENT_SESSION_ID
+delete process.env.HAPI_DISPATCHER_MODE
 // The runner agent-availability preflight must see an installable Claude CLI
 // even on machines (CI) without one; globalSetup provides a stub binary.
 if (config.stubClaudePath) process.env.HAPI_CLAUDE_PATH = config.stubClaudePath
