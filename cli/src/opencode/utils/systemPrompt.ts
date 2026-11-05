@@ -7,7 +7,7 @@
 
 import { trimIdent } from '@/utils/trimIdent';
 import { buildSessionCitationSteerInstruction, SESSION_CITATION_DISABLED_STEER } from '@hapi/protocol/sessionCitation';
-import { buildOrchestrationSteerInstruction } from '@hapi/protocol';
+import { buildOrchestrationSteerInstruction, buildSessionSpawnSteerInstruction } from '@hapi/protocol';
 import { isPeerToolsDisabled } from '@/modules/common/peerTools';
 import { HAPI_MCP_BRIDGE_PROMPT } from '@/modules/common/hapiMcpBridgePrompt';
 import {
@@ -29,6 +29,7 @@ export const TITLE_INSTRUCTION = trimIdent(`
         listPeersTool: 'hapi_list_peers',
         spawnTool: 'hapi_spawn_peer',
     })}
+    ${isPeerToolsDisabled() ? '' : buildSessionSpawnSteerInstruction()}
     ${SKILL_LOOKUP_INSTRUCTION}
 `);
 
@@ -52,6 +53,7 @@ export const OPENCODE_NATIVE_TOOL_INSTRUCTION = trimIdent(`
         listPeersTool: 'hapi_list_peers',
         spawnTool: 'hapi_spawn_peer',
     })}
+    ${isPeerToolsDisabled() ? '' : buildSessionSpawnSteerInstruction()}
     ${SKILL_LOOKUP_INSTRUCTION}
 `);
 

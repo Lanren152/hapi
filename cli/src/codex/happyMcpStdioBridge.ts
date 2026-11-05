@@ -395,6 +395,7 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
             + 'Use spawn for a new workstream (own context, can run in parallel); use ping_peer to continue an existing child instead of spawning again. '
             + 'Children share this session\'s workspace by default (same directory on disk, edits visible to everyone); pass directory only to supervise another project. '
             + 'One assignment per child, name it with label. '
+            + 'When the user asks for a 子窗口 / 子会话 / independent session that can receive follow-up instructions while it runs, use this tool - NOT the built-in Agent/Task subagent, which runs inside the current turn and cannot receive messages until the turn ends. '
             + 'Children report back automatically when a turn ends, waits for approval, or exits - do not poll. '
             + 'Child permission mode follows the hub orchestration policy (allow-all by default; explicit permissionMode wins). '
             + 'Multi-level: a child may spawn its own children. Requires user approval unless allowed.',

@@ -1,6 +1,6 @@
 import { trimIdent } from "@/utils/trimIdent";
 import { buildSessionCitationSteerInstruction, SESSION_CITATION_DISABLED_STEER } from "@hapi/protocol/sessionCitation";
-import { buildOrchestrationSteerInstruction } from "@hapi/protocol";
+import { buildOrchestrationSteerInstruction, buildSessionSpawnSteerInstruction } from "@hapi/protocol";
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import { shouldIncludeCoAuthoredBy } from "./claudeSettings";
 import { DISPLAY_IMAGE_PROMPT_CLAUDE, DISPLAY_MEDIA_PROMPT_CLAUDE, DISPLAY_VIDEO_PROMPT_CLAUDE } from "@/modules/common/displayImagePrompt";
@@ -20,6 +20,7 @@ const BASE_SYSTEM_PROMPT = (() => trimIdent(`
         listPeersTool: 'mcp__hapi__list_peers',
         spawnTool: 'mcp__hapi__spawn_peer',
     })}
+    ${isPeerToolsDisabled() ? '' : buildSessionSpawnSteerInstruction()}
 `))();
 
 /**
