@@ -7,6 +7,7 @@ function session(
     overrides: {
         parent?: string
         name?: string
+        promptTitle?: string
         path?: string
         active?: boolean
         thinking?: boolean
@@ -20,6 +21,7 @@ function session(
         metadata: {
             path: overrides.path ?? '/work/project',
             ...(overrides.name ? { name: overrides.name } : {}),
+            ...(overrides.promptTitle ? { promptTitle: overrides.promptTitle } : {}),
             ...(overrides.parent ? { parentSessionId: overrides.parent } : {})
         }
     } as unknown as SessionSummary
@@ -76,8 +78,9 @@ describe('buildSessionTreeMeta', () => {
 })
 
 describe('sessionDisplayName', () => {
-    it('prefers the stored name, then the directory basename, then the id prefix', () => {
+    it('prefers the stored name, then the prompt title, then the directory basename, then the id prefix', () => {
         expect(sessionDisplayName(session('a', { name: '研究员' }))).toBe('研究员')
+        expect(sessionDisplayName(session('a', { path: '/work/api-service', promptTitle: '修登录' }))).toBe('修登录')
         expect(sessionDisplayName(session('a', { path: '/work/api-service' }))).toBe('api-service')
         expect(sessionDisplayName(session('abcdef123456', { path: '/' }))).toBe('abcdef12')
     })

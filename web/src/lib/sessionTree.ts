@@ -21,6 +21,10 @@ export type SessionTreeMeta = {
 export function sessionDisplayName(session: Pick<SessionSummary, 'id' | 'metadata'>): string {
     const name = session.metadata?.name?.trim()
     if (name) return name
+    // Untitled sessions get a prompt-derived title from the hub; prefer it
+    // over the directory basename for parent labels.
+    const promptTitle = session.metadata?.promptTitle?.trim()
+    if (promptTitle) return promptTitle
     const path = session.metadata?.path?.trim()
     const base = path?.split(/[\\/]/).filter(Boolean).pop()
     if (base) return base
