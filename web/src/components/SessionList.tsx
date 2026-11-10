@@ -195,8 +195,20 @@ export function bucketRunningSessions(
     if (!pinInProgressSessions) {
         return buckets
     }
+    const ids = new Set(sessions.map((session) => session.id))
+    const parentIds = new Set(
+        sessions
+            .map((session) => session.metadata?.parentSessionId)
+            .filter((id): id is string => Boolean(id && ids.has(id)))
+    )
     for (const session of sessions) {
         if (session.globalPinned || session.pinned) {
+            continue
+        }
+        // Whole families stay under their directory group; only standalone
+        // roots float, so collapsing the group also hides the running children.
+        const parentId = session.metadata?.parentSessionId
+        if (parentIds.has(session.id) || (parentId && ids.has(parentId))) {
             continue
         }
         if (!session.active) {
@@ -218,6 +230,38 @@ export function bucketRunningSessions(
         buckets[key].sort(compare)
     }
     return buckets
+}
+
+export function isArchivedSession(session: Pick<SessionSummary, 'metadata'>): boolean {
+    return session.metadata?.lifecycleState === 'archived'
+}
+
+export function hasParentInSessionList(
+    session: Pick<SessionSummary, 'id' | 'metadata'>,
+    sessions: readonly Pick<SessionSummary, 'id'>[]
+): boolean {
+    const parentId = session.metadata?.parentSessionId
+    return Boolean(parentId && sessions.some((candidate) => candidate.id === parentId))
+}
+
+/** Keep a filtered row's ancestors as visible context (unread-only view). */
+export function includeAncestorSessions(
+    sessions: SessionSummary[],
+    allSessions: readonly SessionSummary[]
+): SessionSummary[] {
+    if (sessions.length === 0) return sessions
+    const byId = new Map(allSessions.map((session) => [session.id, session]))
+    const visible = new Set(sessions.map((session) => session.id))
+    for (const session of sessions) {
+        let parentId = session.metadata?.parentSessionId
+        const seen = new Set<string>()
+        while (parentId && byId.has(parentId) && !seen.has(parentId)) {
+            seen.add(parentId)
+            visible.add(parentId)
+            parentId = byId.get(parentId)?.metadata?.parentSessionId
+        }
+    }
+    return allSessions.filter((session) => visible.has(session.id))
 }
 
 /**
@@ -1501,12 +1545,21 @@ export function SessionList(props: {
         () => props.sessions.filter(session => shouldShowSessionInSidebar(session, selectedSessionId)),
         [props.sessions, selectedSessionId]
     )
+    // Tree metadata comes from every loaded session, not just the current
+    // group: parent names and active-child counts stay correct when a child
+    // floats to a pinned section or its parent is filtered out.
+    const sessionTreeMeta = useMemo(
+        () => buildSessionTreeMeta(sidebarSessions),
+        [sidebarSessions]
+    )
     const allSessions = useMemo(
         () => {
             const byStatus = filterSessionsByStatus(sidebarSessions, listView.status, selectedSessionId)
-            return listView.unreadOnly
-                ? filterUnreadSessionsOnly(byStatus, isSessionUnread, selectedSessionId)
-                : byStatus
+            if (!listView.unreadOnly) return byStatus
+            return includeAncestorSessions(
+                filterUnreadSessionsOnly(byStatus, isSessionUnread, selectedSessionId),
+                byStatus
+            )
         },
         [sidebarSessions, selectedSessionId, listView.status, listView.unreadOnly, isSessionUnread]
     )
@@ -1709,12 +1762,30 @@ export function SessionList(props: {
     const runningSessionTotal = runningSessions.working.length
         + runningSessions.pending.length
     const activeSessionTotal = runningSessions.active.length + runningSessions.idle.length
+    const archivedSessions = useMemo(() => {
+        if (listView.status !== 'all') return []
+        return machineFilteredSessions.filter(
+            (session) => !session.globalPinned && isArchivedSession(session)
+        )
+    }, [machineFilteredSessions, listView.status])
+    const archivedOrderedSessions = useMemo(
+        () => archivedSessions.length > 0
+            ? orderSessionsForTree([...archivedSessions].sort(listComparator))
+            : [],
+        [archivedSessions, listComparator]
+    )
     const groups = useMemo(
         () => {
             const grouped = groupSessionsByDirectory(
                 machineFilteredSessions.filter((session) => {
                     if (session.globalPinned) return false
-                    if (pinInProgressSessions && !session.pinned && isPinnedInProgressSession(session)) return false
+                    // In the all-sessions view archived rows live in their own
+                    // bottom section, so directory counts stay live-only.
+                    if (listView.status === 'all' && isArchivedSession(session)) return false
+                    if (pinInProgressSessions && !session.pinned
+                        && isPinnedInProgressSession(session)
+                        && !hasParentInSessionList(session, machineFilteredSessions)
+                        && !machineFilteredSessions.some((candidate) => candidate.metadata?.parentSessionId === session.id)) return false
                     return true
                 }),
                 // Search keeps its own contract: relevance first, then the stable
@@ -1735,7 +1806,10 @@ export function SessionList(props: {
     // filter stays consistent.
     const allDirectoryGroups = useMemo(
         () => groupSessionsByDirectory(
-            machineFilteredSessions.filter((session) => !session.globalPinned),
+            machineFilteredSessions.filter((session) => (
+                !session.globalPinned
+                && !(listView.status === 'all' && isArchivedSession(session))
+            )),
             listView
         ),
         [machineFilteredSessions, listView]
@@ -1756,6 +1830,7 @@ export function SessionList(props: {
     const [runningSectionCollapsed, setRunningSectionCollapsed] = useState(false)
     const [activeSectionCollapsed, setActiveSectionCollapsed] = useState(false)
     const [pinnedSectionCollapsed, setPinnedSectionCollapsed] = useState(false)
+    const [archivedSectionCollapsed, setArchivedSectionCollapsed] = useState(true)
     const autoExpandedSelectedSessionKeyRef = useRef<string | null>(null)
     const isGroupCollapsed = (group: SessionGroup): boolean => {
         const override = isFiltering
@@ -1928,11 +2003,68 @@ export function SessionList(props: {
                                             targetMessageId={contentTargetMessageIdBySessionId.get(s.id)}
                                             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
                                             lastSeenVersion={lastSeenVersion}
+                                            treeMeta={sessionTreeMeta.get(s.id)}
                                         />
                                     ))}
                                 </div>
                             )
                         })}
+                    </div>
+                </CollapsiblePanel>
+            </div>
+        )
+    }
+
+    const renderArchivedSection = () => {
+        if (archivedOrderedSessions.length === 0) {
+            return null
+        }
+        const collapsed = archivedSectionCollapsed && !isFiltering
+        return (
+            <div key="archived-section">
+                <div
+                    className="group/archived flex min-w-0 w-full select-none cursor-pointer items-center gap-2 rounded-lg py-1.5 pl-2 pr-2 transition-colors hover:bg-[var(--app-secondary-bg)]"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={!collapsed}
+                    onClick={() => setArchivedSectionCollapsed((value) => !value)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            setArchivedSectionCollapsed((value) => !value)
+                        }
+                    }}
+                    title={t('sessions.archivedSection')}
+                >
+                    <ChevronIcon className="h-3.5 w-3.5 text-[var(--app-hint)] shrink-0" collapsed={collapsed} />
+                    <ArchiveIcon className="h-3.5 w-3.5 shrink-0 text-[var(--app-hint)]" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {t('sessions.archivedSection')}
+                    </span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--app-hint)]">
+                        ({archivedOrderedSessions.length})
+                    </span>
+                </div>
+                <CollapsiblePanel open={!collapsed}>
+                    <div className="flex flex-col gap-0.5 ml-3 pl-1 py-1">
+                        {archivedOrderedSessions.map((s) => (
+                            <SessionItem
+                                key={s.id}
+                                session={s}
+                                onSelect={props.onSelect}
+                                showPath
+                                api={api}
+                                titleSuggestionAvailable={titleSuggestionAvailable}
+                                selected={s.id === selectedSessionId}
+                                showDetailedStatus={showDetailedStatus}
+                                contentSnippet={contentSnippetBySessionId.get(s.id)}
+                                contentSearchTruncated={contentSearchTruncatedBySessionId.has(s.id)}
+                                targetMessageId={contentTargetMessageIdBySessionId.get(s.id)}
+                                targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
+                                lastSeenVersion={lastSeenVersion}
+                                treeMeta={sessionTreeMeta.get(s.id)}
+                            />
+                        ))}
                     </div>
                 </CollapsiblePanel>
             </div>
@@ -1997,11 +2129,19 @@ export function SessionList(props: {
 
     const renderDirectoryGroup = (group: SessionGroup) => {
         const isCollapsed = isGroupCollapsed(group)
-        // A collapsed group still shows its unread rows, so new output in a
-        // quiet project is never folded out of sight.
-        const collapsedUnreadSessions = isCollapsed ? group.sessions.filter(isSessionUnread) : []
+        // A collapsed group still shows unread roots so new output in a quiet
+        // project is never folded out of sight. Unread children stay with their
+        // parent; the header badge reports them without breaking the tree.
+        const collapsedUnreadSessions = isCollapsed
+            ? group.sessions.filter(
+                (session) => isSessionUnread(session) && !hasParentInSessionList(session, group.sessions)
+            )
+            : []
         const visibleGroupSessions = getVisibleGroupSessions(group)
-        const sessionTreeMeta = buildSessionTreeMeta(group.sessions)
+        const groupUnreadCount = group.sessions.filter(isSessionUnread).length
+        const groupRunningChildCount = group.sessions.filter(
+            (session) => Boolean(session.metadata?.parentSessionId) && (session.active || session.thinking)
+        ).length
         const hiddenSessionCount = group.sessions.length - visibleGroupSessions.length
         const currentLimit = Math.min(
             getGroupVisibleCount(group),
@@ -2051,6 +2191,16 @@ export function SessionList(props: {
                             <PlusIcon className="h-3.5 w-3.5" />
                         </button>
                     ) : null}
+                    {groupUnreadCount > 0 ? (
+                        <span className="shrink-0 rounded-full bg-[var(--app-link)]/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--app-link)]">
+                            {t('sessions.group.unread', { n: groupUnreadCount })}
+                        </span>
+                    ) : null}
+                    {groupRunningChildCount > 0 ? (
+                        <span className="shrink-0 rounded-full bg-[var(--app-subtle-bg)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--app-badge-success-text)]">
+                            {t('sessions.group.runningChildren', { n: groupRunningChildCount })}
+                        </span>
+                    ) : null}
                     <span className="text-[11px] tabular-nums text-[var(--app-hint)] shrink-0">
                         ({group.sessions.length})
                     </span>
@@ -2060,7 +2210,7 @@ export function SessionList(props: {
                     <div data-testid="session-group-unread-peek" className="flex flex-col gap-0.5 ml-3 pl-1 py-1">
                         {collapsedUnreadSessions.map((s) => (
                             <div key={s.id} className="contents">
-                                {renderGroupSessionItem(s)}
+                                {renderGroupSessionItem(s, sessionTreeMeta.get(s.id))}
                             </div>
                         ))}
                     </div>
@@ -2586,7 +2736,7 @@ export function SessionList(props: {
                     </div>
                 ) : null}
 
-                {props.sessions.length > 0 && !contentSearchLoading && !contentSearchError && !contentSearchHasIncompleteResults && (isFiltering || activeMachineFilter !== null || listView.status !== 'all') && groups.length === 0 && runningSessionTotal === 0 && activeSessionTotal === 0 && globalPinnedSessions.length === 0 ? (
+                {props.sessions.length > 0 && !contentSearchLoading && !contentSearchError && !contentSearchHasIncompleteResults && (isFiltering || activeMachineFilter !== null || listView.status !== 'all') && groups.length === 0 && runningSessionTotal === 0 && activeSessionTotal === 0 && globalPinnedSessions.length === 0 && archivedOrderedSessions.length === 0 ? (
                     <div className="px-4 py-8 text-center text-sm text-[var(--app-hint)]">
                         {contentSearchActive
                             ? contentSearchReady
@@ -2646,6 +2796,7 @@ export function SessionList(props: {
                                             targetMessageId={contentTargetMessageIdBySessionId.get(s.id)}
                                             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
                                             lastSeenVersion={lastSeenVersion}
+                                            treeMeta={sessionTreeMeta.get(s.id)}
                                         />
                                     ))}
                                 </div>
@@ -2672,6 +2823,7 @@ export function SessionList(props: {
                     bucketKeys: ['active', 'idle'],
                 })}
                 {groups.map(renderDirectoryGroup)}
+                {renderArchivedSection()}
                 {actionOnlyGroups.map(renderActionOnlyGroupHeader)}
             </SessionListScrollAnchor>
             </div>

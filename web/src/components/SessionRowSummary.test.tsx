@@ -49,6 +49,21 @@ describe('SessionRowSummary background status', () => {
         localStorage.clear()
     })
 
+    it('marks archived rows with an archived badge', () => {
+        render(
+            <I18nProvider>
+                <SessionRowSummary
+                    session={makeSummary({
+                        active: false,
+                        backgroundTaskCount: 0,
+                        metadata: { path: '/demo/status', name: 'Archived demo', flavor: 'claude', lifecycleState: 'archived' }
+                    })}
+                />
+            </I18nProvider>
+        )
+        expect(screen.getByTestId('session-archived-badge')).toBeInTheDocument()
+    })
+
     it('marks running and background work on the presence badge, without spinners', () => {
         const background = renderSummary(false).container
         const backgroundBadge = background.querySelector('[data-testid="session-presence"]')

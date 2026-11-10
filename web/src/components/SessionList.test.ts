@@ -7,6 +7,7 @@ import {
     groupSessionsByDirectory,
     filterActiveSessionsOnly,
     filterUnreadSessionsOnly,
+    includeAncestorSessions,
     UNKNOWN_MACHINE_ID,
     bucketRunningSessions,
     getNextSessionVisibleCount,
@@ -686,6 +687,41 @@ describe('bucketRunningSessions', () => {
         ], true)
 
         expect(buckets.idle).toHaveLength(0)
+    })
+
+    it('keeps session families under their directory group instead of floating them', () => {
+        const parent = makeSession({
+            id: 'parent',
+            active: true,
+            thinking: true,
+            metadata: { path: '/p' } as SessionSummary['metadata']
+        })
+        const child = makeSession({
+            id: 'child',
+            active: true,
+            thinking: true,
+            metadata: { path: '/p', parentSessionId: 'parent' } as SessionSummary['metadata']
+        })
+
+        // Parent and child stay together in the group, even when both are active.
+        expect(bucketRunningSessions([parent, child], true).working).toHaveLength(0)
+        // Without a visible family member each row is a standalone root.
+        expect(bucketRunningSessions([parent], true).working.map((s) => s.id)).toEqual(['parent'])
+        expect(bucketRunningSessions([child], true).working.map((s) => s.id)).toEqual(['child'])
+    })
+})
+
+describe('includeAncestorSessions', () => {
+    it('adds visible ancestors in list order and leaves unrelated rows alone', () => {
+        const root = makeSession({ id: 'root' })
+        const child = makeSession({
+            id: 'child',
+            metadata: { path: '/p', parentSessionId: 'root' } as SessionSummary['metadata']
+        })
+        const other = makeSession({ id: 'other' })
+
+        expect(includeAncestorSessions([child, other], [root, child, other]).map((s) => s.id))
+            .toEqual(['root', 'child', 'other'])
     })
 })
 

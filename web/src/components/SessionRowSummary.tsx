@@ -159,6 +159,7 @@ export function SessionRowSummary(props: {
     // work runs) instead of dimming disconnected rows or adding spinners.
     const isRunning = s.active && s.thinking
     const isBackgroundOnly = s.active && !s.thinking && (s.backgroundTaskCount ?? 0) > 0
+    const isArchived = s.metadata?.lifecycleState === 'archived'
     // Unread is a semibold title plus accent time — no dot, so the presence
     // badge stays the row's only dot. The label stays for screen readers.
     const isUnread = attention?.kind === 'unread'
@@ -196,11 +197,20 @@ export function SessionRowSummary(props: {
                 <div className="grid grid-cols-[minmax(9rem,1fr)_minmax(0,max-content)] items-center gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                         <div
-                            className={`min-w-0 flex-1 truncate text-sm text-[var(--app-fg)] ${isUnread ? 'font-semibold' : 'font-normal'}`}
+                            className={`min-w-0 flex-1 truncate text-sm ${isArchived ? 'text-[var(--app-hint)]' : 'text-[var(--app-fg)]'} ${isUnread ? 'font-semibold' : 'font-normal'}`}
                             title={sessionName}
                         >
                             {sessionName}
                         </div>
+                        {isArchived ? (
+                            <span
+                                data-testid="session-archived-badge"
+                                className="shrink-0 rounded-full border border-[var(--app-border)] px-1.5 py-px text-[10px] font-normal leading-none text-[var(--app-hint)]"
+                                title={t('session.archived.reopenHint')}
+                            >
+                                {t('session.archived.badge')}
+                            </span>
+                        ) : null}
                         {isUnread ? (
                             <span id={nestedTooltips ? attentionId : undefined} className="sr-only">
                                 {attentionLabel}

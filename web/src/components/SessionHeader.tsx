@@ -165,6 +165,7 @@ export function SessionHeader(props: {
     const { addToast } = useToast()
     const { session, api, onSessionDeleted, onSessionReopened } = props
     const title = useMemo(() => getSessionTitle(session), [session])
+    const isArchived = session.metadata?.lifecycleState === 'archived'
     const projectPath = getSessionProjectPath(session.metadata)
     const projectLabel = projectPath ? getSessionProjectLabel(projectPath) : null
     const worktreeBranch = session.metadata?.worktree?.branch?.trim() || null
@@ -407,9 +408,20 @@ export function SessionHeader(props: {
 
                     {/* Session info - two lines: title and path */}
                     <div className="min-w-0 flex-1">
-                        <h1 className="truncate font-semibold">
-                            {title}
-                        </h1>
+                        <div className="flex min-w-0 items-center gap-2">
+                            <h1 className="truncate font-semibold">
+                                {title}
+                            </h1>
+                            {isArchived ? (
+                                <span
+                                    data-testid="session-header-archived-badge"
+                                    className="shrink-0 rounded-full border border-[var(--app-border)] px-1.5 py-px text-[10px] font-normal leading-none text-[var(--app-hint)]"
+                                    title={t('session.archived.reopenHint')}
+                                >
+                                    {t('session.archived.badge')}
+                                </span>
+                            ) : null}
+                        </div>
                         {showMobileMetadata ? (
                             <div className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden text-xs text-[var(--app-hint)] sm:hidden">
                                 {headerMetadata.agent && agentLabel ? (

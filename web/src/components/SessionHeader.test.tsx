@@ -101,6 +101,15 @@ describe('SessionHeader accessibility', () => {
         expect(screen.getByRole('button', { name: 'Back to sessions' })).toBeInTheDocument()
         expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
     })
+
+    it('marks an archived session in the header', () => {
+        renderHeader(baseSession({
+            active: false,
+            metadata: { flavor: 'codex', path: '/repo', host: 'machine', lifecycleState: 'archived' }
+        }))
+
+        expect(screen.getByTestId('session-header-archived-badge')).toBeInTheDocument()
+    })
 })
 
 describe('SessionHeader', () => {
