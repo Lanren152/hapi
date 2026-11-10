@@ -264,6 +264,65 @@ export function includeAncestorSessions(
     return allSessions.filter((session) => visible.has(session.id))
 }
 
+const COLLAPSED_PARENTS_KEY = 'hapi-collapsed-session-parents'
+
+function readCollapsedParentIds(): Set<string> {
+    try {
+        const raw = localStorage.getItem(COLLAPSED_PARENTS_KEY)
+        const parsed = raw ? JSON.parse(raw) : []
+        return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [])
+    } catch {
+        return new Set()
+    }
+}
+
+function saveCollapsedParentIds(ids: Set<string>): void {
+    try {
+        localStorage.setItem(COLLAPSED_PARENTS_KEY, JSON.stringify([...ids]))
+    } catch {
+        // Storage failure only loses the preference for this session.
+    }
+}
+
+/** Hide every descendant of a collapsed parent, at any depth. */
+export function filterSessionsByCollapsedTree(
+    sessions: SessionSummary[],
+    collapsedIds: ReadonlySet<string>
+): SessionSummary[] {
+    if (collapsedIds.size === 0) return sessions
+    const byId = new Map(sessions.map((session) => [session.id, session]))
+    return sessions.filter((session) => {
+        let parentId = session.metadata?.parentSessionId
+        const seen = new Set<string>()
+        while (parentId && !seen.has(parentId)) {
+            if (collapsedIds.has(parentId)) return false
+            seen.add(parentId)
+            parentId = byId.get(parentId)?.metadata?.parentSessionId
+        }
+        return true
+    })
+}
+
+/** Ancestors of the open session stay expanded so the selected row is visible. */
+export function ancestorSessionIds(
+    sessionId: string | null | undefined,
+    allSessions: readonly SessionSummary[]
+): Set<string> {
+    const ancestors = new Set<string>()
+    if (!sessionId) return ancestors
+    const byId = new Map(allSessions.map((session) => [session.id, session]))
+    let current = byId.get(sessionId)
+    const seen = new Set<string>([sessionId])
+    while (current?.metadata?.parentSessionId) {
+        const parentId = current.metadata.parentSessionId
+        if (seen.has(parentId)) break
+        seen.add(parentId)
+        ancestors.add(parentId)
+        current = byId.get(parentId)
+    }
+    return ancestors
+}
+
 /**
  * Sessions that warrant the optional pinned top sections.
  * Any connected session floats — a session that just finished executing stays
@@ -1024,6 +1083,13 @@ const SessionItem = memo(function SessionItem(props: {
     lastSeenVersion: number
     /** Orchestration tree: indent + parent/child labels (directory groups). */
     treeMeta?: SessionTreeMeta
+    /** Reserve a left gutter for per-parent collapse chevrons. */
+    reserveTreeToggleSpace?: boolean
+    /** Whether this parent row's descendants are hidden. */
+    childrenCollapsed?: boolean
+    onToggleChildren?: () => void
+    /** Direct children in this rendered context; overrides the global count. */
+    childCountOverride?: number
 }) {
     const { t } = useTranslation()
     const { addToast } = useToast()
@@ -1043,7 +1109,11 @@ const SessionItem = memo(function SessionItem(props: {
         targetMessageId,
         targetMessageQuery,
         lastSeenVersion,
-        treeMeta
+        treeMeta,
+        reserveTreeToggleSpace = false,
+        childrenCollapsed = false,
+        onToggleChildren,
+        childCountOverride
     } = props
     const { haptic } = usePlatform()
     const [menuOpen, setMenuOpen] = useState(false)
@@ -1205,6 +1275,11 @@ const SessionItem = memo(function SessionItem(props: {
         Boolean(attention),
         hasScheduleTooltip
     )
+    const treeDepth = Math.min(treeMeta?.depth ?? 0, 3)
+    const childCount = childCountOverride ?? treeMeta?.childCount ?? 0
+    const showChildrenToggle = childCount > 0 && Boolean(onToggleChildren)
+    const rowPaddingLeft = (reserveTreeToggleSpace ? 4 + 18 : 10) + treeDepth * 14
+    const toggleLeft = 2 + treeDepth * 14
     return (
         <>
             <div
@@ -1218,7 +1293,7 @@ const SessionItem = memo(function SessionItem(props: {
                     className={`session-list-item group/session-row flex w-full flex-col gap-1 py-2 pl-2.5 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] select-none rounded-lg ${selected ? 'bg-[var(--app-secondary-bg)]' : ''}`}
                     style={{
                         WebkitTouchCallout: 'none',
-                        paddingLeft: `${10 + Math.min(treeMeta?.depth ?? 0, 3) * 14}px`
+                        paddingLeft: `${rowPaddingLeft}px`
                     }}
                     aria-current={selected ? 'page' : undefined}
                     aria-describedby={describedBy}
@@ -1253,6 +1328,23 @@ const SessionItem = memo(function SessionItem(props: {
                         </div>
                     ) : null}
                 </button>
+                {showChildrenToggle ? (
+                    <button
+                        type="button"
+                        data-testid="session-tree-toggle"
+                        aria-expanded={!childrenCollapsed}
+                        aria-label={t(childrenCollapsed ? 'session.tree.expandChildren' : 'session.tree.collapseChildren', { n: childCount })}
+                        title={t(childrenCollapsed ? 'session.tree.expandChildren' : 'session.tree.collapseChildren', { n: childCount })}
+                        onClick={(event) => {
+                            event.stopPropagation()
+                            onToggleChildren?.()
+                        }}
+                        className="absolute top-1/2 z-10 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                        style={{ left: `${toggleLeft}px` }}
+                    >
+                        <ChevronIcon className="h-3 w-3" collapsed={childrenCollapsed} />
+                    </button>
+                ) : null}
                 {showQuickArchive ? (
                     <button
                         type="button"
@@ -1746,13 +1838,40 @@ export function SessionList(props: {
             ),
         [visibleSessions, activeMachineFilter]
     )
+    const [collapsedParentIds, setCollapsedParentIds] = useState<Set<string>>(() => readCollapsedParentIds())
+    const toggleParentCollapsed = useCallback((sessionId: string) => {
+        setCollapsedParentIds((previous) => {
+            const next = new Set(previous)
+            if (next.has(sessionId)) next.delete(sessionId)
+            else next.add(sessionId)
+            saveCollapsedParentIds(next)
+            return next
+        })
+    }, [])
+    const selectedAncestorIds = useMemo(
+        () => ancestorSessionIds(selectedSessionId, sidebarSessions),
+        [selectedSessionId, sidebarSessions]
+    )
+    const effectiveCollapsedParentIds = useMemo(() => {
+        // Search results always open the tree; the open session's ancestors
+        // stay expanded so its row cannot disappear underneath it.
+        if (isFiltering) return new Set<string>()
+        const effective = new Set(collapsedParentIds)
+        for (const id of selectedAncestorIds) effective.delete(id)
+        return effective
+    }, [collapsedParentIds, selectedAncestorIds, isFiltering])
+    const treeFilteredSessions = machineFilteredSessions
+    const reserveTreeToggleSpace = useMemo(
+        () => Array.from(sessionTreeMeta.values()).some((meta) => meta.childCount > 0),
+        [sessionTreeMeta]
+    )
     const globalPinnedSessions = useMemo(() => {
-        const pinned = machineFilteredSessions.filter((session) => Boolean(session.globalPinned))
+        const pinned = treeFilteredSessions.filter((session) => Boolean(session.globalPinned))
         if (searchScoreIndex && hasTextQuery) {
             return sortSessionsBySearchRelevance(pinned, searchScoreIndex)
         }
         return [...pinned].sort(listComparator)
-    }, [machineFilteredSessions, searchScoreIndex, hasTextQuery, listComparator])
+    }, [treeFilteredSessions, searchScoreIndex, hasTextQuery, listComparator])
     const runningSessions = useMemo(() => {
         const byRelevanceOrRecent = (a: SessionSummary, b: SessionSummary) => {
             if (searchScoreIndex && hasTextQuery) {
@@ -1760,8 +1879,8 @@ export function SessionList(props: {
             }
             return listComparator(a, b)
         }
-        return bucketRunningSessions(machineFilteredSessions, pinInProgressSessions, byRelevanceOrRecent)
-    }, [machineFilteredSessions, pinInProgressSessions, searchScoreIndex, hasTextQuery, listComparator])
+        return bucketRunningSessions(treeFilteredSessions, pinInProgressSessions, byRelevanceOrRecent)
+    }, [treeFilteredSessions, pinInProgressSessions, searchScoreIndex, hasTextQuery, listComparator])
     const runningSessionTotal = runningSessions.working.length
         + runningSessions.pending.length
     const activeSessionTotal = runningSessions.active.length + runningSessions.idle.length
@@ -1771,24 +1890,28 @@ export function SessionList(props: {
             (session) => !session.globalPinned && isArchivedSession(session)
         )
     }, [machineFilteredSessions, listView.status])
+    const archivedDisplaySessions = useMemo(
+        () => filterSessionsByCollapsedTree(archivedSessions, effectiveCollapsedParentIds),
+        [archivedSessions, effectiveCollapsedParentIds]
+    )
     const archivedOrderedSessions = useMemo(
-        () => archivedSessions.length > 0
-            ? orderSessionsForTree([...archivedSessions].sort(listComparator))
+        () => archivedDisplaySessions.length > 0
+            ? orderSessionsForTree([...archivedDisplaySessions].sort(listComparator))
             : [],
-        [archivedSessions, listComparator]
+        [archivedDisplaySessions, listComparator]
     )
     const groups = useMemo(
         () => {
             const grouped = groupSessionsByDirectory(
-                machineFilteredSessions.filter((session) => {
+                treeFilteredSessions.filter((session) => {
                     if (session.globalPinned) return false
                     // In the all-sessions view archived rows live in their own
                     // bottom section, so directory counts stay live-only.
                     if (listView.status === 'all' && isArchivedSession(session)) return false
                     if (pinInProgressSessions && !session.pinned
                         && isPinnedInProgressSession(session)
-                        && !hasParentInSessionList(session, machineFilteredSessions)
-                        && !machineFilteredSessions.some((candidate) => candidate.metadata?.parentSessionId === session.id)) return false
+                        && !hasParentInSessionList(session, treeFilteredSessions)
+                        && !treeFilteredSessions.some((candidate) => candidate.metadata?.parentSessionId === session.id)) return false
                     return true
                 }),
                 // Search keeps its own contract: relevance first, then the stable
@@ -1800,7 +1923,7 @@ export function SessionList(props: {
             }
             return grouped
         },
-        [machineFilteredSessions, pinInProgressSessions, searchScoreIndex, hasTextQuery, listView]
+        [treeFilteredSessions, pinInProgressSessions, searchScoreIndex, hasTextQuery, listView]
     )
     // Directory groups whose rows all floated to the pinned sections still
     // render an action-only header so copy-path / new-session-in-directory
@@ -1809,13 +1932,13 @@ export function SessionList(props: {
     // filter stays consistent.
     const allDirectoryGroups = useMemo(
         () => groupSessionsByDirectory(
-            machineFilteredSessions.filter((session) => (
+            treeFilteredSessions.filter((session) => (
                 !session.globalPinned
                 && !(listView.status === 'all' && isArchivedSession(session))
             )),
             listView
         ),
-        [machineFilteredSessions, listView]
+        [treeFilteredSessions, listView]
     )
     const actionOnlyGroups = useMemo(() => {
         if (!pinInProgressSessions) {
@@ -2007,6 +2130,9 @@ export function SessionList(props: {
                                             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
                                             lastSeenVersion={lastSeenVersion}
                                             treeMeta={sessionTreeMeta.get(s.id)}
+                                            reserveTreeToggleSpace={reserveTreeToggleSpace}
+                                            childrenCollapsed={effectiveCollapsedParentIds.has(s.id)}
+                                            onToggleChildren={() => toggleParentCollapsed(s.id)}
                                         />
                                     ))}
                                 </div>
@@ -2023,6 +2149,9 @@ export function SessionList(props: {
             return null
         }
         const collapsed = archivedSectionCollapsed && !isFiltering
+        const childCountFor = (session: SessionSummary) => archivedSessions.filter(
+            (candidate) => candidate.metadata?.parentSessionId === session.id
+        ).length
         return (
             <div key="archived-section">
                 <div
@@ -2066,6 +2195,10 @@ export function SessionList(props: {
                                 targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
                                 lastSeenVersion={lastSeenVersion}
                                 treeMeta={sessionTreeMeta.get(s.id)}
+                                reserveTreeToggleSpace={reserveTreeToggleSpace}
+                                childrenCollapsed={effectiveCollapsedParentIds.has(s.id)}
+                                onToggleChildren={() => toggleParentCollapsed(s.id)}
+                                childCountOverride={childCountFor(s)}
                             />
                         ))}
                     </div>
@@ -2112,7 +2245,7 @@ export function SessionList(props: {
         )
     }
 
-    const renderGroupSessionItem = (s: SessionSummary, treeMeta?: SessionTreeMeta) => (
+    const renderGroupSessionItem = (s: SessionSummary, treeMeta?: SessionTreeMeta, childCountOverride?: number) => (
         <SessionItem
             session={s}
             onSelect={props.onSelect}
@@ -2127,31 +2260,42 @@ export function SessionList(props: {
             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
             lastSeenVersion={lastSeenVersion}
             treeMeta={treeMeta}
+            reserveTreeToggleSpace={reserveTreeToggleSpace}
+            childrenCollapsed={effectiveCollapsedParentIds.has(s.id)}
+            onToggleChildren={() => toggleParentCollapsed(s.id)}
+            childCountOverride={childCountOverride}
         />
     )
 
     const renderDirectoryGroup = (group: SessionGroup) => {
         const isCollapsed = isGroupCollapsed(group)
+        // Per-parent collapse hides descendants inside this directory group;
+        // rows in other groups/sections are not affected.
+        const displaySessions = filterSessionsByCollapsedTree(group.sessions, effectiveCollapsedParentIds)
+        const displayGroup: SessionGroup = { ...group, sessions: displaySessions }
+        const childCountFor = (session: SessionSummary) => group.sessions.filter(
+            (candidate) => candidate.metadata?.parentSessionId === session.id
+        ).length
         // A collapsed group still shows unread roots so new output in a quiet
         // project is never folded out of sight. Unread children stay with their
         // parent; the header badge reports them without breaking the tree.
         const collapsedUnreadSessions = isCollapsed
-            ? group.sessions.filter(
-                (session) => isSessionUnread(session) && !hasParentInSessionList(session, group.sessions)
+            ? displaySessions.filter(
+                (session) => isSessionUnread(session) && !hasParentInSessionList(session, displaySessions)
             )
             : []
-        const visibleGroupSessions = getVisibleGroupSessions(group)
-        const groupUnreadCount = group.sessions.filter(isSessionUnread).length
-        const groupRunningChildCount = group.sessions.filter(
+        const visibleGroupSessions = getVisibleGroupSessions(displayGroup)
+        const groupUnreadCount = displaySessions.filter(isSessionUnread).length
+        const groupRunningChildCount = displaySessions.filter(
             (session) => Boolean(session.metadata?.parentSessionId) && (session.active || session.thinking)
         ).length
-        const hiddenSessionCount = group.sessions.length - visibleGroupSessions.length
+        const hiddenSessionCount = displaySessions.length - visibleGroupSessions.length
         const currentLimit = Math.min(
             getGroupVisibleCount(group),
-            group.sessions.length
+            displaySessions.length
         )
         const previousLimit = getPreviousSessionVisibleCount(currentLimit, sessionPreviewLimit)
-        const previousGroupSessions = getVisibleSessionPreview(group.sessions, {
+        const previousGroupSessions = getVisibleSessionPreview(displaySessions, {
             selectedSessionId,
             limit: previousLimit,
             isUnread: isSessionUnread
@@ -2205,7 +2349,7 @@ export function SessionList(props: {
                         </span>
                     ) : null}
                     <span className="text-[11px] tabular-nums text-[var(--app-hint)] shrink-0">
-                        ({group.sessions.length})
+                        ({displaySessions.length})
                     </span>
                 </div>
 
@@ -2213,7 +2357,7 @@ export function SessionList(props: {
                     <div data-testid="session-group-unread-peek" className="flex flex-col gap-0.5 ml-3 pl-1 py-1">
                         {collapsedUnreadSessions.map((s) => (
                             <div key={s.id} className="contents">
-                                {renderGroupSessionItem(s, sessionTreeMeta.get(s.id))}
+                                {renderGroupSessionItem(s, sessionTreeMeta.get(s.id), childCountFor(s))}
                             </div>
                         ))}
                     </div>
@@ -2231,10 +2375,10 @@ export function SessionList(props: {
                                         aria-hidden="true"
                                     />
                                 ) : null}
-                                {renderGroupSessionItem(s, sessionTreeMeta.get(s.id))}
+                                {renderGroupSessionItem(s, sessionTreeMeta.get(s.id), childCountFor(s))}
                             </div>
                         ))}
-                        {group.sessions.length > sessionPreviewLimit && (hiddenSessionCount > 0 || canShowFewerSessions) ? (
+                        {displaySessions.length > sessionPreviewLimit && (hiddenSessionCount > 0 || canShowFewerSessions) ? (
                             <div className="ml-2.5 mr-2 my-1 flex gap-1.5">
                                 {canShowFewerSessions ? (
                                     <button
@@ -2800,6 +2944,9 @@ export function SessionList(props: {
                                             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
                                             lastSeenVersion={lastSeenVersion}
                                             treeMeta={sessionTreeMeta.get(s.id)}
+                                            reserveTreeToggleSpace={reserveTreeToggleSpace}
+                                            childrenCollapsed={effectiveCollapsedParentIds.has(s.id)}
+                                            onToggleChildren={() => toggleParentCollapsed(s.id)}
                                         />
                                     ))}
                                 </div>

@@ -16,6 +16,8 @@ export type SessionTreeMeta = {
     parentName: string | null
     /** Direct children that are active or thinking right now. */
     activeChildCount: number
+    /** Direct children in the list, used by the per-parent collapse control. */
+    childCount: number
 }
 
 export function sessionDisplayName(session: Pick<SessionSummary, 'id' | 'metadata'>): string {
@@ -72,10 +74,12 @@ export function orderSessionsForTree(sessions: readonly SessionSummary[]): Sessi
 export function buildSessionTreeMeta(sessions: readonly SessionSummary[]): Map<string, SessionTreeMeta> {
     const byId = new Map(sessions.map((session) => [session.id, session]))
     const activeChildren = new Map<string, number>()
+    const childCounts = new Map<string, number>()
 
     for (const session of sessions) {
         const parentId = session.metadata?.parentSessionId
         if (!parentId || !byId.has(parentId)) continue
+        childCounts.set(parentId, (childCounts.get(parentId) ?? 0) + 1)
         if (session.active || session.thinking) {
             activeChildren.set(parentId, (activeChildren.get(parentId) ?? 0) + 1)
         }
@@ -97,7 +101,8 @@ export function buildSessionTreeMeta(sessions: readonly SessionSummary[]): Map<s
         meta.set(session.id, {
             depth,
             parentName: parent ? sessionDisplayName(parent) : null,
-            activeChildCount: activeChildren.get(session.id) ?? 0
+            activeChildCount: activeChildren.get(session.id) ?? 0,
+            childCount: childCounts.get(session.id) ?? 0
         })
     }
     return meta

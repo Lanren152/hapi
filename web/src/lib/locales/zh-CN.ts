@@ -238,6 +238,8 @@ export default {
   'session.item.active': '活跃',
   'session.tree.dispatchedBy': '由 {name} 派发',
   'session.tree.child': '子会话',
+  'session.tree.expandChildren': '展开 {n} 个子会话',
+  'session.tree.collapseChildren': '收起 {n} 个子会话',
   'session.tree.dispatching': '调度中 · {n} 个子任务',
   'session.item.idle': '空闲（仅心跳）',
   'session.item.permission': '需要权限',

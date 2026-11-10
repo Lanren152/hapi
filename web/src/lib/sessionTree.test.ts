@@ -65,15 +65,15 @@ describe('buildSessionTreeMeta', () => {
         ]
         const meta = buildSessionTreeMeta(sessions)
 
-        expect(meta.get('root')).toEqual({ depth: 0, parentName: null, activeChildCount: 1 })
-        expect(meta.get('child')).toEqual({ depth: 1, parentName: '包工头', activeChildCount: 1 })
-        expect(meta.get('grandchild')).toEqual({ depth: 2, parentName: '研究员', activeChildCount: 0 })
-        expect(meta.get('idle-child')).toEqual({ depth: 1, parentName: '包工头', activeChildCount: 0 })
+        expect(meta.get('root')).toEqual({ depth: 0, parentName: null, activeChildCount: 1, childCount: 2 })
+        expect(meta.get('child')).toEqual({ depth: 1, parentName: '包工头', activeChildCount: 1, childCount: 1 })
+        expect(meta.get('grandchild')).toEqual({ depth: 2, parentName: '研究员', activeChildCount: 0, childCount: 0 })
+        expect(meta.get('idle-child')).toEqual({ depth: 1, parentName: '包工头', activeChildCount: 0, childCount: 0 })
     })
 
     it('treats missing parents as roots with no parent name', () => {
         const meta = buildSessionTreeMeta([session('orphan', { parent: 'gone' })])
-        expect(meta.get('orphan')).toEqual({ depth: 0, parentName: null, activeChildCount: 0 })
+        expect(meta.get('orphan')).toEqual({ depth: 0, parentName: null, activeChildCount: 0, childCount: 0 })
     })
 })
 

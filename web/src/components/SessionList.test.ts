@@ -7,7 +7,9 @@ import {
     groupSessionsByDirectory,
     filterActiveSessionsOnly,
     filterUnreadSessionsOnly,
+    filterSessionsByCollapsedTree,
     includeAncestorSessions,
+    ancestorSessionIds,
     UNKNOWN_MACHINE_ID,
     bucketRunningSessions,
     getNextSessionVisibleCount,
@@ -722,6 +724,33 @@ describe('includeAncestorSessions', () => {
 
         expect(includeAncestorSessions([child, other], [root, child, other]).map((s) => s.id))
             .toEqual(['root', 'child', 'other'])
+    })
+})
+
+describe('collapsed session tree', () => {
+    const root = makeSession({ id: 'root' })
+    const child = makeSession({
+        id: 'child',
+        metadata: { path: '/p', parentSessionId: 'root' } as SessionSummary['metadata']
+    })
+    const grandchild = makeSession({
+        id: 'grandchild',
+        metadata: { path: '/p', parentSessionId: 'child' } as SessionSummary['metadata']
+    })
+    const other = makeSession({ id: 'other' })
+    const all = [root, child, grandchild, other]
+
+    it('hides every descendant of a collapsed parent', () => {
+        expect(filterSessionsByCollapsedTree(all, new Set(['root'])).map((s) => s.id))
+            .toEqual(['root', 'other'])
+        expect(filterSessionsByCollapsedTree(all, new Set(['child'])).map((s) => s.id))
+            .toEqual(['root', 'child', 'other'])
+    })
+
+    it('reports the ancestor chain of the open session', () => {
+        expect([...ancestorSessionIds('grandchild', all)].sort()).toEqual(['child', 'root'])
+        expect(ancestorSessionIds('root', all).size).toBe(0)
+        expect(ancestorSessionIds(null, all).size).toBe(0)
     })
 })
 

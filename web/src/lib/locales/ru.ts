@@ -270,6 +270,8 @@ export default {
   'session.archived.banner': 'Сессия в архиве. Отправка сообщения откроет её заново.',
   'session.tree.dispatchedBy': 'Отправлено: {name}',
   'session.tree.child': 'Дочерняя сессия',
+  'session.tree.expandChildren': 'Развернуть дочерние сессии ({n})',
+  'session.tree.collapseChildren': 'Свернуть дочерние сессии ({n})',
   'session.action.reopen': 'Открыть заново',
   'session.action.reopenCursorChecking': 'Проверка доступности данных чата Cursor на записанной машине.',
   'session.action.reopenCursorMissing': 'Данные чата Cursor больше недоступны на записанной машине.',

@@ -238,6 +238,8 @@ export default {
   'session.item.active': 'Active',
   'session.tree.dispatchedBy': 'Dispatched by {name}',
   'session.tree.child': 'Child session',
+  'session.tree.expandChildren': 'Expand {n} child sessions',
+  'session.tree.collapseChildren': 'Collapse {n} child sessions',
   'session.tree.dispatching': 'Dispatching · {n} children',
   'session.item.idle': 'Idle (keepalive only)',
   'session.item.permission': 'Permission required',
