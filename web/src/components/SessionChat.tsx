@@ -726,6 +726,7 @@ function SessionChatInner(props: SessionChatProps) {
         setRewindForkFallback(null)
     }, [onForkConversation, rewindForkFallback])
     const sessionInactive = !props.session.active
+    const sessionArchived = props.session.metadata?.lifecycleState === 'archived'
     const inactiveCanResume = inactiveSessionCanResume(
         props.session,
         props.messages.length,
@@ -2092,9 +2093,11 @@ function SessionChatInner(props: SessionChatProps) {
 
             {sessionInactive ? (
                 <div className="mx-auto w-full max-w-content bg-[var(--app-subtle-bg)] p-3 text-center text-sm text-[var(--app-hint)]">
-                    {inactiveCanResume
-                        ? t('session.inactive.autoResume')
-                        : t('session.inactive.cannotResume')}
+                    {sessionArchived
+                        ? t('session.archived.banner')
+                        : inactiveCanResume
+                            ? t('session.inactive.autoResume')
+                            : t('session.inactive.cannotResume')}
                 </div>
             ) : null}
 

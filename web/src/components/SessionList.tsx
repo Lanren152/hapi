@@ -1218,7 +1218,7 @@ const SessionItem = memo(function SessionItem(props: {
                     className={`session-list-item group/session-row flex w-full flex-col gap-1 py-2 pl-2.5 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] select-none rounded-lg ${selected ? 'bg-[var(--app-secondary-bg)]' : ''}`}
                     style={{
                         WebkitTouchCallout: 'none',
-                        paddingLeft: `${10 + Math.min(treeMeta?.depth ?? 0, 2) * 14}px`
+                        paddingLeft: `${10 + Math.min(treeMeta?.depth ?? 0, 3) * 14}px`
                     }}
                     aria-current={selected ? 'page' : undefined}
                     aria-describedby={describedBy}
@@ -1242,7 +1242,10 @@ const SessionItem = memo(function SessionItem(props: {
                     {treeMeta && (treeMeta.parentName || treeMeta.activeChildCount > 0) ? (
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-hint)]">
                             {treeMeta.parentName ? (
-                                <span>{t('session.tree.dispatchedBy', { name: treeMeta.parentName })}</span>
+                                <span>
+                                    <span className="sr-only">{t('session.tree.child')}</span>
+                                    {t('session.tree.dispatchedBy', { name: treeMeta.parentName })}
+                                </span>
                             ) : null}
                             {treeMeta.activeChildCount > 0 ? (
                                 <span>{t('session.tree.dispatching', { n: treeMeta.activeChildCount })}</span>
