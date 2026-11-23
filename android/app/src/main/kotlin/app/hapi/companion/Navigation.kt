@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -331,23 +332,7 @@ fun HapiNavigation() {
         }
     }
 
-    // Last hub signed out (or roster wiped): nothing to show but pairing.
-    // Any other active-hub change invalidates an open chat (old hub's session).
-    LaunchedEffect(registryState.activeHubUrl) {
-        val activeHubUrl = registryState.activeHubUrl
-        if (activeHubUrl == null) {
-            val onPairing = navController.currentDestination
-                ?.hierarchy?.any { it.route == Routes.PAIRING } == true
-            if (!onPairing) {
-                navController.navigateClearingBackStack(Routes.PAIRING)
-            }
-        } else if (
-            navController.currentDestination?.route in
-                setOf(Routes.CHAT, Routes.FILES, Routes.FILE_VIEWER, Routes.SCRATCHLIST)
-        ) {
-            navController.popBackStack(Routes.HOME, inclusive = false)
-        }
-    }
+    HandleActiveHubNavigation(navController, registryState.activeHubUrl)
 
     PageTransitionProvider(navController) {
     NavHost(
@@ -1481,6 +1466,34 @@ private fun NavigateHomeOnSuccess(navController: NavHostController, state: Pairi
         if (state is PairingUiState.Success) {
             graph.pairingNotice.value = null
             navController.navigateClearingBackStack(Routes.HOME)
+        }
+    }
+}
+
+private val hubScopedSessionRoutes =
+    setOf(Routes.CHAT, Routes.FILES, Routes.FILE_VIEWER, Routes.SCRATCHLIST)
+
+/**
+ * 切 Hub 时清掉旧 Hub 的会话页；同一个 Hub 的进程重建不动已恢复的返回栈。
+ * `rememberSaveable` 把「上次处理的 Hub」一起存进 saved state，重建后
+ * 首次组合不会再误判成切换（移植上游 #2572，2026-12-06）。
+ */
+@Composable
+internal fun HandleActiveHubNavigation(navController: NavHostController, activeHubUrl: String?) {
+    var lastHandledHubUrl by rememberSaveable { mutableStateOf(activeHubUrl) }
+    LaunchedEffect(activeHubUrl) {
+        val hubChanged = lastHandledHubUrl != activeHubUrl
+        lastHandledHubUrl = activeHubUrl
+        if (activeHubUrl == null) {
+            val onPairing = navController.currentDestination
+                ?.hierarchy?.any { it.route == Routes.PAIRING } == true
+            if (!onPairing) {
+                navController.navigateClearingBackStack(Routes.PAIRING)
+            }
+        } else if (hubChanged) {
+            if (navController.currentDestination?.route in hubScopedSessionRoutes) {
+                navController.popBackStack(Routes.HOME, inclusive = false)
+            }
         }
     }
 }

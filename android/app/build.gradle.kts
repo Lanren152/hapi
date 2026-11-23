@@ -140,6 +140,8 @@ android {
                 rootDir.parentFile.resolve("shared/fixtures").absolutePath,
             )
         }
+        // Robolectric navigation-restoration test needs the merged resources.
+        unitTests.isIncludeAndroidResources = true
     }
 
     lint {
@@ -215,4 +217,8 @@ dependencies {
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+    // Compose navigation restoration under Robolectric (real saved-state round trip).
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
 }

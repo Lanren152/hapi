@@ -13,6 +13,7 @@ kotlinxCoroutines = "1.10.2"
 okhttp = "4.12.0"
 securityCrypto = "1.1.0"
 junit = "4.13.2"
+robolectric = "4.17"
 androidxTestRunner = "1.6.2"
 turbine = "1.2.0"
 # Pairing flow (B-M1d).
@@ -98,6 +99,7 @@ androidx-fragment = { group = "androidx.fragment", name = "fragment", version.re
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test", version.ref = "kotlin" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 
 [plugins]
