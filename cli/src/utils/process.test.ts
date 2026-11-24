@@ -11,6 +11,7 @@ vi.mock('cross-spawn', () => ({
 }))
 
 import { getHapiRunnerProcessIdentity, killProcess } from './process'
+import { windowsSystemTool as TOOL } from './windowsSystemTools'
 
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')
 
@@ -74,10 +75,10 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
     })
     it('reads the generation directly from CIM without a redundant tasklist probe', async () => {
         const { getProcessStartMarker } = await import('./process')
-        spawnSyncMock.mockImplementation((command: string) => command === 'powershell'
+        spawnSyncMock.mockImplementation((command: string) => command === TOOL('powershell')
             ? completed('generation-100') : completed('hapi.exe 100 Console'))
         expect(getProcessStartMarker(100)).toBe('generation-100')
-        expect(spawnSyncMock.mock.calls.filter(call => call[0] === 'tasklist')).toHaveLength(0)
+        expect(spawnSyncMock.mock.calls.filter(call => call[0] === TOOL('tasklist'))).toHaveLength(0)
     })
 
     it('keeps a missing CIM generation unknown and rejects invalid PIDs without probing', async () => {
@@ -99,7 +100,7 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
         spawnSyncMock.mockReset()
         // Prefer signal-0 probe in these identity tests: tasklist falls through.
         spawnSyncMock.mockImplementation((cmd: string, ...rest: unknown[]) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
             return completed('')
         })
         vi.spyOn(process, 'kill').mockReturnValue(true)
@@ -117,19 +118,19 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
 
     it('reports a foreign process when CIM identifies it', () => {
         spawnSyncMock.mockImplementation((cmd: string, args?: string[]) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
-            if (cmd === 'powershell') return completed('C:\\Windows\\System32\\conhost.exe')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
+            if (cmd === TOOL('powershell')) return completed('C:\\Windows\\System32\\conhost.exe')
             return completed('')
         })
 
         expect(getHapiRunnerProcessIdentity(8328)).toBe('foreign')
-        expect(spawnSyncMock.mock.calls.some((call) => call[0] === 'powershell')).toBe(true)
+        expect(spawnSyncMock.mock.calls.some((call) => call[0] === TOOL('powershell'))).toBe(true)
     })
 
     it('reports the runner when CIM identifies it', () => {
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
-            if (cmd === 'powershell') return completed('hapi-local.exe runner start-sync')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
+            if (cmd === TOOL('powershell')) return completed('hapi-local.exe runner start-sync')
             return completed('')
         })
 
@@ -138,37 +139,37 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
 
     it('falls back to WMIC when PowerShell is unavailable', () => {
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
-            if (cmd === 'powershell') return unavailable('powershell')
-            if (cmd === 'wmic') return completed('hapi-local.exe runner start-sync')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
+            if (cmd === TOOL('powershell')) return unavailable(TOOL('powershell'))
+            if (cmd === TOOL('wmic')) return completed('hapi-local.exe runner start-sync')
             return completed('')
         })
 
         expect(getHapiRunnerProcessIdentity(9124)).toBe('runner')
-        expect(spawnSyncMock.mock.calls.some((call) => call[0] === 'wmic')).toBe(true)
+        expect(spawnSyncMock.mock.calls.some((call) => call[0] === TOOL('wmic'))).toBe(true)
     })
 
     it('falls back to WMIC when CIM reports no command line', () => {
         let powershellCalls = 0
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
-            if (cmd === 'powershell') {
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
+            if (cmd === TOOL('powershell')) {
                 powershellCalls += 1
                 return completed('')
             }
-            if (cmd === 'wmic') return completed('CommandLine\r\nhapi-local.exe runner start-sync\r\n')
+            if (cmd === TOOL('wmic')) return completed('CommandLine\r\nhapi-local.exe runner start-sync\r\n')
             return completed('')
         })
 
         expect(getHapiRunnerProcessIdentity(9124)).toBe('runner')
-        expect(spawnSyncMock.mock.calls.some((call) => call[0] === 'wmic')).toBe(true)
+        expect(spawnSyncMock.mock.calls.some((call) => call[0] === TOOL('wmic'))).toBe(true)
     })
 
     it('reports unknown when WMIC prints only the column header', () => {
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
-            if (cmd === 'powershell') return completed('')
-            if (cmd === 'wmic') return completed('CommandLine\r\n\r\n')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
+            if (cmd === TOOL('powershell')) return completed('')
+            if (cmd === TOOL('wmic')) return completed('CommandLine\r\n\r\n')
             return completed('')
         })
 
@@ -177,9 +178,9 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
 
     it('falls back to WMIC when PowerShell exits non-zero', () => {
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
-            if (cmd === 'powershell') return completed('', 1)
-            if (cmd === 'wmic') return completed('hapi-local.exe runner start-sync')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
+            if (cmd === TOOL('powershell')) return completed('', 1)
+            if (cmd === TOOL('wmic')) return completed('hapi-local.exe runner start-sync')
             return completed('')
         })
 
@@ -188,9 +189,9 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
 
     it('reports unknown when no probe reports a command line', () => {
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
-            if (cmd === 'powershell') return completed('')
-            if (cmd === 'wmic') return unavailable('wmic')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
+            if (cmd === TOOL('powershell')) return completed('')
+            if (cmd === TOOL('wmic')) return unavailable(TOOL('wmic'))
             return completed('')
         })
 
@@ -204,7 +205,7 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
                 throw new Error('ESRCH')
             })
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
             return unavailable(cmd)
         })
 
@@ -216,12 +217,12 @@ describe('getHapiRunnerProcessIdentity on Windows', () => {
             throw new Error('ESRCH')
         })
         spawnSyncMock.mockImplementation((cmd: string) => {
-            if (cmd === 'tasklist') return unavailable('tasklist')
+            if (cmd === TOOL('tasklist')) return unavailable(TOOL('tasklist'))
             return completed('')
         })
 
         expect(getHapiRunnerProcessIdentity(8328)).toBe('dead')
-        expect(spawnSyncMock.mock.calls.every((call) => call[0] === 'tasklist')).toBe(true)
+        expect(spawnSyncMock.mock.calls.every((call) => call[0] === TOOL('tasklist'))).toBe(true)
     })
 })
 
@@ -231,16 +232,16 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
         let alive = true
         let forcedAt: number | undefined
         spawnSyncMock.mockImplementation((command: string, args: string[] = []) => {
-            if (command === 'tasklist') {
+            if (command === TOOL('tasklist')) {
                 // A synchronous OS query consumes real time even though it is
                 // not part of the timer used to yield between observations.
                 vi.setSystemTime(Date.now() + 400)
                 return completed(alive ? 'hapi.exe 7788 Console' : 'INFO: No tasks')
             }
-            if (command === 'taskkill' && args.includes('/F')) {
+            if (command === TOOL('taskkill') && args.includes('/F')) {
                 forcedAt = Date.now()
                 alive = false
-            } else if (command === 'taskkill') {
+            } else if (command === TOOL('taskkill')) {
                 graceStarted = Date.now()
             }
             return completed('')
@@ -258,7 +259,7 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
     it('bounds slow probes after forced shutdown without treating a live process as stopped', async () => {
         const started = Date.now()
         spawnSyncMock.mockImplementation((command: string) => {
-            if (command === 'tasklist') {
+            if (command === TOOL('tasklist')) {
                 vi.setSystemTime(Date.now() + 400)
                 return completed('hapi.exe 7788 Console')
             }
@@ -310,13 +311,13 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
             return true
         })
         spawnSyncMock.mockImplementation((cmd: string, args: string[] = []) => {
-            if (cmd === 'tasklist') {
+            if (cmd === TOOL('tasklist')) {
                 if (!alive) {
                     return completed('INFO: No tasks are running which match the specified criteria.')
                 }
                 return completed(`hapi.exe                      5544 Console                    1     5,000 K`)
             }
-            if (cmd !== 'taskkill') {
+            if (cmd !== TOOL('taskkill')) {
                 return completed('')
             }
             if (args.includes('/F')) {
@@ -336,7 +337,7 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
         await vi.advanceTimersByTimeAsync(500)
         await expect(done).resolves.toBe(true)
 
-        const taskkills = spawnSyncMock.mock.calls.filter((call) => call[0] === 'taskkill')
+        const taskkills = spawnSyncMock.mock.calls.filter((call) => call[0] === TOOL('taskkill'))
         expect(taskkills.length).toBeGreaterThanOrEqual(2)
         expect(taskkills[0]![1]).toEqual(['/T', '/PID', '5544'])
         expect(taskkills.some((call) => (call[1] as string[]).includes('/F'))).toBe(true)
@@ -358,17 +359,17 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
             return true
         })
         spawnSyncMock.mockImplementation((cmd: string, args: string[] = []) => {
-            if (cmd === 'tasklist') {
+            if (cmd === TOOL('tasklist')) {
                 if (!alive) {
                     return completed('INFO: No tasks are running which match the specified criteria.')
                 }
                 return completed(`hapi.exe                      7788 Console                    1     5,000 K`)
             }
-            if (cmd === 'taskkill' && args.includes('/F')) {
+            if (cmd === TOOL('taskkill') && args.includes('/F')) {
                 alive = false
                 return completed('', 0)
             }
-            if (cmd === 'taskkill') {
+            if (cmd === TOOL('taskkill')) {
                 softCalls += 1
                 // Succeeds, but process remains alive until grace elapses
                 return completed('', 0)
@@ -385,7 +386,7 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
 
         expect(softCalls).toBeGreaterThanOrEqual(1)
         const forceKills = spawnSyncMock.mock.calls.filter(
-            (call) => call[0] === 'taskkill' && (call[1] as string[]).includes('/F')
+            (call) => call[0] === TOOL('taskkill') && (call[1] as string[]).includes('/F')
         )
         expect(forceKills).toHaveLength(0)
     })
@@ -404,13 +405,13 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
             return true
         })
         spawnSyncMock.mockImplementation((cmd: string, args: string[] = []) => {
-            if (cmd === 'tasklist') {
+            if (cmd === TOOL('tasklist')) {
                 if (!alive) {
                     return completed('INFO: No tasks are running which match the specified criteria.')
                 }
                 return completed(`hapi.exe                      9901 Console                    1     5,000 K`)
             }
-            if (cmd === 'taskkill' && args.includes('/F')) {
+            if (cmd === TOOL('taskkill') && args.includes('/F')) {
                 alive = false
                 return completed('', 0)
             }
@@ -421,7 +422,7 @@ describe('killProcess on Windows (orphanReap / stopSession)', () => {
         await vi.advanceTimersByTimeAsync(500)
         await expect(done).resolves.toBe(true)
 
-        const taskkills = spawnSyncMock.mock.calls.filter((call) => call[0] === 'taskkill')
+        const taskkills = spawnSyncMock.mock.calls.filter((call) => call[0] === TOOL('taskkill'))
         expect(taskkills).toHaveLength(1)
         expect(taskkills[0]![1]).toEqual(['/F', '/T', '/PID', '9901'])
     })

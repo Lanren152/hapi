@@ -8,6 +8,7 @@
 import { type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import spawn from 'cross-spawn';
+import { windowsSystemTool } from '@/utils/windowsSystemTools';
 
 type StdioProxySpec = {
     command: string;
@@ -42,6 +43,25 @@ function parseSpec(value: unknown): StdioProxySpec {
         args: record.args,
         ...(typeof record.cwd === 'string' ? { cwd: record.cwd } : {})
     };
+}
+
+function resolveWindowsCommand(command: string): string {
+    if (process.platform !== 'win32' || /[\\/]/.test(command) || /\.(exe|cmd|bat)$/i.test(command)) {
+        return command;
+    }
+
+    try {
+        const entries = execFileSync(windowsSystemTool('where'), [command], {
+            encoding: 'utf8',
+            windowsHide: true
+        })
+            .split(/\r?\n/)
+            .map((entry) => entry.trim())
+            .filter(Boolean);
+        return entries.find((entry) => /\.(exe|cmd|bat)$/i.test(entry)) ?? entries[0] ?? command;
+    } catch {
+        return command;
+    }
 }
 
 export async function runHappyMcpStdioProxy(argv: string[]): Promise<void> {

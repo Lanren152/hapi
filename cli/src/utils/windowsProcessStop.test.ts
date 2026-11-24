@@ -5,6 +5,7 @@ vi.mock('node:child_process', () => ({ execFile: execFileMock }))
 vi.mock('cross-spawn', () => ({ default: { sync: syncMock } }))
 import { killProcessTreeByPid } from './process'
 import { readWindowsProcessTable, windowsGenerationMayBeAlive } from './windowsProcessStop'
+import { windowsSystemTool } from './windowsSystemTools'
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 type Row = { ProcessId: number; ParentProcessId: number; CreationDate: string | null }
@@ -26,7 +27,7 @@ describe('Windows asynchronous tree stop', () => {
         syncMock.mockReset().mockReturnValue({ status: 1, error: new Error('No synchronous probes permitted') })
         execFileMock.mockReset().mockImplementation((file, args, _options, callback) => {
             queueMicrotask(() => {
-                if (file === 'powershell') {
+                if (file === windowsSystemTool('powershell')) {
                     callback(null, JSON.stringify({ complete: true, processes: rows }), '')
                 } else {
                     const pid = Number(args[args.indexOf('/PID') + 1])
@@ -132,7 +133,7 @@ describe('Windows asynchronous tree stop', () => {
     it('attempts root tree termination through a direct probe when CIM is unavailable', async () => {
         execFileMock.mockImplementation((file, args, _options, callback) => {
             queueMicrotask(() => {
-                if (file === 'powershell') {
+                if (file === windowsSystemTool('powershell')) {
                     const script = String(args.at(-1))
                     if (script.includes('Get-CimInstance')) callback(new Error('CIM failed'), '', '')
                     else callback(null, JSON.stringify({ complete: true, processes: [row(100)] }), '')
@@ -178,7 +179,7 @@ describe('Windows asynchronous tree stop', () => {
         let scans = 0
         const implementation = execFileMock.getMockImplementation()!
         execFileMock.mockImplementation((file, ...args) => {
-            if (file === 'powershell' && ++scans === 2) rows = [row(0, 0, null), row(100, 0, 'new-root')]
+            if (file === windowsSystemTool('powershell') && ++scans === 2) rows = [row(0, 0, null), row(100, 0, 'new-root')]
             return implementation(file, ...args)
         })
         await expect(killProcessTreeByPid(100, true)).resolves.toBe(true)
