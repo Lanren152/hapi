@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.displayPath
 import app.hapi.companion.feature.chat.terminalCommand
 import app.hapi.companion.ui.components.DiffView
 import app.hapi.companion.ui.markdown.Markdown
@@ -71,7 +72,7 @@ internal fun ToolCallBody(tool: ChatToolCall, basePath: String?, modifier: Modif
             if (planProposalShowsResult(tool)) ToolResultSection(tool)
         } else {
             SectionLabel(stringResource(R.string.settings_usage_input))
-            ToolInputSection(tool)
+            ToolInputSection(tool, basePath)
             ToolResultSection(tool)
         }
         var sourceExpanded by rememberSaveable(tool.id) { mutableStateOf(false) }
@@ -119,7 +120,7 @@ private fun QuestionToolBody(tool: ChatToolCall) {
 // ------------------------------------------------------------------ input --
 
 @Composable
-private fun ToolInputSection(tool: ChatToolCall) {
+private fun ToolInputSection(tool: ChatToolCall, basePath: String?) {
     val input = tool.input
     val name = toolPresentationName(tool.name)
     when {
@@ -147,8 +148,26 @@ private fun ToolInputSection(tool: ChatToolCall) {
                     }
                 }
             } else {
+                // 新版 Codex 事件把 changes 发成数组（path/type/unified_diff），
+                // 对象形状之外再走一遍 codexPatchFiles（上游 #2634，2026-12-06）。
                 val patch = toolSourceInput(input, listOf("patch", "input", "command"))
-                if (patch != null) ToolTextContent(code = patch, language = "diff") else GenericJsonInput(input)
+                val files = remember(input) { codexPatchFiles(input) }
+                when {
+                    patch != null -> ToolTextContent(code = patch, language = "diff")
+                    files.isEmpty() -> GenericJsonInput(input)
+                    else -> files.forEach { change ->
+                        val diff = change.diff
+                        val parsed = remember(change.path, diff) {
+                            diff?.takeIf { fitsToolPage(it) }?.let(::tryParseDiff)
+                        }
+                        if (parsed != null) {
+                            parsed.forEach { DiffView(it) }
+                        } else {
+                            Text(text = change.path)
+                            if (!diff.isNullOrEmpty()) ToolTextContent(code = diff, language = "diff")
+                        }
+                    }
+                }
             }
         }
 
@@ -356,6 +375,9 @@ internal fun resultRendering(tool: ChatToolCall): ResultRendering? {
 }
 
 // ---------------------------------------------------------------- helpers --
+
+internal fun codexPatchDiff(text: String, path: String): DiffFile? = UnifiedDiffParser.parse(text)
+    .singleOrNull()?.takeIf { it.hunks.isNotEmpty() }?.copy(oldPath = path, newPath = path)
 
 private val DIFF_MARKER = Regex("(^|\n)@@ -\\d")
 private val DIFF_HEADER = Regex("(^|\n)(diff --git |--- )")

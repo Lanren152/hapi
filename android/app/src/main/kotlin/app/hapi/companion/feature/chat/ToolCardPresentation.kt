@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 
+import app.hapi.companion.feature.chat.blocks.codexPatchFiles
 import app.hapi.companion.feature.chat.blocks.toolPresentationName
 import android.content.res.Resources
 import app.hapi.companion.R
@@ -389,8 +390,7 @@ fun toolCardPresentation(
         }
 
         "CodexPatch" -> {
-            val changes = input.asObjectOrNull()?.get("changes").asObjectOrNull()
-            val files = changes?.keys?.toList().orEmpty()
+            val files = codexPatchFiles(input).map { it.path }
             val subtitle = files.firstOrNull()?.let { first ->
                 val display = basename(displayPath(first, basePath))
                 if (files.size > 1) "$display (+${files.size - 1})" else display
