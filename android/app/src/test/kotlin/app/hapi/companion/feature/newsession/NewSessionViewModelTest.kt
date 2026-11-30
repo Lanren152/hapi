@@ -266,6 +266,48 @@ class SpawnBodyTest {
     }
 
     @Test
+    fun `claude maps a remembered yolo mode to bypassPermissions`() {
+        val body = encode(
+            NewSessionLogic.buildSpawnRequest(
+                NewSessionForm(directory = "/repo", agent = "claude", permissionMode = "yolo"),
+                codexFastTierVisible = false,
+            ),
+        )
+        assertEquals("bypassPermissions", body["permissionMode"]!!.jsonPrimitive.content)
+        assertNull(body["yolo"])
+    }
+
+    @Test
+    fun `codex keeps yolo and maps a stale bypassPermissions to yolo`() {
+        val yolo = encode(
+            NewSessionLogic.buildSpawnRequest(
+                NewSessionForm(directory = "/repo", agent = "codex", permissionMode = "yolo"),
+                codexFastTierVisible = false,
+            ),
+        )
+        assertEquals("yolo", yolo["permissionMode"]!!.jsonPrimitive.content)
+
+        val stale = encode(
+            NewSessionLogic.buildSpawnRequest(
+                NewSessionForm(directory = "/repo", agent = "codex", permissionMode = "bypassPermissions"),
+                codexFastTierVisible = false,
+            ),
+        )
+        assertEquals("yolo", stale["permissionMode"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `grok maps a remembered yolo mode to bypassPermissions`() {
+        val body = encode(
+            NewSessionLogic.buildSpawnRequest(
+                NewSessionForm(directory = "/repo", agent = "grok", permissionMode = "yolo"),
+                codexFastTierVisible = false,
+            ),
+        )
+        assertEquals("bypassPermissions", body["permissionMode"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `dsh uses managed permission policy and omits yolo`() {
         val body = encode(
             NewSessionLogic.buildSpawnRequest(
@@ -292,6 +334,21 @@ class SpawnBodyTest {
 // -------------------------------------------------------------- pure logic --
 
 class NewSessionLogicTest {
+
+    @Test
+    fun `remembered yolo defaults are normalized for the active agent`() {
+        val claude = NewSessionLogic.applyDefaults(
+            NewSessionForm(agent = "claude"),
+            NewSessionDefaults(permissionMode = "yolo"),
+        )
+        assertEquals("bypassPermissions", claude.permissionMode)
+
+        val codex = NewSessionLogic.applyDefaults(
+            NewSessionForm(agent = "codex"),
+            NewSessionDefaults(permissionMode = "yolo"),
+        )
+        assertEquals("yolo", codex.permissionMode)
+    }
 
     @Test
     fun `parent query derivation`() {

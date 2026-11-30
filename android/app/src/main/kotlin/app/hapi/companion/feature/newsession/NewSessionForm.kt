@@ -69,9 +69,35 @@ object NewSessionLogic {
             model = model,
             effort = effort,
             modelReasoningEffort = defaults.reasoningEffort,
-            permissionMode = defaults.permissionMode,
+            permissionMode = normalizePermissionModeForAgent(form.agent, defaults.permissionMode),
             yolo = defaults.yolo,
         )
+    }
+
+    private val AUTO_APPROVAL_MODES = listOf(
+        "yolo",
+        "always-proceed",
+        "bypassPermissions",
+        "safe-yolo",
+    )
+
+    /**
+     * Map a remembered cross-flavor permission intent onto a mode the current
+     * agent can actually launch with. Web parity:
+     * `resolvePermissionModeForFlavor` in `shared/src/peerSpawnDefaults.ts`.
+     *
+     * The important case is a remembered Codex `yolo` being restored for
+     * Claude. Claude has no `yolo` mode; its equivalent is
+     * `bypassPermissions`. Sending the raw `yolo` string makes the CLI hand an
+     * unknown mode to the Claude SDK, and the child exits before its webhook.
+     */
+    fun normalizePermissionModeForAgent(agent: String?, mode: String): String {
+        val allowed = PermissionModes.forLaunch(agent).map { it.wireId }
+        if (mode in allowed) return mode
+        if (mode in AUTO_APPROVAL_MODES) {
+            AUTO_APPROVAL_MODES.firstOrNull { it in allowed }?.let { return it }
+        }
+        return "default"
     }
 
 
@@ -134,7 +160,11 @@ object NewSessionLogic {
                 null
             },
             yolo = if (agent == "dsh" || usesNativePermissionSelect(agent)) null else form.yolo,
-            permissionMode = if (usesNativePermissionSelect(agent)) form.permissionMode else null,
+            permissionMode = if (usesNativePermissionSelect(agent)) {
+                normalizePermissionModeForAgent(agent, form.permissionMode)
+            } else {
+                null
+            },
             sessionType = form.sessionType,
             worktreeName = if (form.sessionType == SESSION_TYPE_WORKTREE) {
                 form.worktreeName.trim().ifEmpty { null }

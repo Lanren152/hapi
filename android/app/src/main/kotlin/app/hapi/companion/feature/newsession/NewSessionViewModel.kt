@@ -420,7 +420,9 @@ class NewSessionViewModel(
 
     fun setModelReasoningEffort(value: String) = form.update { it.copy(modelReasoningEffort = value) }
 
-    fun setPermissionMode(mode: String) = form.update { it.copy(permissionMode = mode) }
+    fun setPermissionMode(mode: String) = form.update {
+        it.copy(permissionMode = NewSessionLogic.normalizePermissionModeForAgent(it.agent, mode))
+    }
 
     fun setYolo(enabled: Boolean) = form.update { it.copy(yolo = enabled) }
 
