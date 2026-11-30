@@ -30,6 +30,21 @@
     <string name="schedule_detail_never_succeeded">尚未成功</string>
 
     <string name="schedule_result_title">最近结果</string>
+    <string name="schedule_routine_changed">有变化</string>
+    <string name="schedule_routine_unchanged">未变化</string>
+    <string name="schedule_routine_reasons">原因</string>
+    <string name="schedule_routine_reasons_more">展开第 3 条</string>
+    <string name="schedule_routine_reasons_less">收起</string>
+    <string name="schedule_routine_next">接下来</string>
+    <string name="schedule_routine_view_report">查看报告</string>
+    <string name="schedule_routine_github">GitHub 提交</string>
+    <string name="schedule_routine_outcome_hit">成立</string>
+    <string name="schedule_routine_outcome_miss">证伪</string>
+    <string name="schedule_routine_outcome_open">未结</string>
+    <string name="schedule_routine_tier_official">官方</string>
+    <string name="schedule_routine_tier_model">模型</string>
+    <string name="schedule_routine_tier_media">媒体</string>
+    <string name="schedule_routine_tier_unknown">未知</string>
     <string name="schedule_type_windows">Windows 任务</string>
     <string name="schedule_type_report">产出报告</string>
     <string name="schedule_open_agent">打开 Agent</string>

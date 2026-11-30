@@ -4,10 +4,13 @@ import app.hapi.protocol.chat.NormalizedAgentContent
 import app.hapi.protocol.chat.NormalizedMessage
 import app.hapi.protocol.chat.normalizeDecryptedMessage
 import app.hapi.protocol.wire.DecryptedMessage
+import app.hapi.protocol.wire.RoutineResult
+import app.hapi.protocol.wire.RoutineResultOutcome
 import app.hapi.protocol.wire.Schedule
 import app.hapi.protocol.wire.ScheduleFollowUp
 import app.hapi.protocol.wire.ScheduleRun
 import app.hapi.protocol.wire.SessionSummary
+import java.time.OffsetDateTime
 import java.util.Locale
 
 /**
@@ -85,6 +88,42 @@ fun detailWindowSessionId(
     sessions: List<SessionSummary>,
 ): String? = routineWorkspaceForSchedule(schedule.id, sessions, schedule.targetSessionId)?.id
     ?: runWindowSessionId(schedule, runs)
+
+/**
+ * 详情主结果只认「最新一次成功运行」携带的 routine-result。
+ * 最新 run 失败/超时/运行中时返回 null，禁止继承上一次成功的结果。
+ */
+fun routineResultForDisplay(runs: List<ScheduleRun>): RoutineResult? {
+    val latest = runs.firstOrNull() ?: return null
+    if (latest.status != ScheduleRun.STATUS_SUCCESS) return null
+    return latest.result
+}
+
+/** 历史行：有 routine-result 用 conclusion/outcome；没有时回退 summary。 */
+data class ScheduleRunHistoryContent(
+    val conclusion: String? = null,
+    val outcome: RoutineResultOutcome? = null,
+    val fallbackSummary: String? = null,
+)
+
+fun scheduleRunHistoryContent(run: ScheduleRun): ScheduleRunHistoryContent {
+    val result = run.result
+    return if (result != null) {
+        ScheduleRunHistoryContent(
+            conclusion = result.conclusion.takeIf { it.isNotBlank() },
+            outcome = result.outcome,
+        )
+    } else {
+        ScheduleRunHistoryContent(
+            fallbackSummary = run.summary?.takeIf { it.isNotBlank() },
+        )
+    }
+}
+
+/** routine-result 的 ISO offset 时间转 epoch ms；格式异常时返回 null。 */
+fun routineGeneratedAtMillis(generatedAt: String): Long? = runCatching {
+    OffsetDateTime.parse(generatedAt).toInstant().toEpochMilli()
+}.getOrNull()
 
 // ------------------------------------------------------------ 回复节选 --
 
@@ -164,8 +203,9 @@ fun stripMarkdown(text: String): String {
  * 最新 Agent 回复的节选：从最新一页消息里倒着找第一条非 sidechain 的
  * Agent 文本，去 Markdown 后截断。纯附件回复 / 没有回复返回 null。
  */
-fun latestAgentText(messages: List<DecryptedMessage>): String? =
+fun latestAgentText(messages: List<DecryptedMessage>, since: Long? = null): String? =
     messages.asReversed().firstNotNullOfOrNull { message ->
+        if (since != null && message.createdAt < since) return@firstNotNullOfOrNull null
         val normalized = normalizeDecryptedMessage(message) as? NormalizedMessage.Agent
             ?: return@firstNotNullOfOrNull null
         if (normalized.isSidechain) return@firstNotNullOfOrNull null

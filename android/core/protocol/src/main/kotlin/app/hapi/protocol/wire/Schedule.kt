@@ -3,6 +3,7 @@ package app.hapi.protocol.wire
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -418,6 +419,89 @@ data class ScheduleUpsertRequest(
 )
 
 /**
+ * routine-result/v1（Hub `shared/src/routineResult.ts`）。
+ *
+ * Hub 已校验并剥离 fenced block；Android 只消费结构化结果。字段全部保持
+ * wire 原名，旧 run 的 `result` 为 null。
+ */
+@Serializable
+enum class RoutineResultStatus {
+    @SerialName("changed")
+    CHANGED,
+
+    @SerialName("unchanged")
+    UNCHANGED,
+
+    @SerialName("failed")
+    FAILED,
+}
+
+@Serializable
+enum class RoutineResultTier {
+    @SerialName("official")
+    OFFICIAL,
+
+    @SerialName("model")
+    MODEL,
+
+    @SerialName("media")
+    MEDIA,
+
+    @SerialName("unknown")
+    UNKNOWN,
+}
+
+@Serializable
+enum class RoutineResultOutcome {
+    @SerialName("hit")
+    HIT,
+
+    @SerialName("miss")
+    MISS,
+
+    @SerialName("open")
+    OPEN,
+}
+
+@Serializable
+data class RoutineResultReason(
+    val title: String = "",
+    val detail: String = "",
+    val tier: RoutineResultTier = RoutineResultTier.UNKNOWN,
+)
+
+@Serializable
+data class RoutineResultChange(
+    val changed: Boolean = false,
+    val from: String? = null,
+    val to: String? = null,
+    val unit: String? = null,
+    val summary: String = "",
+)
+
+@Serializable
+data class RoutineResultLinks(
+    val report: String? = null,
+    val board: String? = null,
+    val source: String? = null,
+)
+
+@Serializable
+data class RoutineResult(
+    val v: Int = 1,
+    val kind: String = "",
+    val title: String = "",
+    val status: RoutineResultStatus = RoutineResultStatus.UNCHANGED,
+    val generatedAt: String = "",
+    val conclusion: String = "",
+    val change: RoutineResultChange = RoutineResultChange(),
+    val reasons: List<RoutineResultReason> = emptyList(),
+    val next: List<String> = emptyList(),
+    val links: RoutineResultLinks = RoutineResultLinks(),
+    val outcome: RoutineResultOutcome? = null,
+)
+
+/**
  * 一次例程运行记录（`GET /api/schedules/:id/runs`）。
  *
  * 契约只写了「run 记录」；这里按最自然的形状建模，并保留可选字段：
@@ -438,6 +522,10 @@ data class ScheduleRun(
     val sessionId: String? = null,
     /** 链式触发：由哪一次上游运行触发。 */
     val triggeredByRunId: String? = null,
+    /** 失败/超时的错误文本；旧 hub 可能为 null。 */
+    val error: String? = null,
+    /** routine-result/v1；旧数据或失败 run 为 null。 */
+    val result: RoutineResult? = null,
 ) {
     companion object {
         const val STATUS_RUNNING: String = "running"

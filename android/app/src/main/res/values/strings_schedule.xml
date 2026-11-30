@@ -31,6 +31,21 @@
     <string name="schedule_detail_never_succeeded">Not yet succeeded</string>
 
     <string name="schedule_result_title">Latest result</string>
+    <string name="schedule_routine_changed">Changed</string>
+    <string name="schedule_routine_unchanged">No change</string>
+    <string name="schedule_routine_reasons">Reasons</string>
+    <string name="schedule_routine_reasons_more">Show third reason</string>
+    <string name="schedule_routine_reasons_less">Show less</string>
+    <string name="schedule_routine_next">Next</string>
+    <string name="schedule_routine_view_report">View report</string>
+    <string name="schedule_routine_github">GitHub commit</string>
+    <string name="schedule_routine_outcome_hit">Hit</string>
+    <string name="schedule_routine_outcome_miss">Miss</string>
+    <string name="schedule_routine_outcome_open">Open</string>
+    <string name="schedule_routine_tier_official">Official</string>
+    <string name="schedule_routine_tier_model">Model</string>
+    <string name="schedule_routine_tier_media">Media</string>
+    <string name="schedule_routine_tier_unknown">Unknown</string>
     <string name="schedule_type_windows">Windows task</string>
     <string name="schedule_type_report">Report</string>
     <string name="schedule_open_agent">Open agent</string>

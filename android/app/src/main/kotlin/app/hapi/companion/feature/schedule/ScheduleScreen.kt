@@ -124,6 +124,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -214,6 +215,11 @@ import app.hapi.companion.ui.theme.spacing
 import app.hapi.data.api.HapiApi
 import app.hapi.protocol.wire.EventTrigger
 import app.hapi.protocol.wire.FileTrigger
+import app.hapi.protocol.wire.RoutineResult
+import app.hapi.protocol.wire.RoutineResultChange
+import app.hapi.protocol.wire.RoutineResultOutcome
+import app.hapi.protocol.wire.RoutineResultStatus
+import app.hapi.protocol.wire.RoutineResultTier
 import app.hapi.protocol.wire.Schedule
 import app.hapi.protocol.wire.ScheduleCommand
 import app.hapi.protocol.wire.ScheduleRun
@@ -2355,10 +2361,10 @@ private fun TimelineRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ScheduleTypeChip(typeLabel)
+                    ScheduleMicroTag(typeLabel)
                     if (rowType.kind != ScheduleRowKind.REPORT && rowType.hasReport) {
                         Spacer(Modifier.width(4.dp))
-                        ScheduleTypeChip(reportLabel)
+                        ScheduleMicroTag(reportLabel)
                     }
                     Spacer(Modifier.width(6.dp))
                     TimelineStatusLabel(
@@ -3494,10 +3500,10 @@ internal fun ScheduleRow(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ScheduleTypeChip(typeLabel)
+                        ScheduleMicroTag(typeLabel)
                         if (rowType.kind != ScheduleRowKind.REPORT && rowType.hasReport) {
                             Spacer(Modifier.width(4.dp))
-                            ScheduleTypeChip(reportLabel)
+                            ScheduleMicroTag(reportLabel)
                         }
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -3549,7 +3555,7 @@ internal fun ScheduleRow(
 }
 
 @Composable
-private fun ScheduleTypeChip(label: String) {
+private fun ScheduleMicroTag(label: String) {
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall.copy(
@@ -4838,15 +4844,29 @@ private fun ScheduleDetailSheet(
     val reason = failureReasonText(schedule, runsState)
     val status = scheduleDetailStatus(schedule, runs, runningSince, serverNow)
     val windowSessionId = detailWindowSessionId(schedule, runs, sessions)
+    val latestRun = runs.firstOrNull()
+    val latestResult = routineResultForDisplay(runs)
+    val failureText = latestRun?.error?.takeIf { it.isNotBlank() } ?: reason
+    // 最新 run 失败/超时/运行中时禁止读取上一次成功留下的回复或结果。
+    val replySessionId = if (scheduleResultCard(schedule) == ScheduleResultCard.AGENT &&
+        !failed &&
+        latestResult == null &&
+        (latestRun == null || latestRun.status == ScheduleRun.STATUS_SUCCESS)
+    ) {
+        windowSessionId
+    } else {
+        null
+    }
     // 运行结束时最新一条 run 会从 running 变成功/失败：带上这个键重新取回复，
     // 否则详情页在运行开始那一刻抓到的「还没有回复」会一直留着。
-    val replyRefreshKey = runs.firstOrNull()?.let { "${it.id}:${it.status}:${it.finishedAt}" }
-    val replyState = rememberAgentReply(
-        if (scheduleResultCard(schedule) == ScheduleResultCard.AGENT) windowSessionId else null,
-        replyRefreshKey,
-    )
-    val agentResultText = (replyState as? AgentReplyState.Ready)?.text?.takeIf { it.isNotBlank() }
-        ?: runs.firstOrNull()?.summary?.takeIf { it.isNotBlank() }
+    val replyRefreshKey = latestRun?.let { "${it.id}:${it.status}:${it.finishedAt}" }
+    val replyState = rememberAgentReply(replySessionId, replyRefreshKey, latestRun?.startedAt)
+    val agentResultText = when {
+        failed -> failureText
+        latestResult != null -> latestResult.conclusion.takeIf { it.isNotBlank() }
+        else -> (replyState as? AgentReplyState.Ready)?.text?.takeIf { it.isNotBlank() }
+            ?: latestRun?.summary?.takeIf { it.isNotBlank() }
+    }
     val scrollState = rememberScrollState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -5003,13 +5023,14 @@ private fun ScheduleDetailSheet(
                     serverNow = serverNow,
                     zone = zone,
                     failed = failed,
-                    reason = reason,
+                    reason = failureText,
                     replyState = replyState,
                     windowSessionId = windowSessionId,
                     onOpenRunWindow = onOpenRunWindow,
                     onOpenOutput = onOpenOutput,
                     onFollowUp = onFollowUp,
                     onDiagnose = onDiagnose,
+                    onRetry = onRunNow,
                     onCopyOutput = {
                         clipboard.setText(AnnotatedString(schedule.outputPath.orEmpty()))
                         Toast.makeText(
@@ -5337,12 +5358,20 @@ private fun DetailResultCard(
     onOpenOutput: () -> Unit,
     onFollowUp: () -> Unit,
     onDiagnose: () -> Unit,
+    onRetry: () -> Unit,
     onCopyOutput: () -> Unit,
 ) {
     val card = scheduleResultCard(schedule)
+    val latestResult = routineResultForDisplay(runs)
     val hasOutputPath = !schedule.outputPath.isNullOrBlank()
     val hasFollowUp = schedule.followUp?.hasAny == true
     val showAgentBinding = windowSessionId != null || card != ScheduleResultCard.REMINDER
+    val uriHandler = LocalUriHandler.current
+    val openUrl: (String?) -> Unit = { url ->
+        if (!url.isNullOrBlank()) {
+            runCatching { uriHandler.openUri(url) }
+        }
+    }
     PlainSurface(
         color = scheduleCardSurface(),
         border = hapiCardBorder(),
@@ -5356,45 +5385,45 @@ private fun DetailResultCard(
                 modifier = Modifier.semantics { heading() },
             )
             Spacer(Modifier.height(8.dp))
-            when (card) {
-                ScheduleResultCard.AGENT -> AgentResultBody(
-                    runs = runs,
-                    runsState = runsState,
-                    serverNow = serverNow,
-                    zone = zone,
-                    replyState = replyState,
-                )
-
-                ScheduleResultCard.OUTPUT -> OutputResultBody(
-                    schedule = schedule,
-                    serverNow = serverNow,
-                    zone = zone,
-                    onCopyOutput = onCopyOutput,
-                )
-
-                ScheduleResultCard.REMINDER -> Text(
-                    stringResource(R.string.schedule_result_reminder),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             if (failed) {
-                reason?.takeIf { it.isNotBlank() }?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        it,
+                FailureResultBody(
+                    reason = reason,
+                    onRetry = onRetry,
+                    onDiagnose = onDiagnose,
+                )
+            } else {
+                when (card) {
+                    ScheduleResultCard.AGENT -> if (latestResult != null) {
+                        RoutineResultBody(
+                            result = latestResult,
+                            serverNow = serverNow,
+                            zone = zone,
+                        )
+                    } else {
+                        AgentResultBody(
+                            runs = runs,
+                            runsState = runsState,
+                            serverNow = serverNow,
+                            zone = zone,
+                            replyState = replyState,
+                        )
+                    }
+
+                    ScheduleResultCard.OUTPUT -> OutputResultBody(
+                        schedule = schedule,
+                        serverNow = serverNow,
+                        zone = zone,
+                        onCopyOutput = onCopyOutput,
+                    )
+
+                    ScheduleResultCard.REMINDER -> Text(
+                        stringResource(R.string.schedule_result_reminder),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                HapiSecondaryButton(
-                    text = stringResource(R.string.schedule_result_diagnose),
-                    onClick = onDiagnose,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
-            if (showAgentBinding) {
+            if (showAgentBinding && !failed) {
                 Spacer(Modifier.height(12.dp))
                 if (windowSessionId != null) {
                     HapiPrimaryButton(
@@ -5411,7 +5440,16 @@ private fun DetailResultCard(
                     )
                 }
             }
-            if (hasOutputPath) {
+            val hasReportLink = latestResult?.links?.report?.isNotBlank() == true
+            if (!failed && hasReportLink) {
+                Spacer(Modifier.height(8.dp))
+                HapiSecondaryButton(
+                    text = stringResource(R.string.schedule_routine_view_report),
+                    onClick = { openUrl(latestResult?.links?.report) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (!failed && !hasReportLink && hasOutputPath) {
                 Spacer(Modifier.height(8.dp))
                 HapiSecondaryButton(
                     text = stringResource(R.string.schedule_action_output),
@@ -5419,7 +5457,14 @@ private fun DetailResultCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (hasFollowUp) {
+            if (!failed && latestResult?.links?.source?.isNotBlank() == true) {
+                Spacer(Modifier.height(4.dp))
+                HapiTextButton(
+                    text = stringResource(R.string.schedule_routine_github),
+                    onClick = { openUrl(latestResult.links.source) },
+                )
+            }
+            if (!failed && latestResult == null && hasFollowUp) {
                 Spacer(Modifier.height(4.dp))
                 HapiTextButton(
                     text = stringResource(R.string.schedule_result_ask_assistant),
@@ -5429,6 +5474,208 @@ private fun DetailResultCard(
         }
     }
 }
+
+/**
+ * 失败态只读取本次 run 的错误，不回显上一次成功的结果/回复。
+ * 重试与诊断放在结果卡内，顶部主操作仍保留。
+ */
+@Composable
+private fun FailureResultBody(
+    reason: String?,
+    onRetry: () -> Unit,
+    onDiagnose: () -> Unit,
+) {
+    Text(
+        reason?.takeIf { it.isNotBlank() } ?: stringResource(R.string.schedule_status_failed),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
+    Spacer(Modifier.height(10.dp))
+    HapiPrimaryButton(
+        text = stringResource(R.string.schedule_retry),
+        onClick = onRetry,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(6.dp))
+    HapiSecondaryButton(
+        text = stringResource(R.string.schedule_result_diagnose),
+        onClick = onDiagnose,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun RoutineResultBody(
+    result: RoutineResult,
+    serverNow: Long,
+    zone: ZoneId,
+) {
+    var showAllReasons by remember(result) { mutableStateOf(false) }
+    val generatedAt = routineGeneratedAtMillis(result.generatedAt)
+        ?.let { relativeDateTimeLabel(it, serverNow, zone) }
+        ?: result.generatedAt
+    Row(verticalAlignment = Alignment.Top) {
+        Text(
+            text = result.title.takeIf { it.isNotBlank() } ?: stringResource(R.string.schedule_result_title),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        RoutineResultStatusPill(result.status)
+    }
+    Spacer(Modifier.height(2.dp))
+    Text(
+        generatedAt,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(
+        result.conclusion,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    Spacer(Modifier.height(10.dp))
+    RoutineChangeLine(result.change)
+    if (result.reasons.isNotEmpty()) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            stringResource(R.string.schedule_routine_reasons),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val visible = if (showAllReasons) result.reasons else result.reasons.take(2)
+        visible.forEach { reason ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        reason.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        reason.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                ScheduleMicroTag(routineTierLabel(reason.tier))
+            }
+        }
+        if (result.reasons.size > 2) {
+            HapiTextButton(
+                text = stringResource(
+                    if (showAllReasons) R.string.schedule_routine_reasons_less
+                    else R.string.schedule_routine_reasons_more,
+                ),
+                onClick = { showAllReasons = !showAllReasons },
+            )
+        }
+    }
+    if (result.next.isNotEmpty()) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            stringResource(R.string.schedule_routine_next),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        result.next.take(3).forEach { line ->
+            Text(
+                "· $line",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoutineChangeLine(change: RoutineResultChange) {
+    val summary = change.summary.takeIf { it.isNotBlank() }
+    if (!change.changed) {
+        Text(
+            listOfNotNull(stringResource(R.string.schedule_routine_unchanged), summary)
+                .joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        return
+    }
+    val range = buildString {
+        if (!change.from.isNullOrBlank()) append(change.from)
+        if (!change.from.isNullOrBlank() && !change.to.isNullOrBlank()) append(" → ")
+        if (!change.to.isNullOrBlank()) append(change.to)
+        change.unit?.takeIf { it.isNotBlank() }?.let { append(" ").append(it) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.schedule_routine_changed),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (range.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                range,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    summary?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun RoutineResultStatusPill(status: RoutineResultStatus) {
+    val text = when (status) {
+        RoutineResultStatus.CHANGED -> stringResource(R.string.schedule_routine_changed)
+        RoutineResultStatus.UNCHANGED -> stringResource(R.string.schedule_routine_unchanged)
+        RoutineResultStatus.FAILED -> stringResource(R.string.schedule_status_failed)
+    }
+    val tone = when (status) {
+        RoutineResultStatus.CHANGED -> HapiTone.Attention
+        RoutineResultStatus.UNCHANGED -> HapiTone.Neutral
+        RoutineResultStatus.FAILED -> HapiTone.Failure
+    }
+    HapiStatusPill(text = text, tone = tone)
+}
+
+@Composable
+private fun routineTierLabel(tier: RoutineResultTier): String = stringResource(
+    when (tier) {
+        RoutineResultTier.OFFICIAL -> R.string.schedule_routine_tier_official
+        RoutineResultTier.MODEL -> R.string.schedule_routine_tier_model
+        RoutineResultTier.MEDIA -> R.string.schedule_routine_tier_media
+        RoutineResultTier.UNKNOWN -> R.string.schedule_routine_tier_unknown
+    },
+)
 
 @Composable
 private fun AgentResultBody(
@@ -6387,12 +6634,16 @@ private sealed interface AgentReplyState {
  * 5 秒超时 / 请求失败都按「还没有回复」处理，不能把详情卡住。
  */
 @Composable
-private fun rememberAgentReply(sessionId: String?, refreshKey: String?): AgentReplyState {
+private fun rememberAgentReply(
+    sessionId: String?,
+    refreshKey: String?,
+    since: Long? = null,
+): AgentReplyState {
     var state by remember(sessionId) {
         mutableStateOf<AgentReplyState>(AgentReplyState.Idle)
     }
     val hubGraph by LocalAppGraph.current.activeHubGraph.collectAsState()
-    LaunchedEffect(sessionId, refreshKey, hubGraph?.hubUrl) {
+    LaunchedEffect(sessionId, refreshKey, since, hubGraph?.hubUrl) {
         val graph = hubGraph
         if (sessionId.isNullOrBlank() || graph == null) {
             state = AgentReplyState.Empty
@@ -6401,7 +6652,7 @@ private fun rememberAgentReply(sessionId: String?, refreshKey: String?): AgentRe
         state = AgentReplyState.Loading
         val excerpt = withTimeoutOrNull(5_000L) {
             withContext(Dispatchers.IO) {
-                runCatching { latestAgentExcerpt(graph.session.api, sessionId) }.getOrNull()
+                runCatching { latestAgentExcerpt(graph.session.api, sessionId, since) }.getOrNull()
             }
         }
         state = excerpt?.let(AgentReplyState::Ready) ?: AgentReplyState.Empty
@@ -6409,8 +6660,8 @@ private fun rememberAgentReply(sessionId: String?, refreshKey: String?): AgentRe
     return state
 }
 
-private suspend fun latestAgentExcerpt(api: HapiApi, sessionId: String): String? =
-    latestAgentText(api.getMessages(sessionId, limit = 20).messages)
+private suspend fun latestAgentExcerpt(api: HapiApi, sessionId: String, since: Long?): String? =
+    latestAgentText(api.getMessages(sessionId, limit = 20).messages, since)
 
 @Composable
 private fun RunHistoryRow(
@@ -6421,7 +6672,14 @@ private fun RunHistoryRow(
 ) {
     val time = relativeDateTimeLabel(run.startedAt, serverNow, zone)
     val status = runStatusLabel(run.status)
+    val history = scheduleRunHistoryContent(run)
+    val outcome = history.outcome?.let { routineOutcomeLabel(it) }
     val output = run.outputCount?.takeIf { it > 0 }?.let { "+$it" }.orEmpty()
+    val meta = buildString {
+        append(time).append(" · ").append(status)
+        outcome?.let { append(" · ").append(it) }
+        if (output.isNotEmpty()) append(" · ").append(output)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -6430,11 +6688,12 @@ private fun RunHistoryRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "$time · $status${if (output.isNotEmpty()) " · $output" else ""}",
+                meta,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            run.summary
+            val detail = history.conclusion ?: history.fallbackSummary
+            detail
                 ?.takeIf { it.isNotBlank() && !resultTextsOverlap(it, suppressSummary) }
                 ?.let {
                     Text(
@@ -6447,6 +6706,15 @@ private fun RunHistoryRow(
         }
     }
 }
+
+@Composable
+private fun routineOutcomeLabel(outcome: RoutineResultOutcome): String = stringResource(
+    when (outcome) {
+        RoutineResultOutcome.HIT -> R.string.schedule_routine_outcome_hit
+        RoutineResultOutcome.MISS -> R.string.schedule_routine_outcome_miss
+        RoutineResultOutcome.OPEN -> R.string.schedule_routine_outcome_open
+    },
+)
 
 @Composable
 private fun runStatusLabel(status: String): String = when (status) {
@@ -7720,7 +7988,9 @@ private fun failureReasonText(schedule: Schedule, runsState: ScheduleRunsState?)
         return if (latest.status == ScheduleRun.STATUS_FAILED ||
             latest.status == ScheduleRun.STATUS_TIMEOUT
         ) {
-            latest.summary?.trim()?.takeIf { it.isNotEmpty() } ?: runStatusLabel(latest.status)
+            latest.error?.trim()?.takeIf { it.isNotEmpty() }
+                ?: latest.summary?.trim()?.takeIf { it.isNotEmpty() }
+                ?: runStatusLabel(latest.status)
         } else {
             null
         }
@@ -7790,7 +8060,8 @@ private fun diagnoseFailureReason(
         val failed = latest.status == ScheduleRun.STATUS_FAILED ||
             latest.status == ScheduleRun.STATUS_TIMEOUT
         return if (failed) {
-            latest.summary?.trim()?.takeIf { it.isNotEmpty() }
+            latest.error?.trim()?.takeIf { it.isNotEmpty() }
+                ?: latest.summary?.trim()?.takeIf { it.isNotEmpty() }
                 ?: context.getString(R.string.schedule_status_failed)
         } else {
             null

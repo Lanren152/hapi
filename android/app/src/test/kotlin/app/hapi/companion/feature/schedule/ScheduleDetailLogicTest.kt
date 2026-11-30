@@ -2,6 +2,10 @@ package app.hapi.companion.feature.schedule
 
 import app.hapi.protocol.wire.DecryptedMessage
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.RoutineResult
+import app.hapi.protocol.wire.RoutineResultChange
+import app.hapi.protocol.wire.RoutineResultOutcome
+import app.hapi.protocol.wire.RoutineResultStatus
 import app.hapi.protocol.wire.Schedule
 import app.hapi.protocol.wire.ScheduleFollowUp
 import app.hapi.protocol.wire.ScheduleRecentOutput
@@ -10,6 +14,7 @@ import app.hapi.protocol.wire.ScheduleTargetSession
 import app.hapi.protocol.wire.ScheduleUpsertRequest
 import app.hapi.protocol.wire.SessionSummary
 import app.hapi.protocol.wire.SessionSummaryMetadata
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -90,8 +95,7 @@ class ScheduleDetailLogicTest {
     )
 
     @Test
-    fun `result card picks agent output then reminder`() {
-        assertEquals(
+    fun `result card picks agent output then reminder`() {        assertEquals(
             ScheduleResultCard.AGENT,
             scheduleResultCard(schedule(runMode = Schedule.RUN_MODE_AGENT, targetSessionId = "x")),
         )
@@ -111,6 +115,90 @@ class ScheduleDetailLogicTest {
             ScheduleResultCard.REMINDER,
             scheduleResultCard(schedule()),
         )
+    }
+
+    private fun routineResult(
+        conclusion: String = "周一早盘走弱，3.40 是多空分界",
+        outcome: RoutineResultOutcome? = RoutineResultOutcome.OPEN,
+    ) = RoutineResult(
+        v = 1,
+        kind = "daily-report",
+        title = "美气看板 · 晚间",
+        status = RoutineResultStatus.CHANGED,
+        generatedAt = "2026-11-30T18:35:00+08:00",
+        conclusion = conclusion,
+        change = RoutineResultChange(
+            changed = true,
+            from = "3.491",
+            to = "3.491",
+            unit = "美元/百万英热",
+            summary = "多空比 48/52 调到 45/55",
+        ),
+        outcome = outcome,
+    )
+
+    @Test
+    fun `routine result only comes from the latest successful run`() {
+        val result = routineResult()
+        val olderSuccess = ScheduleRun(
+            id = "run-1",
+            startedAt = 1,
+            status = ScheduleRun.STATUS_SUCCESS,
+            result = result,
+        )
+        val failed = ScheduleRun(
+            id = "run-2",
+            startedAt = 2,
+            status = ScheduleRun.STATUS_FAILED,
+            error = "boom",
+        )
+        val running = ScheduleRun(
+            id = "run-3",
+            startedAt = 3,
+            status = ScheduleRun.STATUS_RUNNING,
+            result = result,
+        )
+
+        assertEquals(result, routineResultForDisplay(listOf(olderSuccess)))
+        assertNull(routineResultForDisplay(listOf(failed, olderSuccess)))
+        assertNull(routineResultForDisplay(listOf(running, olderSuccess)))
+        assertNull(routineResultForDisplay(listOf(olderSuccess.copy(result = null))))
+    }
+
+    @Test
+    fun `run history prefers result conclusion and outcome over summary`() {
+        val result = routineResult(conclusion = "report conclusion", outcome = RoutineResultOutcome.HIT)
+        val withResult = ScheduleRun(
+            id = "run-result",
+            startedAt = 1,
+            status = ScheduleRun.STATUS_SUCCESS,
+            summary = "legacy summary",
+            result = result,
+        )
+        val legacy = ScheduleRun(
+            id = "run-legacy",
+            startedAt = 2,
+            status = ScheduleRun.STATUS_SUCCESS,
+            summary = "legacy summary",
+        )
+
+        assertEquals(
+            ScheduleRunHistoryContent(conclusion = "report conclusion", outcome = RoutineResultOutcome.HIT),
+            scheduleRunHistoryContent(withResult),
+        )
+        assertEquals(
+            ScheduleRunHistoryContent(fallbackSummary = "legacy summary"),
+            scheduleRunHistoryContent(legacy),
+        )
+    }
+
+    @Test
+    fun `routine generatedAt parses offset timestamps`() {
+        assertEquals(
+            Instant.parse("2026-11-30T10:35:00Z").toEpochMilli(),
+            routineGeneratedAtMillis("2026-11-30T18:35:00+08:00"),
+        )
+        assertNull(routineGeneratedAtMillis("not-a-timestamp"))
     }
 
     @Test
@@ -295,6 +383,8 @@ class ScheduleDetailLogicTest {
             """.trimIndent(),
         )
         assertEquals("OK", latestAgentText(listOf(reply, event)))
+        assertEquals("OK", latestAgentText(listOf(reply, event), since = 1))
+        assertNull(latestAgentText(listOf(reply, event), since = 2))
         assertNull(latestAgentText(listOf(event)))
         assertNull(latestAgentText(emptyList()))
     }
