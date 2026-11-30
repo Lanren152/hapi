@@ -3616,8 +3616,6 @@ private fun ScheduleActionPanel(
     onIgnore: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var viewExpanded by rememberSaveable(schedule.id) { mutableStateOf(false) }
-    var settingsExpanded by rememberSaveable(schedule.id) { mutableStateOf(false) }
     val runVisible = when {
         schedule.isWindows -> schedule.enabled
         schedule.isAgentRoutine -> true
@@ -3661,57 +3659,31 @@ private fun ScheduleActionPanel(
                 )
             }
             ScheduleActionRow(
-                label = stringResource(R.string.schedule_settings_title),
-                onClick = { settingsExpanded = !settingsExpanded },
-            ) {
-                Icon(
-                    imageVector = if (settingsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                label = stringResource(R.string.schedule_alias_edit),
+                onClick = onAlias,
+            )
+            if (scheduleSupportsRetime(schedule) && commandPending == null) {
+                ScheduleActionRow(
+                    label = stringResource(R.string.schedule_retime),
+                    onClick = onRetime,
+                    enabled = actionsEnabled,
                 )
             }
-            if (settingsExpanded) {
-                if (scheduleSupportsRetime(schedule) && commandPending == null) {
-                    ScheduleActionRow(
-                        label = stringResource(R.string.schedule_retime),
-                        onClick = onRetime,
-                        enabled = actionsEnabled,
-                    )
-                }
+            if (!schedule.outputPath.isNullOrBlank()) {
                 ScheduleActionRow(
-                    label = stringResource(R.string.schedule_alias_edit),
-                    onClick = onAlias,
+                    label = stringResource(R.string.schedule_action_output),
+                    onClick = onOutput,
                 )
             }
             ScheduleActionRow(
-                label = stringResource(R.string.schedule_action_group_view),
-                onClick = { viewExpanded = !viewExpanded },
-            ) {
-                Icon(
-                    imageVector = if (viewExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            if (viewExpanded) {
-                if (!schedule.outputPath.isNullOrBlank()) {
-                    ScheduleActionRow(
-                        label = stringResource(R.string.schedule_action_output),
-                        onClick = onOutput,
-                    )
-                }
+                label = stringResource(R.string.schedule_action_history),
+                onClick = onHistory,
+            )
+            if (failed) {
                 ScheduleActionRow(
-                    label = stringResource(R.string.schedule_action_history),
-                    onClick = onHistory,
+                    label = stringResource(R.string.schedule_diagnose),
+                    onClick = onDiagnose,
                 )
-                if (failed) {
-                    ScheduleActionRow(
-                        label = stringResource(R.string.schedule_diagnose),
-                        onClick = onDiagnose,
-                    )
-                }
             }
             if (showDanger) {
                 HorizontalDivider(
@@ -3721,7 +3693,6 @@ private fun ScheduleActionPanel(
                     ),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
-                ActionGroupLabel(stringResource(R.string.schedule_action_group_danger))
                 if (!schedule.ignored) {
                     ScheduleActionRow(
                         label = stringResource(R.string.schedule_action_ignore),
@@ -3777,19 +3748,6 @@ private fun ScheduleActionRow(
             content()
         }
     }
-}
-
-@Composable
-private fun ActionGroupLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.lg, bottom = MaterialTheme.spacing.xxs)
-            .semantics { heading() },
-    )
 }
 
 /**

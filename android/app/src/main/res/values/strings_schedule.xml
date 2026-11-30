@@ -92,7 +92,7 @@
     <string name="schedule_hidden_hint">%1$d hidden tasks — view</string>
     <string name="schedule_hidden_section">Hidden %1$d</string>
     <string name="schedule_form_prompt_label">Task instruction (required)</string>
-    <string name="schedule_hold_delete">Hold to delete</string>
+    <string name="schedule_hold_delete">Delete</string>
     <string name="schedule_retime_date">Date</string>
     <string name="schedule_retime_interval">Interval (minutes)</string>
     <string name="schedule_retime_interval_hint">Positive whole minutes, e.g. 30</string>

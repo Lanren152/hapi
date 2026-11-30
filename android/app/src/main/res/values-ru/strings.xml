@@ -1309,8 +1309,8 @@
     <string name="schedule_fail_exit_code">Код выхода %1$s</string>
     <string name="schedule_detail_technical">Техническое имя: %1$s</string>
     <string name="schedule_detail_alias">Псевдоним: %1$s</string>
-    <string name="schedule_alias_edit">Изменить псевдоним</string>
-    <string name="schedule_alias_dialog_title">Задать псевдоним</string>
+    <string name="schedule_alias_edit">Переименовать</string>
+    <string name="schedule_alias_dialog_title">Переименовать</string>
     <string name="schedule_alias_hint">Понятное имя</string>
     <string name="schedule_routine_view_config">Конфигурация</string>
     <string name="schedule_routine_form_edit">Изменить форму</string>
@@ -1374,11 +1374,11 @@
     <string name="schedule_butler_init_failed">Помощник задач создан, но стартовое сообщение не отправилось</string>
     <string name="schedule_butler_create_hint">Создаст помощник задач</string>
     <string name="schedule_butler_send_failed">Не удалось отправить помощнику задач</string>
-    <string name="schedule_cmd_enable">Запустить</string>
-    <string name="schedule_cmd_disable">Остановить</string>
+    <string name="schedule_cmd_enable">Включить</string>
+    <string name="schedule_cmd_disable">Отключить</string>
     <string name="schedule_cmd_run">Запустить сейчас</string>
-    <string name="schedule_cmd_pending_enable">Запуск…</string>
-    <string name="schedule_cmd_pending_disable">Остановка…</string>
+    <string name="schedule_cmd_pending_enable">Включение…</string>
+    <string name="schedule_cmd_pending_disable">Отключение…</string>
     <string name="schedule_cmd_pending_run">Отправляем запуск…</string>
     <string name="schedule_cmd_confirm_title">Выполнить на ПК?</string>
     <string name="schedule_cmd_confirm_body">Задача «%1$s» будет немедленно запущена на ПК.</string>
@@ -1462,7 +1462,7 @@
     <string name="schedule_status_overdue">Просрочено</string>
     <string name="schedule_day_empty">На этот день задач нет</string>
     <string name="schedule_day_empty_action">Все задачи в разделе «Задачи»</string>
-    <string name="schedule_retime">Изменить расписание</string>
+    <string name="schedule_retime">Изменить время</string>
     <string name="schedule_retime_time">Время (ЧЧ:ММ)</string>
     <string name="schedule_retime_invalid_time">Формат ЧЧ:ММ</string>
     <string name="schedule_retime_windows_note">Изменит триггер задачи на ПК; перед этим создаётся резервная копия</string>

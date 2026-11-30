@@ -33,10 +33,12 @@ import app.hapi.companion.ui.theme.radii
  *
  * 选中语言按 DESIGN §3，不铺 35% 底色：
  *
- * - **今天**：主色实心圆 + `onPrimary` 数字；
- * - **选中**：1.5dp 主色描边 + 数字加粗（形状和字重表达选中，颜色只是点缀）；
+ * - **选中**：主色实心圆 + `onPrimary` 数字；
+ * - **今天（未选中）**：主色细描边圆 + 主色数字；
  * - **有任务**：[taskTone] 非空时在底部画一个 2dp 小点，颜色跟语义档位走；
  * - 未选中、无任务时完全透明。
+ *
+ * 选中态只保留一个视觉信号，避免“今天”圆和“选中”外框同时出现。
  *
  * 整格是一个读屏节点：[contentDescription] 应是一句完整的话（含日期、星期、
  * 任务数量等），不传时退化成「日期 + 星期」。触控高度默认 64dp。
@@ -60,13 +62,6 @@ fun HapiCalendarDay(
     Column(
         modifier = modifier
             .clip(shape)
-            .then(
-                if (selected) {
-                    Modifier.border(1.5.dp, colors.primary, shape)
-                } else {
-                    Modifier
-                },
-            )
             .selectable(
                 selected = selected,
                 role = Role.Tab,
@@ -89,21 +84,29 @@ fun HapiCalendarDay(
             modifier = Modifier
                 .size(32.dp)
                 .then(
-                    if (today) Modifier.background(colors.primary, CircleShape) else Modifier,
+                    when {
+                        selected -> Modifier.background(colors.primary, CircleShape)
+                        today -> Modifier.border(1.dp, colors.primary, CircleShape)
+                        else -> Modifier
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = dayOfMonth,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else null,
-                color = if (today) colors.onPrimary else colors.onSurface,
+                fontWeight = if (selected || today) FontWeight.SemiBold else null,
+                color = when {
+                    selected -> colors.onPrimary
+                    today -> colors.primary
+                    else -> colors.onSurface
+                },
             )
         }
         Text(
             text = weekdayLabel,
             style = MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant,
+            color = if (selected) colors.primary else colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

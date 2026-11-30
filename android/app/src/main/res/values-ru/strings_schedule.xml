@@ -91,7 +91,7 @@
     <string name="schedule_hidden_hint">Скрыто задач: %1$d — открыть</string>
     <string name="schedule_hidden_section">Скрытые: %1$d</string>
     <string name="schedule_form_prompt_label">Инструкция задачи (обязательно)</string>
-    <string name="schedule_hold_delete">Удерживайте, чтобы удалить</string>
+    <string name="schedule_hold_delete">Удалить</string>
     <string name="schedule_retime_date">Дата</string>
     <string name="schedule_retime_interval">Интервал (минуты)</string>
     <string name="schedule_retime_interval_hint">Целое положительное число минут, например 30</string>

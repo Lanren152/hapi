@@ -1289,8 +1289,8 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="schedule_fail_exit_code">Exit code %1$s</string>
     <string name="schedule_detail_technical">Technical name: %1$s</string>
     <string name="schedule_detail_alias">Alias: %1$s</string>
-    <string name="schedule_alias_edit">Edit alias</string>
-    <string name="schedule_alias_dialog_title">Set alias</string>
+    <string name="schedule_alias_edit">Rename</string>
+    <string name="schedule_alias_dialog_title">Rename</string>
     <string name="schedule_alias_hint">A recognizable name</string>
     <string name="schedule_routine_view_config">View config</string>
     <string name="schedule_routine_form_edit">Edit form</string>
@@ -1354,11 +1354,11 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="schedule_butler_init_failed">Task assistant created, but the setup message failed to send</string>
     <string name="schedule_butler_create_hint">Will be created by the task assistant</string>
     <string name="schedule_butler_send_failed">Could not send to the task assistant</string>
-    <string name="schedule_cmd_enable">Start</string>
-    <string name="schedule_cmd_disable">Stop</string>
+    <string name="schedule_cmd_enable">Enable</string>
+    <string name="schedule_cmd_disable">Disable</string>
     <string name="schedule_cmd_run">Run now</string>
-    <string name="schedule_cmd_pending_enable">Starting…</string>
-    <string name="schedule_cmd_pending_disable">Stopping…</string>
+    <string name="schedule_cmd_pending_enable">Enabling…</string>
+    <string name="schedule_cmd_pending_disable">Disabling…</string>
     <string name="schedule_cmd_pending_run">Sending run…</string>
     <string name="schedule_cmd_confirm_title">Run on the PC?</string>
     <string name="schedule_cmd_confirm_body">This will immediately run “%1$s” on your PC.</string>
@@ -1394,7 +1394,7 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="schedule_action_group_common">Common</string>
     <string name="schedule_action_group_view">View</string>
     <string name="schedule_action_group_organize">Organize</string>
-    <string name="schedule_action_output">View output</string>
+    <string name="schedule_action_output">View results</string>
     <string name="schedule_action_history">Run history</string>
     <string name="schedule_action_ignore">Hide</string>
     <string name="schedule_action_windows_edit_note">Scripts and triggers can only be edited on the PC</string>
@@ -1442,7 +1442,7 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="schedule_status_overdue">Past due</string>
     <string name="schedule_day_empty">No tasks scheduled for this day</string>
     <string name="schedule_day_empty_action">View all tasks</string>
-    <string name="schedule_retime">Edit schedule</string>
+    <string name="schedule_retime">Change time</string>
     <string name="schedule_retime_time">Time (HH:MM)</string>
     <string name="schedule_retime_invalid_time">Use HH:MM</string>
     <string name="schedule_retime_windows_note">Changes the PC scheduled-task trigger; a backup is made first</string>
