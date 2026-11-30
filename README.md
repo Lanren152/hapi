@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.279](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.279) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.280](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.280) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
