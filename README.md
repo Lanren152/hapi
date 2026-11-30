@@ -55,14 +55,18 @@ unfinished. The audit is deliberately not a “finished” checklist.
 
 ## Screenshots
 
-These are the shared native-client screens. The fork-specific workflow changes
-are described above and in the Android guide.
+These are sanitized captures from this fork's Android client. They show the
+theme system, settings map, 100 MiB attachment sheet, and model/effort/permission
+controls. Private session names and local paths are cropped out.
 
 <table>
   <tr>
-    <td align="center"><img src="website/public/images/app-session-list.png" width="260" alt="Android session list"><br><sub>Sessions and projects</sub></td>
-    <td align="center"><img src="website/public/images/app-chat-interface.png" width="260" alt="Android chat"><br><sub>Chat, tools and approvals</sub></td>
-    <td align="center"><img src="website/public/images/app-file-list.png" width="260" alt="Android files"><br><sub>Workspace files and diffs</sub></td>
+    <td align="center"><img src="docs/assets/android/theme.png" width="230" alt="Android theme settings"><br><sub>Theme system</sub></td>
+    <td align="center"><img src="docs/assets/android/settings.png" width="230" alt="Android settings"><br><sub>Settings map</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/android/attachments.png" width="420" alt="Android 100 MiB attachment sheet"><br><sub>100 MiB attachments and timed send</sub></td>
+    <td align="center"><img src="docs/assets/android/model-permissions.png" width="420" alt="Android model and permission controls"><br><sub>Model, effort and permission controls</sub></td>
   </tr>
 </table>
 
