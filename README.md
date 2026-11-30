@@ -62,6 +62,11 @@ The web/Android capability audit is in
 It records where Android leads, where the web is still ahead, and what remains
 unfinished. The audit is deliberately not a “finished” checklist.
 
+For the Claude-specific details, see
+[`docs/guide/android-fork-highlights.md`](docs/guide/android-fork-highlights.md):
+context usage and compaction cards, model/effort/permission controls, CPU/memory
+status, child-session hierarchy and conversation passing.
+
 ## Screenshots
 
 These are sanitized captures from this fork's Android client. They show the
@@ -159,6 +164,7 @@ notification setup and release signing are documented in
 - [Android guide](android/README.md)
 - [Web / PWA](docs/guide/pwa.md)
 - [How it works](docs/guide/how-it-works.md)
+- [Android fork highlights](docs/guide/android-fork-highlights.md)
 - [Supported agents](docs/guide/agents.md)
 - [Voice assistant](docs/guide/voice-assistant.md)
 - [Why HAPI](docs/guide/why-hapi.md)
