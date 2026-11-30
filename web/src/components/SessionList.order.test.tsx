@@ -78,7 +78,9 @@ function renderSessions(rows: Array<{ id: string; path: string; active: boolean;
             </ToastProvider>
         </QueryClientProvider>
     )
-    return () => screen.queryAllByRole('button', { name: /Row \w+/ }).map(row => row.textContent?.match(/Row ([a-zA-Z]+)/)?.[1])
+    return () => screen.queryAllByRole('button', { name: /Row \w+/ }).map(
+        row => row.querySelector('[title^="Row "]')?.getAttribute('title')?.replace(/^Row /, '')
+    )
 }
 
 const MIXED_ROWS = [
@@ -87,10 +89,14 @@ const MIXED_ROWS = [
     { id: 'archivedOther', path: '/b', active: false, lastUserMessageAt: 5_000 }
 ]
 
-it('lists active sessions ahead of archived ones by default', () => {
+it('keeps active sessions ahead of a collapsed archived section by default', () => {
     const rowOrder = renderSessions(MIXED_ROWS)
-    // Archived-only /b stays collapsed as before; within /a the live row leads.
-    expect(rowOrder()).toEqual(['liveOld', 'archivedNew'])
+    expect(rowOrder()).toEqual(['liveOld'])
+    const archivedHeader = screen.getByTitle('Archived')
+    expect(archivedHeader).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(archivedHeader)
+    expect(rowOrder()).toEqual(['liveOld', 'archivedNew', 'archivedOther'])
 })
 
 it('shows archived sessions expanded when filtering to archived only', () => {
@@ -102,10 +108,10 @@ it('shows archived sessions expanded when filtering to archived only', () => {
 it('keeps the default project order for equally relevant search results', () => {
     window.localStorage.setItem('hapi-session-list-sort', 'created')
     const rowOrder = renderSessions([
-        { id: 'archivedNewer', path: '/x', active: false, lastUserMessageAt: 9_000 },
-        { id: 'liveOlder', path: '/y', active: true, lastUserMessageAt: 1_000 }
+        { id: 'newerProject', path: '/x', active: true, lastUserMessageAt: 9_000 },
+        { id: 'olderProject', path: '/y', active: true, lastUserMessageAt: 1_000 }
     ])
     fireEvent.click(screen.getByRole('button', { name: 'Search sessions (title, path, Agent, machine name, ID, and more)' }))
     fireEvent.change(screen.getByPlaceholderText('Search title/path/Agent/machine/ID…'), { target: { value: 'Row' } })
-    expect(rowOrder()).toEqual(['archivedNewer', 'liveOlder'])
+    expect(rowOrder()).toEqual(['newerProject', 'olderProject'])
 })

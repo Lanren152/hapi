@@ -354,7 +354,7 @@ describe('SessionList fork session action', () => {
             onNewSession={vi.fn()} onRefresh={vi.fn()} isLoading={false} renderHeader={false}
             api={{ forkConversation } as unknown as ApiClient} />)
 
-        fireEvent.click(screen.getByTitle('/work/archived'))
+        fireEvent.click(screen.getByTitle('Archived'))
         fireEvent.contextMenu(screen.getByRole('button', { name: /Archived source/ }))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Fork session' }))
         const dialog = screen.getByRole('dialog')

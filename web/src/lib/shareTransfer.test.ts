@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { MAX_UPLOAD_BYTES } from './attachmentAdapter'
 import {
     buildSharePayloadFromDeepLink,
     buildSharePayloadFromFormData,
@@ -244,7 +245,7 @@ describe('buildSharePayloadFromDeepLink', () => {
             status: 200,
             headers: {
                 'content-type': 'application/octet-stream',
-                'content-length': String(51 * 1024 * 1024),
+                'content-length': String(MAX_UPLOAD_BYTES + 1),
             },
         }))
         await expect(buildSharePayloadFromDeepLink(
@@ -255,12 +256,14 @@ describe('buildSharePayloadFromDeepLink', () => {
     })
 
     it('rejects when streamed body exceeds the upload ceiling', async () => {
-        const chunk = new Uint8Array(1024 * 1024)
+        const chunkSize = 1024 * 1024
+        const chunk = new Uint8Array(chunkSize)
+        const chunksToExceedLimit = Math.floor(MAX_UPLOAD_BYTES / chunkSize) + 1
         let reads = 0
         const stream = new ReadableStream<Uint8Array>({
             pull(controller) {
                 reads += 1
-                if (reads <= 51) {
+                if (reads <= chunksToExceedLimit) {
                     controller.enqueue(chunk)
                     return
                 }

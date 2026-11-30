@@ -53,11 +53,17 @@ describe('MermaidDiagram', () => {
     })
 
     it('is wired into the shared markdown language overrides and renders svg output', async () => {
-        renderDiagram({
-            code: 'graph TD\nA --> B',
-            language: 'mermaid',
-            components: defaultComponents,
-        })
+        const MermaidLanguageHighlighter = MARKDOWN_COMPONENTS_BY_LANGUAGE.mermaid.SyntaxHighlighter
+        expect(MermaidLanguageHighlighter).toBeTypeOf('function')
+        render(
+            <I18nProvider>
+                <MermaidLanguageHighlighter
+                    code={'graph TD\nA --> B'}
+                    language="mermaid"
+                    components={defaultComponents}
+                />
+            </I18nProvider>,
+        )
 
         await waitFor(() => {
             const diagram = document.querySelector('[data-mermaid-diagram][data-rendered="true"]')
@@ -72,7 +78,6 @@ describe('MermaidDiagram', () => {
         }))
         expect(mermaidMocks.parseMock).toHaveBeenCalledWith('graph TD\nA --> B', { suppressErrors: true })
         expect(mermaidMocks.renderMock).toHaveBeenCalledWith(expect.stringContaining('mermaid-'), 'graph TD\nA --> B')
-        expect(MARKDOWN_COMPONENTS_BY_LANGUAGE.mermaid.SyntaxHighlighter).toBe(MermaidDiagram)
     })
 
     it('falls back to source and suppresses Mermaid parse-error side effects for invalid syntax', async () => {
