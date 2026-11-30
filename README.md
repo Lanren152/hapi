@@ -13,6 +13,15 @@ attachments, long-conversation ergonomics and accessibility.
 > This fork is source-preview software. It is not an official HAPI release, and
 > it does not publish an App Store or Google Play build.
 
+## Download
+
+- [Android 0.30.7-local.276](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.276) — local debug-signed sideload build, not a Play Store package.
+- [All releases](https://github.com/Lanren152/hapi/releases)
+
+The APK keeps the same local signing certificate as the previous sideload builds,
+so installing over an existing copy should preserve app data. Uninstall first if
+Android reports a signature mismatch.
+
 ## 中文简介
 
 这个分支把 Android 伴侣端作为主要产品面，重点补强手机上的会话编排、子窗口追溯、媒体离线、长会话交互和无障碍。Hub、CLI 和 Agent 仍然跑在用户自己的电脑上，数据不经过第三方账号服务器。
