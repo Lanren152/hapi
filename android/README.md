@@ -130,9 +130,13 @@ adb shell am start -a android.intent.action.VIEW \
   -d "hapicompanion://bind?hub=https%3A%2F%2Fhub.example.com&code=<accessToken>"  # optional: exercises the deep link
 ```
 
-The app rejects plain-`http` hub URLs in manual entry, deep links, QR codes,
-and restored hub state. The manifest also sets
-`android:usesCleartextTraffic="false"`; there is no debug or LAN exemption.
+Public hubs must use HTTPS. This build accepts plain `http` only for hosts that
+cannot be routed from the open internet: loopback, RFC 1918 ranges, the
+Tailscale CGNAT block, and `.ts.net` / `.local` / `.internal` names. The
+manifest enables cleartext traffic so that private-network pairing works;
+public plaintext URLs remain rejected in manual entry, deep links, QR codes and
+restored hub state. The rule lives in
+[`HubAddresses.kt`](core/protocol/src/main/kotlin/app/hapi/protocol/HubAddresses.kt).
 Sign-out (home → Hubs and settings → Sign out) deletes the stored credentials
 for that hub and drops it from the roster.
 

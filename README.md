@@ -1,75 +1,167 @@
-# HAPI
+# HAPI — Android-first companion fork
 
-Run official Claude Code / Codex / Cursor Agent / Grok Build / OpenCode / Kimi / Copilot / Antigravity / Pi / DeepSeek Harness sessions and control them remotely through native iOS / Android apps, Web / PWA, or Telegram Mini App.
+[![Test](https://github.com/Lanren152/hapi/actions/workflows/test.yml/badge.svg?branch=release/0.30.7-local)](https://github.com/Lanren152/hapi/actions/workflows/test.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
-> **Why HAPI?** HAPI is a local-first alternative to Happy. See [Why Not Happy?](docs/guide/why-hapi.md) for the key differences.
+This is a community fork of [HAPI](https://github.com/tiann/hapi) focused on the
+native Android companion. HAPI remains a local-first control plane for coding
+agents: the hub, CLI and agent sessions stay on your machine, while the phone is
+the primary remote surface. Compared with upstream, this fork spends its effort
+on the Android client: child-session orchestration, offline media, large
+attachments, long-conversation ergonomics and accessibility.
 
-## Features
+> This fork is source-preview software. It is not an official HAPI release, and
+> it does not publish an App Store or Google Play build.
 
-- **Seamless Handoff** - Work locally, switch to remote when needed, switch back anytime. No context loss, no session restart.
-- **Shared Codex Sessions** - Use Codex from your terminal and phone at the same time. Requires Codex 0.154.0+. [Usage and limits](docs/guide/codex-shared-sessions.md).
-- **Native First** - HAPI wraps your AI agent instead of replacing it. Same terminal, same experience, same muscle memory.
-- **AFK Without Stopping** - Step away from your desk? Approve AI requests from your phone with one tap.
-- **Your AI, Your Choice** - Claude Code, Codex, Cursor Agent, Grok Build, OpenCode, Kimi, Copilot, Antigravity, Pi, DeepSeek Harness—different agents, one unified workflow.
-- **Terminal Anywhere** - Run commands from your phone's browser or desktop web app, directly connected to the working machine.
-- **Voice Control** - Use dictation in native apps, or talk to your AI agent hands-free with the web voice assistant.
-- **Workspace Browser** - Opt-in via one or more `hapi runner start --workspace-root <path>` flags: browse scoped file trees from the web and start sessions in allowed subdirectories.
+## 中文简介
 
-## Demo
+这个分支把 Android 伴侣端作为主要产品面，重点补强手机上的会话编排、子窗口追溯、媒体离线、长会话交互和无障碍。Hub、CLI 和 Agent 仍然跑在用户自己的电脑上，数据不经过第三方账号服务器。
 
-https://github.com/user-attachments/assets/38230353-94c6-4dbe-9c29-b2a2cc457546
+当前源码已经公开，默认分支为 `release/0.30.7-local`。这个分支保留上游 AGPL-3.0 许可证、作者署名和修改说明。
 
-## Getting Started
+## What this fork adds
+
+The Android client is not a thin remote control in this fork. It carries the
+workflows that are awkward or missing in a browser:
+
+- **Child-session orchestration** — routine workspaces, direct child-task
+  counts, archived child tasks, and a “open parent window” action from a child
+  chat. Parent links come from `metadata.parentSessionId`; opening a window
+  never wakes or messages it.
+- **Phone-sized attachment workflow** — 100 MiB ordinary attachments, streaming
+  upload above 8 MiB, image compression before upload, and a clear failure path
+  instead of holding a whole file in memory.
+- **Offline media** — WorkManager prefetch on agent-ready and a 15-minute
+  reconciliation pass. Generated images, video, audio and documents share one
+  download progress model with determinate and indeterminate states.
+- **Long-conversation ergonomics** — observer-only long-press handling,
+  cursor-drag protection, bare-URL linkification, single-URL code-block cards,
+  search, history navigation and scroll-position preservation.
+- **Accessibility as a contract** — TalkBack labels, 48 dp hit targets, reduced
+  motion support, semantic grouping, and explicit result announcements for
+  quick actions.
+- **Schedules and notifications** — relative time presets, custom send times,
+  routine detail screens, notification categories, background actions, and
+  encrypted relay or direct FCM delivery.
+- **A real Android design system** — Material 3, light/dark/system themes,
+  shared spacing and motion tokens, and a documented component map in
+  [`android/DESIGN.md`](android/DESIGN.md) and
+  [`android/DEV-GUIDE.md`](android/DEV-GUIDE.md).
+
+The web/Android capability audit is in
+[`docs/web-mobile-parity-2026-11-30.md`](docs/web-mobile-parity-2026-11-30.md).
+It records where Android leads, where the web is still ahead, and what remains
+unfinished. The audit is deliberately not a “finished” checklist.
+
+## Screenshots
+
+These are the shared native-client screens. The fork-specific workflow changes
+are described above and in the Android guide.
+
+<table>
+  <tr>
+    <td align="center"><img src="website/public/images/app-session-list.png" width="260" alt="Android session list"><br><sub>Sessions and projects</sub></td>
+    <td align="center"><img src="website/public/images/app-chat-interface.png" width="260" alt="Android chat"><br><sub>Chat, tools and approvals</sub></td>
+    <td align="center"><img src="website/public/images/app-file-list.png" width="260" alt="Android files"><br><sub>Workspace files and diffs</sub></td>
+  </tr>
+</table>
+
+## Verification
+
+The `release/0.30.7-local` branch is checked by GitHub Actions. The last full run
+passed:
+
+| Check | Result |
+|---|---|
+| GitHub Actions `Test` | [passed](https://github.com/Lanren152/hapi/actions/runs/46388989446) |
+| TypeScript typecheck | passed |
+| CLI tests | 4,230 passed |
+| Hub tests | 1,952 passed |
+| Web tests | 4,171 passed |
+| Shared tests | 457 passed |
+| Relay tests | 118 passed |
+| Android protocol tests | 298 passed |
+| Android data tests | 246 passed |
+| Android lint | 0 errors |
+| Android debug build | passed |
+
+Reproduce the main checks:
 
 ```bash
-npx @twsxtd/hapi hub --relay     # start hub with E2E encrypted relay
-npx @twsxtd/hapi                 # choose an agent and start a session
+# From the repository root. Bun 1.4.4+ is required.
+bun install --frozen-lockfile
+bun typecheck
+bun run test
+
+# Android
+cd android
+./gradlew :core:protocol:test :core:data:testDebugUnitTest
+./gradlew :app:lintDebug :app:assembleDebug
 ```
 
-`hapi server` remains supported as an alias.
+The full E2E suite also runs in GitHub Actions. Local Android and desktop
+results can differ by SDK, browser channel and OS; the CI run is the release
+gate.
 
-Use `hapi <agent> [options]` to start an agent directly, for example `hapi claude`
-or `hapi codex`. Scripts must specify the agent explicitly. `hapi --help` shows
-HAPI's commands and supported agents.
+## Build and run
 
-The hub displays a URL and two QR codes. Then connect a client:
+### Hub and CLI
 
-- **Web / PWA (free):** open the web URL in a browser, or scan the web QR code. [Install it as a PWA](docs/guide/pwa.md) for a home-screen app and push notifications.
-- **Native apps (paid):** install HAPI from the [App Store](https://apps.apple.com/app/id6805699104) or [Google Play](https://play.google.com/store/apps/details?id=run.hapi.companion), then scan the companion QR. See [Native apps](docs/guide/native-apps.md) for pairing.
+```bash
+npx @twsxtd/hapi hub --relay
+npx @twsxtd/hapi
+```
 
-> The relay uses WireGuard + TLS for end-to-end encryption. Your data is encrypted from your device to your machine.
+The hub prints a URL and pairing QR codes. `hapi server` remains an alias.
 
-For self-hosted options (Cloudflare Tunnel, Tailscale), see [Installation](docs/guide/installation.md)
+### Android
+
+```bash
+cd android
+./gradlew :app:assembleDebug
+```
+
+Install on a connected device with `./gradlew :app:installDebug`. Pairing,
+notification setup and release signing are documented in
+[`android/README.md`](android/README.md).
+
+## Upstream features
+
+- **Seamless handoff** — work locally, switch to remote, switch back without
+  losing the conversation.
+- **Shared Codex sessions** — terminal and phone can use the same session.
+- **Native-first wrapper** — HAPI wraps the agent instead of replacing it.
+- **AFK approvals** — approve or deny requests from the phone.
+- **Multiple agents** — Claude Code, Codex, Cursor Agent, Grok Build, OpenCode,
+  Kimi, Copilot, Antigravity, Pi and DeepSeek Harness.
+- **Terminal anywhere** — run commands from the phone or web client, directly
+  connected to the working machine.
+- **Voice control** — native dictation, or the web voice assistant.
+- **Workspace browser** — scoped file trees and session creation through
+  `hapi runner start --workspace-root <path>`.
 
 ## Docs
 
 - [Native apps (iOS / Android)](docs/guide/native-apps.md)
+- [Android guide](android/README.md)
 - [Web / PWA](docs/guide/pwa.md)
-- [How it Works](docs/guide/how-it-works.md)
-- [Supported Agents](docs/guide/agents.md)
-- [Voice Assistant](docs/guide/voice-assistant.md)
+- [How it works](docs/guide/how-it-works.md)
+- [Supported agents](docs/guide/agents.md)
+- [Voice assistant](docs/guide/voice-assistant.md)
 - [Why HAPI](docs/guide/why-hapi.md)
+- [Self-hosted deployment](docs/guide/deployment.md)
+- [Web / Android parity audit](docs/web-mobile-parity-2026-11-30.md)
 - [FAQ](docs/guide/faq.md)
 
-## Clients
+## Upstream, credits and license
 
-- **Web / PWA (free)** - The full-featured web app, including the remote terminal and voice assistant. Works in any browser and installs as a PWA. See [Web / PWA](docs/guide/pwa.md).
-- **Native iOS / Android apps (paid)** - SwiftUI/UIKit and Kotlin Compose clients with chat, approvals, session creation, files, dictation, and native push notifications. See the [native app guide](docs/guide/native-apps.md) for capabilities and pairing.
+Upstream: [tiann/hapi](https://github.com/tiann/hapi).
 
-<a href="https://apps.apple.com/app/id6805699104"><img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" alt="Download on the App Store" height="48"></a>
-<a href="https://play.google.com/store/apps/details?id=run.hapi.companion"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="72"></a>
+HAPI means “哈皮”, a Chinese transliteration of
+[Happy](https://github.com/slopus/happy). Credit to the original project and all
+upstream contributors.
 
-Developers can build the apps from source: [iOS](ios/README.md), [Android](android/README.md). Protocol: [client contract](docs/api/client-contract/index.md).
-
-## Build from source
-
-Requires Bun 1.4.4.
-
-```bash
-bun install
-bun run build:single-exe
-```
-
-## Credits
-
-HAPI means "哈皮" a Chinese transliteration of [Happy](https://github.com/slopus/happy). Great credit to the original project.
+This fork is distributed under the GNU Affero General Public License v3.0 only.
+See [`LICENSE`](LICENSE). The JetBrains Mono font is distributed under the SIL
+Open Font License; see
+[`android/app/src/main/assets/fonts/OFL.txt`](android/app/src/main/assets/fonts/OFL.txt).

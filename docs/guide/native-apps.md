@@ -5,14 +5,19 @@ you run. Agents execute on your CLI/Runner machines; the hub stores the session
 history. The apps connect directly to that hub and share the same conversations
 as the [Web/PWA](./pwa.md).
 
-The native apps are paid downloads. The [Web/PWA](./pwa.md) is free, works in
-any phone browser and includes some features the apps do not have yet. The clients
-do not have full UI parity; current web/Android gaps are tracked in the
-[web/mobile parity audit](../web-mobile-parity-2026-11-30.md).
+The upstream native apps are paid downloads. The [Web/PWA](./pwa.md) is free,
+works in any phone browser and includes some features the apps do not have yet.
+The clients do not have full UI parity; current web/Android gaps are tracked in
+the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md).
+
+> **Fork note:** this repository publishes source only. The App Store and Google
+> Play links below point to the upstream official apps, not to this fork's
+> build. For this fork's Android client, build from
+> [`android/README.md`](https://github.com/Lanren152/hapi/blob/release/0.30.7-local/android/README.md).
 
 ## Install
 
-| Platform | Device requirement | Download |
+| Platform | Device requirement | Upstream download |
 |---|---|---|
 | iOS / iPadOS | iOS 17 or newer | [App Store](https://apps.apple.com/app/id6805699104) |
 | Android | Android 8.0 (API 26) or newer | [Google Play](https://play.google.com/store/apps/details?id=run.hapi.companion) |
@@ -23,9 +28,9 @@ or Apple developer setup is needed on your hub. See [Notifications](#notificatio
 ### Build from source (developers)
 
 The app source is in the repository. Development builds follow the
-[iOS README](https://github.com/tiann/hapi/blob/main/ios/README.md) (Xcode 27.1
-or newer, shared `Hapi` scheme; device builds require signing) or the
-[Android README](https://github.com/tiann/hapi/blob/main/android/README.md)
+[iOS README](https://github.com/Lanren152/hapi/blob/release/0.30.7-local/ios/README.md)
+(Xcode 27.1 or newer, shared `Hapi` scheme; device builds require signing) or
+the [Android README](https://github.com/Lanren152/hapi/blob/release/0.30.7-local/android/README.md)
 (JDK 17+, Android SDK, Gradle wrapper). Self-built apps need their own push
 configuration; see [Notifications](#notifications).
 
