@@ -30,11 +30,13 @@ import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -324,7 +326,7 @@ private fun sliceLabelRes(key: StorageMath.SliceKey): Int = when (key) {
 internal fun StorageDonut(slices: List<StorageMath.Slice>, modifier: Modifier = Modifier) {
     val colors = slices.map { sliceColor(it.key) }
     // 圆环顺时针画出来（2026-11-10）：数据到达时不再一帧跳满。
-    val drawn = androidx.compose.animation.core.Animatable(0f)
+    val drawn = remember { Animatable(0f) }
     LaunchedEffect(slices) {
         drawn.snapTo(0f)
         drawn.animateTo(360f, Motion.enter(Motion.Page))

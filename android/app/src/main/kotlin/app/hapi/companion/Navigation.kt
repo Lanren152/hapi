@@ -422,10 +422,12 @@ fun HapiNavigation() {
             )
             ScheduleScreen(
                 viewModel = holder.viewModel,
-                offline = hubGraph.sseEngine
-                    .connectionState(SseSubscriptionKey.Global)
-                    .map { it.outageStartedAtMs != null }
-                    .distinctUntilChanged(),
+                offline = remember(hubGraph.sseEngine) {
+                    hubGraph.sseEngine
+                        .connectionState(SseSubscriptionKey.Global)
+                        .map { it.outageStartedAtMs != null }
+                        .distinctUntilChanged()
+                },
                 onBack = { navController.popBackStack() },
                 onOpenSession = { sessionId -> navController.navigate(Routes.chat(sessionId)) },
                 onOpenRoutineChat = { schedule -> navController.navigate(Routes.routineChat(schedule.id)) },
@@ -798,10 +800,12 @@ fun HapiNavigation() {
             )
             FilesScreen(
                 viewModel = holder.viewModel,
-                offline = hubGraph.sseEngine
-                    .connectionState(SseSubscriptionKey.Global)
-                    .map { it.outageStartedAtMs != null }
-                    .distinctUntilChanged(),
+                offline = remember(hubGraph.sseEngine) {
+                    hubGraph.sseEngine
+                        .connectionState(SseSubscriptionKey.Global)
+                        .map { it.outageStartedAtMs != null }
+                        .distinctUntilChanged()
+                },
                 onBack = { navController.popBackStack() },
                 onOpenFile = { path, staged ->
                     navController.navigate(Routes.fileViewer(sessionId, path, staged = staged))

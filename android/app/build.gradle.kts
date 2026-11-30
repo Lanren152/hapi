@@ -141,6 +141,13 @@ android {
             )
         }
     }
+
+    lint {
+        // The app ships English copy with partial zh-CN/ru overlays plus an
+        // en-XC override for two AndroidX strings. Untranslated keys fall back
+        // to English by design; keep every other lint check enabled.
+        disable += "MissingTranslation"
+    }
 }
 
 kotlin {

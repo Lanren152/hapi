@@ -24,6 +24,8 @@ data class MessagesPage(
     val snapshotHeadSeq: Long? = null,
     val snapshotHeadAt: Long? = null,
     val hasMore: Boolean,
+    /** Readable revision covered by this tail snapshot; absent on history pages. */
+    val readThroughRevision: Long? = null,
 )
 
 /** `GET /api/sessions/:id/messages` — messages in ascending display order. */

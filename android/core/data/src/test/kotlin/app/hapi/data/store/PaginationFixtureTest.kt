@@ -6,6 +6,7 @@ import app.hapi.protocol.window.MessageStatus
 import app.hapi.protocol.window.MessageViewMode
 import app.hapi.protocol.window.MessageWindowState
 import app.hapi.protocol.window.OlderLoadOutcome
+import app.hapi.protocol.window.VISIBLE_WINDOW_SIZE
 import app.hapi.protocol.window.WindowMessage
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.MessagesResponse
@@ -99,6 +100,10 @@ class PaginationFixtureTest(private val fixtureName: String) {
             sessionId = "fixture-pagination-${document.getValue("name").stringOrNull}",
             api = scripted,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            // Fixtures pin the web reference's 400-row visible window. The app
+            // deliberately raises its production retention budget in HubGraph;
+            // keep that policy out of contract conformance.
+            historyRetentionLimit = VISIBLE_WINDOW_SIZE,
         )
 
         runBlocking {
@@ -231,6 +236,7 @@ class PaginationFixtureTest(private val fixtureName: String) {
 
     private fun projectWindowState(state: MessageWindowState): JsonObject = buildJsonObject {
         put("messages", JsonArray(state.messages.map(::projectMessage)))
+        put("readThroughRevision", state.readThroughRevision?.let(::JsonPrimitive) ?: JsonNull)
         put("hasMore", state.hasMore)
         put("epoch", state.epoch?.let(::JsonPrimitive) ?: JsonNull)
         put("viewMode", state.viewMode.wire)
@@ -239,6 +245,7 @@ class PaginationFixtureTest(private val fixtureName: String) {
     }
 
     private fun projectMessage(message: WindowMessage): JsonObject = buildJsonObject {
+        message.wire.contentRevision?.let { put("contentRevision", it) }
         put("id", message.id)
         put("localId", message.localId?.let(::JsonPrimitive) ?: JsonNull)
         put("seq", message.seq?.let(::JsonPrimitive) ?: JsonNull)

@@ -164,7 +164,9 @@ class MessageWindowStoreTest {
         assertTrue(validated.requiresLatestReset)
         assertEquals(false, validated.isSyncingTail)
         store.setViewMode(MessageViewMode.Tail)
-        assertEquals(400, store.state.value.messages.size)
+        // Android keeps the history-retention budget across mode switches so a
+        // reader's loaded rows are not discarded on the way back to the tail.
+        assertEquals(800, store.state.value.messages.size)
         assertNull(store.state.value.epoch)
         store.clear()
         assertEquals(800, store.state.value.historyRetentionLimit)

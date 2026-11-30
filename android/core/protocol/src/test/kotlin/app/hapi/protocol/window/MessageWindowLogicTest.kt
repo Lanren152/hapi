@@ -81,7 +81,10 @@ class MessageWindowLogicTest {
             responseMessages = listOf(row("newest", seq = 3, at = 3000, text = "newest-refreshed")),
             page = page,
             replaceServerRows = false,
-            requestBaseline = emptyMap(),
+            // These rows existed when the request started; without the
+            // baseline the merge would treat the stale local copy as a
+            // concurrent row and overwrite the refreshed response row.
+            requestBaseline = mapOf("older" to older, "newest" to newest),
             trimLimit = 10,
         )
 

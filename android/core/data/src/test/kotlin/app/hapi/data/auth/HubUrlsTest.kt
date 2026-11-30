@@ -34,9 +34,13 @@ class HubUrlsTest {
     }
 
     @Test
-    fun `rejects cleartext non-https schemes and garbage`() {
+    fun `accepts private-network cleartext but rejects public cleartext`() {
+        assertEquals("http://192.168.1.10:3006", HubUrls.normalize("http://192.168.1.10:3006"))
         assertNull(HubUrls.normalize("http://hub.example"))
-        assertNull(HubUrls.normalize("http://192.168.1.10:3006"))
+    }
+
+    @Test
+    fun `rejects non-http schemes and garbage`() {
         assertNull(HubUrls.normalize("ftp://hub.example"))
         assertNull(HubUrls.normalize("hapicompanion://bind?hub=x"))
         assertNull(HubUrls.normalize("not a url"))
