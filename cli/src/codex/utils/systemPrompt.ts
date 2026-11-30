@@ -10,6 +10,8 @@ import { buildSessionCitationSteerInstruction, SESSION_CITATION_DISABLED_STEER }
 import { buildOrchestrationSteerInstruction, buildSessionSpawnSteerInstruction } from '@hapi/protocol';
 import { DISPLAY_IMAGE_PROMPT_CODEX, DISPLAY_MEDIA_PROMPT_CODEX, DISPLAY_VIDEO_PROMPT_CODEX } from '@/modules/common/displayImagePrompt';
 import { isPeerToolsDisabled } from '@/modules/common/peerTools';
+import { withSessionJobInstruction } from '@/modules/common/sessionJobInstruction';
+import { withScheduleInstruction } from '@/modules/common/scheduleInstruction';
 import { withSessionSummaryInstruction } from '@/modules/common/sessionSummaryInstruction';
 
 /**
@@ -42,7 +44,7 @@ export const TITLE_INSTRUCTION = trimIdent(`
 export function getCodexSystemPrompt(env: NodeJS.ProcessEnv = process.env): string {
     const orchestration = buildOrchestrationSteerInstruction(env)
     const prompt = orchestration ? `${TITLE_INSTRUCTION}\n\n${orchestration}` : TITLE_INSTRUCTION
-    return withSessionSummaryInstruction(prompt, env)
+    return withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env)
 }
 
 /** Alias kept for existing call sites / tests that expect a string constant name. */

@@ -1,14 +1,15 @@
 import { logger } from '@/ui/logger'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, open, rm } from 'fs/promises'
+import { mkdir, mkdtemp, open, rm, appendFile } from 'fs/promises'
 import { extname, join, resolve, sep } from 'path'
 import { rmSync } from 'node:fs'
 import type { DeleteUploadResponse, UploadFileResponse } from '@hapi/protocol/apiTypes'
+import { formatMaxUploadBytes } from '@hapi/protocol'
 import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import type { RpcHandlerManager } from '@/api/rpc/RpcHandlerManager'
 import { getErrorMessage, rpcError } from '../rpcResponses'
 import { getHapiBlobsDir } from '@/constants/uploadPaths'
-import { MAX_UPLOAD_BYTES } from '../attachmentLimits'
+import { MAX_CHAT_UPLOAD_BYTES } from '../attachmentLimits'
 
 interface UploadFileRequest {
     sessionId?: string
@@ -22,6 +23,26 @@ interface DeleteUploadRequest {
     path: string
 }
 
+interface UploadFileChunkRequest {
+    sessionId?: string
+    uploadId: string
+    filename: string
+    content: string
+    mimeType: string
+    index: number
+    totalChunks: number
+}
+
+interface UploadChunkState {
+    sessionId?: string
+    filePath: string
+    receivedBytes: number
+    nextIndex: number
+    totalChunks: number
+}
+
+const uploadChunkStates = new Map<string, UploadChunkState>()
+
 const uploadDirs = new Map<string, string>()
 const uploadFileIdentities = new Map<string, Map<string, string>>()
 const uploadDirPromises = new Map<string, Promise<string>>()
@@ -29,6 +50,7 @@ const uploadDirCleanupRequested = new Set<string>()
 const retainedUploadDirs = new Set<string>()
 let cleanupRegistered = false
 const MAX_FILENAME_COMPONENT_BYTES = 255
+const MAX_UPLOAD_LABEL = formatMaxUploadBytes(MAX_CHAT_UPLOAD_BYTES)
 
 export type UploadFileIdentity = { dev: number; ino: number }
 
@@ -213,8 +235,8 @@ export function registerUploadHandlers(rpcHandlerManager: RpcHandlerManager): vo
 
         try {
             const estimatedBytes = estimateBase64Bytes(data.content)
-            if (estimatedBytes > MAX_UPLOAD_BYTES) {
-                return rpcError('File too large (max 50MB)')
+            if (estimatedBytes > MAX_CHAT_UPLOAD_BYTES) {
+                return rpcError(`File too large (max ${MAX_UPLOAD_LABEL})`)
             }
 
             const dir = await getOrCreateUploadDir(data.sessionId)
@@ -233,8 +255,8 @@ export function registerUploadHandlers(rpcHandlerManager: RpcHandlerManager): vo
 
             // Decode base64 content and write to file
             const buffer = Buffer.from(data.content, 'base64')
-            if (buffer.length > MAX_UPLOAD_BYTES) {
-                return rpcError('File too large (max 50MB)')
+            if (buffer.length > MAX_CHAT_UPLOAD_BYTES) {
+                return rpcError(`File too large (max ${MAX_UPLOAD_LABEL})`)
             }
             const file = await open(filePath, 'wx', 0o600)
             let operationError: unknown
@@ -263,6 +285,86 @@ export function registerUploadHandlers(rpcHandlerManager: RpcHandlerManager): vo
             return { success: true, path: filePath }
         } catch (error) {
             logger.debug('Failed to upload file:', error)
+            return rpcError(getErrorMessage(error, 'Failed to upload file'))
+        }
+    })
+
+    rpcHandlerManager.registerHandler<UploadFileChunkRequest, UploadFileResponse>(RPC_METHODS.UploadFileChunk, async (data) => {
+        if (!data.uploadId || !data.filename || !data.content) {
+            return rpcError('Upload id, filename and content are required')
+        }
+        if (!Number.isInteger(data.index) || data.index < 0 ||
+            !Number.isInteger(data.totalChunks) || data.totalChunks < 1 ||
+            data.index >= data.totalChunks) {
+            return rpcError('Invalid upload chunk index')
+        }
+
+        let state = uploadChunkStates.get(data.uploadId)
+        try {
+            const buffer = Buffer.from(data.content, 'base64')
+            if (!state) {
+                if (data.index !== 0) {
+                    return rpcError('Upload chunk sequence must start at zero')
+                }
+                const dir = await getOrCreateUploadDir(data.sessionId)
+                const sanitizedFilename = sanitizeFilename(data.filename)
+                const timestamp = Date.now()
+                const prefix = `${timestamp}-${randomUUID()}-`
+                const boundedFilename = fitFilenameToBytes(
+                    sanitizedFilename,
+                    MAX_FILENAME_COMPONENT_BYTES - Buffer.byteLength(prefix),
+                )
+                const filePath = join(dir, `${prefix}${boundedFilename}`)
+                const created = await open(filePath, 'wx', 0o600)
+                await created.close()
+                state = {
+                    sessionId: data.sessionId,
+                    filePath,
+                    receivedBytes: 0,
+                    nextIndex: 0,
+                    totalChunks: data.totalChunks,
+                }
+                uploadChunkStates.set(data.uploadId, state)
+            } else {
+                if (state.sessionId !== data.sessionId) {
+                    return rpcError('Upload chunk session mismatch')
+                }
+                if (state.nextIndex !== data.index || state.totalChunks !== data.totalChunks) {
+                    return rpcError('Upload chunk sequence mismatch')
+                }
+            }
+
+            if (state.receivedBytes + buffer.length > MAX_CHAT_UPLOAD_BYTES) {
+                uploadChunkStates.delete(data.uploadId)
+                await rm(state.filePath, { force: true }).catch(() => {})
+                return rpcError(`File too large (max ${MAX_UPLOAD_LABEL})`)
+            }
+
+            await appendFile(state.filePath, buffer, { mode: 0o600 })
+            state.receivedBytes += buffer.length
+            state.nextIndex += 1
+
+            if (data.index === data.totalChunks - 1) {
+                const file = await open(state.filePath, 'r')
+                let info: Awaited<ReturnType<typeof file.stat>>
+                try {
+                    info = await file.stat()
+                } finally {
+                    await file.close()
+                }
+                const files = uploadFileIdentities.get(getSessionKey(data.sessionId)) ?? new Map<string, string>()
+                files.set(resolve(state.filePath), uploadIdentityKey(info))
+                uploadFileIdentities.set(getSessionKey(data.sessionId), files)
+                uploadChunkStates.delete(data.uploadId)
+                logger.debug('Chunked file uploaded successfully:', state.filePath)
+                return { success: true, path: state.filePath }
+            }
+
+            return { success: true }
+        } catch (error) {
+            uploadChunkStates.delete(data.uploadId)
+            if (state) await rm(state.filePath, { force: true }).catch(() => {})
+            logger.debug('Failed to upload chunk:', error)
             return rpcError(getErrorMessage(error, 'Failed to upload file'))
         }
     })

@@ -123,6 +123,31 @@ describe('runHappyMcpStdioBridge tool forwarding', () => {
         })
     })
 
+    it('registers session_job when included in --tools', async () => {
+        await runHappyMcpStdioBridge([
+            '--url',
+            'http://127.0.0.1:43006',
+            '--tools',
+            'change_title,display_image,display_video,display_media,session_job'
+        ])
+
+        expect([...harness.tools.keys()]).toEqual([
+            'change_title',
+            'display_image',
+            'display_video',
+            'display_media',
+            'session_job'
+        ])
+
+        const handler = harness.tools.get('session_job')
+        expect(handler).toBeDefined()
+        await handler?.({ action: 'list' })
+        expect(harness.callTool).toHaveBeenCalledWith({
+            name: 'session_job',
+            arguments: { action: 'list' }
+        })
+    })
+
     it('registers ping_peer when included in --tools', async () => {
         await runHappyMcpStdioBridge([
             '--url',
@@ -234,6 +259,8 @@ describe('runHappyMcpStdioBridge tool forwarding', () => {
             'display_image',
             'display_video',
             'display_media',
+            'session_job',
+            'schedule',
             'ping_peer',
             'spawn_peer',
             'inspect_peer',
@@ -252,7 +279,9 @@ describe('runHappyMcpStdioBridge tool forwarding', () => {
                 'change_title',
                 'display_image',
                 'display_video',
-                'display_media'
+                'display_media',
+                'session_job',
+                'schedule'
             ])
         } finally {
             delete process.env.HAPI_DISABLE_PEER_TOOLS

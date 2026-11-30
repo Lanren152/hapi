@@ -136,4 +136,40 @@ describe('isPathWithinUploadDir', () => {
             await cleanupUploadDir(sessionId);
         }
     });
+
+    it('reassembles chunked uploads and registers identity on the final chunk', async () => {
+        const handlers = new Map<string, (payload: any) => Promise<any>>();
+        registerUploadHandlers({
+            registerHandler: (method: string, handler: (payload: any) => Promise<any>) => handlers.set(method, handler),
+        } as never);
+        const sessionId = `session-chunked-${Date.now()}`;
+        const uploadChunk = handlers.get(RPC_METHODS.UploadFileChunk)!;
+        const uploadId = `upload-${Date.now()}`;
+        const parts = [Buffer.from([1, 2, 3]), Buffer.from([4, 5]), Buffer.from([6])];
+        let result: any = null;
+        try {
+            for (let index = 0; index < parts.length; index++) {
+                result = await uploadChunk({
+                    sessionId,
+                    uploadId,
+                    filename: 'chunked.bin',
+                    mimeType: 'application/octet-stream',
+                    index,
+                    totalChunks: parts.length,
+                    content: parts[index].toString('base64'),
+                });
+                expect(result).toMatchObject({ success: true });
+                if (index < parts.length - 1) expect(result.path).toBeUndefined();
+            }
+            expect(result.path).toBeTruthy();
+            expect(isAuthorizedUploadFile(result.path, sessionId, await stat(result.path))).toBe(true);
+            expect(await readBoundedAttachmentFile(
+                result.path,
+                1024,
+                (identity) => isAuthorizedUploadFile(result.path, sessionId, identity),
+            )).toEqual(Buffer.concat(parts));
+        } finally {
+            await cleanupUploadDir(sessionId);
+        }
+    });
 });

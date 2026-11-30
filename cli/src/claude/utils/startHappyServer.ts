@@ -41,6 +41,20 @@ import { spawnChildSession } from "@/modules/spawnSession/spawnSession";
 import { AgentFlavorSchema } from '@hapi/protocol'
 
 import { applySessionDisplayRename, normalizeSessionDisplayTitle } from "@/agent/sessionDisplayRename";
+import {
+    SESSION_JOB_TOOL_DESCRIPTION,
+    SESSION_JOB_TOOL_NAME,
+    handleSessionJobTool,
+    sessionJobInputSchema,
+    type SessionJobToolArgs,
+} from "@/modules/sessionJob/sessionJobMcp";
+import {
+    SCHEDULE_TOOL_DESCRIPTION,
+    SCHEDULE_TOOL_NAME,
+    handleScheduleTool,
+    scheduleInputSchema,
+    type ScheduleToolArgs,
+} from "@/modules/schedule/scheduleMcp";
 import { SpawnPeerError, spawnPeer } from "@/modules/spawnPeer/spawnPeer";
 
 type StartHappyServerOptions = {
@@ -410,6 +424,32 @@ function createHapiMcpServer(
                 isError: true,
             };
         }
+    });
+
+    mcp.registerTool<any, any>(SESSION_JOB_TOOL_NAME, {
+        description: SESSION_JOB_TOOL_DESCRIPTION,
+        title: 'Session-Attached Job',
+        inputSchema: sessionJobInputSchema,
+    }, async (args: SessionJobToolArgs) => {
+        logger.debug('[hapiMCP] session_job:', args.action, args.jobKey);
+        const result = await handleSessionJobTool(args, client.sessionId);
+        return {
+            content: [{ type: 'text' as const, text: result.text }],
+            isError: result.isError,
+        };
+    });
+
+    mcp.registerTool<any, any>(SCHEDULE_TOOL_NAME, {
+        description: SCHEDULE_TOOL_DESCRIPTION,
+        title: 'Schedules & Routines',
+        inputSchema: scheduleInputSchema,
+    }, async (args: ScheduleToolArgs) => {
+        logger.debug('[hapiMCP] schedule:', args.action, args.id);
+        const result = await handleScheduleTool(args);
+        return {
+            content: [{ type: 'text' as const, text: result.text }],
+            isError: result.isError,
+        };
     });
 
     if (!peerToolsDisabled) {
@@ -806,6 +846,8 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
         'display_image',
         'display_video',
         'display_media',
+        SESSION_JOB_TOOL_NAME,
+        SCHEDULE_TOOL_NAME,
         ...(peerToolsDisabled ? [] : (['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'] as const)),
     ];
     if (options.skillLookup) {

@@ -115,6 +115,14 @@ export async function buildHapiMcpBridge(
             approval_mode: 'prompt'
         }
     };
+    // Own-session progress meter (tiann/hapi#1404) — hub REST, not peer inject.
+    tools.session_job = {
+        approval_mode: 'approve'
+    };
+    // Namespace-wide schedule CRUD/run; same trust as session_job.
+    tools.schedule = {
+        approval_mode: 'approve'
+    };
     if (options.enableChangeTitle !== false) {
         tools.change_title = {
             approval_mode: 'approve'

@@ -4,6 +4,8 @@ import { buildOrchestrationSteerInstruction, buildSessionSpawnSteerInstruction }
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import { shouldIncludeCoAuthoredBy } from "./claudeSettings";
 import { DISPLAY_IMAGE_PROMPT_CLAUDE, DISPLAY_MEDIA_PROMPT_CLAUDE, DISPLAY_VIDEO_PROMPT_CLAUDE } from "@/modules/common/displayImagePrompt";
+import { withSessionJobInstruction } from "@/modules/common/sessionJobInstruction";
+import { withScheduleInstruction } from "@/modules/common/scheduleInstruction";
 import { withSessionSummaryInstruction } from "@/modules/common/sessionSummaryInstruction";
 
 /**
@@ -49,5 +51,5 @@ export function getSystemPrompt(env: NodeJS.ProcessEnv = process.env): string {
     // Child-session identity or root dispatch mode, when the env says so.
     const orchestration = buildOrchestrationSteerInstruction(env);
     const prompt = orchestration ? `${base}\n\n${orchestration}` : base;
-    return withSessionSummaryInstruction(prompt);
+    return withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)));
 }

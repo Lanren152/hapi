@@ -16,6 +16,8 @@ import {
     DISPLAY_VIDEO_PROMPT_HAPI_MCP,
 } from '@/modules/common/displayImagePrompt';
 import { SKILL_LOOKUP_INSTRUCTION } from '@/modules/common/skillLookupInstruction';
+import { withSessionJobInstruction } from '@/modules/common/sessionJobInstruction';
+import { withScheduleInstruction } from '@/modules/common/scheduleInstruction';
 import { withSessionSummaryInstruction } from '@/modules/common/sessionSummaryInstruction';
 
 /**
@@ -36,7 +38,7 @@ export const TITLE_INSTRUCTION = trimIdent(`
 export function getTitleInstruction(env: NodeJS.ProcessEnv = process.env): string {
     const orchestration = buildOrchestrationSteerInstruction(env)
     const prompt = orchestration ? `${TITLE_INSTRUCTION}\n\n${orchestration}` : TITLE_INSTRUCTION
-    return withSessionSummaryInstruction(prompt, env)
+    return withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env)
 }
 
 /**
@@ -62,7 +64,7 @@ export function getOpencodeNativeToolInstruction(env: NodeJS.ProcessEnv = proces
     const prompt = orchestration
         ? `${OPENCODE_NATIVE_TOOL_INSTRUCTION}\n\n${orchestration}`
         : OPENCODE_NATIVE_TOOL_INSTRUCTION
-    return withSessionSummaryInstruction(prompt, env)
+    return withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env)
 }
 
 /**
