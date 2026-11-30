@@ -79,3 +79,28 @@ android/captures/
 # drop in their own) — never commit a real one. The committed placeholder is
 # android/app/google-services.json.example.
 android/app/google-services.json
+
+# Local release packages
+/*.apk
+/*.aab
+
+# Local tool downloads and workspace helpers
+/.workbuddy/
+/cli/dist-new/
+
+# Local UI/device audit artifacts
+/android/audit-*/
+/android/*.png
+/android/*.xml
+/android/*.json
+/*.png
+/ui.xml
+/v*.xml
+/w*.xml
+/m*.xml
+/t*.xml
+
+# Local operations notes (private, not part of public source)
+/docs/local-operations.md
+/docs/hapi-public-access-plan.md
+/docs/android-handoff-2026-11-30.md
