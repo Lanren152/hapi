@@ -113,6 +113,31 @@ export function getLiveReasoningStreamId(value: unknown): string | null {
     return readReasoningStreamId(value, true)
 }
 
+/**
+ * The stable `callId` of an ACP `tool-call` agent row, or null.
+ *
+ * ACP agents re-emit the same tool call under a stable callId on every state
+ * tick. The hub uses this to fold those ticks into one stored row; clients
+ * recognise the rows that may be superseded. Only `tool-call` payloads match:
+ * the `tool-call-result` that shares the callId is a distinct row that carries
+ * completion, so it is never dropped. Anything unrecognised reads as `null`,
+ * which means "keep it".
+ */
+export function getToolCallId(value: unknown): string | null {
+    const record = unwrapRoleWrappedRecordEnvelope(value)
+    if (record?.role !== 'agent') return null
+
+    const content = record.content
+    if (!isObject(content) || content.type !== AGENT_MESSAGE_PAYLOAD_TYPE) return null
+
+    const data = isObject(content.data) ? content.data : null
+    if (!data || data.type !== 'tool-call') return null
+
+    const callId = data.callId
+    if (typeof callId !== 'string' || callId.trim().length === 0) return null
+    return callId
+}
+
 export function isRedundantGoalStatusEventContent(value: unknown): boolean {
     const record = unwrapRoleWrappedRecordEnvelope(value)
     if (record?.role !== 'agent') return false

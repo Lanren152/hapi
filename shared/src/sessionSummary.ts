@@ -1,4 +1,4 @@
-import type { AgentState, Metadata, Session, TodoItem, WorktreeMetadata } from './schemas'
+import type { AgentState, AttachedJob, Metadata, Session, TodoItem, WorktreeMetadata } from './schemas'
 import type { SessionReadState } from './sessionReadState'
 import type { ConversationHistoryCapabilities } from './conversationHistory'
 import { isKnownFlavor } from './flavors'
@@ -75,6 +75,9 @@ export type SessionSummaryMetadata = {
      * detail fetch.
      */
     parentSessionId?: string
+    /** Hub-owned: auto-rebuilt agent routine work window. */
+    routineWorkspace?: boolean
+    routineScheduleId?: string
 }
 
 export type SessionSummary = {
@@ -107,9 +110,26 @@ export type SessionSummary = {
      *  `pendingRequestsCount`. */
     pendingRequests: PendingRequest[]
     backgroundTaskCount: number
+    /**
+     * Hub-derived "open tool work exists in the transcript tail" (work-scoped
+     * liveness). True when the hub's sweep found a tool call that started but
+     * never settled — the autonomous-round case where `thinking` is false and
+     * no background task is declared, yet the agent is demonstrably working.
+     * Optional because older hubs never send it.
+     */
+    derivedToolWork?: boolean
     futureScheduledMessageCount: number
     /** Epoch ms of the soonest uninvoked future scheduled message, or null. */
     nextScheduledAt: number | null
+    /**
+     * Primary running session-attached job (tiann/hapi#1404), or null.
+     * Independent of agent `active` / thinking — work that outlives the agent.
+     * Optional in the type so older/partial producers and local web test
+     * fixtures stay valid; the hub always emits it (null when no job).
+     */
+    attachedJob?: AttachedJob | null
+    /** Watermark for versioned `attachedJob` SSE patches (dual EventSource race). */
+    attachedJobUpdatedAt?: number
     model: string | null
     modelReasoningEffort?: string | null
     effort: string | null
@@ -243,11 +263,22 @@ export function toSessionSummaryMetadata(metadata: Metadata | null | undefined):
         lifecycleState: metadata.lifecycleState,
         conversationHistory: metadata.capabilities?.conversationHistory,
         hapiMcpUrl: metadata.hapiMcpUrl ?? undefined,
-        parentSessionId: metadata.parentSessionId ?? undefined
+        parentSessionId: metadata.parentSessionId ?? undefined,
+        routineWorkspace: metadata.routineWorkspace,
+        routineScheduleId: metadata.routineScheduleId
     }
 }
 
-export function toSessionSummary(session: Session): SessionSummary {
+export function toSessionSummary(
+    session: Session,
+    extras?: {
+        attachedJob?: AttachedJob | null
+        /** Explicit SSE/list watermark; required when attachedJob is null so
+         *  a REST refetch does not reset the client gate to 0. */
+        attachedJobUpdatedAt?: number
+    }
+): SessionSummary {
+    const attachedJob = extras?.attachedJob ?? null
     return {
         hasConversationContent: session.hasConversationContent ?? false,
         id: session.id,
@@ -270,8 +301,13 @@ export function toSessionSummary(session: Session): SessionSummary {
         pendingRequestKinds: computePendingRequestKinds(session.agentState),
         pendingRequests: computePendingRequests(session.agentState, session.updatedAt),
         backgroundTaskCount: session.backgroundTaskCount ?? 0,
+        derivedToolWork: session.derivedToolWork === true,
         futureScheduledMessageCount: 0,
         nextScheduledAt: null,
+        attachedJob,
+        attachedJobUpdatedAt: extras?.attachedJobUpdatedAt
+            ?? attachedJob?.updatedAt
+            ?? 0,
         model: session.model,
         modelReasoningEffort: session.modelReasoningEffort,
         effort: session.effort

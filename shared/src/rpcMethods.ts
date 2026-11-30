@@ -22,6 +22,7 @@ export const RPC_METHODS = {
     StatFiles: 'statFiles',
     GetDirectoryTree: 'getDirectoryTree',
     UploadFile: 'uploadFile',
+    UploadFileChunk: 'uploadFileChunk',
     DeleteUpload: 'deleteUpload',
     WorkspaceReadFile: 'workspace-read-file',
     WorkspaceListDirectory: 'workspace-list-directory',

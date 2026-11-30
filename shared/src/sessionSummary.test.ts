@@ -347,6 +347,27 @@ describe('summary derivation helpers', () => {
         expect(computePendingRequestsCount(undefined)).toBe(0)
     })
 
+    it('includes attachedJob when provided via extras', () => {
+        const job = {
+            key: 'beets',
+            label: 'beets import',
+            status: 'running' as const,
+            remaining: 120,
+            unit: 'tracks',
+            heartbeatAt: 9_000,
+            startedAt: 1_000,
+            updatedAt: 9_000
+        }
+        const summary = toSessionSummary(makeSession(), { attachedJob: job })
+        expect(summary.attachedJob).toEqual(job)
+        expect(summary.attachedJobUpdatedAt).toBe(job.updatedAt)
+    })
+
+    it('defaults attachedJob to null', () => {
+        expect(toSessionSummary(makeSession()).attachedJob).toBeNull()
+        expect(toSessionSummary(makeSession()).attachedJobUpdatedAt).toBe(0)
+    })
+
     it('toSessionSummaryMetadata returns null for null metadata', () => {
         expect(toSessionSummaryMetadata(null)).toBeNull()
         expect(toSessionSummaryMetadata(undefined)).toBeNull()
@@ -369,5 +390,18 @@ describe('summary derivation helpers', () => {
             capabilities: { conversationHistory: { forkCurrent: true, forkAtMessage: true } }
         })
         expect(summary?.conversationHistory).toEqual({ forkCurrent: true, forkAtMessage: true })
+    })
+
+    it('carries auto routine-workspace markers into list summaries', () => {
+        const summary = toSessionSummaryMetadata({
+            path: '/p',
+            host: 'h',
+            flavor: 'claude',
+            routineWorkspace: true,
+            routineScheduleId: 'schedule-1'
+        })
+        expect(summary?.routineWorkspace).toBe(true)
+        expect(summary?.routineScheduleId).toBe('schedule-1')
+        expect(toSessionSummaryMetadata({ path: '/p', host: 'h' })?.routineWorkspace).toBeUndefined()
     })
 })
