@@ -31,6 +31,11 @@
     <string name="schedule_detail_never_succeeded">Not yet succeeded</string>
 
     <string name="schedule_result_title">Latest result</string>
+    <string name="schedule_type_windows">Windows task</string>
+    <string name="schedule_type_report">Report</string>
+    <string name="schedule_open_agent">Open agent</string>
+    <string name="schedule_no_agent_bound">No agent is bound to this task.</string>
+    <string name="schedule_action_group_danger">Danger zone</string>
     <string name="schedule_result_last_run_label">Last run</string>
     <string name="schedule_result_last_run_none">No runs yet</string>
     <string name="schedule_result_reply_title">Latest reply</string>
@@ -38,7 +43,7 @@
     <string name="schedule_result_reply_empty">No reply yet</string>
     <string name="schedule_result_view_full">View full reply</string>
     <string name="schedule_result_recent_files">Recent files</string>
-    <string name="schedule_result_ask_assistant">Send to the task assistant</string>
+    <string name="schedule_result_ask_assistant">Send to task assistant</string>
     <string name="schedule_followup_sent">Sent to the task assistant</string>
     <string name="schedule_result_copy_dir">Copy output folder</string>
     <string name="schedule_result_copied">Output folder copied</string>

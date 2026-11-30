@@ -17,7 +17,7 @@ import java.util.Locale
 
 /** 「最近结果」按任务性质分三种卡片。 */
 enum class ScheduleResultCard {
-    /** Agent 例程：最近一次摘要 + 最新回复节选。 */
+    /** Agent 例程：只展示一次主结果，优先最新回复，缺失时用运行摘要。 */
     AGENT,
 
     /** Windows 任务或有产出目录：今日新增 + 最近文件 + 待办标签。 */
@@ -106,6 +106,31 @@ fun agentReplyExcerpt(raw: String?): String? {
     val body = if (overChars) kept.take(REPLY_EXCERPT_MAX_CHARS).trimEnd() else kept
     return if (truncated) "$body…" else body
 }
+
+/**
+ * 摘要与最新回复是否在说同一件事。
+ *
+ * 去掉 Markdown、空白和标点后比较；完全相同、短文本被长文本包含，或前 85%
+ * 相同都算重复。短于 20 字的文本不做模糊匹配，避免「完成」「失败」这类短句误伤。
+ */
+fun resultTextsOverlap(first: String?, second: String?): Boolean {
+    val a = resultTextKey(first) ?: return false
+    val b = resultTextKey(second) ?: return false
+    if (a == b) return true
+    val shorter = if (a.length <= b.length) a else b
+    val longer = if (a.length <= b.length) b else a
+    if (shorter.length < 20) return false
+    if (longer.contains(shorter)) return true
+    var prefix = 0
+    while (prefix < shorter.length && shorter[prefix] == longer[prefix]) prefix++
+    return prefix >= 20 && prefix.toDouble() / shorter.length >= 0.85
+}
+
+private fun resultTextKey(raw: String?): String? = raw
+    ?.let(::stripMarkdown)
+    ?.lowercase()
+    ?.replace(Regex("[\\s\\p{Punct}，。！？；：、]+"), "")
+    ?.takeIf { it.isNotEmpty() }
 
 /**
  * 把 Markdown 压成能直接读的纯文本：去掉代码围栏行、图片/链接语法、

@@ -122,6 +122,37 @@ class ScheduleDetailLogicTest {
     }
 
     @Test
+    fun `result text overlap ignores markdown and punctuation`() {
+        assertTrue(
+            resultTextsOverlap(
+                "**Done**\n\nAll files copied to the output folder.",
+                "Done all files copied to the output folder",
+            ),
+        )
+        assertTrue(
+            resultTextsOverlap(
+                "Task completed: the daily report was generated and uploaded to the archive.",
+                "Task completed: the daily report was generated",
+            ),
+        )
+        assertTrue(
+            resultTextsOverlap(
+                "Report ready. Twelve rows were imported and three files were archived.",
+                "Report ready. Twelve rows were imported and three files were archived successfully.",
+            ),
+        )
+        assertFalse(
+            resultTextsOverlap(
+                "Report ready. Twelve rows were imported.",
+                "Backup failed. The archive is locked by another process.",
+            ),
+        )
+        // 短句不做模糊匹配，避免「完成」「失败」互相吞掉。
+        assertFalse(resultTextsOverlap("Done", "Done with warnings"))
+        assertFalse(resultTextsOverlap(null, "Report ready."))
+    }
+
+    @Test
     fun `excerpt caps at 300 chars`() {
         val excerpt = agentReplyExcerpt("a".repeat(400))
         assertEquals(REPLY_EXCERPT_MAX_CHARS + 1, excerpt?.length)

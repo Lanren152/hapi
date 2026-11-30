@@ -32,6 +32,34 @@ fun List<Schedule>.forMainList(showBackgroundServices: Boolean): List<Schedule> 
         filter { it.surface() == ScheduleSurface.AUTOMATION }
     }
 
+/** 列表行的一眼类型：Agent 任务 / Windows 任务 / 提醒 / 产出报告。 */
+enum class ScheduleRowKind {
+    AGENT,
+    WINDOWS,
+    REMINDER,
+    REPORT,
+}
+
+/**
+ * 行的类型投影。[hasReport] 独立于主类型：Agent 和 Windows 任务也可能有产出，
+ * 列表用第二个小标记表达，不把主类型挤掉。
+ */
+data class ScheduleRowType(
+    val kind: ScheduleRowKind,
+    val hasReport: Boolean,
+)
+
+fun Schedule.rowType(): ScheduleRowType {
+    val hasReport = !outputPath.isNullOrBlank() || followUp?.hasAny == true
+    val kind = when {
+        isWindows -> ScheduleRowKind.WINDOWS
+        isAgentRoutine -> ScheduleRowKind.AGENT
+        hasReport -> ScheduleRowKind.REPORT
+        else -> ScheduleRowKind.REMINDER
+    }
+    return ScheduleRowType(kind = kind, hasReport = hasReport)
+}
+
 /**
  * 任务列表分档（209）：已隐藏行单独成档，行主操作是「恢复」。
  * 隐藏不看后台服务开关；开关只决定未隐藏的后台服务是否进列表。

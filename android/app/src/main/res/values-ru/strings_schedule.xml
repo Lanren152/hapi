@@ -30,6 +30,11 @@
     <string name="schedule_detail_never_succeeded">Успешных запусков ещё не было</string>
 
     <string name="schedule_result_title">Последний результат</string>
+    <string name="schedule_type_windows">Задача Windows</string>
+    <string name="schedule_type_report">Отчёт</string>
+    <string name="schedule_open_agent">Открыть агента</string>
+    <string name="schedule_no_agent_bound">К этой задаче не привязан агент.</string>
+    <string name="schedule_action_group_danger">Опасная зона</string>
     <string name="schedule_result_last_run_label">Последний запуск</string>
     <string name="schedule_result_last_run_none">Запусков пока нет</string>
     <string name="schedule_result_reply_title">Последний ответ</string>

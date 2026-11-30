@@ -2301,9 +2301,16 @@ private fun TimelineRow(
         if (schedule.isWindows) R.string.schedule_source_windows
         else R.string.schedule_source_manual,
     )
+    val rowType = schedule.rowType()
+    val typeLabel = stringResource(rowTypeLabelRes(rowType.kind))
+    val reportLabel = stringResource(R.string.schedule_type_report)
     val time = formatMinuteOfDay(item.minuteOfDay)
     val description = buildString {
         append(time).append("，").append(schedule.displayTitle())
+        append("，").append(typeLabel)
+        if (rowType.kind != ScheduleRowKind.REPORT && rowType.hasReport) {
+            append("，").append(reportLabel)
+        }
         if (showSource) append("，").append(sourceLabel)
         append("，").append(statusLabel)
     }
@@ -2348,10 +2355,12 @@ private fun TimelineRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (showSource && !schedule.isWindows) {
-                        SourceBadge(sourceLabel)
-                        Spacer(Modifier.width(8.dp))
+                    ScheduleTypeChip(typeLabel)
+                    if (rowType.kind != ScheduleRowKind.REPORT && rowType.hasReport) {
+                        Spacer(Modifier.width(4.dp))
+                        ScheduleTypeChip(reportLabel)
                     }
+                    Spacer(Modifier.width(6.dp))
                     TimelineStatusLabel(
                         status = item.status,
                         label = statusLabel,
@@ -3129,6 +3138,9 @@ internal fun ScheduleRow(
     }
     val display = schedule.displayTitle()
     val purpose = purposeText(schedule)?.takeIf { it.isNotBlank() }
+    val rowType = schedule.rowType()
+    val typeLabel = stringResource(rowTypeLabelRes(rowType.kind))
+    val reportLabel = stringResource(R.string.schedule_type_report)
     val pendingLabel = pending?.let { commandPendingLabel(it.action) }
     val runningMinutes = max(
         0L,
@@ -3166,6 +3178,10 @@ internal fun ScheduleRow(
     }
     val description = buildString {
         append(time).append("，").append(display)
+        append("，").append(typeLabel)
+        if (rowType.kind != ScheduleRowKind.REPORT && rowType.hasReport) {
+            append("，").append(reportLabel)
+        }
         sourceLabel?.let { append("，").append(it) }
         append("，").append(statusLine)
     }
@@ -3478,6 +3494,12 @@ internal fun ScheduleRow(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScheduleTypeChip(typeLabel)
+                        if (rowType.kind != ScheduleRowKind.REPORT && rowType.hasReport) {
+                            Spacer(Modifier.width(4.dp))
+                            ScheduleTypeChip(reportLabel)
+                        }
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             if (purpose != null) "$purpose · $statusLine" else statusLine,
                             style = MaterialTheme.typography.bodySmall,
@@ -3494,15 +3516,6 @@ internal fun ScheduleRow(
                                     },
                                 ),
                         )
-                        if (sourceLabel != null && !schedule.isWindows) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                sourceLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.hapi.hint,
-                                maxLines = 1,
-                            )
-                        }
                     }
                 }
                 if (!selectionMode) {
@@ -3533,6 +3546,31 @@ internal fun ScheduleRow(
         }
     }
     }
+}
+
+@Composable
+private fun ScheduleTypeChip(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        modifier = Modifier
+            .background(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(4.dp),
+            )
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+    )
+}
+
+private fun rowTypeLabelRes(kind: ScheduleRowKind): Int = when (kind) {
+    ScheduleRowKind.AGENT -> R.string.schedule_type_agent
+    ScheduleRowKind.WINDOWS -> R.string.schedule_type_windows
+    ScheduleRowKind.REMINDER -> R.string.schedule_type_reminder
+    ScheduleRowKind.REPORT -> R.string.schedule_type_report
 }
 
 @Composable
@@ -3578,6 +3616,14 @@ private fun ScheduleActionPanel(
     onIgnore: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var viewExpanded by rememberSaveable(schedule.id) { mutableStateOf(false) }
+    var settingsExpanded by rememberSaveable(schedule.id) { mutableStateOf(false) }
+    val runVisible = when {
+        schedule.isWindows -> schedule.enabled
+        schedule.isAgentRoutine -> true
+        else -> false
+    }
+    val showDanger = !schedule.ignored || schedule.isManual
     HapiModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -3591,102 +3637,144 @@ private fun ScheduleActionPanel(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
             )
-            ActionGroupLabel(stringResource(R.string.schedule_action_group_common))
-            val runVisible = when {
-                schedule.isWindows -> schedule.enabled
-                schedule.isAgentRoutine -> true
-                else -> false
-            }
-            if (runVisible) {
-                val allowed = schedule.runAllowed
-                if (schedule.isWindows && allowed == false) {
-                    ActionInfoRow(stringResource(R.string.schedule_run_not_allowed))
-                } else if (commandPending == null) {
-                    ChoiceRow(
-                        label = stringResource(R.string.schedule_cmd_run),
-                        selected = false,
-                        onClick = onRun,
-                        enabled = actionsEnabled,
-                    )
-                }
+            if (runVisible && schedule.runAllowed != false && commandPending == null) {
+                ScheduleActionRow(
+                    label = stringResource(R.string.schedule_cmd_run),
+                    onClick = onRun,
+                    enabled = actionsEnabled,
+                )
             }
             if (commandPending == null) {
-                ChoiceRow(
+                ScheduleActionRow(
                     label = stringResource(
                         if (schedule.enabled) R.string.schedule_cmd_disable
                         else R.string.schedule_cmd_enable,
                     ),
-                    selected = false,
                     onClick = onToggleEnabled,
                     enabled = actionsEnabled,
                 )
             }
             if (schedule.isManual) {
-                ChoiceRow(
+                ScheduleActionRow(
                     label = stringResource(R.string.schedule_edit),
-                    selected = false,
                     onClick = onEdit,
                 )
             }
-            ChoiceRow(
-                label = stringResource(R.string.schedule_alias_edit),
-                selected = false,
-                onClick = onAlias,
-            )
-            if (scheduleSupportsRetime(schedule)) {
-                if (commandPending == null) {
-                    ChoiceRow(
+            ScheduleActionRow(
+                label = stringResource(R.string.schedule_settings_title),
+                onClick = { settingsExpanded = !settingsExpanded },
+            ) {
+                Icon(
+                    imageVector = if (settingsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (settingsExpanded) {
+                if (scheduleSupportsRetime(schedule) && commandPending == null) {
+                    ScheduleActionRow(
                         label = stringResource(R.string.schedule_retime),
-                        selected = false,
                         onClick = onRetime,
                         enabled = actionsEnabled,
                     )
                 }
-            } else {
-                ActionInfoRow(stringResource(R.string.schedule_retime_unsupported))
-            }
-
-            ActionGroupLabel(stringResource(R.string.schedule_action_group_view))
-            if (!schedule.outputPath.isNullOrBlank()) {
-                ChoiceRow(
-                    label = stringResource(R.string.schedule_action_output),
-                    selected = false,
-                    onClick = onOutput,
+                ScheduleActionRow(
+                    label = stringResource(R.string.schedule_alias_edit),
+                    onClick = onAlias,
                 )
             }
-            ChoiceRow(
-                label = stringResource(R.string.schedule_action_history),
-                selected = false,
-                onClick = onHistory,
+            ScheduleActionRow(
+                label = stringResource(R.string.schedule_action_group_view),
+                onClick = { viewExpanded = !viewExpanded },
+            ) {
+                Icon(
+                    imageVector = if (viewExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (viewExpanded) {
+                if (!schedule.outputPath.isNullOrBlank()) {
+                    ScheduleActionRow(
+                        label = stringResource(R.string.schedule_action_output),
+                        onClick = onOutput,
+                    )
+                }
+                ScheduleActionRow(
+                    label = stringResource(R.string.schedule_action_history),
+                    onClick = onHistory,
+                )
+                if (failed) {
+                    ScheduleActionRow(
+                        label = stringResource(R.string.schedule_diagnose),
+                        onClick = onDiagnose,
+                    )
+                }
+            }
+            if (showDanger) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(
+                        horizontal = MaterialTheme.spacing.xxl,
+                        vertical = MaterialTheme.spacing.sm,
+                    ),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                ActionGroupLabel(stringResource(R.string.schedule_action_group_danger))
+                if (!schedule.ignored) {
+                    ScheduleActionRow(
+                        label = stringResource(R.string.schedule_action_ignore),
+                        onClick = onIgnore,
+                        enabled = actionsEnabled,
+                    )
+                }
+                if (schedule.isManual) {
+                    HoldToConfirmDeleteRow(
+                        label = stringResource(R.string.schedule_hold_delete),
+                        completedLabel = stringResource(R.string.schedule_deleted),
+                        onConfirm = onDelete,
+                        accessibilityLabel = stringResource(R.string.schedule_delete),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleActionRow(
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
             )
-            if (failed) {
-                ChoiceRow(
-                    label = stringResource(R.string.schedule_diagnose),
-                    selected = false,
-                    onClick = onDiagnose,
-                )
-            }
-
-            ActionGroupLabel(stringResource(R.string.schedule_action_group_organize))
-            if (!schedule.ignored) {
-                ChoiceRow(
-                    label = stringResource(R.string.schedule_action_ignore),
-                    selected = false,
-                    onClick = onIgnore,
-                    enabled = actionsEnabled,
-                )
-            }
-            if (schedule.isManual) {
-                HoldToConfirmDeleteRow(
-                    label = stringResource(R.string.schedule_hold_delete),
-                    completedLabel = stringResource(R.string.schedule_deleted),
-                    onConfirm = onDelete,
-                    accessibilityLabel = stringResource(R.string.schedule_delete),
-                )
-            }
-            if (schedule.isWindows) {
-                ActionInfoRow(stringResource(R.string.schedule_action_windows_edit_note))
-            }
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.let { content ->
+            Spacer(Modifier.width(MaterialTheme.spacing.md))
+            content()
         }
     }
 }
@@ -3701,18 +3789,6 @@ private fun ActionGroupLabel(text: String) {
             .fillMaxWidth()
             .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.lg, bottom = MaterialTheme.spacing.xxs)
             .semantics { heading() },
-    )
-}
-
-@Composable
-private fun ActionInfoRow(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
     )
 }
 
@@ -4544,17 +4620,6 @@ private fun ConversationCreateCard(
     }
 }
 
-@Composable
-private fun SourceBadge(text: String) {
-    // 来源不是交互，也不是状态：中性文字，不再用 secondary/tertiary 上色
-    // （2026-11-25 审计 §6）。只在列表确实混有多种来源时显示。
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
 /**
  * Windows `LastTaskResult` 语义（2026-11-24 P1）：
  * 0 成功；267009(0x41301) 运行中；267011(0x41303) 未运行；
@@ -4819,6 +4884,8 @@ private fun ScheduleDetailSheet(
         if (scheduleResultCard(schedule) == ScheduleResultCard.AGENT) windowSessionId else null,
         replyRefreshKey,
     )
+    val agentResultText = (replyState as? AgentReplyState.Ready)?.text?.takeIf { it.isNotBlank() }
+        ?: runs.firstOrNull()?.summary?.takeIf { it.isNotBlank() }
     val scrollState = rememberScrollState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -4978,6 +5045,7 @@ private fun ScheduleDetailSheet(
                     replyState = replyState,
                     windowSessionId = windowSessionId,
                     onOpenRunWindow = onOpenRunWindow,
+                    onOpenOutput = onOpenOutput,
                     onFollowUp = onFollowUp,
                     onDiagnose = onDiagnose,
                     onCopyOutput = {
@@ -4997,6 +5065,7 @@ private fun ScheduleDetailSheet(
                     serverNow = serverNow,
                     expanded = runsExpanded,
                     onToggleExpanded = { runsExpanded = !runsExpanded },
+                    suppressSummary = agentResultText,
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -5013,7 +5082,6 @@ private fun ScheduleDetailSheet(
                 if (schedule.isAgentRoutine && autoWorkspace != null) {
                     Spacer(Modifier.height(10.dp))
                     ScheduleAutoWorkspaceCard(
-                        workspaceId = autoWorkspace.id,
                         workspaceTitle = autoWorkspaceTitle.orEmpty(),
                         children = backgroundTasks,
                         childCount = routineChildTaskCount(autoWorkspace, sessions),
@@ -5030,12 +5098,6 @@ private fun ScheduleDetailSheet(
                             stringResource(R.string.schedule_settings_run_window),
                             targetTitle ?: stringResource(R.string.schedule_settings_run_window_auto),
                         )
-                        if (windowSessionId != null) {
-                            HapiTextButton(
-                                text = stringResource(R.string.schedule_open_run_window),
-                                onClick = { onOpenRunWindow(windowSessionId) },
-                            )
-                        }
                     }
                     if (hasOutputPath) {
                         DetailRow(
@@ -5297,7 +5359,7 @@ private fun DetailPrimaryAction(
     }
 }
 
-/** 最近结果卡片：Agent 回复 / 产出 / 提醒三选一，失败时补诊断入口。 */
+/** 最近结果卡片：只保留一个主结果区，Agent/产出/提醒三选一。 */
 @Composable
 private fun DetailResultCard(
     schedule: Schedule,
@@ -5310,11 +5372,15 @@ private fun DetailResultCard(
     replyState: AgentReplyState,
     windowSessionId: String?,
     onOpenRunWindow: (String) -> Unit,
+    onOpenOutput: () -> Unit,
     onFollowUp: () -> Unit,
     onDiagnose: () -> Unit,
     onCopyOutput: () -> Unit,
 ) {
     val card = scheduleResultCard(schedule)
+    val hasOutputPath = !schedule.outputPath.isNullOrBlank()
+    val hasFollowUp = schedule.followUp?.hasAny == true
+    val showAgentBinding = windowSessionId != null || card != ScheduleResultCard.REMINDER
     PlainSurface(
         color = scheduleCardSurface(),
         border = hapiCardBorder(),
@@ -5335,15 +5401,12 @@ private fun DetailResultCard(
                     serverNow = serverNow,
                     zone = zone,
                     replyState = replyState,
-                    windowSessionId = windowSessionId,
-                    onOpenRunWindow = onOpenRunWindow,
                 )
 
                 ScheduleResultCard.OUTPUT -> OutputResultBody(
                     schedule = schedule,
                     serverNow = serverNow,
                     zone = zone,
-                    onFollowUp = onFollowUp,
                     onCopyOutput = onCopyOutput,
                 )
 
@@ -5369,6 +5432,38 @@ private fun DetailResultCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            if (showAgentBinding) {
+                Spacer(Modifier.height(12.dp))
+                if (windowSessionId != null) {
+                    HapiPrimaryButton(
+                        text = stringResource(R.string.schedule_open_agent),
+                        onClick = { onOpenRunWindow(windowSessionId) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.schedule_no_agent_bound),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            if (hasOutputPath) {
+                Spacer(Modifier.height(8.dp))
+                HapiSecondaryButton(
+                    text = stringResource(R.string.schedule_action_output),
+                    onClick = onOpenOutput,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (hasFollowUp) {
+                Spacer(Modifier.height(4.dp))
+                HapiTextButton(
+                    text = stringResource(R.string.schedule_result_ask_assistant),
+                    onClick = onFollowUp,
+                )
+            }
         }
     }
 }
@@ -5380,55 +5475,28 @@ private fun AgentResultBody(
     serverNow: Long,
     zone: ZoneId,
     replyState: AgentReplyState,
-    windowSessionId: String?,
-    onOpenRunWindow: (String) -> Unit,
 ) {
     val latest = runs.firstOrNull()
-    Text(
-        stringResource(R.string.schedule_result_last_run_label),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    when {
-        latest != null -> {
-            Text(
-                latest.summary?.takeIf { it.isNotBlank() } ?: runStatusLabel(latest.status),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                relativeDateTimeLabel(latest.startedAt, serverNow, zone) + " · " +
-                    runStatusLabel(latest.status),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        runsState?.loading == true -> Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                stringResource(R.string.schedule_history_loading),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        else -> Text(
-            stringResource(R.string.schedule_result_last_run_none),
-            style = MaterialTheme.typography.bodyMedium,
+    val reply = (replyState as? AgentReplyState.Ready)?.text?.takeIf { it.isNotBlank() }
+    val summary = latest?.summary?.takeIf { it.isNotBlank() }
+    val body = reply ?: summary
+    latest?.let { run ->
+        Text(
+            relativeDateTimeLabel(run.startedAt, serverNow, zone) + " · " + runStatusLabel(run.status),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(4.dp))
     }
-    Spacer(Modifier.height(12.dp))
-    Text(
-        stringResource(R.string.schedule_result_reply_title),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    when (replyState) {
-        AgentReplyState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+    when {
+        body != null -> Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 6,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        replyState == AgentReplyState.Loading || runsState?.loading == true -> Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
@@ -5437,21 +5505,16 @@ private fun AgentResultBody(
             )
         }
 
-        is AgentReplyState.Ready -> Text(
-            replyState.text,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-
-        AgentReplyState.Empty, AgentReplyState.Idle -> Text(
+        latest != null -> Text(
             stringResource(R.string.schedule_result_reply_empty),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-    if (windowSessionId != null) {
-        HapiTextButton(
-            text = stringResource(R.string.schedule_result_view_full),
-            onClick = { onOpenRunWindow(windowSessionId) },
+
+        else -> Text(
+            stringResource(R.string.schedule_result_last_run_none),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -5461,7 +5524,6 @@ private fun OutputResultBody(
     schedule: Schedule,
     serverNow: Long,
     zone: ZoneId,
-    onFollowUp: () -> Unit,
     onCopyOutput: () -> Unit,
 ) {
     val count = schedule.lastOutputCount
@@ -5539,15 +5601,8 @@ private fun OutputResultBody(
             )
         }
     }
-    Spacer(Modifier.height(10.dp))
-    if (!schedule.outputPath.isNullOrBlank() || schedule.followUp?.hasAny == true) {
-        HapiSecondaryButton(
-            text = stringResource(R.string.schedule_result_ask_assistant),
-            onClick = onFollowUp,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
     if (!schedule.outputPath.isNullOrBlank()) {
+        Spacer(Modifier.height(8.dp))
         HapiTextButton(
             text = stringResource(R.string.schedule_result_copy_dir),
             onClick = onCopyOutput,
@@ -6139,7 +6194,7 @@ private fun eventTriggerLevelLabel(level: String): String = when (level) {
     else -> level
 }
 
-/** 最近运行：默认三条，展开看完整历史（VM 最多缓存 10 条）。 */
+/** 最近运行：默认只露最新一行，展开看完整历史（VM 最多缓存 10 条）。 */
 @Composable
 private fun DetailRunsSection(
     runsState: ScheduleRunsState?,
@@ -6147,6 +6202,7 @@ private fun DetailRunsSection(
     serverNow: Long,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
+    suppressSummary: String? = null,
 ) {
     val runs = runsState?.runs.orEmpty()
     Text(
@@ -6174,10 +6230,10 @@ private fun DetailRunsSection(
         )
 
         else -> {
-            runs.take(if (expanded) 10 else 3).forEach { run ->
-                RunHistoryRow(run, zone, serverNow)
+            runs.take(if (expanded) 10 else 1).forEach { run ->
+                RunHistoryRow(run, zone, serverNow, suppressSummary)
             }
-            if (runs.size > 3) {
+            if (runs.size > 1) {
                 HapiTextButton(
                     text = stringResource(
                         if (expanded) R.string.schedule_runs_show_less
@@ -6213,7 +6269,6 @@ private fun DetailRow(label: String, value: String, maxLines: Int = 3) {
 
 @Composable
 private fun ScheduleAutoWorkspaceCard(
-    workspaceId: String,
     workspaceTitle: String,
     children: List<SessionSummary>,
     childCount: Int,
@@ -6237,10 +6292,6 @@ private fun ScheduleAutoWorkspaceCard(
                 workspaceTitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            HapiSecondaryButton(
-                text = stringResource(R.string.schedule_open_auto_workspace),
-                onClick = { onOpen(workspaceId) },
             )
             ScheduleTechnicalInfo(
                 title = stringResource(R.string.schedule_background_tasks_title, childCount),
@@ -6400,7 +6451,12 @@ private suspend fun latestAgentExcerpt(api: HapiApi, sessionId: String): String?
     latestAgentText(api.getMessages(sessionId, limit = 20).messages)
 
 @Composable
-private fun RunHistoryRow(run: ScheduleRun, zone: ZoneId, serverNow: Long) {
+private fun RunHistoryRow(
+    run: ScheduleRun,
+    zone: ZoneId,
+    serverNow: Long,
+    suppressSummary: String? = null,
+) {
     val time = relativeDateTimeLabel(run.startedAt, serverNow, zone)
     val status = runStatusLabel(run.status)
     val output = run.outputCount?.takeIf { it > 0 }?.let { "+$it" }.orEmpty()
@@ -6416,14 +6472,16 @@ private fun RunHistoryRow(run: ScheduleRun, zone: ZoneId, serverNow: Long) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            run.summary?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            run.summary
+                ?.takeIf { it.isNotBlank() && !resultTextsOverlap(it, suppressSummary) }
+                ?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
         }
     }
 }

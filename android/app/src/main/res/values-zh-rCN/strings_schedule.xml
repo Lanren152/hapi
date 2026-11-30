@@ -30,6 +30,11 @@
     <string name="schedule_detail_never_succeeded">尚未成功</string>
 
     <string name="schedule_result_title">最近结果</string>
+    <string name="schedule_type_windows">Windows 任务</string>
+    <string name="schedule_type_report">产出报告</string>
+    <string name="schedule_open_agent">打开 Agent</string>
+    <string name="schedule_no_agent_bound">此任务没有绑定 Agent</string>
+    <string name="schedule_action_group_danger">危险操作</string>
     <string name="schedule_result_last_run_label">上次运行</string>
     <string name="schedule_result_last_run_none">暂无运行记录</string>
     <string name="schedule_result_reply_title">最新回复</string>
@@ -37,7 +42,7 @@
     <string name="schedule_result_reply_empty">暂无回复</string>
     <string name="schedule_result_view_full">查看完整回复</string>
     <string name="schedule_result_recent_files">最近文件</string>
-    <string name="schedule_result_ask_assistant">交由任务助手处理</string>
+    <string name="schedule_result_ask_assistant">交给任务助手</string>
     <string name="schedule_followup_sent">已发送给任务助手</string>
     <string name="schedule_result_copy_dir">复制产出目录</string>
     <string name="schedule_result_copied">已复制产出目录</string>

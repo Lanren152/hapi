@@ -72,6 +72,11 @@ class ScheduleNamingResourcesTest {
             "schedule_show_background_services",
             "schedule_group_background_services",
             "schedule_open_run_window",
+            "schedule_type_windows",
+            "schedule_type_report",
+            "schedule_open_agent",
+            "schedule_no_agent_bound",
+            "schedule_action_group_danger",
         )
         listOf(
             "values/strings_schedule.xml",

@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.schedule
 
 import app.hapi.protocol.wire.Schedule
+import app.hapi.protocol.wire.ScheduleFollowUp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,6 +24,9 @@ class ScheduleListLogicTest {
         nextAt: Long? = null,
         description: String? = null,
         alias: String? = null,
+        runMode: String? = Schedule.RUN_MODE_REMINDER,
+        outputPath: String? = null,
+        followUp: ScheduleFollowUp? = null,
     ) = Schedule(
         id = id,
         source = source,
@@ -34,6 +38,9 @@ class ScheduleListLogicTest {
         nextAt = nextAt,
         description = description,
         alias = alias,
+        runMode = runMode,
+        outputPath = outputPath,
+        followUp = followUp,
     )
 
     @Test
@@ -155,6 +162,43 @@ class ScheduleListLogicTest {
         assertTrue(scheduleMatchesQuery(row, "coverai"))
         assertTrue(scheduleMatchesQuery(row, "转写"))
         assertFalse(scheduleMatchesQuery(row, "不存在"))
+    }
+
+    @Test
+    fun `row type separates agent windows reminder and report`() {
+        assertEquals(
+            ScheduleRowType(ScheduleRowKind.AGENT, hasReport = false),
+            schedule(source = Schedule.SOURCE_MANUAL, runMode = Schedule.RUN_MODE_AGENT).rowType(),
+        )
+        assertEquals(
+            ScheduleRowType(ScheduleRowKind.WINDOWS, hasReport = false),
+            schedule(source = Schedule.SOURCE_WINDOWS).rowType(),
+        )
+        assertEquals(
+            ScheduleRowType(ScheduleRowKind.REMINDER, hasReport = false),
+            schedule(source = Schedule.SOURCE_MANUAL).rowType(),
+        )
+        assertEquals(
+            ScheduleRowType(ScheduleRowKind.REPORT, hasReport = true),
+            schedule(source = Schedule.SOURCE_MANUAL, outputPath = "/tmp/out").rowType(),
+        )
+        assertEquals(
+            ScheduleRowType(ScheduleRowKind.REPORT, hasReport = true),
+            schedule(source = Schedule.SOURCE_MANUAL, followUp = ScheduleFollowUp(reviewItems = 1)).rowType(),
+        )
+        // 产出是叠加标记，不夺走 Agent / Windows 主类型。
+        assertEquals(
+            ScheduleRowType(ScheduleRowKind.AGENT, hasReport = true),
+            schedule(
+                source = Schedule.SOURCE_MANUAL,
+                runMode = Schedule.RUN_MODE_AGENT,
+                outputPath = "/tmp/out",
+            ).rowType(),
+        )
+        assertEquals(
+            ScheduleRowType(ScheduleRowKind.WINDOWS, hasReport = true),
+            schedule(source = Schedule.SOURCE_WINDOWS, followUp = ScheduleFollowUp(fillPending = 1)).rowType(),
+        )
     }
 
     @Test
