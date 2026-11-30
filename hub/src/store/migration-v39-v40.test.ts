@@ -89,7 +89,7 @@ it('migrates v39 to v40: notification tiers, chain columns, run history preserve
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(47)
+            expect(version.user_version).toBe(48)
 
             const columns = (internalDb.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>)
                 .map((column) => column.name)
@@ -139,7 +139,7 @@ it('migrates v39 to v40: notification tiers, chain columns, run history preserve
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(47)
+            expect(version.user_version).toBe(48)
             expect(restarted.schedules.get(manual.id, 'default')?.notifyMode).toBe('always')
             expect(restarted.schedules.get(windowsId, 'default')?.notifyMode).toBe('failure')
             expect(restarted.scheduleRuns.list(manual.id)).toHaveLength(2)

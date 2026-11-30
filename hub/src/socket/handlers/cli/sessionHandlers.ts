@@ -9,6 +9,7 @@ import type { SyncEvent } from '../../../sync/syncEngine'
 import { extractTodoWriteTodosFromMessageContent } from '../../../sync/todos'
 import { extractTeamStateFromMessageContent, applyTeamStateDelta } from '../../../sync/teams'
 import { extractBackgroundTasks } from '../../../sync/backgroundTasks'
+import { stripRoutineResultFromAssistantContent } from '../../../sync/routineResult'
 import { shouldRecordSessionActivity } from '../../../sync/sessionActivity'
 import type { CliSocketWithData } from '../../socketTypes'
 import type { SessionEndReason } from '@hapi/protocol'
@@ -104,6 +105,8 @@ export type SessionHandlersDeps = {
     onWebappEvent?: (event: SyncEvent) => void
     onBackgroundTasks?: (sessionId: string, tasks: BackgroundTask[]) => void
     onSessionActivity?: (sessionId: string, updatedAt: number) => void
+    /** Latest validated routine-result fence from an agent message. */
+    onRoutineResultText?: (sessionId: string, raw: string) => void
     /** tiann/hapi#1820: any message is agent progress, either direction. */
     onAgentProgress?: (sessionId: string, at: number) => void
     /** Delegates session-end immediate-queue sweep to the MessageService layer. */
@@ -114,7 +117,7 @@ export type SessionHandlersDeps = {
 }
 
 export function registerSessionHandlers(socket: CliSocketWithData, deps: SessionHandlersDeps): void {
-    const { store, resolveSessionAccess, emitAccessError, onSessionAlive, onSessionReady, onSessionEnd, onWebappEvent, onBackgroundTasks, onSessionActivity, onAgentProgress, onSweepImmediateQueued, onMessagesConsumed } = deps
+    const { store, resolveSessionAccess, emitAccessError, onSessionAlive, onSessionReady, onSessionEnd, onWebappEvent, onBackgroundTasks, onSessionActivity, onAgentProgress, onSweepImmediateQueued, onMessagesConsumed, onRoutineResultText } = deps
 
     socket.on('native-queue-message', data => {
         const parsed = z.object({ sid: z.string(), localId: z.string().min(1), text: z.string().nullable() }).safeParse(data)
@@ -149,7 +152,7 @@ export function registerSessionHandlers(socket: CliSocketWithData, deps: Session
         const { sid, localId, createdAt } = parsed.data
         const raw = parsed.data.message
 
-        const content = typeof raw === 'string'
+        let content = typeof raw === 'string'
             ? (() => {
                 try {
                     return JSON.parse(raw) as unknown
@@ -165,6 +168,27 @@ export function registerSessionHandlers(socket: CliSocketWithData, deps: Session
             return
         }
         const session = sessionAccess.value
+        const wasStored = Boolean(localId && store.messages.lookupQueuedMessage(sid, localId).status !== 'absent')
+
+        const routineResult = stripRoutineResultFromAssistantContent(content)
+        if (routineResult.parse.status === 'valid') {
+            content = routineResult.content
+            if (!wasStored) onRoutineResultText?.(sid, routineResult.parse.raw)
+            if (!routineResult.stripped) {
+                console.warn('[routine-result] strip hook unavailable', {
+                    sessionId: sid,
+                    shape: routineResult.shape,
+                    rawBytes: routineResult.parse.rawBytes
+                })
+            }
+        } else if (routineResult.parse.status === 'invalid') {
+            console.warn('[routine-result] fence rejected', {
+                sessionId: sid,
+                error: routineResult.parse.error,
+                issues: routineResult.parse.issues,
+                rawBytes: routineResult.parse.rawBytes
+            })
+        }
 
         if (isRedundantGoalStatusEventContent(content)) {
             return
@@ -178,7 +202,6 @@ export function registerSessionHandlers(socket: CliSocketWithData, deps: Session
             return
         }
 
-        const wasStored = Boolean(localId && store.messages.lookupQueuedMessage(sid, localId).status !== 'absent')
         // ACP agents re-emit one tool call under a stable callId for every
         // state tick. When that callId is still live in the session tail, fold
         // the tick into the call's existing row instead of appending another

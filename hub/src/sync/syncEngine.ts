@@ -77,6 +77,8 @@ import {
     pendingRequestsOf,
     type ChildNotification
 } from './orchestration'
+import { extractAssistantPlainText, type RoutineResult } from '@hapi/protocol'
+import { extractRoutineResultFence, parseRoutineResultRaw } from './routineResult'
 import {
     RpcGateway,
     RpcTargetMissingError,
@@ -132,6 +134,22 @@ type PendingScheduleRun = {
     prompt: string
     startedAt: number
     deliveredAt: number | null
+    /** Raw validated routine-result fence received before the ready event. */
+    routineResultText?: string | null
+}
+
+function routineResultTextFromMessages(messages: readonly { content: unknown }[]): string | null {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+        const outer = messages[index]?.content
+        if (outer == null || typeof outer !== 'object' || Array.isArray(outer)) continue
+        const record = outer as Record<string, unknown>
+        if (record.role !== 'agent' && record.role !== 'assistant') continue
+        const text = extractAssistantPlainText(record.content)
+        if (!text) continue
+        const raw = extractRoutineResultFence(text)
+        if (raw != null) return raw
+    }
+    return null
 }
 
 export type { Session, SyncEvent } from '@hapi/protocol/types'
@@ -1422,10 +1440,24 @@ export class SyncEngine {
         this.takePendingScheduleRun(runId)
         void (async () => {
             try {
-                const summary = extractLastAssistantText(
-                    this.messageService.getMessages(sessionId, 50),
-                    300
-                )
+                const messages = this.messageService.getMessages(sessionId, 50)
+                const summary = extractLastAssistantText(messages, 300)
+                const rawResult = pending.routineResultText ?? routineResultTextFromMessages(messages)
+                let result: RoutineResult | null = null
+                if (rawResult != null) {
+                    const parsed = parseRoutineResultRaw(rawResult)
+                    if (parsed.status === 'valid') {
+                        result = parsed.result
+                    } else if (parsed.status === 'invalid') {
+                        console.warn('[routine-result] ready parse failed', {
+                            runId,
+                            scheduleId: pending.scheduleId,
+                            error: parsed.error,
+                            issues: parsed.issues,
+                            rawBytes: parsed.rawBytes
+                        })
+                    }
+                }
                 const scan = await scanScheduleOutput(
                     pending.outputPath,
                     Date.now() - 24 * 60 * 60 * 1000
@@ -1438,7 +1470,8 @@ export class SyncEngine {
                     sessionId,
                     summary,
                     outputCount: scan.count,
-                    outputLatestAt: scan.latestAt
+                    outputLatestAt: scan.latestAt,
+                    result
                 })
                 if (run) this.onScheduleRunFinished(run)
             } catch (error) {
@@ -2037,6 +2070,13 @@ export class SyncEngine {
                 this.notifyParentOnChildTurnEnd(session)
             }
         }
+    }
+
+    handleRoutineResultText(sessionId: string, raw: string): void {
+        const runId = this.pendingScheduleRunsBySession.get(sessionId)?.[0]
+        if (!runId) return
+        const pending = this.pendingScheduleRuns.get(runId)
+        if (pending) pending.routineResultText = raw
     }
 
     handleSessionReady(payload: { sid: string; time: number }): void {

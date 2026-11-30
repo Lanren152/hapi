@@ -57,7 +57,7 @@ it('adds routine-center columns and schedule_runs to a v37 DB without losing row
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(47)
+            expect(version.user_version).toBe(48)
             const columns = (internalDb.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>)
                 .map((column) => column.name)
             expect(columns).toEqual(expect.arrayContaining([

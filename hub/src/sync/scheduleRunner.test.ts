@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SyncEvent } from '@hapi/protocol/types'
@@ -7,6 +7,11 @@ import { RpcRegistry } from '../socket/rpcRegistry'
 import { Store } from '../store'
 import type { StoredScheduleRun } from '../store/types'
 import { SyncEngine } from './syncEngine'
+
+const ROUTINE_RESULT_FIXTURE = readFileSync(
+    join(import.meta.dir, '..', '..', '..', 'shared', 'src', 'fixtures', 'routine-result.example.json'),
+    'utf8'
+)
 
 function createEngine(store: Store) {
     return new SyncEngine(
@@ -192,6 +197,61 @@ describe('agent routine runner', () => {
             expect(timeoutSpy.mock.calls.some(([, delayMs]) => delayMs === 90 * 60 * 1000)).toBe(true)
         } finally {
             timeoutSpy.mockRestore()
+            engine.stop()
+            store.close()
+        }
+    })
+
+    it('persists routine-result on success and keeps the next failed run empty', async () => {
+        const store = new Store(':memory:')
+        const { session, schedule } = setupAgentRoutine(store)
+        const engine = createEngine(store)
+        ;(engine as unknown as { getSession: (id: string) => unknown }).getSession = (id: string) => ({
+            id,
+            namespace: 'default',
+            active: true,
+            metadata: { path: '/tmp/project' }
+        })
+        ;(engine as unknown as { sendMessage: () => Promise<void> }).sendMessage = async () => undefined
+        store.messages.addMessage(session.id, {
+            role: 'agent',
+            content: {
+                type: 'codex',
+                data: { type: 'message', message: 'Report before.\n\nReport after.' }
+            }
+        }, undefined)
+
+        try {
+            const started = engine.runScheduleNow(schedule.id, 'default')
+            expect(started.outcome).toBe('started')
+            if (started.outcome !== 'started') throw new Error('unreachable')
+            await waitFor(() => store.scheduleRuns.get(started.run.id)?.status === 'running')
+            engine.handleRoutineResultText(session.id, ROUTINE_RESULT_FIXTURE)
+            engine.handleRealtimeEvent({
+                type: 'message-received',
+                namespace: 'default',
+                sessionId: session.id,
+                message: {
+                    id: 'ready-result',
+                    seq: 2,
+                    localId: null,
+                    createdAt: Date.now(),
+                    content: { type: 'event', data: { type: 'ready' } }
+                }
+            })
+            await waitFor(() => store.scheduleRuns.get(started.run.id)?.status === 'success')
+            const success = store.scheduleRuns.get(started.run.id)!
+            expect(success.result?.kind).toBe('daily-report')
+            expect(success.summary).toContain('Report before.')
+            expect(success.summary).not.toContain('routine-result')
+
+            ;(engine as unknown as { scheduleRunTimeoutMs: number }).scheduleRunTimeoutMs = 20
+            const failed = engine.runScheduleNow(schedule.id, 'default')
+            expect(failed.outcome).toBe('started')
+            if (failed.outcome !== 'started') throw new Error('unreachable')
+            await waitFor(() => store.scheduleRuns.get(failed.run.id)?.status === 'timeout')
+            expect(store.scheduleRuns.get(failed.run.id)?.result).toBeNull()
+        } finally {
             engine.stop()
             store.close()
         }

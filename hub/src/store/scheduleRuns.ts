@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from 'bun:sqlite'
+import { RoutineResultSchema, type RoutineResult } from '@hapi/protocol/routineResult'
 
 import type { StoredScheduleRun } from './types'
 
@@ -20,11 +21,22 @@ type DbRunRow = {
     output_latest_at: number | null
     error: string | null
     triggered_by_run_id: string | null
+    result_json: string | null
 }
 
 const RUN_COLUMNS = `id, schedule_id, namespace, trigger, status, started_at,
     finished_at, session_id, summary, output_count, output_latest_at, error,
-    triggered_by_run_id`
+    triggered_by_run_id, result_json`
+
+function parseResultJson(value: string | null): RoutineResult | null {
+    if (!value) return null
+    try {
+        const parsed = RoutineResultSchema.safeParse(JSON.parse(value))
+        return parsed.success ? parsed.data : null
+    } catch {
+        return null
+    }
+}
 
 function toStored(row: DbRunRow): StoredScheduleRun {
     return {
@@ -40,7 +52,8 @@ function toStored(row: DbRunRow): StoredScheduleRun {
         outputCount: row.output_count,
         outputLatestAt: row.output_latest_at,
         error: row.error,
-        triggeredByRunId: row.triggered_by_run_id
+        triggeredByRunId: row.triggered_by_run_id,
+        result: parseResultJson(row.result_json)
     }
 }
 
@@ -82,8 +95,8 @@ export function startScheduleRun(
                 `INSERT INTO schedule_runs (
                     id, schedule_id, namespace, trigger, status, started_at,
                     finished_at, session_id, summary, output_count, output_latest_at, error,
-                    triggered_by_run_id
-                 ) VALUES (?, ?, ?, ?, 'running', ?, NULL, ?, NULL, NULL, NULL, NULL, ?)`
+                    triggered_by_run_id, result_json
+                 ) VALUES (?, ?, ?, ?, 'running', ?, NULL, ?, NULL, NULL, NULL, NULL, ?, NULL)`
             ).run(
                 id,
                 input.scheduleId,
@@ -118,6 +131,7 @@ export function insertFinishedScheduleRun(
         outputLatestAt?: number | null
         error?: string | null
         triggeredByRunId?: string | null
+        result?: RoutineResult | null
     }
 ): StoredScheduleRun | null {
     const id = randomUUID()
@@ -126,8 +140,8 @@ export function insertFinishedScheduleRun(
             `INSERT INTO schedule_runs (
                 id, schedule_id, namespace, trigger, status, started_at,
                 finished_at, session_id, summary, output_count, output_latest_at, error,
-                triggered_by_run_id
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                triggered_by_run_id, result_json
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
             id,
             input.scheduleId,
@@ -141,7 +155,8 @@ export function insertFinishedScheduleRun(
             input.outputCount ?? null,
             input.outputLatestAt ?? null,
             input.error ?? null,
-            input.triggeredByRunId ?? null
+            input.triggeredByRunId ?? null,
+            input.result ? JSON.stringify(input.result) : null
         )
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -200,6 +215,7 @@ export type FinishScheduleRunFields = {
     outputCount?: number | null
     outputLatestAt?: number | null
     error?: string | null
+    result?: RoutineResult | null
 }
 
 /** Record the session a run actually landed in (resume may rotate the id). */
@@ -226,7 +242,8 @@ export function finishScheduleRun(
             summary = COALESCE(?, summary),
             output_count = COALESCE(?, output_count),
             output_latest_at = COALESCE(?, output_latest_at),
-            error = COALESCE(?, error)
+            error = COALESCE(?, error),
+            result_json = ?
          WHERE id = ? AND status = 'running'`
     ).run(
         fields.status,
@@ -236,6 +253,7 @@ export function finishScheduleRun(
         fields.outputCount ?? null,
         fields.outputLatestAt ?? null,
         fields.error ?? null,
+        fields.result ? JSON.stringify(fields.result) : null,
         id
     )
     if (result.changes === 0) return null
@@ -270,7 +288,7 @@ export function failStaleScheduleRuns(
     ).all(cutoff) as DbRunRow[]
     for (const row of stale) {
         db.prepare(
-            `UPDATE schedule_runs SET status = 'timeout', finished_at = ?, error = 'timeout'
+            `UPDATE schedule_runs SET status = 'timeout', finished_at = ?, error = 'timeout', result_json = NULL
              WHERE id = ? AND status = 'running'`
         ).run(now, row.id)
     }
@@ -294,7 +312,7 @@ export function failAllRunningScheduleRuns(
     ).all() as DbRunRow[]
     for (const row of rows) {
         db.prepare(
-            `UPDATE schedule_runs SET status = 'timeout', finished_at = ?, error = ?
+            `UPDATE schedule_runs SET status = 'timeout', finished_at = ?, error = ?, result_json = NULL
              WHERE id = ? AND status = 'running'`
         ).run(now, error, row.id)
     }

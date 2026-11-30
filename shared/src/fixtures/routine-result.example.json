@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "kind": "daily-report",
+  "title": "美气看板 · 晚间",
+  "status": "changed",
+  "generatedAt": "2026-11-30T18:35:00+08:00",
+  "conclusion": "周一早盘走弱，3.40 是多空分界，失守看 3.313",
+  "change": {
+    "changed": true,
+    "from": "3.491",
+    "to": "3.491",
+    "unit": "美元/百万英热",
+    "summary": "多空比 48/52 调到 45/55，失效条件改为收盘站上 3.561"
+  },
+  "reasons": [
+    {
+      "title": "天气模型转冷",
+      "detail": "GFS 236.7→275.1，ECMWF 282.6→302.8，分歧收窄",
+      "tier": "model"
+    },
+    {
+      "title": "欧洲储气率下降",
+      "detail": "66.0%→65.5%，对美气只有边际影响",
+      "tier": "unknown"
+    },
+    {
+      "title": "早盘走弱",
+      "detail": "正式收盘 3.491，早盘一度跌破 3.441",
+      "tier": "unknown"
+    }
+  ],
+  "next": [
+    "12-03 EIA 周度库存",
+    "GFS 超过 310 且 ECMWF 超过 330",
+    "日收盘站上 3.561"
+  ],
+  "links": {
+    "report": "https://lanren152.github.io/natgas-intelligence/#change",
+    "board": "http://100.94.162.30:8092/",
+    "source": "https://github.com/Lanren152/natgas-intelligence/commit/1c479e4"
+  },
+  "outcome": "open"
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { Hono } from 'hono'
+import type { RoutineResult } from '@hapi/protocol/routineResult'
 import type { SyncEngine } from '../../sync/syncEngine'
 import { ScheduleTimingError } from '../../sync/scheduleTime'
 import type { StoredSchedule } from '../../store/types'
@@ -667,7 +668,21 @@ describe('schedules REST routes', () => {
         expect(unknownField.status).toBe(400)
     })
 
-    it('maps run-now conflicts and lists runs', async () => {        const app = createApp({
+    it('maps run-now conflicts and lists runs with parsed result', async () => {
+        const result: RoutineResult = {
+            v: 1,
+            kind: 'daily-report',
+            title: 'Report',
+            status: 'changed',
+            generatedAt: '2026-11-30T18:35:00+08:00',
+            conclusion: 'changed',
+            change: { changed: true, summary: 'changed' },
+            reasons: [],
+            next: [],
+            links: {},
+            outcome: 'open'
+        }
+        const app = createApp({
             runScheduleNow: () => ({ outcome: 'running-exists' }),
             listScheduleRuns: () => [{
                 id: 'run-1',
@@ -682,7 +697,23 @@ describe('schedules REST routes', () => {
                 outputCount: 2,
                 outputLatestAt: 2,
                 error: null,
-                triggeredByRunId: null
+                triggeredByRunId: null,
+                result
+            }, {
+                id: 'run-0',
+                scheduleId: 'schedule-1',
+                namespace: 'default',
+                trigger: 'manual',
+                status: 'failed',
+                startedAt: 0,
+                finishedAt: 1,
+                sessionId: 'session-1',
+                summary: 'legacy summary',
+                outputCount: null,
+                outputLatestAt: null,
+                error: 'boom',
+                triggeredByRunId: null,
+                result: null
             }]
         })
         const conflict = await app.request('http://localhost/api/schedules/schedule-1/run', { method: 'POST' })
@@ -690,6 +721,9 @@ describe('schedules REST routes', () => {
 
         const runs = await app.request('http://localhost/api/schedules/schedule-1/runs?limit=5')
         expect(runs.status).toBe(200)
-        expect((await runs.json() as { runs: unknown[] }).runs).toHaveLength(1)
+        const body = await runs.json() as { runs: Array<{ result: unknown; summary: string }> }
+        expect(body.runs).toHaveLength(2)
+        expect(body.runs[0]?.result).toEqual(result)
+        expect(body.runs[1]).toMatchObject({ result: null, summary: 'legacy summary' })
     })
 })

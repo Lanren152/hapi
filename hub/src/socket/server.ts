@@ -47,6 +47,7 @@ export type SocketServerDeps = {
     onBackgroundTasks?: (sessionId: string, tasks: BackgroundTask[]) => void
     onSessionActivity?: (sessionId: string, updatedAt: number) => void
     onAgentProgress?: (sessionId: string, at: number) => void
+    onRoutineResultText?: (sessionId: string, raw: string) => void
     onSweepImmediateQueued?: (sessionId: string, now: number) => void
     onMessagesConsumed?: (sessionId: string) => void
 }
@@ -137,6 +138,7 @@ export function createSocketServer(deps: SocketServerDeps): {
         onBackgroundTasks: deps.onBackgroundTasks,
         onSessionActivity: deps.onSessionActivity,
         onAgentProgress: deps.onAgentProgress,
+        onRoutineResultText: deps.onRoutineResultText,
         onSweepImmediateQueued: deps.onSweepImmediateQueued,
         onMessagesConsumed: deps.onMessagesConsumed
     }))

@@ -1,9 +1,16 @@
 import { describe, expect, it, mock } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from '@hapi/protocol'
 import { Store, type StoredSession } from '../../../store'
 import type { SyncEvent } from '../../../sync/syncEngine'
 import type { CliSocketWithData } from '../../socketTypes'
 import { registerSessionHandlers } from './sessionHandlers'
+
+const ROUTINE_RESULT_FIXTURE = readFileSync(
+    join(import.meta.dir, '..', '..', '..', '..', '..', 'shared', 'src', 'fixtures', 'routine-result.example.json'),
+    'utf8'
+)
 
 class FakeSocket {
     readonly roomEvents: Array<{ room: string; event: string; data: unknown }> = []
@@ -46,6 +53,44 @@ it('does not rebroadcast stored messages and retains repeated consumption acknow
     expect(events.filter(event => event.type === 'messages-consumed')).toHaveLength(2)
     expect(progress).toHaveBeenCalledTimes(1)
     expect(store.messages.getAllMessages(session.id)).toHaveLength(1)
+    store.close()
+})
+
+it('strips a valid routine-result fence before storing and forwards the raw result', () => {
+    const store = new Store(':memory:')
+    const session = store.sessions.getOrCreateSession('routine-result-strip', {}, null, 'default')
+    const socket = new FakeSocket()
+    const events: SyncEvent[] = []
+    const routine = mock((_sessionId: string, _raw: string) => {})
+    registerSessionHandlers(socket as unknown as CliSocketWithData, {
+        store,
+        resolveSessionAccess: () => ({ ok: true, value: session }),
+        emitAccessError() {},
+        onWebappEvent: event => events.push(event),
+        onRoutineResultText: routine
+    })
+
+    socket.trigger('message', {
+        sid: session.id,
+        message: {
+            role: 'agent',
+            content: {
+                type: 'codex',
+                data: {
+                    type: 'message',
+                    message: `Before.\n\n\`\`\`routine-result\n${ROUTINE_RESULT_FIXTURE}\n\`\`\`\n\nAfter.`
+                }
+            }
+        }
+    })
+
+    expect(routine).toHaveBeenCalledTimes(1)
+    expect(routine.mock.calls[0]?.[1]).toContain('"kind": "daily-report"')
+    const stored = store.messages.getAllMessages(session.id).at(-1)!
+    expect((stored.content as any).content.data.message).toBe('Before.\n\nAfter.')
+    const received = events.find(event => event.type === 'message-received')
+    expect(JSON.stringify(received)).not.toContain('routine-result')
+    expect(JSON.stringify(received)).not.toContain('daily-report')
     store.close()
 })
 

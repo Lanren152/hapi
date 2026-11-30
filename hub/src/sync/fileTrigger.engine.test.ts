@@ -35,7 +35,8 @@ function fakeRun(scheduleId: string): StoredScheduleRun {
         outputCount: null,
         outputLatestAt: null,
         error: null,
-        triggeredByRunId: null
+        triggeredByRunId: null,
+        result: null
     }
 }
 

@@ -68,7 +68,7 @@ export {
     WorkGraphValidationError
 } from './workGraph'
 
-const SCHEMA_VERSION: number = 47
+const SCHEMA_VERSION: number = 48
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -421,6 +421,7 @@ export class Store {
             44: () => this.migrateFromV44ToV45(),
             45: () => this.migrateFromV45ToV46(),
             46: () => this.migrateFromV46ToV47(),
+            47: () => this.migrateFromV47ToV48(),
         })
 
         if (currentVersion === 0) {
@@ -474,6 +475,7 @@ export class Store {
             this.migrateFromV44ToV45()
             this.migrateFromV45ToV46()
             this.migrateFromV46ToV47()
+            this.migrateFromV47ToV48()
             this.setUserVersion(SCHEMA_VERSION)
             return
         }
@@ -717,7 +719,8 @@ export class Store {
                 output_count INTEGER,
                 output_latest_at INTEGER,
                 error TEXT,
-                triggered_by_run_id TEXT
+                triggered_by_run_id TEXT,
+                result_json TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_started
                 ON schedule_runs(schedule_id, started_at DESC);
@@ -1640,7 +1643,8 @@ export class Store {
                 output_count INTEGER,
                 output_latest_at INTEGER,
                 error TEXT,
-                triggered_by_run_id TEXT
+                triggered_by_run_id TEXT,
+                result_json TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_started
                 ON schedule_runs(schedule_id, started_at DESC);
@@ -1934,6 +1938,14 @@ export class Store {
             CREATE INDEX IF NOT EXISTS idx_event_triggers_namespace_enabled
                 ON event_triggers(namespace, enabled);
         `)
+    }
+
+    /** v47→v48: validated routine-result JSON for agent schedule runs. */
+    private migrateFromV47ToV48(): void {
+        const cols = this.db.prepare('PRAGMA table_info(schedule_runs)').all() as Array<{ name: string }>
+        if (cols.length > 0 && !cols.some((column) => column.name === 'result_json')) {
+            this.db.exec('ALTER TABLE schedule_runs ADD COLUMN result_json TEXT')
+        }
     }
 
     private getSessionColumnNames(): Set<string> {

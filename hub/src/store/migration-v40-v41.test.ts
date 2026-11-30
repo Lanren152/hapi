@@ -12,7 +12,7 @@ it('creates the command queue at schema 41 on a fresh database', () => {
     try {
         const internalDb = (store as unknown as { db: Database }).db
         const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-        expect(version.user_version).toBe(47)
+        expect(version.user_version).toBe(48)
         const scheduleColumns = (internalDb.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>)
             .map((column) => column.name)
         expect(scheduleColumns).toContain('task_path')
@@ -71,7 +71,7 @@ it('migrates a v40 database to v41 and keeps schedules + commands working', () =
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(47)
+            expect(version.user_version).toBe(48)
             const columns = (internalDb.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>)
                 .map((column) => column.name)
             expect(columns).toContain('task_path')
@@ -116,7 +116,7 @@ it('migrates a v40 database to v41 and keeps schedules + commands working', () =
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(47)
+            expect(version.user_version).toBe(48)
             expect(restarted.schedules.get(manual.id, 'default')?.title).toBe('手填')
             expect(restarted.scheduleCommands.list(manual.id)).toHaveLength(0)
         } finally {

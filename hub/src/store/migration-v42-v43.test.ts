@@ -12,7 +12,7 @@ it('creates schedule_commands.payload at schema 43 on a fresh database', () => {
     try {
         const internalDb = (store as unknown as { db: Database }).db
         const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-        expect(version.user_version).toBe(47)
+        expect(version.user_version).toBe(48)
         const columns = (internalDb.prepare('PRAGMA table_info(schedule_commands)').all() as Array<{ name: string }>)
             .map((column) => column.name)
         expect(columns).toContain('payload')
@@ -81,7 +81,7 @@ it('migrates v42 to v43: rebuilds the action CHECK and keeps command rows', () =
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(47)
+            expect(version.user_version).toBe(48)
             const columns = (internalDb.prepare('PRAGMA table_info(schedule_commands)').all() as Array<{ name: string }>)
                 .map((column) => column.name)
             expect(columns).toContain('payload')
@@ -109,7 +109,7 @@ it('migrates v42 to v43: rebuilds the action CHECK and keeps command rows', () =
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(47)
+            expect(version.user_version).toBe(48)
             expect(restarted.scheduleCommands.get(command.id, 'default')?.payload).toBeNull()
         } finally {
             restarted.close()

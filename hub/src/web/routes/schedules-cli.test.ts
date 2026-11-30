@@ -253,7 +253,8 @@ describe('file trigger CLI routes', () => {
                         outputCount: null,
                         outputLatestAt: null,
                         error: null,
-                        triggeredByRunId: null
+                        triggeredByRunId: null,
+                        result: null
                     }
                 }
             }
@@ -368,7 +369,8 @@ describe('event trigger CLI routes', () => {
                         outputCount: null,
                         outputLatestAt: null,
                         error: null,
-                        triggeredByRunId: null
+                        triggeredByRunId: null,
+                        result: null
                     }
                 }
             }

@@ -1,4 +1,5 @@
 import type { SessionReadState } from '@hapi/protocol'
+import type { RoutineResult } from '@hapi/protocol/routineResult'
 
 export type StoredSession = {
     contentRevision?: number
@@ -199,6 +200,7 @@ export type StoredScheduleRun = {
     outputLatestAt: number | null
     error: string | null
     triggeredByRunId: string | null
+    result: RoutineResult | null
 }
 
 export type ScheduleCommandAction = 'enable' | 'disable' | 'run' | 'retime'
