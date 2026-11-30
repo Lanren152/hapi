@@ -1,13 +1,16 @@
 import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import * as codexExecutable from '@/codex/utils/codexExecutable'
 import { executableCandidates, getAgentLaunchCommand, resolveExecutable } from './agentLaunchCommand'
 import { getAgentAvailability } from './agentAvailability'
 
 async function makeExecutable(directory: string, name: string): Promise<string> {
-    const path = join(directory, name)
+    // Windows command resolution follows PATHEXT; extensionless POSIX-style
+    // fixture files are not launchable there.
+    const executableName = process.platform === 'win32' && !extname(name) ? `${name}.CMD` : name
+    const path = join(directory, executableName)
     await writeFile(path, '#!/bin/sh\nexit 0\n')
     await chmod(path, 0o755)
     return path
@@ -39,13 +42,17 @@ describe('agent executable resolution', () => {
         ])
     })
 
-    it('reports missing executables without invoking them', () => {
+    it('reports missing executables without invoking them', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'hapi-agent-path-'))
         expect(getAgentAvailability('grok', { PATH: '' })).toEqual({
             agent: 'grok',
             available: false,
             reason: 'not_found',
         })
-        expect(getAgentAvailability('claude', { PATH: '' })).toEqual({
+        expect(getAgentAvailability('claude', {
+            PATH: '',
+            HAPI_CLAUDE_PATH: join(directory, 'missing-claude'),
+        })).toEqual({
             agent: 'claude',
             available: false,
             reason: 'not_found',
@@ -115,7 +122,7 @@ describe('agent executable resolution', () => {
         })).toEqual({ agent: 'dsh', available: true })
     })
 
-    it('accepts a macOS Codex app executable when the CLI is absent', async () => {
+    it.skipIf(process.platform === 'win32')('accepts a macOS Codex app executable when the CLI is absent', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'hapi-agent-path-'))
         const appCommand = join(directory, 'Codex.app', 'Contents', 'Resources', 'codex')
         await mkdir(join(directory, 'Codex.app', 'Contents', 'Resources'), { recursive: true })

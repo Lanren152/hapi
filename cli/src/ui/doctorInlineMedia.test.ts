@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
     formatInlineMediaCommand,
@@ -14,13 +15,16 @@ describe('doctorInlineMedia', () => {
     })
 
     it('formatInlineMediaCommand shell-quotes paths with spaces and metacharacters', () => {
+        const scriptPath = '/tmp/my repo/cli/src/ui/doctorInlineMedia.ts'
         const cmd = formatInlineMediaCommand(
-            '/tmp/my repo/cli/src/ui/doctorInlineMedia.ts',
+            scriptPath,
             'abc12345',
             '/tmp/my pics/shot.png',
         )
-        // scriptPath is cli/src/ui/... → repo root is three levels up (cli)
-        expect(cmd).toContain("cd '/tmp/my repo/cli'")
+        // scriptPath is cli/src/ui/... → repo root is three levels up (cli),
+        // resolved with host path semantics (Windows rooted test paths bind
+        // to the current drive).
+        expect(cmd).toContain(`cd ${shellSingleQuote(resolve(scriptPath, '..', '..', '..'))}`)
         expect(cmd).toContain("'abc12345'")
         expect(cmd).toContain("'/tmp/my pics/shot.png'")
     })

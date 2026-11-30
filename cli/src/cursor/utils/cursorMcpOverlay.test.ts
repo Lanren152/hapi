@@ -415,7 +415,11 @@ describe('installCursorMcpOverlay', () => {
             mcpServers: { a: { command: 'a', args: [] } },
         });
 
-        expect(statSync(mcpPath).mode & 0o777).toBe(0o600);
+        // Windows has no POSIX permission bits; the atomic-write guarantee is
+        // verified by the content/tmp assertions below.
+        if (process.platform !== 'win32') {
+            expect(statSync(mcpPath).mode & 0o777).toBe(0o600);
+        }
         expect(JSON.parse(readFileSync(mcpPath, 'utf-8')).mcpServers.a.command).toBe('a');
         expect(readdirSync(join(cwd, '.cursor')).filter((name) => name.endsWith('.tmp'))).toEqual([]);
     });

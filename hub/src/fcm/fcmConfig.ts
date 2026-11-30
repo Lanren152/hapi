@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { loadServiceAccount } from './fcmAuth'
+import { expandHomePath } from '../utils/expandHomePath'
 
 export type FcmConfig = {
     projectId: string
@@ -24,7 +24,7 @@ export function resolveFcmConfig(settings: FcmSettings): FcmConfig | null {
     if (!rawPath) {
         return null
     }
-    const serviceAccountPath = rawPath.replace(/^~/, homedir())
+    const serviceAccountPath = expandHomePath(rawPath)
     if (!existsSync(serviceAccountPath)) {
         // Configured-but-broken deserves a warning; unconfigured stays silent.
         console.warn(`[Fcm] Service account file not found (${serviceAccountPath}); FCM disabled`)

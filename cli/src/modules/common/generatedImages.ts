@@ -1,9 +1,9 @@
 import { basename, extname } from 'node:path'
 import { constants } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { open } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { asString, isObject } from '@hapi/protocol'
+import { fileUrlToPathPortable } from '@/utils/fileUrlPath'
 
 /**
  * Read a regular file through one open descriptor: size is taken from the fd
@@ -390,11 +390,7 @@ export async function registerGeneratedImageFromPath(args: {
 
 function parseAcpImageUri(uri: string): string | null {
     if (uri.startsWith('file://')) {
-        try {
-            return fileURLToPath(uri)
-        } catch {
-            return null
-        }
+        return fileUrlToPathPortable(uri)
     }
     if (/^https?:\/\//i.test(uri)) {
         return null
@@ -407,7 +403,8 @@ export function safeAcpFileName(uri: string | undefined | null): string | null {
     if (!uri) return null
     try {
         if (uri.startsWith('file://')) {
-            return basename(fileURLToPath(uri)).slice(0, 255) || null
+            const filePath = fileUrlToPathPortable(uri)
+            return filePath ? basename(filePath).slice(0, 255) || null : null
         }
         if (/^https?:\/\//i.test(uri)) {
             const name = basename(new URL(uri).pathname)

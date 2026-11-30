@@ -455,7 +455,7 @@ it('resolves relative directory against cwd (MCP session working directory)', as
             hubPeerSpawnDefaults: null
         })
 
-        expect(spawnedBody?.directory).toBe('/repo-b')
+        expect(spawnedBody?.directory).toBe(resolve('/repo-b', '.'))
     })
 
     it('rejects a Claude-illegal permissionMode when agent is omitted (hub default Claude)', async () => {

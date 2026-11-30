@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 
 import { APNS_PRODUCTION_HOST, APNS_SANDBOX_HOST } from './apnsClient'
 import { DEFAULT_PUSH_RELAY_URL } from '../push-native/relayClient'
+import { expandHomePath } from '../utils/expandHomePath'
 
 /**
  * Transport selection (PUSH SPEC v1), resolved from hub configuration —
@@ -66,7 +66,7 @@ export function resolveIosPushConfig(settings: IosPushSettings): IosPushConfig {
         }
     }
 
-    const keyP8Path = (settings.apnsKeyP8Path?.trim() ?? '').replace(/^~/, homedir())
+    const keyP8Path = expandHomePath(settings.apnsKeyP8Path?.trim() ?? '')
     const keyId = settings.apnsKeyId?.trim() ?? ''
     const teamId = settings.apnsTeamId?.trim() ?? ''
     const bundleId = settings.apnsBundleId?.trim() ?? ''

@@ -27,6 +27,30 @@ describe('AcpVerifyProbe — agent-acp-active lock acquisition (Codex #34 P2 v2)
         return join(home, 'locks', 'agent-acp-active')
     }
 
+    function writeAgentStub(binDir: string, exitCode: number, recordPath = false): void {
+        if (process.platform === 'win32') {
+            const body = [
+                '@echo off',
+                ...(recordPath
+                    ? [
+                        `"${process.execPath}" -e "require('fs').writeFileSync(process.argv[1], process.env.PATH || '')" "%~dp0agent.path"`
+                    ]
+                    : []),
+                `exit /b ${exitCode}`,
+                ''
+            ].join('\r\n')
+            writeFileSync(join(binDir, 'agent.cmd'), body, { mode: 0o755 })
+            return
+        }
+        const body = [
+            '#!/bin/sh',
+            ...(recordPath ? ['printenv PATH > "$0.path"'] : []),
+            `exit ${exitCode}`,
+            ''
+        ].join('\n')
+        writeFileSync(join(binDir, 'agent'), body, { mode: 0o755 })
+    }
+
     it('acquires the lock atomically when no holder exists (and releases on stop)', async () => {
         const probe = new AcpVerifyProbe({
             agentBinary: '/usr/bin/env', // any executable; we'll stop() before sending RPC
@@ -139,7 +163,7 @@ describe('AcpVerifyProbe — agent-acp-active lock acquisition (Codex #34 P2 v2)
         const stubHome = mkdtempSync(join(tmpdir(), 'hapi-probe-stub-home-'))
         const stubBin = join(stubHome, '.local', 'bin')
         mkdirSync(stubBin, { recursive: true })
-        writeFileSync(join(stubBin, 'agent'), '#!/bin/sh\nexit 99\n', { mode: 0o755 })
+        writeAgentStub(stubBin, 99)
 
         const fakeOverrideHome = mkdtempSync(join(tmpdir(), 'hapi-probe-override-home-'))
         // Deliberately NO .local/bin under fakeOverrideHome.
@@ -204,12 +228,12 @@ describe('AcpVerifyProbe — agent-acp-active lock acquisition (Codex #34 P2 v2)
         const priorityHome = mkdtempSync(join(tmpdir(), 'hapi-probe-priority-'))
         const priorityBin = join(priorityHome, 'bin')
         mkdirSync(priorityBin, { recursive: true })
-        writeFileSync(join(priorityBin, 'agent'), '#!/bin/sh\nexit 11\n', { mode: 0o755 })
+        writeAgentStub(priorityBin, 11)
 
         const fallbackHome = mkdtempSync(join(tmpdir(), 'hapi-probe-fallback-'))
         const fallbackBin = join(fallbackHome, '.local', 'bin')
         mkdirSync(fallbackBin, { recursive: true })
-        writeFileSync(join(fallbackBin, 'agent'), '#!/bin/sh\nexit 22\n', { mode: 0o755 })
+        writeAgentStub(fallbackBin, 22)
 
         try {
             const probe = new AcpVerifyProbe({
@@ -245,11 +269,7 @@ describe('AcpVerifyProbe — agent-acp-active lock acquisition (Codex #34 P2 v2)
         const stubHome = mkdtempSync(join(tmpdir(), 'hapi-probe-delim-'))
         const stubBin = join(stubHome, '.local', 'bin')
         mkdirSync(stubBin, { recursive: true })
-        writeFileSync(
-            join(stubBin, 'agent'),
-            '#!/bin/sh\nprintenv PATH > "$0.path"\nexit 33\n',
-            { mode: 0o755 }
-        )
+        writeAgentStub(stubBin, 33, true)
 
         try {
             const probe = new AcpVerifyProbe({
@@ -274,11 +294,12 @@ describe('AcpVerifyProbe — agent-acp-active lock acquisition (Codex #34 P2 v2)
                 : ''
             // Should be `/usr/bin<delim><stubHome>/.local/bin<delim><stubHome>/.npm-global/bin`
             // on linux this means `/usr/bin:/tmp/.../.local/bin:/tmp/.../.npm-global/bin`
+            const expectedLocalBin = join(stubHome, '.local', 'bin')
             expect(seenPath).toContain('/usr/bin')
-            expect(seenPath).toContain(`${stubHome}/.local/bin`)
+            expect(seenPath).toContain(expectedLocalBin)
             // Existing PATH first, fallback appended.
             const usrBinIdx = seenPath.indexOf('/usr/bin')
-            const fallbackIdx = seenPath.indexOf(`${stubHome}/.local/bin`)
+            const fallbackIdx = seenPath.indexOf(expectedLocalBin)
             expect(usrBinIdx).toBeLessThan(fallbackIdx)
         } finally {
             try { rmSync(stubHome, { recursive: true, force: true }) } catch {}

@@ -5,7 +5,7 @@
  * bridge Windows command shims without requiring a separate Node runtime.
  */
 
-import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import spawn from 'cross-spawn';
 
@@ -42,25 +42,6 @@ function parseSpec(value: unknown): StdioProxySpec {
         args: record.args,
         ...(typeof record.cwd === 'string' ? { cwd: record.cwd } : {})
     };
-}
-
-function resolveWindowsCommand(command: string): string {
-    if (process.platform !== 'win32' || /[\\/]/.test(command) || /\.(exe|cmd|bat)$/i.test(command)) {
-        return command;
-    }
-
-    try {
-        const entries = execFileSync('where.exe', [command], {
-            encoding: 'utf8',
-            windowsHide: true
-        })
-            .split(/\r?\n/)
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-        return entries.find((entry) => /\.(exe|cmd|bat)$/i.test(entry)) ?? entries[0] ?? command;
-    } catch {
-        return command;
-    }
 }
 
 export async function runHappyMcpStdioProxy(argv: string[]): Promise<void> {
@@ -106,8 +87,7 @@ export async function runHappyMcpStdioProxy(argv: string[]): Promise<void> {
 
     try {
         const spec = parseSpec(JSON.parse(await readFile(specPath, 'utf8')));
-        const command = resolveWindowsCommand(spec.command);
-        child = spawn(command, spec.args, {
+        child = spawn(spec.command, spec.args, {
             cwd: spec.cwd ?? process.cwd(),
             env: { ...process.env },
             stdio: ['pipe', 'pipe', 'pipe'],

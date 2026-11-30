@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { shellJoin, windowsCommandQuote } from './shellQuote';
 
@@ -22,7 +22,10 @@ describe('Windows hook command quoting', () => {
         const script = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
         const expected = ['space & paren()', 'embedded"quote', 'trailing\\'];
         const command = shellJoin([process.execPath, '-e', script, ...expected], 'win32');
-        const output = execFileSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command], {
+        // Exercise the documented shell path. execSync lets the platform shell
+        // build cmd.exe's outer quoting; passing the command as a raw execFile
+        // argv rewrites inner quotes before cmd sees them.
+        const output = execSync(command, {
             encoding: 'utf8'
         });
         expect(JSON.parse(output)).toEqual(expected);

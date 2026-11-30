@@ -1,6 +1,6 @@
 import { INCLUSIVE_INPUT_TOKEN_USAGE_MARKER } from '@hapi/protocol/usage';
-import { fileURLToPath } from 'node:url';
 import { logger } from '@/ui/logger';
+import { fileUrlToPathPortable } from '@/utils/fileUrlPath';
 import { codexAssistantText } from './assistantText';
 
 type ConvertedEvent = {
@@ -85,11 +85,7 @@ function extractGeneratedImageFileName(item: Record<string, unknown>, savedPath:
 function extractViewedImagePath(value: unknown): string | null {
     const raw = asString(value);
     if (!raw?.startsWith('file://')) return raw;
-    try {
-        return fileURLToPath(raw);
-    } catch {
-        return null;
-    }
+    return fileUrlToPathPortable(raw);
 }
 
 function extractChanges(value: unknown): Record<string, unknown> | null {
