@@ -3622,7 +3622,10 @@ private fun ScheduleActionPanel(
         else -> false
     }
     val showDanger = !schedule.ignored || schedule.isManual
-    HapiModalBottomSheet(onDismissRequest = onDismiss) {
+    HapiModalBottomSheet(
+        onDismissRequest = onDismiss,
+        opaque = true,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4857,6 +4860,7 @@ private fun ScheduleDetailSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         originBounds = originBounds,
+        opaque = true,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // 固定头部：状态、下次时间、主操作首屏必须同时可见。
