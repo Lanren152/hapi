@@ -1,5 +1,7 @@
 import { compareSessionSummaries } from '@hapi/protocol'
 import {
+    AttachedJobPatchSchema,
+    AttachedJobUpsertSchema,
     SessionReadStateRequestSchema,
     CursorMigrateToAcpRequestSchema,
     DeleteUploadRequestSchema,
@@ -26,7 +28,10 @@ import {
     supportsModelChange,
     supportsEffort,
     toSessionSummary,
-    UploadFileRequestSchema
+    UploadFileRequestSchema,
+    formatMaxUploadBytes,
+    maxUploadRequestBodyBytes,
+    parseMaxUploadBytes
 } from '@hapi/protocol'
 import { RPC_METHODS, RPC_TARGET_MISSING_ERROR_CODE } from '@hapi/protocol/rpcMethods'
 import type { SlashCommand } from '@hapi/protocol/apiTypes'
@@ -45,7 +50,8 @@ import {
 import { ArchiveCleanupError } from '../../sync/archiveCleanupError'
 import { requireSessionFromParam, requireSyncEngine } from './guards'
 
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+const MAX_UPLOAD_BYTES = parseMaxUploadBytes(process.env.HAPI_MAX_UPLOAD_BYTES)
+const MAX_UPLOAD_LABEL = formatMaxUploadBytes(MAX_UPLOAD_BYTES)
 // Leave room for the query, limit, and JSON envelope; the serialized session
 // scope itself remains bounded by MAX_CONTENT_SEARCH_SESSION_SCOPE_BYTES.
 const MAX_CONTENT_SEARCH_REQUEST_BYTES = MAX_CONTENT_SEARCH_SESSION_SCOPE_BYTES + 4 * 1024
@@ -73,6 +79,17 @@ function mergeSlashCommands(
         commandMap.set(command.name, command)
     }
     return Array.from(commandMap.values())
+}
+
+export function createUploadBodyLimit(maxBytes: number) {
+    const label = formatMaxUploadBytes(maxBytes)
+    return bodyLimit({
+        maxSize: maxUploadRequestBodyBytes(maxBytes),
+        onError: (c) => c.json({
+            success: false,
+            error: `File too large (max ${label})`
+        }, 413)
+    })
 }
 
 function estimateBase64Bytes(base64: string): number {
@@ -115,8 +132,21 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
         }
         const scheduledCounts = engine.getFutureScheduledMessageCounts(sessionRecords.map((session) => session.id))
         const nextScheduledAt = engine.getNextScheduledAtBySessionIds(sessionRecords.map((session) => session.id))
+        // Watermark BEFORE reading jobs. If a mutation lands between read and
+        // allocate, SSE gets version V with the new value while this response
+        // would return the older value labeled V+1 — useSSE then rejects the
+        // real patch as stale. Allocate first so concurrent emits always win.
+        const sessionIds = sessionRecords.map((session) => session.id)
+        const attachedJobVersions = new Map(
+            sessionIds.map((id) => [id, engine.allocateAttachedJobVersion(id)])
+        )
+        const attachedJobs = engine.getPrimaryAttachedJobsBySessionIds(sessionIds)
         const sessions = sessionRecords.map((session) => {
-            const summary = toSessionSummary(session)
+            const summary = toSessionSummary(session, {
+                attachedJob: attachedJobs.get(session.id) ?? null,
+                // Same allocator as SSE emits — equal-ms terminal patches stay applyable.
+                attachedJobUpdatedAt: attachedJobVersions.get(session.id) ?? 0
+            })
             return {
                 ...summary,
                 futureScheduledMessageCount: scheduledCounts.get(session.id) ?? 0,
@@ -159,11 +189,21 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
         const matchedSessionIds = matches.map((match) => match.sessionId)
         const scheduledCounts = engine.getFutureScheduledMessageCounts(matchedSessionIds)
         const nextScheduledAt = engine.getNextScheduledAtBySessionIds(matchedSessionIds)
+        // Same job extras as GET /sessions — content-search summaries replace the
+        // live list rows, so omitting attachedJob drops meters and the active-filter
+        // jobs exception for matching idle sessions (#1424).
+        const attachedJobVersions = new Map(
+            matchedSessionIds.map((id) => [id, engine.allocateAttachedJobVersion(id)])
+        )
+        const attachedJobs = engine.getPrimaryAttachedJobsBySessionIds(matchedSessionIds)
         const results = matches
             .flatMap((match) => {
                 const session = sessionsById.get(match.sessionId)
                 if (!session) return []
-                const summary = toSessionSummary(session)
+                const summary = toSessionSummary(session, {
+                    attachedJob: attachedJobs.get(session.id) ?? null,
+                    attachedJobUpdatedAt: attachedJobVersions.get(session.id) ?? 0
+                })
                 return [{
                     session: {
                         ...summary,
@@ -467,43 +507,47 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
         })
     })
 
-    app.post('/sessions/:id/upload', async (c) => {
-        const engine = requireSyncEngine(c, getSyncEngine)
-        if (engine instanceof Response) {
-            return engine
-        }
+    app.post(
+        '/sessions/:id/upload',
+        createUploadBodyLimit(MAX_UPLOAD_BYTES),
+        async (c) => {
+            const engine = requireSyncEngine(c, getSyncEngine)
+            if (engine instanceof Response) {
+                return engine
+            }
 
-        const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
-        if (sessionResult instanceof Response) {
-            return sessionResult
-        }
+            const sessionResult = requireSessionFromParam(c, engine, { requireActive: true })
+            if (sessionResult instanceof Response) {
+                return sessionResult
+            }
 
-        const body = await c.req.json().catch(() => null)
-        const parsed = UploadFileRequestSchema.safeParse(body)
-        if (!parsed.success) {
-            return c.json({ error: 'Invalid body' }, 400)
-        }
+            const body = await c.req.json().catch(() => null)
+            const parsed = UploadFileRequestSchema.safeParse(body)
+            if (!parsed.success) {
+                return c.json({ error: 'Invalid body' }, 400)
+            }
 
-        const estimatedBytes = estimateBase64Bytes(parsed.data.content)
-        if (estimatedBytes > MAX_UPLOAD_BYTES) {
-            return c.json({ success: false, error: 'File too large (max 50MB)' }, 413)
-        }
+            const estimatedBytes = estimateBase64Bytes(parsed.data.content)
+            if (estimatedBytes > MAX_UPLOAD_BYTES) {
+                return c.json({ success: false, error: `File too large (max ${MAX_UPLOAD_LABEL})` }, 413)
+            }
 
-        try {
-            const result = await engine.uploadFile(
-                sessionResult.sessionId,
-                parsed.data.filename,
-                parsed.data.content,
-                parsed.data.mimeType
-            )
-            return c.json(result)
-        } catch (error) {
-            return c.json({
-                success: false,
-                error: error instanceof Error ? error.message : 'Failed to upload file'
-            }, 500)
+            try {
+                const result = await engine.uploadFile(
+                    sessionResult.sessionId,
+                    parsed.data.filename,
+                    parsed.data.content,
+                    parsed.data.mimeType
+                )
+                return c.json(result)
+            } catch (error) {
+                return c.json({
+                    success: false,
+                    error: error instanceof Error ? error.message : 'Failed to upload file'
+                }, 500)
+            }
         }
-    })
+    )
 
     app.post('/sessions/:id/upload/delete', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
@@ -1142,13 +1186,21 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
             return c.json({ error: 'Cannot delete active session. Archive it first.' }, 409)
         }
 
+        // Attached jobs outlive active=false; CASCADE would erase the live meter and
+        // leave supervisors PATCHing a deleted session (404 forever).
+        if (engine.getPrimaryAttachedJob(sessionResult.sessionId)) {
+            return c.json({
+                error: 'Cannot delete a session while an attached job is running. Complete or clear it first.'
+            }, 409)
+        }
+
         try {
             await engine.deleteSession(sessionResult.sessionId)
             return c.json({ ok: true })
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Failed to delete session'
-            // Map "active session" error to 409 conflict (race condition: session became active)
-            if (message.includes('active')) {
+            // Map lifecycle conflicts to 409 (active race, or running attached job)
+            if (message.includes('active') || message.includes('attached job')) {
                 return c.json({ error: message }, 409)
             }
             return c.json({ error: message }, 500)
@@ -1491,6 +1543,183 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
         const removed = engine.deleteScratchlistEntry(sessionResult.sessionId, entryId)
         if (!removed) {
             return c.json({ error: 'Scratchlist entry not found' }, 404)
+        }
+        return c.json({ ok: true })
+    })
+
+    // tiann/hapi#1404 — session-attached long-running jobs (works while agent idle).
+    const JOB_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+
+    function resolveJobOwnerSession(
+        c: Context<WebAppEnv>,
+        engine: SyncEngine
+    ): { requestedSessionId: string; sessionId: string; session: Session } | Response {
+        const rawId = c.req.param('id') ?? ''
+        const sessionResult = requireSessionFromParam(c, engine)
+        if (sessionResult instanceof Response) {
+            // Session may already be deleted after merge — still try acceptor redirect.
+            const namespace = c.get('namespace')
+            const redirected = engine.resolveAttachedJobSessionId(rawId, namespace)
+            if (redirected !== rawId) {
+                const access = engine.resolveSessionAccess(redirected, namespace)
+                if (access.ok) {
+                    return {
+                        requestedSessionId: rawId,
+                        sessionId: access.sessionId,
+                        session: access.session,
+                    }
+                }
+            }
+            return sessionResult
+        }
+        const namespace = c.get('namespace')
+        const ownerId = engine.resolveAttachedJobSessionId(sessionResult.sessionId, namespace)
+        if (ownerId === sessionResult.sessionId) {
+            return {
+                requestedSessionId: sessionResult.sessionId,
+                sessionId: sessionResult.sessionId,
+                session: sessionResult.session,
+            }
+        }
+        const access = engine.resolveSessionAccess(ownerId, namespace)
+        if (!access.ok) {
+            return {
+                requestedSessionId: sessionResult.sessionId,
+                sessionId: sessionResult.sessionId,
+                session: sessionResult.session,
+            }
+        }
+        return {
+            requestedSessionId: sessionResult.sessionId,
+            sessionId: access.sessionId,
+            session: access.session,
+        }
+    }
+
+    function resolveJobKey(
+        c: Context<WebAppEnv>,
+        engine: SyncEngine,
+        owner: { requestedSessionId: string; sessionId: string },
+        jobKey: string
+    ): string {
+        return engine.resolveAttachedJobKey(
+            owner.requestedSessionId,
+            owner.sessionId,
+            jobKey,
+            c.get('namespace')
+        )
+    }
+
+    app.get('/sessions/:id/jobs', (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+        const sessionResult = resolveJobOwnerSession(c, engine)
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+        return c.json({
+            jobs: engine.listSessionJobs(sessionResult.sessionId),
+            primary: engine.getPrimaryAttachedJob(sessionResult.sessionId)
+        })
+    })
+
+    app.put('/sessions/:id/jobs/:jobKey', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+        const rawJobKey = c.req.param('jobKey')
+        if (!rawJobKey || !JOB_KEY_RE.test(rawJobKey)) {
+            return c.json({ error: 'Invalid jobKey (1-128 chars: alnum, . _ -)' }, 400)
+        }
+        // Parse body before owner/key resolution so a merge/clear that lands
+        // during await cannot leave PUT writing to an emptied source row.
+        const body = await c.req.json().catch(() => null)
+        const parsed = AttachedJobUpsertSchema.safeParse(body)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
+        }
+        const sessionResult = resolveJobOwnerSession(c, engine)
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+        const jobKey = engine.resolveAttachedJobKeyForUpsert(
+            sessionResult.requestedSessionId,
+            sessionResult.sessionId,
+            rawJobKey,
+            c.get('namespace'),
+            parsed.data.runId
+        )
+        const result = engine.upsertSessionJob(sessionResult.sessionId, jobKey, parsed.data)
+        if (result.outcome === 'session-not-found') {
+            return c.json({ error: 'Session not found' }, 404)
+        }
+        return c.json({ job: result.job })
+    })
+
+    app.patch('/sessions/:id/jobs/:jobKey', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+        const rawJobKey = c.req.param('jobKey')
+        if (!rawJobKey || !JOB_KEY_RE.test(rawJobKey)) {
+            return c.json({ error: 'Invalid jobKey (1-128 chars: alnum, . _ -)' }, 400)
+        }
+        const body = await c.req.json().catch(() => null)
+        const parsed = AttachedJobPatchSchema.safeParse(body)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
+        }
+        const sessionResult = resolveJobOwnerSession(c, engine)
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+        const jobKey = resolveJobKey(c, engine, sessionResult, rawJobKey)
+        const result = engine.patchSessionJob(sessionResult.sessionId, jobKey, parsed.data)
+        if (result.outcome === 'not-found') {
+            return c.json({ error: 'Job not found' }, 404)
+        }
+        if (result.outcome === 'run-mismatch') {
+            return c.json({
+                error: 'Job run mismatch: expectedRunId does not match the current run (key was reused).'
+            }, 409)
+        }
+        return c.json({ job: result.job })
+    })
+
+    app.delete('/sessions/:id/jobs/:jobKey', (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) {
+            return engine
+        }
+        const sessionResult = resolveJobOwnerSession(c, engine)
+        if (sessionResult instanceof Response) {
+            return sessionResult
+        }
+        const rawJobKey = c.req.param('jobKey')
+        if (!rawJobKey || !JOB_KEY_RE.test(rawJobKey)) {
+            return c.json({ error: 'Invalid jobKey (1-128 chars: alnum, . _ -)' }, 400)
+        }
+        const jobKey = resolveJobKey(c, engine, sessionResult, rawJobKey)
+        const expectedRunIdRaw = c.req.query('expectedRunId')
+        const expectedRunId = expectedRunIdRaw && expectedRunIdRaw.trim()
+            ? expectedRunIdRaw.trim()
+            : undefined
+        const result = engine.deleteSessionJob(
+            sessionResult.sessionId,
+            jobKey,
+            expectedRunId
+        )
+        if (result.outcome === 'not-found') {
+            return c.json({ error: 'Job not found' }, 404)
+        }
+        if (result.outcome === 'run-mismatch') {
+            return c.json({
+                error: 'Job run mismatch: expectedRunId does not match the current run (key was reused).'
+            }, 409)
         }
         return c.json({ ok: true })
     })

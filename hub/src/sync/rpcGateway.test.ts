@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'bun:test'
 import type { Server } from 'socket.io'
 import { PERMISSION_REQUEST_NOT_FOUND_MESSAGE } from '@hapi/protocol/rpcMethods'
+import { maxUploadRpcChunkBase64Chars } from '@hapi/protocol'
 import type { RpcRegistry } from '../socket/rpcRegistry'
 import { PermissionRequestNotFoundError, RpcGateway, RpcTargetMissingError } from './rpcGateway'
 
-function createGateway() {
+function createGateway(options: { supportsChunk?: boolean } = {}) {
     const timeouts: number[] = []
     const calls: Array<{ method: string; params: string }> = []
     const socket = {
@@ -40,7 +41,8 @@ function createGateway() {
     } as unknown as Server
 
     const rpcRegistry = {
-        getSocketIdForMethod() {
+        getSocketIdForMethod(method: string) {
+            if (options.supportsChunk === false && method.endsWith(':uploadFileChunk')) return undefined
             return 'socket-1'
         }
     } as unknown as RpcRegistry
@@ -78,6 +80,37 @@ describe('RpcGateway RPC timeouts', () => {
         await gateway.listMachineDirectory('machine-1', 'C:\\workspace')
 
         expect(timeouts).toEqual([30_000])
+    })
+
+    it('splits large uploads into websocket-safe chunks', async () => {
+        const { gateway, calls, timeouts } = createGateway()
+        const chunkChars = maxUploadRpcChunkBase64Chars()
+        const content = 'A'.repeat(chunkChars + 4)
+
+        await gateway.uploadFile('session-1', 'large.bin', content, 'application/octet-stream')
+
+        expect(calls.map((call) => call.method)).toEqual([
+            'session-1:uploadFileChunk',
+            'session-1:uploadFileChunk',
+        ])
+        expect(timeouts).toEqual([120_000, 120_000])
+        const first = JSON.parse(calls[0].params) as { content: string; index: number; totalChunks: number }
+        const second = JSON.parse(calls[1].params) as { content: string; index: number; totalChunks: number }
+        expect(first.index).toBe(0)
+        expect(second.index).toBe(1)
+        expect(first.totalChunks).toBe(2)
+        expect(first.content.length).toBe(chunkChars)
+        expect(second.content.length).toBe(4)
+    })
+
+    it('falls back to the legacy upload RPC when the CLI lacks chunk support', async () => {
+        const { gateway, calls } = createGateway({ supportsChunk: false })
+        const chunkChars = maxUploadRpcChunkBase64Chars()
+        const content = 'A'.repeat(chunkChars + 4)
+
+        await gateway.uploadFile('session-1', 'large.bin', content, 'application/octet-stream')
+
+        expect(calls.map((call) => call.method)).toEqual(['session-1:uploadFile'])
     })
 
     it('uses an extended RPC timeout when listing Codex models', async () => {

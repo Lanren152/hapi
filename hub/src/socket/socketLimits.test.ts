@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { DEFAULT_MAX_UPLOAD_BYTES } from '@hapi/protocol'
 import { MAX_GENERATED_IMAGE_BYTES, SOCKET_MAX_HTTP_BUFFER_SIZE } from './socketLimits'
 
 describe('socket limits', () => {
@@ -10,5 +11,10 @@ describe('socket limits', () => {
         expect(SOCKET_MAX_HTTP_BUFFER_SIZE).toBeGreaterThan(base64Bytes)
         // and must be well above the 1 MB engine default that caused the regression
         expect(SOCKET_MAX_HTTP_BUFFER_SIZE).toBeGreaterThan(1e6)
+    })
+
+    it('buffer size can carry a default 100 MiB ordinary attachment after base64', () => {
+        const base64Bytes = Math.ceil(DEFAULT_MAX_UPLOAD_BYTES / 3) * 4
+        expect(SOCKET_MAX_HTTP_BUFFER_SIZE).toBeGreaterThan(base64Bytes)
     })
 })

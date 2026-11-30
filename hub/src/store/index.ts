@@ -11,6 +11,12 @@ import type { StoredMessage } from './types'
 import { PushStore } from './pushStore'
 import { FcmStore } from './fcmStore'
 import { ScratchlistStore } from './scratchlistStore'
+import { SchedulesStore } from './schedulesStore'
+import { ScheduleRunsStore } from './scheduleRunsStore'
+import { ScheduleCommandsStore } from './scheduleCommandsStore'
+import { FileTriggersStore } from './fileTriggersStore'
+import { EventTriggersStore } from './eventTriggersStore'
+import { SessionJobsStore } from './sessionJobsStore'
 import { SessionStore } from './sessionStore'
 import { UserStore } from './userStore'
 import { TurnStore } from './turnStore'
@@ -31,6 +37,9 @@ export type {
     StoredPushSubscription,
     StoredFcmDevice,
     StoredScratchlistEntry,
+    StoredSchedule,
+    StoredScheduleRun,
+    StoredSessionJob,
     StoredSession,
     StoredUser,
     VersionedUpdateResult
@@ -41,6 +50,12 @@ export { MessageStore } from './messageStore'
 export { PushStore } from './pushStore'
 export { FcmStore } from './fcmStore'
 export { ScratchlistStore } from './scratchlistStore'
+export { SchedulesStore } from './schedulesStore'
+export { ScheduleRunsStore } from './scheduleRunsStore'
+export { ScheduleCommandsStore } from './scheduleCommandsStore'
+export { FileTriggersStore } from './fileTriggersStore'
+export { EventTriggersStore } from './eventTriggersStore'
+export { SessionJobsStore } from './sessionJobsStore'
 export { SessionStore } from './sessionStore'
 export { UserStore } from './userStore'
 export { TurnStore } from './turnStore'
@@ -53,7 +68,7 @@ export {
     WorkGraphValidationError
 } from './workGraph'
 
-const SCHEMA_VERSION: number = 31
+const SCHEMA_VERSION: number = 47
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -66,6 +81,9 @@ const REQUIRED_TABLES = [
     'push_subscriptions',
     'fcm_devices',
     'session_scratchlist',
+    'session_jobs',
+    'schedules',
+    'schedule_runs',
     'usage_events',
     'usage_scan_state',
     'events',
@@ -85,6 +103,12 @@ export class Store {
     readonly push: PushStore
     readonly fcm: FcmStore
     readonly scratchlist: ScratchlistStore
+    readonly sessionJobs: SessionJobsStore
+    readonly schedules: SchedulesStore
+    readonly scheduleRuns: ScheduleRunsStore
+    readonly scheduleCommands: ScheduleCommandsStore
+    readonly fileTriggers: FileTriggersStore
+    readonly eventTriggers: EventTriggersStore
     readonly usage: UsageStore
     readonly turns: TurnStore
     readonly workGraph: WorkGraphStore
@@ -140,6 +164,12 @@ export class Store {
         this.push = new PushStore(this.db)
         this.fcm = new FcmStore(this.db)
         this.scratchlist = new ScratchlistStore(this.db)
+        this.sessionJobs = new SessionJobsStore(this.db)
+        this.schedules = new SchedulesStore(this.db)
+        this.scheduleRuns = new ScheduleRunsStore(this.db)
+        this.scheduleCommands = new ScheduleCommandsStore(this.db)
+        this.fileTriggers = new FileTriggersStore(this.db)
+        this.eventTriggers = new EventTriggersStore(this.db)
         this.usage = new UsageStore(this.db)
         this.turns = new TurnStore(this.db)
         this.workGraph = new WorkGraphStore(this.db)
@@ -375,6 +405,22 @@ export class Store {
             28: () => this.migrateFromV28ToV29(),
             29: () => this.migrateFromV29ToV30(),
             30: () => this.migrateFromV30ToV31(),
+            31: () => this.migrateFromV31ToV32(),
+            32: () => this.migrateFromV32ToV33(),
+            33: () => this.migrateFromV33ToV34(),
+            34: () => this.migrateFromV34ToV35(),
+            35: () => this.migrateFromV35ToV36(),
+            36: () => this.migrateFromV36ToV37(),
+            37: () => this.migrateFromV37ToV38(),
+            38: () => this.migrateFromV38ToV39(),
+            39: () => this.migrateFromV39ToV40(),
+            40: () => this.migrateFromV40ToV41(),
+            41: () => this.migrateFromV41ToV42(),
+            42: () => this.migrateFromV42ToV43(),
+            43: () => this.migrateFromV43ToV44(),
+            44: () => this.migrateFromV44ToV45(),
+            45: () => this.migrateFromV45ToV46(),
+            46: () => this.migrateFromV46ToV47(),
         })
 
         if (currentVersion === 0) {
@@ -412,6 +458,22 @@ export class Store {
             this.migrateFromV26ToV30()
             this.migrateFromV29ToV30()
             this.migrateFromV30ToV31()
+            this.migrateFromV31ToV32()
+            this.migrateFromV32ToV33()
+            this.migrateFromV33ToV34()
+            this.migrateFromV34ToV35()
+            this.migrateFromV35ToV36()
+            this.migrateFromV36ToV37()
+            this.migrateFromV37ToV38()
+            this.migrateFromV38ToV39()
+            this.migrateFromV39ToV40()
+            this.migrateFromV40ToV41()
+            this.migrateFromV41ToV42()
+            this.migrateFromV42ToV43()
+            this.migrateFromV43ToV44()
+            this.migrateFromV44ToV45()
+            this.migrateFromV45ToV46()
+            this.migrateFromV46ToV47()
             this.setUserVersion(SCHEMA_VERSION)
             return
         }
@@ -569,6 +631,152 @@ export class Store {
             );
             CREATE INDEX IF NOT EXISTS idx_session_scratchlist_session_created
                 ON session_scratchlist(session_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS session_jobs (
+                session_id TEXT NOT NULL,
+                job_key TEXT NOT NULL,
+                label TEXT NOT NULL,
+                status TEXT NOT NULL,
+                done REAL,
+                total REAL,
+                remaining REAL,
+                unit TEXT,
+                detail TEXT,
+                run_id TEXT,
+                wake_on_terminal INTEGER NOT NULL DEFAULT 0,
+                wake_prompt TEXT,
+                wake_emitted_run_id TEXT,
+                heartbeat_at INTEGER NOT NULL,
+                started_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (session_id, job_key),
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_jobs_session_status_updated
+                ON session_jobs(session_id, status, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS schedules (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('manual', 'windows')),
+                external_id TEXT,
+                title TEXT NOT NULL,
+                alias TEXT,
+                note TEXT,
+                kind TEXT NOT NULL CHECK (kind IN ('daily', 'weekly', 'monthly', 'interval', 'logon', 'once')),
+                at_time TEXT,
+                weekdays TEXT,
+                month_day INTEGER,
+                interval_ms INTEGER,
+                logon_delay_ms INTEGER,
+                timezone TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                remind_before_min INTEGER NOT NULL DEFAULT 0,
+                notify_mode TEXT NOT NULL DEFAULT 'always' CHECK (notify_mode IN ('silent', 'failure', 'always', 'digest')),
+                trigger_type TEXT NOT NULL DEFAULT 'time' CHECK (trigger_type IN ('time', 'after')),
+                after_schedule_id TEXT,
+                run_mode TEXT NOT NULL DEFAULT 'reminder' CHECK (run_mode IN ('reminder', 'agent', 'mirror')),
+                prompt TEXT,
+                target_session_id TEXT,
+                workspace TEXT,
+                description TEXT,
+                action TEXT,
+                task_path TEXT,
+                task_name TEXT,
+                run_allowed INTEGER,
+                ignored INTEGER NOT NULL DEFAULT 0,
+                ignored_at INTEGER,
+                follow_up TEXT,
+                output_path TEXT,
+                valid_until INTEGER,
+                last_output_at INTEGER,
+                last_output_count INTEGER,
+                next_at INTEGER,
+                last_fired_at INTEGER,
+                last_run_at INTEGER,
+                last_result INTEGER,
+                removed_at INTEGER,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(namespace, source, external_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_schedules_due
+                ON schedules(enabled, next_at);
+            CREATE INDEX IF NOT EXISTS idx_schedules_namespace
+                ON schedules(namespace, removed_at, next_at);
+
+            CREATE TABLE IF NOT EXISTS schedule_runs (
+                id TEXT PRIMARY KEY,
+                schedule_id TEXT NOT NULL,
+                namespace TEXT NOT NULL,
+                trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'manual', 'chain')),
+                status TEXT NOT NULL CHECK (status IN ('running', 'success', 'failed', 'timeout')),
+                started_at INTEGER NOT NULL,
+                finished_at INTEGER,
+                session_id TEXT,
+                summary TEXT,
+                output_count INTEGER,
+                output_latest_at INTEGER,
+                error TEXT,
+                triggered_by_run_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_started
+                ON schedule_runs(schedule_id, started_at DESC);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_one_running
+                ON schedule_runs(schedule_id) WHERE status = 'running';
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_trigger_once
+                ON schedule_runs(schedule_id, triggered_by_run_id)
+                WHERE triggered_by_run_id IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS schedule_commands (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+                action TEXT NOT NULL CHECK (action IN ('enable', 'disable', 'run', 'retime')),
+                status TEXT NOT NULL CHECK (status IN ('pending', 'dispatched', 'done', 'failed')),
+                requested_via TEXT,
+                created_at INTEGER NOT NULL,
+                dispatched_at INTEGER,
+                finished_at INTEGER,
+                result TEXT,
+                payload TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_schedule_commands_namespace_status
+                ON schedule_commands(namespace, status, created_at);
+            CREATE INDEX IF NOT EXISTS idx_schedule_commands_schedule_created
+                ON schedule_commands(schedule_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS file_triggers (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                schedule_id TEXT NOT NULL,
+                path TEXT NOT NULL,
+                pattern TEXT NOT NULL DEFAULT '*',
+                events TEXT NOT NULL,
+                debounce_ms INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(namespace, schedule_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_file_triggers_namespace_enabled
+                ON file_triggers(namespace, enabled);
+
+            CREATE TABLE IF NOT EXISTS event_triggers (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                schedule_id TEXT NOT NULL,
+                log_name TEXT NOT NULL DEFAULT 'Application',
+                provider TEXT,
+                event_id INTEGER,
+                level TEXT,
+                cooldown_ms INTEGER NOT NULL DEFAULT 60000,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(namespace, schedule_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_event_triggers_namespace_enabled
+                ON event_triggers(namespace, enabled);
 
             CREATE TABLE IF NOT EXISTS usage_events (
                 session_id TEXT NOT NULL,
@@ -1209,6 +1417,523 @@ export class Store {
     private migrateFromV30ToV31(): void {
         createMessageContentSearchTable(this.db)
         if (this.getMessageColumnNames().size > 0) rebuildMessageContentSearch(this.db)
+    }
+
+    /**
+     * v31→v32: #1404 session-attached jobs (after upstream took v30→v31 for FTS).
+     * Also repairs session_turns + last_user_message_at for fork DBs that
+     * previously burned those version numbers on an earlier jobs remap —
+     * both ensures are idempotent.
+     */
+    private migrateFromV31ToV32(): void {
+        this.migrateFromV27ToV28()
+        this.migrateFromV28ToV29()
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS session_jobs (
+                session_id TEXT NOT NULL,
+                job_key TEXT NOT NULL,
+                label TEXT NOT NULL,
+                status TEXT NOT NULL,
+                done REAL,
+                total REAL,
+                remaining REAL,
+                unit TEXT,
+                detail TEXT,
+                wake_on_terminal INTEGER NOT NULL DEFAULT 0,
+                wake_prompt TEXT,
+                wake_emitted_run_id TEXT,
+                heartbeat_at INTEGER NOT NULL,
+                started_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (session_id, job_key),
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_jobs_session_status_updated
+                ON session_jobs(session_id, status, updated_at DESC);
+        `)
+    }
+
+    /**
+     * v32→v33: supervisor run generation — CAS fence for key reuse (#1424).
+     * Also ensures message-content FTS for fork DBs that already sat at tip 32
+     * (jobs+run_id) before this merge absorbed upstream v30→v31 search.
+     * Also ensures upstream read-state columns for older fork tips.
+     */
+    private migrateFromV32ToV33(): void {
+        this.migrateFromV29ToV30()
+        this.migrateFromV30ToV31()
+        const cols = this.db.prepare('PRAGMA table_info(session_jobs)').all() as Array<{ name: string }>
+        if (cols.length > 0 && !cols.some((c) => c.name === 'run_id')) {
+            this.db.exec('ALTER TABLE session_jobs ADD COLUMN run_id TEXT')
+        }
+    }
+
+    /**
+     * v33→v34: tiann/hapi#1489 — opt-in terminal wake + one-shot claim marker.
+     * Idempotent: a later fork tip may already carry the columns.
+     */
+    private migrateFromV33ToV34(): void {
+        this.ensureSessionJobWakeColumns()
+    }
+
+    /**
+     * v34→v35: production fork DBs already sat at user_version 34 before the
+     * wake columns existed in this tree, so v33→v34 never ran for them. Re-run
+     * the same idempotent column ensures instead of relying on the version gate.
+     */
+    private migrateFromV34ToV35(): void {
+        this.ensureSessionJobWakeColumns()
+    }
+
+    /**
+     * v36→v37: schedules gains the read-only Windows mirror kinds `logon` and
+     * `once`. SQLite cannot alter a CHECK constraint in place, so rebuild the
+     * table and copy rows. Idempotent: a table whose SQL already mentions
+     * `logon` is left untouched.
+     */
+    private migrateFromV36ToV37(): void {
+        const table = this.db.prepare(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'schedules'"
+        ).get() as { sql: string } | undefined
+        if (!table) {
+            this.migrateFromV35ToV36()
+            return
+        }
+        if (table.sql.includes('logon')) return
+
+        this.db.transaction(() => {
+            this.db.exec(`
+                DROP TABLE IF EXISTS schedules_v37;
+                CREATE TABLE schedules_v37 (
+                    id TEXT PRIMARY KEY,
+                    namespace TEXT NOT NULL,
+                    source TEXT NOT NULL CHECK (source IN ('manual', 'windows')),
+                    external_id TEXT,
+                    title TEXT NOT NULL,
+                    note TEXT,
+                    kind TEXT NOT NULL CHECK (kind IN ('daily', 'weekly', 'monthly', 'interval', 'logon', 'once')),
+                    at_time TEXT,
+                    weekdays TEXT,
+                    month_day INTEGER,
+                    interval_ms INTEGER,
+                    timezone TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    remind_before_min INTEGER NOT NULL DEFAULT 0,
+                    next_at INTEGER,
+                    last_fired_at INTEGER,
+                    last_run_at INTEGER,
+                    last_result INTEGER,
+                    removed_at INTEGER,
+                    updated_at INTEGER NOT NULL,
+                    UNIQUE(namespace, source, external_id)
+                );
+                INSERT INTO schedules_v37 (
+                    id, namespace, source, external_id, title, note, kind, at_time,
+                    weekdays, month_day, interval_ms, timezone, enabled, remind_before_min,
+                    next_at, last_fired_at, last_run_at, last_result, removed_at, updated_at
+                )
+                SELECT
+                    id, namespace, source, external_id, title, note, kind, at_time,
+                    weekdays, month_day, interval_ms, timezone, enabled, remind_before_min,
+                    next_at, last_fired_at, last_run_at, last_result, removed_at, updated_at
+                FROM schedules;
+                DROP TABLE schedules;
+                ALTER TABLE schedules_v37 RENAME TO schedules;
+                CREATE INDEX IF NOT EXISTS idx_schedules_due
+                    ON schedules(enabled, next_at);
+                CREATE INDEX IF NOT EXISTS idx_schedules_namespace
+                    ON schedules(namespace, removed_at, next_at);
+            `)
+        })()
+    }
+    private ensureSessionJobWakeColumns(): void {
+        const cols = this.db.prepare('PRAGMA table_info(session_jobs)').all() as Array<{ name: string }>
+        if (cols.length === 0) return
+        const names = new Set(cols.map((c) => c.name))
+        if (!names.has('wake_on_terminal')) {
+            this.db.exec('ALTER TABLE session_jobs ADD COLUMN wake_on_terminal INTEGER NOT NULL DEFAULT 0')
+        }
+        if (!names.has('wake_prompt')) {
+            this.db.exec('ALTER TABLE session_jobs ADD COLUMN wake_prompt TEXT')
+        }
+        if (!names.has('wake_emitted_run_id')) {
+            this.db.exec('ALTER TABLE session_jobs ADD COLUMN wake_emitted_run_id TEXT')
+        }
+    }
+
+    /**
+     * v35→v36: daily schedules (manual + read-only Windows mirror).
+     * Idempotent CREATE IF NOT EXISTS; safe to re-run after an interrupted open.
+     */
+    private migrateFromV35ToV36(): void {
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS schedules (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('manual', 'windows')),
+                external_id TEXT,
+                title TEXT NOT NULL,
+                alias TEXT,
+                note TEXT,
+                kind TEXT NOT NULL CHECK (kind IN ('daily', 'weekly', 'monthly', 'interval', 'logon', 'once')),
+                at_time TEXT,
+                weekdays TEXT,
+                month_day INTEGER,
+                interval_ms INTEGER,
+                timezone TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                remind_before_min INTEGER NOT NULL DEFAULT 0,
+                next_at INTEGER,
+                last_fired_at INTEGER,
+                last_run_at INTEGER,
+                last_result INTEGER,
+                removed_at INTEGER,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(namespace, source, external_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_schedules_due
+                ON schedules(enabled, next_at);
+            CREATE INDEX IF NOT EXISTS idx_schedules_namespace
+                ON schedules(namespace, removed_at, next_at);
+        `)
+    }
+
+    /**
+     * v37→v38: routine center. Adds runMode/prompt/target/output columns in
+     * place and creates schedule_runs. Existing Windows rows become mirror.
+     */
+    private migrateFromV37ToV38(): void {
+        const cols = this.db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>
+        if (cols.length > 0) {
+            const names = new Set(cols.map((column) => column.name))
+            const additions: Array<[string, string]> = [
+                ['run_mode', "TEXT NOT NULL DEFAULT 'reminder' CHECK (run_mode IN ('reminder', 'agent', 'mirror'))"],
+                ['prompt', 'TEXT'],
+                ['target_session_id', 'TEXT'],
+                ['workspace', 'TEXT'],
+                ['description', 'TEXT'],
+                ['action', 'TEXT'],
+                ['output_path', 'TEXT'],
+                ['valid_until', 'INTEGER'],
+                ['last_output_at', 'INTEGER'],
+                ['last_output_count', 'INTEGER']
+            ]
+            for (const [name, definition] of additions) {
+                if (!names.has(name)) {
+                    this.db.exec(`ALTER TABLE schedules ADD COLUMN ${name} ${definition}`)
+                }
+            }
+            this.db.exec("UPDATE schedules SET run_mode = 'mirror' WHERE source = 'windows'")
+        }
+
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS schedule_runs (
+                id TEXT PRIMARY KEY,
+                schedule_id TEXT NOT NULL,
+                namespace TEXT NOT NULL,
+                trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'manual', 'chain')),
+                status TEXT NOT NULL CHECK (status IN ('running', 'success', 'failed', 'timeout')),
+                started_at INTEGER NOT NULL,
+                finished_at INTEGER,
+                session_id TEXT,
+                summary TEXT,
+                output_count INTEGER,
+                output_latest_at INTEGER,
+                error TEXT,
+                triggered_by_run_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_started
+                ON schedule_runs(schedule_id, started_at DESC);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_one_running
+                ON schedule_runs(schedule_id) WHERE status = 'running';
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_trigger_once
+                ON schedule_runs(schedule_id, triggered_by_run_id)
+                WHERE triggered_by_run_id IS NOT NULL;
+        `)
+    }
+
+    /** v38→v39: user-facing alias, kept out of collector ownership. */
+    private migrateFromV38ToV39(): void {
+        const cols = this.db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>
+        if (cols.length > 0 && !cols.some((column) => column.name === 'alias')) {
+            this.db.exec('ALTER TABLE schedules ADD COLUMN alias TEXT')
+        }
+    }
+
+    /**
+     * v39→v40: notification tiers + after-trigger chain. Adds schedule columns
+     * in place; rebuilds schedule_runs because its trigger CHECK must admit
+     * `chain` (SQLite cannot alter CHECK constraints).
+     */
+    private migrateFromV39ToV40(): void {
+        const scheduleCols = this.db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>
+        if (scheduleCols.length > 0) {
+            const names = new Set(scheduleCols.map((column) => column.name))
+            const additions: Array<[string, string]> = [
+                ['notify_mode', "TEXT NOT NULL DEFAULT 'always' CHECK (notify_mode IN ('silent', 'failure', 'always', 'digest'))"],
+                ['trigger_type', "TEXT NOT NULL DEFAULT 'time' CHECK (trigger_type IN ('time', 'after'))"],
+                ['after_schedule_id', 'TEXT']
+            ]
+            for (const [name, definition] of additions) {
+                if (!names.has(name)) {
+                    this.db.exec(`ALTER TABLE schedules ADD COLUMN ${name} ${definition}`)
+                }
+            }
+            this.db.exec("UPDATE schedules SET notify_mode = 'failure' WHERE source = 'windows'")
+        }
+
+        const runTable = this.db.prepare(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'schedule_runs'"
+        ).get() as { sql: string } | undefined
+        const needsRebuild = !runTable
+            || !runTable.sql.includes('chain')
+            || !runTable.sql.includes('triggered_by_run_id')
+
+        if (needsRebuild) {
+            this.db.transaction(() => {
+                this.db.exec(`
+                    DROP TABLE IF EXISTS schedule_runs_v40;
+                    CREATE TABLE schedule_runs_v40 (
+                        id TEXT PRIMARY KEY,
+                        schedule_id TEXT NOT NULL,
+                        namespace TEXT NOT NULL,
+                        trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'manual', 'chain')),
+                        status TEXT NOT NULL CHECK (status IN ('running', 'success', 'failed', 'timeout')),
+                        started_at INTEGER NOT NULL,
+                        finished_at INTEGER,
+                        session_id TEXT,
+                        summary TEXT,
+                        output_count INTEGER,
+                        output_latest_at INTEGER,
+                        error TEXT,
+                        triggered_by_run_id TEXT
+                    );
+                `)
+                if (runTable) {
+                    this.db.exec(`
+                        INSERT INTO schedule_runs_v40 (
+                            id, schedule_id, namespace, trigger, status, started_at,
+                            finished_at, session_id, summary, output_count, output_latest_at,
+                            error, triggered_by_run_id
+                        )
+                        SELECT
+                            id, schedule_id, namespace, trigger, status, started_at,
+                            finished_at, session_id, summary, output_count, output_latest_at,
+                            error, NULL
+                        FROM schedule_runs;
+                        DROP TABLE schedule_runs;
+                    `)
+                }
+                this.db.exec(`
+                    ALTER TABLE schedule_runs_v40 RENAME TO schedule_runs;
+                    CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_started
+                        ON schedule_runs(schedule_id, started_at DESC);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_one_running
+                        ON schedule_runs(schedule_id) WHERE status = 'running';
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_trigger_once
+                        ON schedule_runs(schedule_id, triggered_by_run_id)
+                        WHERE triggered_by_run_id IS NOT NULL;
+                `)
+            })()
+        } else {
+            this.db.exec(`
+                CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_started
+                    ON schedule_runs(schedule_id, started_at DESC);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_one_running
+                    ON schedule_runs(schedule_id) WHERE status = 'running';
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_runs_trigger_once
+                    ON schedule_runs(schedule_id, triggered_by_run_id)
+                    WHERE triggered_by_run_id IS NOT NULL;
+            `)
+        }
+    }
+
+    /**
+     * v40→v41: Windows task identity for the phone command queue, plus the
+     * schedule_commands table itself.
+     */
+    private migrateFromV40ToV41(): void {
+        const cols = this.db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>
+        if (cols.length > 0) {
+            const names = new Set(cols.map((column) => column.name))
+            for (const name of ['task_path', 'task_name']) {
+                if (!names.has(name)) {
+                    this.db.exec(`ALTER TABLE schedules ADD COLUMN ${name} TEXT`)
+                }
+            }
+        }
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS schedule_commands (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+                action TEXT NOT NULL CHECK (action IN ('enable', 'disable', 'run')),
+                status TEXT NOT NULL CHECK (status IN ('pending', 'dispatched', 'done', 'failed')),
+                requested_via TEXT,
+                created_at INTEGER NOT NULL,
+                dispatched_at INTEGER,
+                finished_at INTEGER,
+                result TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_schedule_commands_namespace_status
+                ON schedule_commands(namespace, status, created_at);
+            CREATE INDEX IF NOT EXISTS idx_schedule_commands_schedule_created
+                ON schedule_commands(schedule_id, created_at DESC);
+        `)
+    }
+
+    /**
+     * v41→v42: user-owned ignore metadata plus the collector's run allowlist
+     * hint. Existing rows stay visible (ignored = 0).
+     */
+    private migrateFromV41ToV42(): void {
+        const cols = this.db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>
+        if (cols.length === 0) return
+        const names = new Set(cols.map((column) => column.name))
+        const additions: Array<[string, string]> = [
+            ['ignored', 'INTEGER NOT NULL DEFAULT 0'],
+            ['ignored_at', 'INTEGER'],
+            ['run_allowed', 'INTEGER']
+        ]
+        for (const [name, definition] of additions) {
+            if (!names.has(name)) {
+                this.db.exec(`ALTER TABLE schedules ADD COLUMN ${name} ${definition}`)
+            }
+        }
+    }
+
+    /**
+     * v42→v43: parameterized command payload. SQLite cannot alter the action
+     * CHECK, so an existing table is rebuilt to admit `retime`.
+     */
+    private migrateFromV42ToV43(): void {
+        const table = this.db.prepare(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'schedule_commands'"
+        ).get() as { sql: string } | undefined
+        const commandDdl = `
+            CREATE TABLE schedule_commands_v43 (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+                action TEXT NOT NULL CHECK (action IN ('enable', 'disable', 'run', 'retime')),
+                status TEXT NOT NULL CHECK (status IN ('pending', 'dispatched', 'done', 'failed')),
+                requested_via TEXT,
+                created_at INTEGER NOT NULL,
+                dispatched_at INTEGER,
+                finished_at INTEGER,
+                result TEXT,
+                payload TEXT
+            )
+        `
+        const indexes = `
+            CREATE INDEX IF NOT EXISTS idx_schedule_commands_namespace_status
+                ON schedule_commands(namespace, status, created_at);
+            CREATE INDEX IF NOT EXISTS idx_schedule_commands_schedule_created
+                ON schedule_commands(schedule_id, created_at DESC);
+        `
+        if (!table) {
+            this.db.exec(`
+                CREATE TABLE schedule_commands (
+                    id TEXT PRIMARY KEY,
+                    namespace TEXT NOT NULL,
+                    schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+                    action TEXT NOT NULL CHECK (action IN ('enable', 'disable', 'run', 'retime')),
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'dispatched', 'done', 'failed')),
+                    requested_via TEXT,
+                    created_at INTEGER NOT NULL,
+                    dispatched_at INTEGER,
+                    finished_at INTEGER,
+                    result TEXT,
+                    payload TEXT
+                );
+                ${indexes}
+            `)
+            return
+        }
+
+        if (!table.sql.includes('retime')) {
+            this.db.transaction(() => {
+                this.db.exec(`DROP TABLE IF EXISTS schedule_commands_v43;${commandDdl};`)
+                this.db.exec(`
+                    INSERT INTO schedule_commands_v43 (
+                        id, namespace, schedule_id, action, status, requested_via,
+                        created_at, dispatched_at, finished_at, result, payload
+                    )
+                    SELECT id, namespace, schedule_id, action, status, requested_via,
+                        created_at, dispatched_at, finished_at, result, NULL
+                    FROM schedule_commands;
+                    DROP TABLE schedule_commands;
+                    ALTER TABLE schedule_commands_v43 RENAME TO schedule_commands;
+                    ${indexes}
+                `)
+            })()
+            return
+        }
+
+        const cols = this.db.prepare('PRAGMA table_info(schedule_commands)').all() as Array<{ name: string }>
+        if (!cols.some((column) => column.name === 'payload')) {
+            this.db.exec('ALTER TABLE schedule_commands ADD COLUMN payload TEXT')
+        }
+        this.db.exec(indexes)
+    }
+
+    /** v43→v44: collector-computed follow-up state (JSON text). */
+    private migrateFromV43ToV44(): void {
+        const cols = this.db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>
+        if (cols.length > 0 && !cols.some((column) => column.name === 'follow_up')) {
+            this.db.exec('ALTER TABLE schedules ADD COLUMN follow_up TEXT')
+        }
+    }
+
+    /** v44→v45: logon trigger delay in milliseconds (Windows task setting). */
+    private migrateFromV44ToV45(): void {
+        const cols = this.db.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>
+        if (cols.length > 0 && !cols.some((column) => column.name === 'logon_delay_ms')) {
+            this.db.exec('ALTER TABLE schedules ADD COLUMN logon_delay_ms INTEGER')
+        }
+    }
+
+    /** v45→v46: file-change triggers (one per namespace + schedule). */
+    private migrateFromV45ToV46(): void {
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS file_triggers (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                schedule_id TEXT NOT NULL,
+                path TEXT NOT NULL,
+                pattern TEXT NOT NULL DEFAULT '*',
+                events TEXT NOT NULL,
+                debounce_ms INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(namespace, schedule_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_file_triggers_namespace_enabled
+                ON file_triggers(namespace, enabled);
+        `)
+    }
+
+    /** v46→v47: Windows event-log triggers (one per namespace + schedule). */
+    private migrateFromV46ToV47(): void {
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS event_triggers (
+                id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                schedule_id TEXT NOT NULL,
+                log_name TEXT NOT NULL DEFAULT 'Application',
+                provider TEXT,
+                event_id INTEGER,
+                level TEXT,
+                cooldown_ms INTEGER NOT NULL DEFAULT 60000,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(namespace, schedule_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_event_triggers_namespace_enabled
+                ON event_triggers(namespace, enabled);
+        `)
     }
 
     private getSessionColumnNames(): Set<string> {

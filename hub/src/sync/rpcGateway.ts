@@ -51,9 +51,12 @@ import type {
     WorkspaceRipgrepRequest
 } from '@hapi/protocol/apiTypes'
 import type { Server } from 'socket.io'
+import { randomUUID } from 'node:crypto'
+import { maxUploadRpcChunkBase64Chars } from '@hapi/protocol'
 import type { RpcRegistry } from '../socket/rpcRegistry'
 
 const DEFAULT_RPC_TIMEOUT_MS = 30_000
+const UPLOAD_CHUNK_RPC_TIMEOUT_MS = 120_000
 const MODEL_LIST_RPC_TIMEOUT_MS = 120_000
 // Codex can spend 30s awaiting startup after preflight and process creation.
 const CODEX_SPAWN_RPC_TIMEOUT_MS = 60_000
@@ -444,7 +447,33 @@ export class RpcGateway {
     }
 
     async uploadFile(sessionId: string, filename: string, content: string, mimeType: string): Promise<RpcUploadFileResponse> {
-        return await this.sessionRpc(sessionId, RPC_METHODS.UploadFile, { sessionId, filename, content, mimeType }) as RpcUploadFileResponse
+        const chunkChars = maxUploadRpcChunkBase64Chars()
+        const chunkMethod = `${sessionId}:${RPC_METHODS.UploadFileChunk}`
+        // Old CLI processes do not register uploadFileChunk. Keep the legacy
+        // single-message path so a new Hub can run beside them during rollout.
+        if (content.length <= chunkChars || !this.rpcRegistry.getSocketIdForMethod(chunkMethod)) {
+            return await this.sessionRpc(sessionId, RPC_METHODS.UploadFile, { sessionId, filename, content, mimeType }) as RpcUploadFileResponse
+        }
+
+        const uploadId = randomUUID()
+        const totalChunks = Math.ceil(content.length / chunkChars)
+        let final: RpcUploadFileResponse = { success: false as const, error: 'Upload did not complete' }
+
+        for (let index = 0; index < totalChunks; index++) {
+            const chunk = content.slice(index * chunkChars, (index + 1) * chunkChars)
+            final = await this.sessionRpc(sessionId, RPC_METHODS.UploadFileChunk, {
+                sessionId,
+                uploadId,
+                filename,
+                mimeType,
+                index,
+                totalChunks,
+                content: chunk,
+            }, UPLOAD_CHUNK_RPC_TIMEOUT_MS) as RpcUploadFileResponse
+            if (!final.success) return final
+        }
+
+        return final
     }
 
     async deleteUploadFile(sessionId: string, path: string): Promise<RpcDeleteUploadResponse> {

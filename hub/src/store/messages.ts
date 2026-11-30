@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 
-import { hasUnreadMessageContent, getLiveReasoningStreamId } from '@hapi/protocol/messages'
+import { AGENT_MESSAGE_PAYLOAD_TYPE, isObject, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol'
+import { hasUnreadMessageContent, getLiveReasoningStreamId, getToolCallId } from '@hapi/protocol/messages'
 
 import type { StoredMessage } from './types'
 import { decodeMessageContent, encodeMessageContent, truncateOversizedMessageContent } from './contentCodec'
@@ -366,6 +367,280 @@ export function copyMessagesToSession(
 
         bumpMessageEpoch(db, sessionId)
         return messages.length
+    })()
+}
+
+const TOOL_CALL_UPSERT_LOOKBACK = 200
+
+/** Status progression for a live ACP `tool-call` row. A re-emitted tick must
+ *  not regress `in_progress` and never a terminal state. `completed`/`failed`
+ *  share the terminal tier; ties keep the newer value. */
+const TOOL_CALL_STATUS_RANK: Record<string, number> = {
+    pending: 0,
+    in_progress: 1,
+    completed: 2,
+    failed: 2
+}
+
+function toolCallStatusRank(status: unknown): number | null {
+    return typeof status === 'string' && status in TOOL_CALL_STATUS_RANK
+        ? TOOL_CALL_STATUS_RANK[status]
+        : null
+}
+
+/** The callId of a stored `tool-call-result` row, or null. The result shares
+ *  the call's callId but is a distinct row that must never be merged into. */
+function toolCallResultCallId(value: unknown): string | null {
+    const record = unwrapRoleWrappedRecordEnvelope(value)
+    if (record?.role !== 'agent' || !isObject(record.content)) return null
+    if (record.content.type !== AGENT_MESSAGE_PAYLOAD_TYPE) return null
+    const data = isObject(record.content.data) ? record.content.data : null
+    if (!data || data.type !== 'tool-call-result') return null
+    const callId = data.callId
+    return typeof callId === 'string' && callId.trim().length > 0 ? callId : null
+}
+
+function isUserMessageRow(value: unknown): boolean {
+    const record = unwrapRoleWrappedRecordEnvelope(value)
+    return record?.role === 'user'
+}
+
+/** The `data` record of a Claude-SDK passthrough row
+ *  (`{ role: 'agent', content: { type: 'output', data } }`), or null. */
+function claudeOutputData(value: unknown): Record<string, unknown> | null {
+    const record = unwrapRoleWrappedRecordEnvelope(value)
+    if (record?.role !== 'agent' || !isObject(record.content)) return null
+    if (record.content.type !== 'output') return null
+    return isObject(record.content.data) ? record.content.data : null
+}
+
+/** Claude passthrough rows the chat never renders (meta / compact summaries /
+ *  subagent sidechains). Their tool traffic has no settlement contract in the
+ *  main thread, so the liveness sweep must ignore them on both sides. */
+function isHiddenClaudeOutput(data: Record<string, unknown>): boolean {
+    return data.isMeta === true || data.isCompactSummary === true || data.isSidechain === true
+}
+
+/** The `message.content` block array of a Claude passthrough row, or null. */
+function claudeMessageBlocks(data: Record<string, unknown>): unknown[] | null {
+    const message = isObject(data.message) ? data.message : null
+    return Array.isArray(message?.content) ? message.content : null
+}
+
+/** Collect `tool_result` tool_use_ids from a Claude user passthrough row.
+ *  Returns whether the row carried any tool_result at all — a user row
+ *  without one is a human prompt, which starts a new turn. */
+function collectClaudeToolResultIds(data: Record<string, unknown>, into: Set<string>): boolean {
+    const blocks = claudeMessageBlocks(data)
+    if (!blocks) return false
+    let found = false
+    for (const block of blocks) {
+        if (!isObject(block) || block.type !== 'tool_result') continue
+        if (typeof block.tool_use_id === 'string' && block.tool_use_id.length > 0) {
+            into.add(block.tool_use_id)
+            found = true
+        }
+    }
+    return found
+}
+
+/** Whether a Claude assistant passthrough row holds a `tool_use` block whose
+ *  result has not settled yet (work the agent is still waiting on). */
+function claudeAssistantHasOpenToolUse(data: Record<string, unknown>, settledToolUseIds: Set<string>): boolean {
+    const blocks = claudeMessageBlocks(data)
+    if (!blocks) return false
+    for (const block of blocks) {
+        if (!isObject(block) || block.type !== 'tool_use') continue
+        if (typeof block.id === 'string' && block.id.length > 0 && !settledToolUseIds.has(block.id)) {
+            return true
+        }
+    }
+    return false
+}
+
+/** Whether a stored ACP `tool-call` row already reports a terminal status.
+ *  Flavors that settle a call through its status (instead of a separate
+ *  `tool-call-result` row) must not read as open work. */
+function isTerminalToolCallRow(value: unknown): boolean {
+    const record = unwrapRoleWrappedRecordEnvelope(value)
+    if (!record || !isObject(record.content) || record.content.type !== AGENT_MESSAGE_PAYLOAD_TYPE) return false
+    const data = isObject(record.content.data) ? record.content.data : null
+    if (!data || data.type !== 'tool-call') return false
+    return toolCallStatusRank(data.status) === TOOL_CALL_STATUS_RANK.completed
+}
+
+/** Whether the session tail still holds tool work that started but never
+ *  settled — the transcript-derived "the agent is demonstrably working"
+ *  signal for the hub's work-scoped liveness sweep.
+ *
+ *  Scans a bounded tail window: a settled call is closed by a later result
+ *  row, and every live call of the session is closed by a later human turn.
+ *  Walking newest-first:
+ *
+ *  - ACP flavors: an unsettled, non-terminal `tool-call` row means open work.
+ *  - Claude passthrough: an assistant `tool_use` block with no later user
+ *    `tool_result` for its id means open work. Tool-result carriers do NOT
+ *    close the turn (the agent loop continues through them); a user row with
+ *    no tool_result is a human prompt and does.
+ *
+ *  Anything older than the window reads as no work. */
+export function getLiveToolWork(db: Database, sessionId: string): boolean {
+    const rows = prepareCached(db, `
+        SELECT id, content FROM messages
+        WHERE session_id = ?
+        ORDER BY seq DESC
+        LIMIT ?
+    `).all(sessionId, TOOL_CALL_UPSERT_LOOKBACK) as Array<Pick<DbMessageRow, 'id' | 'content'>>
+
+    const settledAcpCallIds = new Set<string>()
+    const settledClaudeToolUseIds = new Set<string>()
+    for (const row of rows) {
+        const decoded = decodeMessageContent(row.content)
+        // A human turn (web prompt, native user row) starts a new round and
+        // closes every tool call older than it — stop, nothing is open.
+        if (isUserMessageRow(decoded)) return false
+
+        const claudeData = claudeOutputData(decoded)
+        if (claudeData !== null) {
+            if (isHiddenClaudeOutput(claudeData)) continue
+            if (claudeData.type === 'user') {
+                if (!collectClaudeToolResultIds(claudeData, settledClaudeToolUseIds)) return false
+                continue
+            }
+            if (claudeData.type === 'result') {
+                // Turn-end marker: everything newer was walked already, so the
+                // calls of this finished turn are settled. Idle sessions end
+                // here, which keeps the sweep's every-tick scan to one row.
+                return false
+            }
+            if (claudeData.type === 'assistant'
+                && claudeAssistantHasOpenToolUse(claudeData, settledClaudeToolUseIds)) {
+                return true
+            }
+            continue
+        }
+
+        const resultCallId = toolCallResultCallId(decoded)
+        if (resultCallId !== null) {
+            settledAcpCallIds.add(resultCallId)
+            continue
+        }
+        const callId = getToolCallId(decoded)
+        if (callId !== null && !settledAcpCallIds.has(callId) && !isTerminalToolCallRow(decoded)) {
+            return true
+        }
+    }
+    return false
+}
+
+/** `tool-call` payload fields merged newest-wins-when-non-null. */
+const TOOL_CALL_MERGE_FIELDS = ['name', 'input', 'nativeTitle', 'nativeKind', 'nativeName', 'nativeArgs'] as const
+
+function mergeToolCallStatus(stored: unknown, incoming: unknown): unknown {
+    if (incoming === null || incoming === undefined) return stored
+    const storedRank = toolCallStatusRank(stored)
+    const incomingRank = toolCallStatusRank(incoming)
+    // Unrecognized status strings rank below every known state so an unknown
+    // value can never regress a known one; two unknowns keep the newer.
+    if (incomingRank === null) return storedRank === null ? incoming : stored
+    if (storedRank === null) return incoming
+    return incomingRank >= storedRank ? incoming : stored
+}
+
+export type UpsertToolCallResult = {
+    message: StoredMessage
+    /** True when an existing tool-call row was updated in place. */
+    updated: boolean
+}
+
+/** Merge an incoming tool-call snapshot into the stored one.
+ *
+ *  A non-null new value wins for the payload fields the CLI updates
+ *  independently; a null/absent one keeps the stored value, so a later
+ *  status-only tick cannot erase the input or title an earlier tick carried.
+ *  `status` merges by progression rank so a re-emitted pending never regresses
+ *  a running or terminal call. `progress` follows the web's latest-wins
+ *  rendering of that transient. */
+function mergeToolCallContent(stored: unknown, incoming: unknown): unknown {
+    const envelope = unwrapRoleWrappedRecordEnvelope(stored)
+    const incomingEnvelope = unwrapRoleWrappedRecordEnvelope(incoming)
+    if (!envelope || !incomingEnvelope || !isObject(envelope.content) || !isObject(incomingEnvelope.content)) {
+        return incoming
+    }
+    const storedData = isObject(envelope.content.data) ? envelope.content.data : {}
+    const incomingData = isObject(incomingEnvelope.content.data) ? incomingEnvelope.content.data : {}
+    const mergedData: Record<string, unknown> = { ...storedData }
+    for (const field of TOOL_CALL_MERGE_FIELDS) {
+        const next = incomingData[field]
+        if (next !== null && next !== undefined) mergedData[field] = next
+    }
+    const mergedStatus = mergeToolCallStatus(storedData.status, incomingData.status)
+    if (mergedStatus !== null && mergedStatus !== undefined) mergedData.status = mergedStatus
+    if (incomingData.progress !== null && incomingData.progress !== undefined) {
+        mergedData.progress = incomingData.progress
+    }
+    return { ...envelope, content: { ...envelope.content, data: mergedData } }
+}
+
+/** Find the live tool-call row for one callId, scanning the session tail.
+ *
+ *  The scan stops at a `tool-call-result` with the same callId or at a user
+ *  message row: both mean the call has completed or a new turn started, so an
+ *  incoming message with that callId is a NEW call, not an update. */
+function findLiveToolCallRow(db: Database, sessionId: string, callId: string): DbMessageRow | null {
+    const rows = prepareCached(db, `
+        SELECT id, content FROM messages
+        WHERE session_id = ?
+        ORDER BY seq DESC
+        LIMIT ?
+    `).all(sessionId, TOOL_CALL_UPSERT_LOOKBACK) as Array<Pick<DbMessageRow, 'id' | 'content'>>
+    for (const row of rows) {
+        const decoded = decodeMessageContent(row.content)
+        if (getToolCallId(decoded) === callId) {
+            const full = prepareCached(db, 'SELECT * FROM messages WHERE id = ?').get(row.id) as DbMessageRow | undefined
+            return full ?? null
+        }
+        if (toolCallResultCallId(decoded) === callId) return null
+        if (isUserMessageRow(decoded)) return null
+    }
+    return null
+}
+
+/** Store one ACP `tool-call` agent message, updating the call's existing row
+ *  in place when the same callId is still live in the session tail.
+ *
+ *  ACP agents re-emit the same call for every state tick; storing each tick as
+ *  its own row filled history pages with duplicates the web then folded back
+ *  into one card. Updating the single row keeps history pages honest. The
+ *  row's id/seq/createdAt/localId never move, so live clients can merge the
+ *  rebroadcast by id and stored ordering stays stable. */
+export function upsertToolCallMessage(
+    db: Database,
+    sessionId: string,
+    content: unknown,
+    callId: string,
+    localId?: string,
+    createdAt?: number
+): UpsertToolCallResult {
+    return db.transaction(() => {
+        const existing = findLiveToolCallRow(db, sessionId, callId)
+        if (!existing) {
+            return { message: addMessage(db, sessionId, content, localId, undefined, createdAt), updated: false }
+        }
+        const storedContent = decodeMessageContent(existing.content)
+        const mergedContent = truncateOversizedMessageContent(mergeToolCallContent(storedContent, content))
+        // A re-emitted tick that changes nothing must not rewrite the row:
+        // only observable content changes touch the database.
+        if (isDeepStrictEqual(mergedContent, storedContent)) {
+            return { message: toStoredMessage(existing), updated: true }
+        }
+        const encoded = encodeMessageContent(mergedContent)
+        // Same in-place content swap as the queued-message edit path
+        // (syncNativeQueuedMessage): no new seq, no content_revision bump.
+        prepareCached(db, 'UPDATE messages SET content = ? WHERE id = ?').run(encoded, existing.id)
+        const row = prepareCached(db, 'SELECT * FROM messages WHERE id = ?').get(existing.id) as DbMessageRow | undefined
+        if (!row) throw new Error('Failed to update tool-call message')
+        return { message: toStoredMessage(row), updated: true }
     })()
 }
 

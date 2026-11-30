@@ -20,6 +20,7 @@ import { hasConversationMessageContent, unwrapRoleWrappedRecordEnvelope } from '
 import type { Server } from 'socket.io'
 import { randomUUID } from 'node:crypto'
 import type { Store, CancelQueuedMessageResult } from '../store'
+import { toAttachedJob } from '../store/sessionJobs'
 import type {
     MessageContentSearchMatch,
     SessionMessageContentSearchResult
@@ -32,6 +33,37 @@ import { CursorLegacyMigrator, type CursorLegacyMigratorOptions } from '../curso
 
 import { isUserInputMessage } from '../store/sessionUserActivity'
 import { EventPublisher, type SyncEventListener } from './eventPublisher'
+import {
+    buildJobTerminalWakePrompt,
+    buildJobWakeLocalId,
+    isTerminalJobStatus,
+    waitUntilSessionActive,
+} from './sessionJobWake'
+import { tickDueSchedules, tickScheduleDigest } from './scheduleTicker'
+import { renderChainPrompt } from './scheduleChain'
+import { isRetimableScheduleKind, normalizeRetimePayload } from './scheduleRetime'
+import { ScheduleTimingError } from './scheduleTime'
+import { scanScheduleOutput } from './scheduleOutput'
+import type {
+    ManualScheduleInput,
+    ManualSchedulePatch,
+    WindowsScheduleInput
+} from '../store/schedules'
+import type {
+    EventLogLevel,
+    FileTriggerEvent,
+    ScheduleCommandAction,
+    ScheduleCommandPayload,
+    ScheduleCommandResult,
+    ScheduleCommandStatus,
+    StoredEventTrigger,
+    StoredFileTrigger,
+    StoredSchedule,
+    StoredScheduleCommand,
+    StoredScheduleRun
+} from '../store/types'
+import type { FileTriggerInput } from '../store/fileTriggers'
+import type { EventTriggerInput } from '../store/eventTriggers'
 import { MachineCache, type Machine } from './machineCache'
 import { MessageService, type RetryIndeterminateMessageResult } from './messageService'
 import { createTitleSuggestionService, type TitleSuggestionService } from './titleSuggestion'
@@ -88,6 +120,19 @@ import { ingestNotifySummaryFromMessage } from './workGraphNotifyIngest'
 
 type PiResumeAttempt = NonNullable<NonNullable<Session['metadata']>['piResumeAttempt']>
 type PtyResumeAttempt = NonNullable<NonNullable<Session['metadata']>['ptyResumeAttempt']>
+
+type PendingScheduleRun = {
+    runId: string
+    scheduleId: string
+    namespace: string
+    /** Null until an auto-created work window is resolved. */
+    sessionId: string | null
+    outputPath: string | null
+    /** Already-rendered prompt (chain runs substitute upstream placeholders). */
+    prompt: string
+    startedAt: number
+    deliveredAt: number | null
+}
 
 export type { Session, SyncEvent } from '@hapi/protocol/types'
 export type { Machine } from './machineCache'
@@ -232,6 +277,21 @@ export class SyncEngine {
     private readonly reopenTails = new Map<string, Promise<ReopenSessionResult>>()
     /** Serialize fork/rewind per session so concurrent native rollbacks cannot stack. */
     private readonly historyActionsInFlight = new Set<string>()
+    /** Pending #1489 wake retries after recoverable pre-delivery failures. */
+    private readonly jobTerminalWakeRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+    private readonly jobTerminalWakeRetryAttempts = new Map<string, number>()
+    /** Debounced scan of DB-pending wakes after runner recovery / hub start. */
+    private jobWakeRequeueTimer: ReturnType<typeof setTimeout> | null = null
+    /** Base delay for wake retries; tests may lower this. */
+    private jobWakeRetryBaseMs = 1_000
+    private static readonly JOB_WAKE_RETRY_MAX_ATTEMPTS = 8
+    /** In-memory only: daily schedule digest is sent once per namespace per day. */
+    private readonly lastScheduleDigestDate = new Map<string, string>()
+    /** Agent routine runs waiting for the target session's next ready event. */
+    private readonly pendingScheduleRuns = new Map<string, PendingScheduleRun>()
+    private readonly pendingScheduleRunsBySession = new Map<string, string[]>()
+    private readonly scheduleRunTimers = new Map<string, ReturnType<typeof setTimeout>>()
+    private scheduleRunTimeoutMs = 90 * 60 * 1000
     /**
      * Single-flight + last-good caches for session enumerations. The backing
      * RPCs can queue for tens of seconds behind a busy engine (mid-turn or
@@ -303,6 +363,12 @@ export class SyncEngine {
         this.sessionCache.closeTurnsLeftOpen()
         this.reloadAll()
         this.inactivityTimer = setInterval(() => this.expireInactive(), 5_000)
+        // Hub start: undelivered opt-in wakes survive process restart as eligible
+        // SQLite rows — requeue after caches are warm.
+        this.requeuePendingJobTerminalWakes()
+        // Pending agent runs are memory-only; a restart cannot resume them and
+        // their partial unique index would block every future run.
+        this.store.scheduleRuns.failAllRunning(Date.now(), 'interrupted')
     }
 
     setHubOwnerUserId(ownerUserId: string | number): void {
@@ -316,6 +382,22 @@ export class SyncEngine {
             clearInterval(this.inactivityTimer)
             this.inactivityTimer = null
         }
+        if (this.jobWakeRequeueTimer) {
+            clearTimeout(this.jobWakeRequeueTimer)
+            this.jobWakeRequeueTimer = null
+        }
+        for (const timer of this.jobTerminalWakeRetryTimers.values()) {
+            clearTimeout(timer)
+        }
+        this.jobTerminalWakeRetryTimers.clear()
+        this.jobTerminalWakeRetryAttempts.clear()
+        this.lastScheduleDigestDate.clear()
+        for (const timer of this.scheduleRunTimers.values()) {
+            clearTimeout(timer)
+        }
+        this.scheduleRunTimers.clear()
+        this.pendingScheduleRuns.clear()
+        this.pendingScheduleRunsBySession.clear()
     }
 
     subscribe(listener: SyncEventListener): () => void {
@@ -519,6 +601,1237 @@ export class SyncEngine {
         return this.sessionCache.resolveSessionAccess(sessionId, namespace)
     }
 
+    /** Follow job-owner redirects after merge/dedup (tiann/hapi#1404). */
+    resolveAttachedJobSessionId(sessionId: string, namespace: string): string {
+        return this.sessionCache.resolveAttachedJobSessionId(sessionId, namespace)
+    }
+
+    /** Follow dual-running same-key remaps after merge (tiann/hapi#1404). */
+    resolveAttachedJobKey(
+        requestedSessionId: string,
+        ownerSessionId: string,
+        jobKey: string,
+        namespace: string
+    ): string {
+        return this.sessionCache.resolveAttachedJobKey(
+            requestedSessionId,
+            ownerSessionId,
+            jobKey,
+            namespace
+        )
+    }
+
+    /**
+     * PUT path: follow existing remaps, or allocate one when a redirected late
+     * registration would overwrite a different running generation.
+     */
+    resolveAttachedJobKeyForUpsert(
+        requestedSessionId: string,
+        ownerSessionId: string,
+        jobKey: string,
+        namespace: string,
+        incomingRunId: string | undefined
+    ): string {
+        return this.sessionCache.resolveAttachedJobKeyForUpsert(
+            requestedSessionId,
+            ownerSessionId,
+            jobKey,
+            namespace,
+            incomingRunId
+        )
+    }
+
+    listSessionJobs(sessionId: string) {
+        return this.store.sessionJobs.list(sessionId).map((job) => toAttachedJob(job))
+    }
+
+    getPrimaryAttachedJob(sessionId: string) {
+        return this.store.sessionJobs.getPrimaryRunning(sessionId)
+    }
+
+    getPrimaryAttachedJobsBySessionIds(sessionIds: string[]) {
+        return this.store.sessionJobs.getPrimaryRunningBySessionIds(sessionIds)
+    }
+
+    /** Move outliving jobs + redirects onto another session (pre-delete). */
+    transferAttachedJobs(fromSessionId: string, toSessionId: string, namespace: string): void {
+        this.sessionCache.transferAttachedJobs(fromSessionId, toSessionId, namespace)
+    }
+
+    /** Shared REST/SSE watermark allocator for attachedJob patches. */
+    allocateAttachedJobVersion(sessionId: string): number {
+        return this.sessionCache.allocateAttachedJobVersion(sessionId)
+    }
+
+    // ---------------------------------------------------------------- schedules --
+
+    listSchedules(namespace: string) {
+        return this.store.schedules.list(namespace)
+    }
+
+    createSchedule(namespace: string, input: ManualScheduleInput) {
+        this.assertScheduleTarget(namespace, input.runMode ?? 'reminder', input.targetSessionId ?? null)
+        const schedule = this.store.schedules.createManual(namespace, input)
+        this.emitScheduleUpdated(namespace, schedule.id)
+        return schedule
+    }
+
+    updateSchedule(id: string, namespace: string, patch: ManualSchedulePatch) {
+        const existing = this.store.schedules.get(id, namespace)
+        if (existing?.source === 'manual' && existing.removedAt == null) {
+            const runMode = patch.runMode ?? existing.runMode
+            const target = patch.targetSessionId !== undefined
+                ? patch.targetSessionId
+                : existing.targetSessionId
+            this.assertScheduleTarget(namespace, runMode, target)
+        }
+        const result = this.store.schedules.updateManual(id, namespace, patch)
+        if (result.outcome === 'updated') {
+            this.emitScheduleUpdated(namespace, id)
+        }
+        return result
+    }
+
+    private assertScheduleTarget(
+        namespace: string,
+        runMode: 'reminder' | 'agent' | 'mirror',
+        targetSessionId: string | null
+    ): void {
+        if (runMode !== 'agent') return
+        // No target means "create the work window on the first run". When an
+        // id is supplied it must still resolve in this namespace.
+        if (!targetSessionId) return
+        const session = this.getSession(targetSessionId)
+        if (!session || session.namespace !== namespace) {
+            throw new ScheduleTimingError('targetSessionId must be an existing session in this namespace')
+        }
+    }
+
+    deleteSchedule(id: string, namespace: string) {
+        const result = this.store.schedules.deleteManual(id, namespace)
+        if (result.outcome === 'deleted') {
+            this.emitScheduleUpdated(namespace, id)
+        }
+        return result
+    }
+
+    restoreSchedule(id: string, namespace: string) {
+        const result = this.store.schedules.restoreManual(id, namespace)
+        if (result.outcome === 'restored') {
+            this.emitScheduleUpdated(namespace, id)
+        }
+        return result
+    }
+
+    // ------------------------------------------------------- file triggers --
+
+    getFileTrigger(scheduleId: string, namespace: string):
+        | { outcome: 'ok'; trigger: StoredFileTrigger | null }
+        | { outcome: 'not-found' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        return {
+            outcome: 'ok',
+            trigger: this.store.fileTriggers.getBySchedule(namespace, scheduleId)
+        }
+    }
+
+    putFileTrigger(scheduleId: string, namespace: string, input: FileTriggerInput):
+        | { outcome: 'saved'; trigger: StoredFileTrigger }
+        | { outcome: 'not-found' }
+        | { outcome: 'requires-agent' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        if (schedule.source === 'windows' || schedule.runMode !== 'agent') {
+            return { outcome: 'requires-agent' }
+        }
+        return {
+            outcome: 'saved',
+            trigger: this.store.fileTriggers.upsert(namespace, scheduleId, input, Date.now())
+        }
+    }
+
+    deleteFileTrigger(scheduleId: string, namespace: string):
+        | { outcome: 'deleted' }
+        | { outcome: 'not-found' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        this.store.fileTriggers.delete(namespace, scheduleId)
+        return { outcome: 'deleted' }
+    }
+
+    listFileTriggers(namespace: string): StoredFileTrigger[] {
+        return this.store.fileTriggers.listEnabled(namespace)
+    }
+
+    /**
+     * Collector-reported file event. The client path/at are transport metadata
+     * only and never become execution parameters; the configured schedule runs.
+     */
+    triggerFileTrigger(triggerId: string, namespace: string, event: FileTriggerEvent):
+        | { outcome: 'started'; run: StoredScheduleRun }
+        | { outcome: 'not-found' }
+        | { outcome: 'not-agent' }
+        | { outcome: 'invalid' }
+        | { outcome: 'running-exists' } {
+        const trigger = this.store.fileTriggers.getById(namespace, triggerId)
+        if (!trigger || !trigger.enabled) return { outcome: 'not-found' }
+        if (!trigger.events.includes(event)) return { outcome: 'invalid' }
+        const schedule = this.store.schedules.get(trigger.scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        if (schedule.source === 'windows' || schedule.runMode !== 'agent') {
+            return { outcome: 'not-agent' }
+        }
+        const result = this.runScheduleNow(schedule.id, namespace)
+        if (result.outcome === 'started') {
+            return { outcome: 'started', run: result.run }
+        }
+        if (result.outcome === 'running-exists') return { outcome: 'running-exists' }
+        if (result.outcome === 'invalid') return { outcome: 'invalid' }
+        if (result.outcome === 'not-found') return { outcome: 'not-found' }
+        return { outcome: 'not-agent' }
+    }
+
+    // ---------------------------------------------------- event-log triggers --
+
+    getEventTrigger(scheduleId: string, namespace: string):
+        | { outcome: 'ok'; trigger: StoredEventTrigger | null }
+        | { outcome: 'not-found' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        return {
+            outcome: 'ok',
+            trigger: this.store.eventTriggers.getBySchedule(namespace, scheduleId)
+        }
+    }
+
+    putEventTrigger(scheduleId: string, namespace: string, input: EventTriggerInput):
+        | { outcome: 'saved'; trigger: StoredEventTrigger }
+        | { outcome: 'not-found' }
+        | { outcome: 'requires-agent' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        if (schedule.source === 'windows' || schedule.runMode !== 'agent') {
+            return { outcome: 'requires-agent' }
+        }
+        return {
+            outcome: 'saved',
+            trigger: this.store.eventTriggers.upsert(namespace, scheduleId, input, Date.now())
+        }
+    }
+
+    deleteEventTrigger(scheduleId: string, namespace: string):
+        | { outcome: 'deleted' }
+        | { outcome: 'not-found' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        this.store.eventTriggers.delete(namespace, scheduleId)
+        return { outcome: 'deleted' }
+    }
+
+    listEventTriggers(namespace: string): StoredEventTrigger[] {
+        return this.store.eventTriggers.listEnabled(namespace)
+    }
+
+    /**
+     * Collector-reported Windows event. The `at` timestamp is transport
+     * metadata only; the trigger's configured schedule is what runs.
+     */
+    triggerEventTrigger(
+        triggerId: string,
+        namespace: string,
+        event: { logName: string; provider?: string; eventId: number; level?: EventLogLevel }
+    ):
+        | { outcome: 'started'; run: StoredScheduleRun }
+        | { outcome: 'not-found' }
+        | { outcome: 'not-agent' }
+        | { outcome: 'invalid' }
+        | { outcome: 'running-exists' } {
+        const trigger = this.store.eventTriggers.getById(namespace, triggerId)
+        if (!trigger || !trigger.enabled) return { outcome: 'not-found' }
+        if (event.logName !== trigger.logName) return { outcome: 'invalid' }
+        if (trigger.provider !== null && event.provider !== trigger.provider) {
+            return { outcome: 'invalid' }
+        }
+        if (trigger.eventId !== null && event.eventId !== trigger.eventId) {
+            return { outcome: 'invalid' }
+        }
+        if (trigger.level !== null && event.level !== trigger.level) {
+            return { outcome: 'invalid' }
+        }
+        const schedule = this.store.schedules.get(trigger.scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        if (schedule.source === 'windows' || schedule.runMode !== 'agent') {
+            return { outcome: 'not-agent' }
+        }
+        const result = this.runScheduleNow(schedule.id, namespace)
+        if (result.outcome === 'started') {
+            return { outcome: 'started', run: result.run }
+        }
+        if (result.outcome === 'running-exists') return { outcome: 'running-exists' }
+        if (result.outcome === 'invalid') return { outcome: 'invalid' }
+        if (result.outcome === 'not-found') return { outcome: 'not-found' }
+        return { outcome: 'not-agent' }
+    }
+
+    upsertWindowsSchedules(namespace: string, items: WindowsScheduleInput[]) {
+        const result = this.store.schedules.upsertWindows(namespace, items)
+        for (const id of result.changedIds) {
+            this.emitScheduleUpdated(namespace, id)
+        }
+        // lastRunAt advanced in this snapshot: emit history + after-chains.
+        for (const run of result.finishedRuns) {
+            this.onScheduleRunFinished(run)
+        }
+        return result
+    }
+
+    listScheduleRuns(scheduleId: string, namespace: string, limit = 20) {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return null
+        return this.store.scheduleRuns.list(scheduleId, limit)
+    }
+
+    /** Phone-side command for a Windows task; only the queue matters here. */
+    createScheduleCommand(
+        scheduleId: string,
+        namespace: string,
+        action: ScheduleCommandAction,
+        requestedVia = 'app',
+        payload?: unknown
+    ):
+        | { outcome: 'created'; command: StoredScheduleCommand }
+        | { outcome: 'existing'; command: StoredScheduleCommand }
+        | { outcome: 'not-found' }
+        | { outcome: 'unsupported-source' }
+        | { outcome: 'unsupported-kind' }
+        | { outcome: 'invalid-payload' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        if (schedule.source !== 'windows') return { outcome: 'unsupported-source' }
+        let commandPayload: ScheduleCommandPayload | null = null
+        if (action === 'retime') {
+            if (!isRetimableScheduleKind(schedule.kind)) {
+                return { outcome: 'unsupported-kind' }
+            }
+            commandPayload = normalizeRetimePayload(schedule.kind, payload)
+            if (!commandPayload) return { outcome: 'invalid-payload' }
+        }
+        const result = this.store.scheduleCommands.create({
+            namespace,
+            scheduleId,
+            action,
+            payload: commandPayload,
+            requestedVia,
+            now: Date.now()
+        })
+        return {
+            outcome: result.deduped ? 'existing' : 'created',
+            command: result.command
+        }
+    }
+
+    listScheduleCommands(scheduleId: string, namespace: string, limit = 20) {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return null
+        return this.store.scheduleCommands.list(scheduleId, limit)
+    }
+
+    /**
+     * Collector poll. Pending rows are claimed (pending→dispatched) before they
+     * leave the hub and each transition emits schedule-command-updated.
+     */
+    claimScheduleCommands(
+        namespace: string,
+        status: ScheduleCommandStatus,
+        limit: number
+    ) {
+        const claimed = this.store.scheduleCommands.claim(namespace, status, limit, Date.now())
+        if (status === 'pending') {
+            for (const item of claimed) {
+                const command = this.store.scheduleCommands.get(item.id, namespace)
+                if (command) this.emitScheduleCommandUpdated(command)
+            }
+        }
+        return claimed
+    }
+
+    finishScheduleCommand(
+        namespace: string,
+        id: string,
+        status: 'done' | 'failed',
+        result: ScheduleCommandResult | null
+    ) {
+        const outcome = this.store.scheduleCommands.finish({
+            namespace,
+            id,
+            status,
+            result,
+            now: Date.now()
+        })
+        if (outcome.outcome === 'finished') {
+            if (outcome.scheduleChanged) {
+                this.emitScheduleUpdated(namespace, outcome.command.scheduleId)
+            }
+            this.emitScheduleCommandUpdated(outcome.command)
+        }
+        return outcome
+    }
+
+    private emitScheduleCommandUpdated(command: StoredScheduleCommand): void {
+        this.eventPublisher.emit({
+            type: 'schedule-command-updated',
+            namespace: command.namespace,
+            id: command.id,
+            scheduleId: command.scheduleId,
+            action: command.action,
+            status: command.status,
+            result: command.result,
+            finishedAt: command.finishedAt
+        })
+    }
+
+    runScheduleNow(scheduleId: string, namespace: string):
+        | { outcome: 'started'; run: StoredScheduleRun }
+        | { outcome: 'not-found' }
+        | { outcome: 'read-only' }
+        | { outcome: 'not-agent' }
+        | { outcome: 'invalid' }
+        | { outcome: 'running-exists' } {
+        const schedule = this.store.schedules.get(scheduleId, namespace)
+        if (!schedule || schedule.removedAt != null) return { outcome: 'not-found' }
+        if (schedule.source === 'windows' || schedule.runMode === 'mirror') {
+            return { outcome: 'read-only' }
+        }
+        if (schedule.runMode === 'reminder') {
+            const now = Date.now()
+            const run = this.store.scheduleRuns.start({
+                scheduleId: schedule.id,
+                namespace,
+                trigger: 'manual',
+                startedAt: now
+            })
+            if (!run) return { outcome: 'running-exists' }
+            this.eventPublisher.emit({
+                type: 'schedule-due',
+                namespace,
+                id: schedule.id,
+                title: schedule.title,
+                dueAt: now,
+                source: 'manual'
+            })
+            const finished = this.store.scheduleRuns.finish(run.id, {
+                status: 'success',
+                finishedAt: now,
+                summary: 'reminder'
+            })
+            if (finished) this.onScheduleRunFinished(finished)
+            return finished
+                ? { outcome: 'started', run: finished }
+                : { outcome: 'running-exists' }
+        }
+        if (schedule.runMode !== 'agent') return { outcome: 'not-agent' }
+        return this.startAgentScheduleRun(schedule, 'manual')
+    }
+
+    private startAgentScheduleRun(
+        schedule: StoredSchedule,
+        trigger: 'schedule' | 'manual' | 'chain',
+        options?: { triggeredByRunId?: string | null; promptOverride?: string }
+    ):
+        | { outcome: 'started'; run: StoredScheduleRun }
+        | { outcome: 'running-exists' }
+        | { outcome: 'invalid' } {
+        const targetSessionId = schedule.targetSessionId
+        const prompt = options?.promptOverride ?? schedule.prompt
+        if (!prompt) return { outcome: 'invalid' }
+        const startedAt = Date.now()
+        const run = this.store.scheduleRuns.start({
+            scheduleId: schedule.id,
+            namespace: schedule.namespace,
+            trigger,
+            startedAt,
+            sessionId: targetSessionId,
+            triggeredByRunId: options?.triggeredByRunId ?? null
+        })
+        if (!run) return { outcome: 'running-exists' }
+
+        const pending: PendingScheduleRun = {
+            runId: run.id,
+            scheduleId: schedule.id,
+            namespace: schedule.namespace,
+            sessionId: targetSessionId,
+            outputPath: schedule.outputPath,
+            prompt,
+            startedAt,
+            deliveredAt: null
+        }
+        this.pendingScheduleRuns.set(run.id, pending)
+        if (targetSessionId) {
+            const ids = this.pendingScheduleRunsBySession.get(targetSessionId)
+            if (ids) ids.push(run.id)
+            else this.pendingScheduleRunsBySession.set(targetSessionId, [run.id])
+        }
+
+        const timer = setTimeout(() => {
+            this.completeScheduleRun(run.id, 'timeout', { error: 'timeout' })
+        }, this.scheduleRunTimeoutMs)
+        ;(timer as { unref?: () => void }).unref?.()
+        this.scheduleRunTimers.set(run.id, timer)
+
+        void this.deliverScheduleRun(schedule, run)
+        return { outcome: 'started', run }
+    }
+
+    private async deliverScheduleRun(schedule: StoredSchedule, run: StoredScheduleRun): Promise<void> {
+        const pending = this.pendingScheduleRuns.get(run.id)
+        if (!pending) return
+        try {
+            const target = await this.ensureScheduleTargetSession(schedule)
+            if (!target.ok) {
+                this.completeScheduleRun(run.id, 'failed', { error: target.error })
+                return
+            }
+            // The run may have timed out while the work window was spawning.
+            const current = this.pendingScheduleRuns.get(run.id)
+            if (!current) return
+            if (current.sessionId !== target.sessionId) {
+                this.movePendingScheduleRun(run.id, target.sessionId)
+            }
+            const delivered = await this.wakeAndSendSchedulePrompt(
+                target.sessionId,
+                schedule.namespace,
+                current.prompt,
+                run.id
+            )
+            if (!delivered.ok) {
+                this.completeScheduleRun(run.id, 'failed', { error: delivered.error })
+                return
+            }
+            if (delivered.sessionId !== target.sessionId) {
+                this.movePendingScheduleRun(run.id, delivered.sessionId)
+            }
+            current.deliveredAt = Date.now()
+        } catch (error) {
+            this.completeScheduleRun(run.id, 'failed', {
+                error: error instanceof Error ? error.message : String(error)
+            })
+        }
+    }
+
+    /**
+     * A routine always reuses its work window. Archived rows are revived by the
+     * normal resume path (which clears archive metadata before spawn and keeps
+     * archived-fork guards). Only a hard-deleted/missing row is recreated once
+     * and written back to the schedule.
+     */
+    private async ensureScheduleTargetSession(
+        schedule: StoredSchedule
+    ): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+        const existingId = schedule.targetSessionId
+        if (existingId) {
+            const existing = this.getSessionByNamespace(existingId, schedule.namespace)
+            if (existing) return { ok: true, sessionId: existingId }
+        }
+        return await this.createRoutineWorkspaceSession(schedule)
+    }
+
+    private async createRoutineWorkspaceSession(
+        schedule: StoredSchedule
+    ): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+        const machines = [...this.machineCache.getOnlineMachinesByNamespace(schedule.namespace)]
+            .sort((a, b) => a.id.localeCompare(b.id))
+        const machine = machines[0]
+        if (!machine) {
+            return {
+                ok: false,
+                error: 'routine workspace rebuild failed: no online machine in this namespace'
+            }
+        }
+        const directory = schedule.workspace?.trim() || machine.metadata?.homeDir?.trim() || ''
+        if (!directory) {
+            return {
+                ok: false,
+                error: 'routine workspace rebuild failed: schedule has no workspace and the machine has no homeDir'
+            }
+        }
+        const label = `任务 · ${(schedule.alias?.trim() || schedule.title).trim()}`
+        let spawned: Awaited<ReturnType<SyncEngine['spawnSession']>>
+        try {
+            spawned = await this.spawnSession(
+                machine.id,
+                directory,
+                'claude',
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                schedule.namespace,
+                { label }
+            )
+        } catch (error) {
+            return {
+                ok: false,
+                error: `routine workspace rebuild failed: ${error instanceof Error ? error.message : String(error)}`
+            }
+        }
+        if (spawned.type !== 'success') {
+            return {
+                ok: false,
+                error: `routine workspace rebuild failed: ${spawned.message}`
+            }
+        }
+        // Lock the display name so agent auto-titles do not erase the routine
+        // marker; a rename failure must not lose the freshly spawned window.
+        try {
+            await this.renameSession(spawned.sessionId, label, true)
+        } catch (error) {
+            console.warn('[schedule] failed to lock routine window title', {
+                sessionId: spawned.sessionId,
+                error: error instanceof Error ? error.message : String(error)
+            })
+        }
+        // App hides these windows from the normal session list; manual target
+        // picks never get this marker.
+        try {
+            await this.sessionCache.markRoutineWorkspace(spawned.sessionId, schedule.id)
+        } catch (error) {
+            console.warn('[schedule] failed to mark routine workspace', {
+                sessionId: spawned.sessionId,
+                scheduleId: schedule.id,
+                error: error instanceof Error ? error.message : String(error)
+            })
+        }
+        // Persist before waiting for readiness: a slow boot must be reused by
+        // the next run instead of spawning yet another window.
+        this.store.schedules.updateTargetSessionId(schedule.id, spawned.sessionId)
+        schedule.targetSessionId = spawned.sessionId
+        this.emitScheduleUpdated(schedule.namespace, schedule.id)
+        const active = await this.waitForSessionActive(spawned.sessionId)
+        if (!active) {
+            return {
+                ok: false,
+                error: 'routine workspace rebuild failed: session did not become active'
+            }
+        }
+        return { ok: true, sessionId: spawned.sessionId }
+    }
+
+    /**
+     * Same resume → wait-active → sendMessage ordering as job wakes. The
+     * schedule keeps its original target row; resume may rotate the id.
+     */
+    private async wakeAndSendSchedulePrompt(
+        sessionId: string,
+        namespace: string,
+        text: string,
+        runId: string
+    ): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+        let targetId = sessionId
+        const session = this.getSession(targetId)
+        if (!session) return { ok: false, error: 'target session not found' }
+
+        if (!session.active) {
+            const resume = await this.resumeSession(targetId, namespace)
+            if (resume.type !== 'success') {
+                return { ok: false, error: `resume failed: ${resume.code}: ${resume.message}` }
+            }
+            targetId = resume.sessionId
+            const active = await waitUntilSessionActive({
+                getActive: () => this.sessionCache.getSession(targetId)?.active === true,
+                sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+                now: Date.now,
+                timeoutMs: 30_000,
+                pollMs: 250
+            })
+            if (!active) return { ok: false, error: 'target session did not become active' }
+        }
+
+        const live = this.sessionCache.getSession(targetId)
+        if (live?.metadata?.flavor === 'pi') {
+            const piReady = await waitUntilSessionActive({
+                getActive: () => {
+                    const current = this.sessionCache.getSession(targetId)
+                    const id = current?.metadata?.piSessionId
+                    return typeof id === 'string' && id.length > 0
+                },
+                sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+                now: Date.now,
+                timeoutMs: 30_000,
+                pollMs: 250
+            })
+            if (!piReady) return { ok: false, error: 'pi session id missing' }
+            if (this.sessionCache.getSession(targetId)?.active !== true) {
+                const resume = await this.resumeSession(targetId, namespace)
+                if (resume.type !== 'success') {
+                    return { ok: false, error: `re-resume failed: ${resume.code}` }
+                }
+                targetId = resume.sessionId
+            }
+        }
+
+        await this.sendMessage(targetId, {
+            text,
+            sentFrom: 'orchestrator',
+            localId: `schedule-run:${runId}`
+        })
+        return { ok: true, sessionId: targetId }
+    }
+
+    private movePendingScheduleRun(runId: string, sessionId: string): void {
+        const pending = this.pendingScheduleRuns.get(runId)
+        if (!pending || pending.sessionId === sessionId) return
+        if (pending.sessionId) {
+            const old = this.pendingScheduleRunsBySession.get(pending.sessionId)
+            if (old) {
+                const index = old.indexOf(runId)
+                if (index >= 0) old.splice(index, 1)
+                if (old.length === 0) this.pendingScheduleRunsBySession.delete(pending.sessionId)
+            }
+        }
+        pending.sessionId = sessionId
+        const next = this.pendingScheduleRunsBySession.get(sessionId)
+        if (next) next.push(runId)
+        else this.pendingScheduleRunsBySession.set(sessionId, [runId])
+        this.store.scheduleRuns.updateSession(runId, sessionId)
+    }
+
+    private takePendingScheduleRun(runId: string): PendingScheduleRun | null {
+        const pending = this.pendingScheduleRuns.get(runId)
+        if (!pending) return null
+        this.pendingScheduleRuns.delete(runId)
+        if (pending.sessionId) {
+            const ids = this.pendingScheduleRunsBySession.get(pending.sessionId)
+            if (ids) {
+                const index = ids.indexOf(runId)
+                if (index >= 0) ids.splice(index, 1)
+                if (ids.length === 0) this.pendingScheduleRunsBySession.delete(pending.sessionId)
+            }
+        }
+        const timer = this.scheduleRunTimers.get(runId)
+        if (timer) {
+            clearTimeout(timer)
+            this.scheduleRunTimers.delete(runId)
+        }
+        return pending
+    }
+
+    private emitScheduleRunFinished(run: StoredScheduleRun): void {
+        if (run.status === 'running') return
+        const schedule = this.store.schedules.get(run.scheduleId, run.namespace)
+        this.eventPublisher.emit({
+            type: 'schedule-run-finished',
+            namespace: run.namespace,
+            scheduleId: run.scheduleId,
+            runId: run.id,
+            status: run.status,
+            notifyMode: schedule?.notifyMode ?? 'always',
+            summary: run.summary,
+            outputCount: run.outputCount,
+            outputLatestAt: run.outputLatestAt
+        })
+    }
+
+    /** Event first, then the after-chain; a chain error must not alter the run. */
+    private onScheduleRunFinished(run: StoredScheduleRun): void {
+        this.emitScheduleRunFinished(run)
+        this.triggerAfterSchedules(run)
+    }
+
+    /**
+     * Any success/failed run immediately starts its enabled `triggerType=after`
+     * downstreams once per upstream run. Timeout is not chained: the upstream
+     * never reached a result worth passing on.
+     */
+    private triggerAfterSchedules(run: StoredScheduleRun): void {
+        if (run.status !== 'success' && run.status !== 'failed') return
+        const upstream = this.store.schedules.get(run.scheduleId, run.namespace)
+        if (!upstream) return
+        let downstreams: StoredSchedule[]
+        try {
+            downstreams = this.store.schedules.listAfter(run.namespace, upstream.id)
+        } catch (error) {
+            console.warn('[schedule-chain] failed to list downstreams', {
+                runId: run.id,
+                error: error instanceof Error ? error.message : String(error)
+            })
+            return
+        }
+        for (const downstream of downstreams) {
+            try {
+                if (this.store.scheduleRuns.hasTriggeredBy(downstream.id, run.id)) continue
+                // A chain needs something to execute; reminders have no runner.
+                if (downstream.runMode !== 'agent') continue
+                const prompt = downstream.prompt
+                    ? renderChainPrompt(downstream.prompt, upstream, run)
+                    : undefined
+                this.startAgentScheduleRun(downstream, 'chain', {
+                    triggeredByRunId: run.id,
+                    promptOverride: prompt
+                })
+            } catch (error) {
+                // One bad downstream must not block its siblings or the upstream.
+                console.warn('[schedule-chain] failed to start downstream', {
+                    scheduleId: downstream.id,
+                    runId: run.id,
+                    error: error instanceof Error ? error.message : String(error)
+                })
+            }
+        }
+    }
+
+    private completeScheduleRun(
+        runId: string,
+        status: 'success' | 'failed' | 'timeout',
+        fields: {
+            sessionId?: string | null
+            summary?: string | null
+            outputCount?: number | null
+            outputLatestAt?: number | null
+            error?: string | null
+        }
+    ): void {
+        const pending = this.takePendingScheduleRun(runId)
+        if (!pending) return
+        const run = this.store.scheduleRuns.finish(runId, {
+            status,
+            finishedAt: Date.now(),
+            ...fields
+        })
+        if (run) this.onScheduleRunFinished(run)
+    }
+
+    /** Finish the oldest agent run waiting on this session. */
+    private handleScheduleRunReady(sessionId: string, readyAt = Date.now()): void {
+        const ids = this.pendingScheduleRunsBySession.get(sessionId)
+        const runId = ids?.[0]
+        if (!runId) return
+        const pending = this.pendingScheduleRuns.get(runId)
+        // A ready event that predates our prompt belongs to another turn.
+        // Allow a small clock-skew tolerance for transcript timestamps.
+        if (!pending || pending.deliveredAt == null || readyAt + 5_000 < pending.deliveredAt) return
+        this.takePendingScheduleRun(runId)
+        void (async () => {
+            try {
+                const summary = extractLastAssistantText(
+                    this.messageService.getMessages(sessionId, 50),
+                    300
+                )
+                const scan = await scanScheduleOutput(
+                    pending.outputPath,
+                    Date.now() - 24 * 60 * 60 * 1000
+                )
+                this.store.schedules.updateOutput(pending.scheduleId, scan.latestAt, scan.count)
+                this.emitScheduleUpdated(pending.namespace, pending.scheduleId)
+                const run = this.store.scheduleRuns.finish(runId, {
+                    status: 'success',
+                    finishedAt: Date.now(),
+                    sessionId,
+                    summary,
+                    outputCount: scan.count,
+                    outputLatestAt: scan.latestAt
+                })
+                if (run) this.onScheduleRunFinished(run)
+            } catch (error) {
+                const run = this.store.scheduleRuns.finish(runId, {
+                    status: 'failed',
+                    finishedAt: Date.now(),
+                    sessionId,
+                    error: error instanceof Error ? error.message : String(error)
+                })
+                if (run) this.onScheduleRunFinished(run)
+            }
+        })()
+    }
+
+    private emitScheduleUpdated(namespace: string, id: string): void {
+        this.eventPublisher.emit({ type: 'schedule-updated', namespace, id })
+    }
+
+    private tickSchedules(now: number): void {
+        try {
+            tickDueSchedules(
+                this.store,
+                now,
+                (event) => this.eventPublisher.emit(event),
+                (schedule) => {
+                    this.startAgentScheduleRun(schedule, 'schedule')
+                }
+            )
+            tickScheduleDigest(
+                this.store,
+                now,
+                this.lastScheduleDigestDate,
+                (event) => this.eventPublisher.emit(event)
+            )
+        } catch (error) {
+            // Schedules share the inactivity timer; a bad sweep must not take
+            // down session expiry for every namespace.
+            console.warn('[schedule-tick] sweep failed', {
+                error: error instanceof Error ? error.message : String(error)
+            })
+        }
+        try {
+            for (const command of this.store.scheduleCommands.failStale(now)) {
+                this.emitScheduleCommandUpdated(command)
+            }
+        } catch (error) {
+            console.warn('[schedule-tick] command expiry failed', {
+                error: error instanceof Error ? error.message : String(error)
+            })
+        }
+    }
+
+    upsertSessionJob(
+        sessionId: string,
+        jobKey: string,
+        body: import('@hapi/protocol').AttachedJobUpsert
+    ):
+        | { outcome: 'upserted'; job: import('@hapi/protocol').AttachedJob }
+        | { outcome: 'session-not-found' } {
+        const result = this.store.sessionJobs.upsert(sessionId, jobKey, body)
+        if (result.outcome === 'session-not-found') {
+            return result
+        }
+        const primary = this.store.sessionJobs.getPrimaryRunning(sessionId)
+        this.sessionCache.emitAttachedJobChanged(sessionId, primary)
+        this.maybeScheduleJobTerminalWake(sessionId, jobKey)
+        return {
+            outcome: 'upserted',
+            job: toAttachedJob(result.job)
+        }
+    }
+
+    patchSessionJob(
+        sessionId: string,
+        jobKey: string,
+        patch: import('@hapi/protocol').AttachedJobPatch
+    ):
+        | { outcome: 'patched'; job: import('@hapi/protocol').AttachedJob }
+        | { outcome: 'not-found' }
+        | { outcome: 'run-mismatch' } {
+        const result = this.store.sessionJobs.patch(sessionId, jobKey, patch)
+        if (result.outcome !== 'patched') {
+            return result
+        }
+        const primary = this.store.sessionJobs.getPrimaryRunning(sessionId)
+        this.sessionCache.emitAttachedJobChanged(sessionId, primary)
+        this.maybeScheduleJobTerminalWake(sessionId, jobKey)
+        return {
+            outcome: 'patched',
+            job: toAttachedJob(result.job)
+        }
+    }
+
+    private jobTerminalWakeRetryKey(sessionId: string, jobKey: string): string {
+        return `${sessionId}\0${jobKey}`
+    }
+
+    /**
+     * Follow merge/OpenCode job-owner + key redirects before claim/release/retry
+     * so a deferred wake does not abandon a transferred row.
+     */
+    private resolveJobWakeLocation(
+        sessionId: string,
+        jobKey: string,
+        namespace: string
+    ): { sessionId: string; jobKey: string; namespace: string } {
+        const ownerId = this.resolveAttachedJobSessionId(sessionId, namespace)
+        const resolvedKey = this.resolveAttachedJobKey(sessionId, ownerId, jobKey, namespace)
+        return { sessionId: ownerId, jobKey: resolvedKey, namespace }
+    }
+
+    private clearJobTerminalWakeRetry(sessionId: string, jobKey: string): void {
+        const key = this.jobTerminalWakeRetryKey(sessionId, jobKey)
+        const timer = this.jobTerminalWakeRetryTimers.get(key)
+        if (timer) {
+            clearTimeout(timer)
+            this.jobTerminalWakeRetryTimers.delete(key)
+        }
+        this.jobTerminalWakeRetryAttempts.delete(key)
+    }
+
+    /**
+     * After a recoverable pre-delivery failure, drop the provisional claim and
+     * retry with capped rapid backoff. Exhausted budgets leave the row eligible
+     * in SQLite; {@link requeuePendingJobTerminalWakes} picks them up when a
+     * runner returns (or on hub start).
+     */
+    private scheduleJobTerminalWakeRetry(
+        sessionId: string,
+        jobKey: string,
+        namespace: string
+    ): void {
+        const key = this.jobTerminalWakeRetryKey(sessionId, jobKey)
+        const attempt = (this.jobTerminalWakeRetryAttempts.get(key) ?? 0) + 1
+        if (attempt > SyncEngine.JOB_WAKE_RETRY_MAX_ATTEMPTS) {
+            console.warn('[session-job-wake] rapid retry budget exhausted; awaiting runner recovery', {
+                sessionId,
+                jobKey,
+                attempt,
+            })
+            this.clearJobTerminalWakeRetry(sessionId, jobKey)
+            return
+        }
+        this.jobTerminalWakeRetryAttempts.set(key, attempt)
+        const existing = this.jobTerminalWakeRetryTimers.get(key)
+        if (existing) clearTimeout(existing)
+        const delayMs = Math.min(30_000, this.jobWakeRetryBaseMs * (2 ** (attempt - 1)))
+        const timer = setTimeout(() => {
+            this.jobTerminalWakeRetryTimers.delete(key)
+            const loc = this.resolveJobWakeLocation(sessionId, jobKey, namespace)
+            this.maybeScheduleJobTerminalWake(loc.sessionId, loc.jobKey)
+        }, delayMs)
+        this.jobTerminalWakeRetryTimers.set(key, timer)
+    }
+
+    /**
+     * Re-claim opted-in terminal wakes that are still undelivered. Called on
+     * hub start and when a machine flips offline→online. Resets rapid-retry
+     * budgets so a long outage can still complete after recovery.
+     */
+    requeuePendingJobTerminalWakes(): void {
+        if (this.jobWakeRequeueTimer) return
+        this.jobWakeRequeueTimer = setTimeout(() => {
+            this.jobWakeRequeueTimer = null
+            this.jobTerminalWakeRetryAttempts.clear()
+            let pending: import('../store/types').StoredSessionJob[] = []
+            try {
+                // Hub restart leaves pending:<claimId> markers with no in-flight
+                // deliverer — clear them so rows are reclaimable.
+                this.store.sessionJobs.clearAbandonedProvisionalWakeClaims()
+                pending = this.store.sessionJobs.listPendingTerminalWakes()
+            } catch (error) {
+                console.warn('[session-job-wake] list pending failed', {
+                    error: error instanceof Error ? error.message : String(error),
+                })
+                return
+            }
+            for (const job of pending) {
+                const session = this.sessionCache.getSession(job.sessionId)
+                if (!session) continue
+                const loc = this.resolveJobWakeLocation(job.sessionId, job.key, session.namespace)
+                this.maybeScheduleJobTerminalWake(loc.sessionId, loc.jobKey)
+            }
+        }, 250)
+    }
+
+    /**
+     * After a durable job write: claim one-shot terminal wake and fire-and-forget
+     * resume→send (same ordering as pingPeer). Heartbeats never reach here with
+     * a new terminal claim. Claim is provisional until send persists.
+     */
+    private maybeScheduleJobTerminalWake(sessionId: string, jobKey: string): void {
+        const session = this.sessionCache.getSession(sessionId)
+        const namespace = session?.namespace
+        const loc = namespace
+            ? this.resolveJobWakeLocation(sessionId, jobKey, namespace)
+            : { sessionId, jobKey }
+        const claimed = this.store.sessionJobs.claimTerminalWake(loc.sessionId, loc.jobKey)
+        if (!claimed || !isTerminalJobStatus(claimed.status)) {
+            return
+        }
+        void this.deliverJobTerminalWake(loc.sessionId, claimed, namespace).catch((error) => {
+            console.warn('[session-job-wake] deliver failed', {
+                sessionId: loc.sessionId,
+                jobKey: loc.jobKey,
+                status: claimed.status,
+                error: error instanceof Error ? error.message : String(error),
+            })
+        })
+    }
+
+    /**
+     * Resume inactive owner (if needed), wait for active, then POST a user message.
+     * Injectable seams live on sessionJobWake helpers for unit tests.
+     * Pre-delivery failures release the provisional claim and schedule a retry.
+     */
+    private async deliverJobTerminalWake(
+        sessionId: string,
+        job: import('../store/types').StoredSessionJob,
+        namespaceHint?: string
+    ): Promise<void> {
+        const claimId = job.runId ?? `norun:${job.startedAt}`
+        let ownerSessionId = sessionId
+        let ownerJobKey = job.key
+        let namespace = namespaceHint
+
+        const releaseAndRetry = (info: Record<string, unknown>): void => {
+            const ns = namespace
+                ?? this.sessionCache.getSession(ownerSessionId)?.namespace
+                ?? this.sessionCache.getSession(sessionId)?.namespace
+            if (ns) {
+                const loc = this.resolveJobWakeLocation(ownerSessionId, ownerJobKey, ns)
+                ownerSessionId = loc.sessionId
+                ownerJobKey = loc.jobKey
+                namespace = loc.namespace
+            }
+            console.warn('[session-job-wake] delivery deferred', {
+                sessionId: ownerSessionId,
+                jobKey: ownerJobKey,
+                ...info,
+            })
+            this.store.sessionJobs.releaseTerminalWake(ownerSessionId, ownerJobKey, claimId)
+            // Also clear a stale provisional claim left on the pre-transfer row.
+            if (ownerSessionId !== sessionId || ownerJobKey !== job.key) {
+                this.store.sessionJobs.releaseTerminalWake(sessionId, job.key, claimId)
+            }
+            if (namespace) {
+                this.scheduleJobTerminalWakeRetry(ownerSessionId, ownerJobKey, namespace)
+            }
+        }
+
+        try {
+            const session = this.sessionCache.getSession(ownerSessionId)
+            if (!session) {
+                releaseAndRetry({ reason: 'session_missing' })
+                return
+            }
+            namespace = session.namespace
+            let targetId = ownerSessionId
+
+            if (!session.active) {
+                const resume = await this.resumeSession(ownerSessionId, namespace)
+                if (resume.type !== 'success') {
+                    releaseAndRetry({
+                        reason: 'resume_failed',
+                        code: resume.code,
+                        message: resume.message,
+                    })
+                    return
+                }
+                targetId = resume.sessionId
+                // Resume/merge may have moved the job — follow redirects before release/send.
+                const loc = this.resolveJobWakeLocation(ownerSessionId, ownerJobKey, namespace)
+                ownerSessionId = loc.sessionId
+                ownerJobKey = loc.jobKey
+                const becameActive = await waitUntilSessionActive({
+                    getActive: () => this.sessionCache.getSession(targetId)?.active === true,
+                    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+                    now: Date.now,
+                    timeoutMs: 30_000,
+                    pollMs: 250,
+                })
+                if (!becameActive) {
+                    releaseAndRetry({ reason: 'not_active', sessionId: targetId })
+                    return
+                }
+            }
+
+            // Pi can be active before piSessionId lands (#1143) — wait briefly.
+            const live = this.sessionCache.getSession(targetId)
+            if (live?.metadata?.flavor === 'pi') {
+                const piReady = await waitUntilSessionActive({
+                    getActive: () => {
+                        const s = this.sessionCache.getSession(targetId)
+                        const id = s?.metadata?.piSessionId
+                        return typeof id === 'string' && id.length > 0
+                    },
+                    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+                    now: Date.now,
+                    timeoutMs: 30_000,
+                    pollMs: 250,
+                })
+                if (!piReady) {
+                    releaseAndRetry({ reason: 'pi_session_id_missing', sessionId: targetId })
+                    return
+                }
+                // Re-check active after pi wait (mid-wait flips).
+                if (this.sessionCache.getSession(targetId)?.active !== true) {
+                    const resume = await this.resumeSession(targetId, namespace)
+                    if (resume.type !== 'success') {
+                        releaseAndRetry({
+                            reason: 're_resume_failed',
+                            sessionId: targetId,
+                            code: resume.code,
+                        })
+                        return
+                    }
+                    targetId = resume.sessionId
+                    const loc = this.resolveJobWakeLocation(ownerSessionId, ownerJobKey, namespace)
+                    ownerSessionId = loc.sessionId
+                    ownerJobKey = loc.jobKey
+                }
+            }
+
+            // Fence to the claimed run — key reuse mid-resume must not describe run B.
+            const liveJob = this.store.sessionJobs.get(ownerSessionId, ownerJobKey)
+            const liveClaimId = liveJob
+                ? (liveJob.runId ?? `norun:${liveJob.startedAt}`)
+                : null
+            if (
+                !liveJob
+                || liveClaimId !== claimId
+                || !liveJob.wakeOnTerminal
+                || !isTerminalJobStatus(liveJob.status)
+            ) {
+                console.warn('[session-job-wake] claimed run superseded; dropping wake', {
+                    sessionId: ownerSessionId,
+                    jobKey: ownerJobKey,
+                    claimId,
+                    liveClaimId,
+                    liveStatus: liveJob?.status,
+                    liveWake: liveJob?.wakeOnTerminal,
+                })
+                this.store.sessionJobs.releaseTerminalWake(ownerSessionId, ownerJobKey, claimId)
+                this.clearJobTerminalWakeRetry(ownerSessionId, ownerJobKey)
+                this.clearJobTerminalWakeRetry(sessionId, job.key)
+                return
+            }
+
+            // Prompt text from the claimed snapshot (run A), not a newer live generation.
+            const text = buildJobTerminalWakePrompt({
+                key: job.key,
+                label: job.label,
+                status: job.status,
+                ...(job.detail !== undefined ? { detail: job.detail } : {}),
+                ...(job.wakePrompt !== undefined ? { wakePrompt: job.wakePrompt } : {}),
+                ...(job.runId !== undefined ? { runId: job.runId } : {}),
+            })
+            // Run-scoped localId so a rare double-send after persist dedupes.
+            // Prefix must stay exempt from session-end synthetic sweep (see
+            // MessageService.sweepImmediateQueuedOnSessionEnd).
+            await this.sendMessage(targetId, {
+                text,
+                sentFrom: 'webapp',
+                localId: buildJobWakeLocalId(ownerJobKey, claimId),
+            })
+            this.store.sessionJobs.markTerminalWakeDelivered(ownerSessionId, ownerJobKey, claimId)
+            this.clearJobTerminalWakeRetry(ownerSessionId, ownerJobKey)
+            this.clearJobTerminalWakeRetry(sessionId, job.key)
+        } catch (error) {
+            releaseAndRetry({
+                reason: 'exception',
+                error: error instanceof Error ? error.message : String(error),
+            })
+        }
+    }
+
+    deleteSessionJob(
+        sessionId: string,
+        jobKey: string,
+        expectedRunId?: string
+    ):
+        | { outcome: 'deleted' }
+        | { outcome: 'not-found' }
+        | { outcome: 'run-mismatch' } {
+        const result = this.store.sessionJobs.delete(sessionId, jobKey, expectedRunId)
+        if (result.outcome === 'deleted') {
+            const primary = this.store.sessionJobs.getPrimaryRunning(sessionId)
+            this.sessionCache.emitAttachedJobChanged(sessionId, primary)
+        }
+        return result
+    }
+
     getActiveSessions(): Session[] {
         return this.sessionCache.getActiveSessions()
     }
@@ -640,7 +1953,15 @@ export class SyncEngine {
         }
 
         if (event.type === 'machine-updated' && event.machineId) {
-            this.machineCache.refreshMachine(event.machineId)
+            // Connect publishes machine-update-state (active=1 in SQLite) before the
+            // first heartbeat. Requeue here so wake recovery is not skipped when
+            // handleMachineAlive later sees wasActive already true.
+            const wasActive = this.machineCache.getMachine(event.machineId)?.active === true
+            const refreshed = this.machineCache.refreshMachine(event.machineId)
+            const nowActive = refreshed?.active === true
+            if (!wasActive && nowActive) {
+                this.requeuePendingJobTerminalWakes()
+            }
             return
         }
 
@@ -659,6 +1980,7 @@ export class SyncEngine {
             if (extractMessageEventType(event) === 'ready') {
                 this.titleTurnCompletedIds.add(event.sessionId)
                 void this.automaticTitleSuggestionService.onTurnCompleted(event.sessionId)
+                this.handleScheduleRunReady(event.sessionId, event.message.createdAt ?? Date.now())
             } else if (this.titleTurnCompletedIds.has(event.sessionId) && !this.getSession(event.sessionId)?.thinking) {
                 void this.automaticTitleSuggestionService.onTurnCompleted(event.sessionId)
             }
@@ -858,6 +2180,47 @@ export class SyncEngine {
         }).catch((error) => {
             console.error('[orchestration] failed to notify parent session', error)
         })
+    }
+
+    /**
+     * A runner reported that one of its child processes exited without the
+     * CLI's normal session-end handshake (crash, SIGKILL, OOM). Accept the
+     * notice only while the reported OS generation still owns the session, so
+     * a late notice about a replaced process cannot flip a session that was
+     * already resumed elsewhere. Accepted notices reuse the existing crash
+     * path: active/thinking clear immediately, the row stays unarchived and
+     * resumable, and no second lifecycle event fires for an already-ended row.
+     */
+    handleSessionChildExited(payload: {
+        machineId: string
+        namespace: string
+        sid: string
+        pid: number
+        processStartMarker?: string
+        time: number
+    }): boolean {
+        const session = this.sessionCache.getSessionByNamespace(payload.sid, payload.namespace)
+        if (!session) return false
+        if (session.metadata?.machineId !== payload.machineId) return false
+        if (session.metadata?.hostPid !== payload.pid) return false
+        // A marker on either side binds the notice to one process generation:
+        // only an exact match proves the dying process is the registered owner.
+        // When BOTH sides lack a marker (the CLI's start-marker probe can fail),
+        // a pid-only match must still reject a notice older than the current
+        // owner's registration — a reused pid's late notice would otherwise
+        // deactivate the new owner. lifecycleStateSince is written by the CLI
+        // together with hostPid on every (re)spawn of the row.
+        const ownerStartMarker = session.metadata?.hostStartMarker
+        if (ownerStartMarker !== undefined || payload.processStartMarker !== undefined) {
+            if (ownerStartMarker !== payload.processStartMarker) return false
+        } else {
+            const ownerRegisteredAt = session.metadata?.lifecycleStateSince
+            if (ownerRegisteredAt === undefined || payload.time < ownerRegisteredAt) return false
+        }
+        if (!session.active && !session.thinking) return false
+
+        this.handleSessionEnd({ sid: session.id, time: payload.time, reason: 'error' })
+        return true
     }
 
     handleBackgroundTasks(sessionId: string, tasks: BackgroundTask[]): void {
@@ -1220,7 +2583,41 @@ export class SyncEngine {
         // Piggybacked on the inactivity tick; not a logical part of expireInactive
         // but shares its 5s cadence (avoids a second timer).
         this.messageService.releaseMatureScheduledMessages(Date.now(), this.historyActionsInFlight)
+        this.tickSchedules(Date.now())
         void this.reconcileOpenCodeClears()
+        this.reconcileDerivedToolWork()
+    }
+
+    /**
+     * Work-scoped liveness sweep, piggybacked on the 5s inactivity tick.
+     *
+     * `thinking` is turn-scoped: the CLI flips it false at the SDK result
+     * even while autonomous rounds (background tasks, scheduled follow-ups)
+     * keep streaming tool calls. For connected sessions that claim neither
+     * thinking nor background tasks, derive "open tool work" straight from
+     * the transcript tail and broadcast it as `derivedToolWork`, so the
+     * session row shows work instead of a stale "waiting". Sessions inside
+     * the queued-prompt thinking grace are left alone — their spinner is
+     * already accounted for. When a session stops being eligible while the
+     * flag is still set, clear it so the derived signal never outlives the
+     * state it vouched for.
+     */
+    private reconcileDerivedToolWork(): void {
+        for (const session of this.sessionCache.getSessions()) {
+            if (this.isDerivedToolWorkCandidate(session)) {
+                this.sessionCache.noteDerivedWork(session.id, this.store.messages.getLiveToolWork(session.id))
+            } else if (session.derivedToolWork === true) {
+                this.sessionCache.noteDerivedWork(session.id, false)
+            }
+        }
+    }
+
+    /** Eligibility for the derived-work sweep: connected, no thinking flag,
+     *  and no declared background tasks. */
+    private isDerivedToolWorkCandidate(session: Session): boolean {
+        if (!session.active || session.thinking) return false
+        if ((session.backgroundTaskCount ?? 0) > 0) return false
+        return true
     }
 
     private async reconcileOpenCodeClears(): Promise<void> {
@@ -1426,6 +2823,10 @@ export class SyncEngine {
         decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort',
         answers?: Record<string, string[]> | Record<string, { answers: string[] }>
     ): Promise<void> {
+        // Do not clear agentState.requests here on PermissionRequestNotFoundError.
+        // A concurrent first answer may still be finalizing asynchronously; hub-side
+        // cancel would race it into "canceled" and drop the real decision
+        // (tiann/hapi#2415 review). CLI orphan finalize owns sticky-badge cleanup.
         await this.rpcGateway.approvePermission(sessionId, requestId, mode, allowTools, decision, answers)
     }
 
@@ -3080,6 +4481,10 @@ export class SyncEngine {
             this.persistClearOperationState(sessionId, namespace, operation, message)
             return { type: 'error', message, code: 'replacement_link_failed' }
         }
+        // Move outliving jobs before writing supersededBySessionId. resolveAttachedJobSessionId
+        // follows that link; without a transfer, heartbeats on the retained source id hit the
+        // empty replacement while the meter row stays frozen on the archived source.
+        this.transferAttachedJobs(sessionId, replacementSessionId, namespace)
         if (!this.persistClearReplacement(sessionId, namespace, replacementSessionId, operation)) {
             const message = 'Fresh OpenCode session started but the archived source could not be linked'
             this.persistClearOperationState(sessionId, namespace, operation, message)

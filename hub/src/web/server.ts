@@ -18,6 +18,7 @@ import { createAuthRoutes } from './routes/auth'
 import { createBindRoutes } from './routes/bind'
 import { createEventsRoutes } from './routes/events'
 import { createSessionsRoutes } from './routes/sessions'
+import { createSchedulesRoutes } from './routes/schedules'
 import { createMessagesRoutes } from './routes/messages'
 import { createPermissionsRoutes } from './routes/permissions'
 import { createMachinesRoutes } from './routes/machines'
@@ -26,6 +27,7 @@ import { createStorageRoutes } from './routes/storage'
 import { createUsageRoutes } from './routes/usage'
 import { createActivityRoutes } from './routes/activity'
 import { createGitRoutes } from './routes/git'
+import { createSharedFilesRoutes } from './routes/sharedFiles'
 import { createCliRoutes } from './routes/cli'
 import { createCodexDesktopRoutes } from './routes/codexDesktop'
 import { createPiSessionRoutes } from './routes/piSessions'
@@ -46,6 +48,12 @@ import type { WebSocketData } from '@socket.io/bun-engine'
 import { loadEmbeddedAssetMap, type EmbeddedWebAsset } from './embeddedAssets'
 import { isBunCompiled } from '../utils/bunCompiled'
 import type { Store } from '../store'
+import { SOCKET_MAX_HTTP_BUFFER_SIZE } from '../socket/socketLimits'
+
+/** Keep Bun's HTTP admission limit at least as large as the base64 upload envelope. */
+export function resolveServerMaxRequestBodySize(socketMaxRequestBodySize: number): number {
+    return Math.max(socketMaxRequestBodySize, SOCKET_MAX_HTTP_BUFFER_SIZE)
+}
 
 // Normalise upstream close codes before forwarding to the browser client.
 // Codes 1005/1006/1015 are reserved and cannot be sent in a close frame;
@@ -287,9 +295,15 @@ function createWebApp(options: {
     app.route('/api', createAuthRoutes(options.jwtSecret, options.store))
     app.route('/api', createBindRoutes(options.jwtSecret, options.store))
 
+    // Shared-file links carry their own expiring capability token, so this route
+    // is registered before JWT auth. It exposes only files explicitly staged
+    // by share.js and never lists directories.
+    app.route('/api', createSharedFilesRoutes())
+
     app.use('/api/*', createAuthMiddleware(options.jwtSecret))
     app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker))
     app.route('/api', createSessionsRoutes(options.getSyncEngine))
+    app.route('/api', createSchedulesRoutes(options.getSyncEngine))
     app.route('/api', createMessagesRoutes(options.getSyncEngine))
     app.route('/api', createPermissionsRoutes(options.getSyncEngine))
     app.route('/api', createMachinesRoutes(options.getSyncEngine, { dataDir: configuration.dataDir }))
@@ -461,7 +475,7 @@ export async function startWebServer(options: {
         hostname: configuration.listenHost,
         port: configuration.listenPort,
         idleTimeout: Math.max(30, socketHandler.idleTimeout),
-        maxRequestBodySize: Math.max(socketHandler.maxRequestBodySize, 68 * 1024 * 1024),
+        maxRequestBodySize: resolveServerMaxRequestBodySize(socketHandler.maxRequestBodySize),
         websocket: {
             ...originalWsHandler,
             // Advertise permessage-deflate. Negotiation alone compresses

@@ -11,10 +11,40 @@ import { getConfiguration } from '../../configuration'
 import { readSessionSummaryContractEnabled } from '../../config/sessionSummaryContract'
 import { constantTimeEquals } from '../../utils/crypto'
 import { parseAccessToken } from '../../utils/accessToken'
+import { ScheduleTimingError } from '../../sync/scheduleTime'
+import { WindowsScheduleSnapshotSchema } from '../../sync/scheduleSchemas'
 import type { Machine, Session, SyncEngine } from '../../sync/syncEngine'
 import { SessionIdentityConflictError, SessionNotAdoptableError } from '../../store/sessions'
 
 const bearerSchema = z.string().regex(/^Bearer\s+(.+)$/i)
+
+const SCHEDULE_COMMAND_STATUSES = ['pending', 'dispatched', 'done', 'failed'] as const
+
+const ScheduleCommandResultSchema = z.object({
+    status: z.enum(['done', 'failed']),
+    result: z.object({
+        code: z.union([z.string(), z.number()]).optional(),
+        message: z.string().max(2000).optional()
+    }).strict().nullable().optional()
+}).strict()
+
+const FileTriggerFireSchema = z.object({
+    event: z.enum(['created', 'modified', 'deleted']),
+    path: z.string().trim().min(1).max(1024),
+    at: z.number().int().nonnegative()
+}).strict()
+
+const EventLogLevelSchema = z.enum([
+    'critical', 'error', 'warning', 'information', 'verbose'
+])
+
+const EventTriggerFireSchema = z.object({
+    logName: z.string().trim().min(1).max(128),
+    provider: z.string().trim().min(1).max(256).optional(),
+    eventId: z.number().int().min(0).max(65_535),
+    level: EventLogLevelSchema.optional(),
+    at: z.number().int().nonnegative()
+}).strict()
 
 const getMessagesQuerySchema = z.object({
     afterSeq: z.coerce.number().int().min(0),
@@ -90,6 +120,184 @@ export function createCliRoutes(getSyncEngine: () => SyncEngine | null): Hono<Cl
 
         c.set('namespace', parsedToken.namespace)
         return await next()
+    })
+
+    /**
+     * Whole-snapshot upsert from the Windows collector. Read-only mirror:
+     * only the whitelisted schedule fields are accepted; action/argument
+     * strings never enter this route.
+     */
+    app.put('/schedules/windows', async (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const json = await c.req.json().catch(() => null)
+        const parsed = WindowsScheduleSnapshotSchema.safeParse(json)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
+        }
+        try {
+            const result = engine.upsertWindowsSchedules(c.get('namespace'), parsed.data.items)
+            return c.json({ upserted: result.upserted, removed: result.removed })
+        } catch (error) {
+            if (error instanceof ScheduleTimingError) {
+                return c.json({ error: error.message }, 400)
+            }
+            throw error
+        }
+    })
+
+    /**
+     * Collector command poll. The namespace comes from the CLI token, never the
+     * query string; pending rows are claimed before they are returned.
+     */
+    app.get('/schedules/commands', (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const rawStatus = c.req.query('status') ?? 'pending'
+        if (!(SCHEDULE_COMMAND_STATUSES as readonly string[]).includes(rawStatus)) {
+            return c.json({ error: 'status must be pending|dispatched|done|failed' }, 400)
+        }
+        const rawLimit = c.req.query('limit')
+        const limit = rawLimit === undefined ? 50 : Number(rawLimit)
+        if (!Number.isFinite(limit) || limit < 1 || limit > 100) {
+            return c.json({ error: 'limit must be 1..100' }, 400)
+        }
+        const commands = engine.claimScheduleCommands(
+            c.get('namespace'),
+            rawStatus as typeof SCHEDULE_COMMAND_STATUSES[number],
+            Math.trunc(limit)
+        )
+        return c.json({ commands })
+    })
+
+    app.post('/schedules/commands/:id/result', async (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const json = await c.req.json().catch(() => null)
+        const parsed = ScheduleCommandResultSchema.safeParse(json)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
+        }
+        const outcome = engine.finishScheduleCommand(
+            c.get('namespace'),
+            c.req.param('id'),
+            parsed.data.status,
+            parsed.data.result ?? null
+        )
+        if (outcome.outcome === 'not-found') {
+            return c.json({ error: 'Command not found' }, 404)
+        }
+        return c.json({ command: outcome.command })
+    })
+
+    app.get('/file-triggers', (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const triggers = engine.listFileTriggers(c.get('namespace')).map((trigger) => ({
+            id: trigger.id,
+            scheduleId: trigger.scheduleId,
+            path: trigger.path,
+            pattern: trigger.pattern,
+            events: trigger.events,
+            debounceMs: trigger.debounceMs,
+            updatedAt: trigger.updatedAt
+        }))
+        return c.json({ triggers })
+    })
+
+    app.post('/file-triggers/:id/trigger', async (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const json = await c.req.json().catch(() => null)
+        const parsed = FileTriggerFireSchema.safeParse(json)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
+        }
+        // `path` and `at` are transport metadata only; execution is bound to
+        // the trigger's configured schedule id.
+        const result = engine.triggerFileTrigger(
+            c.req.param('id'),
+            c.get('namespace'),
+            parsed.data.event
+        )
+        if (result.outcome === 'not-found') {
+            return c.json({ outcome: 'not-found' }, 404)
+        }
+        if (result.outcome === 'invalid') {
+            return c.json({ outcome: 'invalid' }, 400)
+        }
+        if (result.outcome === 'not-agent') {
+            return c.json({ outcome: 'not-agent' }, 400)
+        }
+        if (result.outcome === 'running-exists') {
+            return c.json({ outcome: 'running-exists' }, 409)
+        }
+        return c.json({ outcome: 'started', run: result.run })
+    })
+
+    app.get('/event-triggers', (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const triggers = engine.listEventTriggers(c.get('namespace')).map((trigger) => ({
+            id: trigger.id,
+            scheduleId: trigger.scheduleId,
+            logName: trigger.logName,
+            provider: trigger.provider,
+            eventId: trigger.eventId,
+            level: trigger.level,
+            cooldownMs: trigger.cooldownMs,
+            updatedAt: trigger.updatedAt
+        }))
+        return c.json({ triggers })
+    })
+
+    app.post('/event-triggers/:id/trigger', async (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ error: 'Not ready' }, 503)
+        }
+        const json = await c.req.json().catch(() => null)
+        const parsed = EventTriggerFireSchema.safeParse(json)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
+        }
+        // `at` is transport metadata only; execution is bound to the trigger's
+        // configured schedule id.
+        const result = engine.triggerEventTrigger(
+            c.req.param('id'),
+            c.get('namespace'),
+            {
+                logName: parsed.data.logName,
+                ...(parsed.data.provider !== undefined ? { provider: parsed.data.provider } : {}),
+                eventId: parsed.data.eventId,
+                ...(parsed.data.level !== undefined ? { level: parsed.data.level } : {})
+            }
+        )
+        if (result.outcome === 'not-found') {
+            return c.json({ outcome: 'not-found' }, 404)
+        }
+        if (result.outcome === 'invalid') {
+            return c.json({ outcome: 'invalid' }, 400)
+        }
+        if (result.outcome === 'not-agent') {
+            return c.json({ outcome: 'not-agent' }, 400)
+        }
+        if (result.outcome === 'running-exists') {
+            return c.json({ outcome: 'running-exists' }, 409)
+        }
+        return c.json({ outcome: 'started', run: result.run })
     })
 
     app.post('/sessions', async (c) => {
