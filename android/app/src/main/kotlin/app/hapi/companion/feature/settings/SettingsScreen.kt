@@ -1,18 +1,26 @@
 package app.hapi.companion.feature.settings
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +41,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,18 +53,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import app.hapi.companion.BuildConfig
 import app.hapi.companion.feature.newsession.NewSessionDefaults
 import app.hapi.companion.feature.newsession.NewSessionLogic
+import app.hapi.companion.feature.notify.ChannelImportance
+import app.hapi.companion.feature.notify.ChannelStatus
+import app.hapi.companion.feature.notify.LocalNotifyService
+import app.hapi.companion.feature.notify.SystemChannelState
+import app.hapi.companion.feature.notify.SystemChannelStatusLogic
+import app.hapi.data.push.PushPayload
 import app.hapi.protocol.catalog.AgentFlavor
 import app.hapi.protocol.catalog.ClaudeEfforts
 import app.hapi.protocol.catalog.ClaudeModels
@@ -64,24 +87,35 @@ import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
 import app.hapi.companion.ui.text.permissionModeLabel
 import app.hapi.companion.R
+import app.hapi.companion.feature.shared.pageTitleFocus
+import app.hapi.companion.feature.shared.rememberPageTitleFocus
+import app.hapi.companion.ui.components.HapiSwitchRow
 import app.hapi.companion.ui.components.ChoiceOption
 import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.ChoiceSheet
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import app.hapi.companion.ui.theme.HapiPalette
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.previewBackground
+import app.hapi.companion.ui.theme.signatureColor
 import app.hapi.companion.ui.theme.hapiCardColor
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.wire.SUPPORTED_PROTOCOL_VERSION
 import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 
 /** 设置的两级结构（2026-10-09）：一级只放入口行，二级才是开关列表。 */
 /** 某个 flavor 的原生权限档位列表（和新建表单用的是同一套 catalog）。 */
@@ -157,6 +191,7 @@ fun SettingsScreen(
     var showDefaultsPermissionSheet by rememberSaveable { mutableStateOf(false) }
 
     var page by rememberSaveable { mutableStateOf(SettingsPage.fromKey(initialPage)) }
+    val titleFocus = rememberPageTitleFocus(page)
     // 二级页返回回一级，而不是直接退出设置。
     BackHandler(enabled = page != SettingsPage.Main) { page = SettingsPage.Main }
 
@@ -176,7 +211,14 @@ fun SettingsScreen(
                                 .togetherWith(androidx.compose.animation.fadeOut(tween(Motion.Quick)))
                         },
                         label = "settings-title",
-                    ) { current -> Text(stringResource(current.titleRes)) }
+                    ) { current ->
+                        Text(
+                            stringResource(current.titleRes),
+                            modifier = Modifier
+                                .pageTitleFocus(titleFocus)
+                                .semantics { heading() },
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main }) {
@@ -189,20 +231,27 @@ fun SettingsScreen(
             )
         },
     ) { padding ->
-        // 二级页切换是页面级的动作，跟路由同一种语言（2026-11-04）：
-        // 前进从右推入、返回向右退出，纯位移不叠淡入。之前这里是一个
-        // `when (page)` 直接换内容，一帧跳完，点进菜单像卡了一下。
+        // 二级页切换（2026-11-10 第三稿）：新页照旧整页推入，旧页**快速淡出并轻微回退**。
+        //
+        // 前两稿都是纯位移：旧页完整滑出。问题是设置页内容稀疏，卡片下面全是空的
+        // （页面本身透明，背景只有根部一张画布），新页滑进来的过程中，它的空白处
+        // 会把正在退出的旧页文字透出来——曹大人截图看到的「一级页内容留在底部」
+        // 就是这个。两张全屏透明页重叠，几何上无法靠位移消掉。
+        //
+        // 所以退场改成 Quick(160ms) 内淡到 0、同时只回退 1/8：160ms 之后旧内容
+        // 彻底不可见，新页继续滑完。入场保持不透明、不淡入，避免整屏闪。
         val pageStates = rememberSaveableStateHolder()
         AnimatedContent(
             targetState = page,
             transitionSpec = {
+                val exit = fadeOut(tween(Motion.Quick)) +
+                    slideOutHorizontally(Motion.exit(Motion.Quick)) {
+                        if (targetState == SettingsPage.Main) it / 8 else -it / 8
+                    }
                 if (targetState == SettingsPage.Main) {
-                    slideInHorizontally(Motion.enter(Motion.Standard)) { -it / 4 } togetherWith
-                        slideOutHorizontally(Motion.exit(Motion.Short)) { it }
+                    slideInHorizontally(Motion.enter(Motion.Standard)) { -it } togetherWith exit
                 } else {
-                    slideInHorizontally(Motion.enter(Motion.Page)) { it } togetherWith
-                        // 旧页退场用 300，跟路由推入完全一致（2026-11-04）。
-                        slideOutHorizontally(Motion.exit(Motion.Page)) { -it / 4 }
+                    slideInHorizontally(Motion.enter(Motion.Page)) { it } togetherWith exit
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -226,7 +275,11 @@ fun SettingsScreen(
             Spacer(Modifier.height(padding.calculateTopPadding()))
             when (current) {
                 SettingsPage.Main -> MainPage(
-                    themeLabel = stringResource(themeModeLabelRes(theme.mode)),
+                    themeLabel = stringResource(
+                        R.string.settings_theme_summary,
+                        stringResource(paletteLabelRes(theme.palette)),
+                        stringResource(themeModeLabelRes(theme.mode)),
+                    ),
                     languageValue = languageLabel(language),
                     isOwner = isOwner,
                     showFiles = mediaStore != null,
@@ -239,6 +292,18 @@ fun SettingsScreen(
                 )
 
                 SettingsPage.Appearance -> {
+                    SettingsSection(title = stringResource(R.string.settings_palette)) {
+                        // 配色家族（2026-11-11）：行首色块是唯一预览，选中靠勾 + 字重。
+                        HapiPalette.entries.forEach { palette ->
+                            ChoiceRow(
+                                label = stringResource(paletteLabelRes(palette)),
+                                description = stringResource(paletteDescriptionRes(palette)),
+                                selected = palette == theme.palette,
+                                onClick = { viewModel.setThemePalette(palette) },
+                                leading = { PaletteSwatch(palette) },
+                            )
+                        }
+                    }
                     SettingsSection(title = stringResource(R.string.settings_theme)) {
                         // 主题直接铺成选择行（二级页面里再套一层没必要）。
                         ThemeMode.entries.forEach { mode ->
@@ -250,7 +315,16 @@ fun SettingsScreen(
                         }
                     }
                     SettingsBlock {
-                        SwitchRow(
+                        // 背景流动（2026-11-11）：装在主题之后，管的是同一件事——屋子的气氛。
+                        HapiSwitchRow(
+                            label = stringResource(R.string.settings_ambient_motion),
+                            description = stringResource(R.string.settings_ambient_motion_description),
+                            checked = theme.ambientMotion,
+                            enabled = true,
+                            onCheckedChange = viewModel::setAmbientMotion,
+                        )
+                        SettingsDivider()
+                        HapiSwitchRow(
                             label = stringResource(R.string.settings_chat_bubbles),
                             description = stringResource(R.string.settings_chat_bubbles_description),
                             checked = chatDisplay.bubbles,
@@ -258,7 +332,7 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setBubbles,
                         )
                         SettingsDivider()
-                        SwitchRow(
+                        HapiSwitchRow(
                             label = stringResource(R.string.settings_reading_mode),
                             description = stringResource(R.string.settings_reading_mode_description),
                             checked = chatDisplay.readingMode,
@@ -271,7 +345,7 @@ fun SettingsScreen(
                             onSelect = viewModel::setTextScale,
                         )
                         SettingsDivider()
-                        SwitchRow(
+                        HapiSwitchRow(
                             label = stringResource(R.string.settings_show_timestamps),
                             description = stringResource(R.string.settings_show_timestamps_description),
                             checked = chatDisplay.showTimestamps,
@@ -279,7 +353,7 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setShowTimestamps,
                         )
                         SettingsDivider()
-                        SwitchRow(
+                        HapiSwitchRow(
                             label = stringResource(R.string.settings_quiet_markdown_blocks),
                             description = stringResource(R.string.settings_quiet_markdown_blocks_description),
                             checked = chatDisplay.quietMarkdownBlocks,
@@ -289,8 +363,13 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsPage.Actions -> SettingsBlock {
-                    SwitchRow(
+                // 「消息操作」原来是一长条 9 个开关，声音、显示、输入混在一起
+                //（2026-11-06 设计审查）。按「提示音 / 聊天行为」分成两组，
+                // 声音只占两行，不再和显示开关抢视线。
+                SettingsPage.Actions -> Column {
+                    SettingsSection(title = stringResource(R.string.settings_group_chimes)) {
+                    SettingsBlock {
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_send_chime),
                         description = stringResource(R.string.settings_send_chime_description),
                         checked = chatDisplay.sendChime,
@@ -298,15 +377,18 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setSendChime,
                     )
                     SettingsDivider()
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_completion_chime),
                         description = stringResource(R.string.settings_completion_chime_description),
                         checked = chatDisplay.completionChime,
                         enabled = true,
                         onCheckedChange = viewModel::setCompletionChime,
                     )
-                    SettingsDivider()
-                    SwitchRow(
+                    }
+                    }
+                    SettingsSection(title = stringResource(R.string.settings_group_chat_behavior)) {
+                    SettingsBlock {
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_fold_process),
                         description = stringResource(R.string.settings_fold_process_description),
                         checked = chatDisplay.foldProcess,
@@ -314,7 +396,7 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setFoldProcess,
                     )
                     SettingsDivider()
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_table_preview),
                         description = stringResource(R.string.settings_table_preview_description),
                         checked = chatDisplay.tablePreview,
@@ -322,7 +404,7 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setTablePreview,
                     )
                     SettingsDivider()
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_prose_only),
                         description = stringResource(R.string.settings_prose_only_description),
                         checked = chatDisplay.proseOnly,
@@ -330,7 +412,7 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setProseOnly,
                     )
                     SettingsDivider()
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_show_full_text_entry),
                         description = stringResource(R.string.settings_show_full_text_entry_description),
                         checked = chatDisplay.showFullTextEntry,
@@ -338,7 +420,7 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setShowFullTextEntry,
                     )
                     SettingsDivider()
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_collapse_long_user_messages),
                         description = stringResource(R.string.settings_collapse_long_user_messages_description),
                         checked = chatDisplay.collapseLongUserMessages,
@@ -346,7 +428,7 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setCollapseLongUserMessages,
                     )
                     SettingsDivider()
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_hardware_enter_sends),
                         description = stringResource(R.string.settings_hardware_enter_sends_description),
                         checked = chatDisplay.hardwareEnterSends,
@@ -358,6 +440,8 @@ fun SettingsScreen(
                         selected = chatDisplay.agentDetailLevel,
                         onSelect = viewModel::setAgentDetailLevel,
                     )
+                    }
+                    }
                 }
 
                 SettingsPage.Orchestration -> {
@@ -375,7 +459,7 @@ fun SettingsScreen(
                             onClick = { showOrchestrationSheet = true },
                         )
                         SettingsDivider()
-                        SwitchRow(
+                        HapiSwitchRow(
                             label = stringResource(R.string.settings_orchestration_dispatcher),
                             description = stringResource(R.string.settings_orchestration_dispatcher_desc),
                             checked = dispatcherMode == true,
@@ -387,7 +471,7 @@ fun SettingsScreen(
                         text = stringResource(R.string.settings_orchestration_scope),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.lg),
                     )
                     SettingsBlock {
                         SettingsRow(
@@ -455,7 +539,7 @@ fun SettingsScreen(
                                 onClick = { showDefaultsPermissionSheet = true },
                             )
                         } else {
-                            SwitchRow(
+                            HapiSwitchRow(
                                 label = stringResource(R.string.settings_new_session_yolo),
                                 description = stringResource(R.string.settings_new_session_yolo_desc),
                                 checked = current.yolo,
@@ -470,20 +554,20 @@ fun SettingsScreen(
                         text = stringResource(R.string.settings_new_session_defaults_scope),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.lg),
                     )
                     if (!isClaude) {
                         Text(
                             text = stringResource(R.string.settings_new_session_other_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.xs),
                         )
                     }
                 }
 
                 SettingsPage.Sessions -> SettingsBlock {
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_session_time_groups),
                         description = stringResource(R.string.settings_session_time_groups_description),
                         checked = chatDisplay.sessionTimeGroups,
@@ -491,7 +575,15 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setSessionTimeGroups,
                     )
                     SettingsDivider()
-                    SwitchRow(
+                    HapiSwitchRow(
+                        label = stringResource(R.string.runtime_show_session_path),
+                        description = stringResource(R.string.runtime_show_session_path_description),
+                        checked = chatDisplay.showSessionPath,
+                        enabled = true,
+                        onCheckedChange = viewModel::setShowSessionPath,
+                    )
+                    SettingsDivider()
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_hide_archived),
                         description = stringResource(R.string.settings_hide_archived_description),
                         checked = chatDisplay.hideArchived,
@@ -506,7 +598,7 @@ fun SettingsScreen(
                 SettingsPage.Downloads -> Unit
 
                 SettingsPage.Files -> SettingsBlock {
-                    SwitchRow(
+                    HapiSwitchRow(
                         label = stringResource(R.string.settings_auto_download_files),
                         description = stringResource(R.string.settings_auto_download_files_description),
                         checked = chatDisplay.autoDownloadFiles,
@@ -543,9 +635,25 @@ fun SettingsScreen(
                 SettingsPage.Notifications -> {
                     val settings by viewModel.notifications.collectAsState()
                     val context = LocalContext.current
-                    // 系统层面的总闸：App 里四个开关全开，系统里关了照样不响。
-                    // 进这一页时现读一次，从系统设置回来再进来就是新的。
-                    val systemEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                    // 从系统设置回来时重读渠道状态：在系统页改完渠道不会回调
+                    // App，ON_RESUME 是唯一可靠的刷新点。
+                    var refreshTick by remember { mutableStateOf(0) }
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    DisposableEffect(lifecycleOwner) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
+                    // 系统层面的总闸 + 每类渠道的状态（开/关/重要性），进页面
+                    // 和从系统设置回来各读一次。
+                    val systemEnabled = remember(refreshTick) {
+                        NotificationManagerCompat.from(context).areNotificationsEnabled()
+                    }
+                    val channelStates = remember(refreshTick) {
+                        notificationChannelStates(context, systemEnabled)
+                    }
 
                     SettingsSection(title = stringResource(R.string.settings_notify_system)) {
                         SettingsRow(
@@ -558,45 +666,122 @@ fun SettingsScreen(
                         )
                     }
 
-                    SettingsSection(title = stringResource(R.string.settings_notify_events)) {
+                    // 后台总开关（2026-11-25）：不再是「后台服务」开关——开着
+                    // 服务就常开，关掉立即停服务。
+                    SettingsSection(title = stringResource(R.string.settings_notify_background_section)) {
                         SettingsBlock {
-                            SwitchRow(
+                            HapiSwitchRow(
+                                label = stringResource(R.string.settings_notify_background),
+                                description = stringResource(R.string.settings_notify_background_master_desc),
+                                checked = settings.backgroundNotifications,
+                                enabled = true,
+                                onCheckedChange = { enabled ->
+                                    viewModel.setBackgroundNotifications(enabled)
+                                    // 关掉总开关立即停服务；开启后等下次退到后台再拉起。
+                                    if (!enabled) {
+                                        context.stopService(Intent(context, LocalNotifyService::class.java))
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    SettingsSection(title = stringResource(R.string.settings_notify_group_action)) {
+                        SettingsBlock {
+                            NotificationCategoryRow(
                                 label = stringResource(R.string.settings_notify_permission),
                                 description = stringResource(R.string.settings_notify_permission_desc),
                                 checked = settings.permissionRequests,
-                                enabled = systemEnabled,
+                                channel = channelStates.getValue(PushPayload.CHANNEL_PERMISSION_REQUESTS),
                                 onCheckedChange = viewModel::setNotifyPermissionRequests,
+                                onOpenSystemChannel = {
+                                    openSystemChannelSettings(
+                                        context,
+                                        PushPayload.CHANNEL_PERMISSION_REQUESTS,
+                                    )
+                                },
                             )
                             SettingsDivider()
-                            SwitchRow(
+                            NotificationCategoryRow(
                                 label = stringResource(R.string.settings_notify_input),
                                 description = stringResource(R.string.settings_notify_input_desc),
                                 checked = settings.inputRequests,
-                                enabled = systemEnabled,
+                                channel = channelStates.getValue(PushPayload.CHANNEL_INPUT_REQUESTS),
                                 onCheckedChange = viewModel::setNotifyInputRequests,
+                                onOpenSystemChannel = {
+                                    openSystemChannelSettings(
+                                        context,
+                                        PushPayload.CHANNEL_INPUT_REQUESTS,
+                                    )
+                                },
                             )
-                            SettingsDivider()
-                            SwitchRow(
+                        }
+                    }
+
+                    SettingsSection(title = stringResource(R.string.settings_notify_group_ready)) {
+                        SettingsBlock {
+                            NotificationCategoryRow(
                                 label = stringResource(R.string.settings_notify_ready),
                                 description = stringResource(R.string.settings_notify_ready_desc),
                                 checked = settings.ready,
-                                enabled = systemEnabled,
+                                channel = channelStates.getValue(PushPayload.CHANNEL_READY),
                                 onCheckedChange = viewModel::setNotifyReady,
+                                onOpenSystemChannel = {
+                                    openSystemChannelSettings(context, PushPayload.CHANNEL_READY)
+                                },
+                            )
+                        }
+                    }
+
+                    SettingsSection(title = stringResource(R.string.settings_notify_group_schedule)) {
+                        SettingsBlock {
+                            NotificationCategoryRow(
+                                label = stringResource(R.string.settings_notify_schedule),
+                                description = stringResource(R.string.settings_notify_schedule_reminders_desc),
+                                checked = settings.scheduleReminders,
+                                channel = channelStates.getValue(PushPayload.CHANNEL_SCHEDULE_REMINDERS),
+                                onCheckedChange = viewModel::setScheduleReminders,
+                                onOpenSystemChannel = {
+                                    openSystemChannelSettings(
+                                        context,
+                                        PushPayload.CHANNEL_SCHEDULE_REMINDERS,
+                                    )
+                                },
                             )
                             SettingsDivider()
-                            SwitchRow(
-                                label = stringResource(R.string.settings_notify_tasks),
-                                description = stringResource(R.string.settings_notify_tasks_desc),
-                                checked = settings.taskNotifications,
-                                enabled = systemEnabled,
-                                onCheckedChange = viewModel::setNotifyTasks,
+                            NotificationCategoryRow(
+                                label = stringResource(R.string.settings_notify_schedule_failures),
+                                description = stringResource(R.string.settings_notify_schedule_failures_desc),
+                                checked = settings.scheduleFailures,
+                                channel = channelStates.getValue(PushPayload.CHANNEL_SCHEDULE_FAILURES),
+                                onCheckedChange = viewModel::setScheduleFailures,
+                                onOpenSystemChannel = {
+                                    openSystemChannelSettings(
+                                        context,
+                                        PushPayload.CHANNEL_SCHEDULE_FAILURES,
+                                    )
+                                },
+                            )
+                            SettingsDivider()
+                            NotificationCategoryRow(
+                                label = stringResource(R.string.settings_notify_schedule_digest),
+                                description = stringResource(R.string.settings_notify_schedule_digest_desc),
+                                checked = settings.scheduleDigest,
+                                channel = channelStates.getValue(PushPayload.CHANNEL_SCHEDULE_DIGEST),
+                                onCheckedChange = viewModel::setScheduleDigest,
+                                onOpenSystemChannel = {
+                                    openSystemChannelSettings(
+                                        context,
+                                        PushPayload.CHANNEL_SCHEDULE_DIGEST,
+                                    )
+                                },
                             )
                         }
                     }
 
                     SettingsSection(title = stringResource(R.string.settings_notify_privacy)) {
                         SettingsBlock {
-                            SwitchRow(
+                            HapiSwitchRow(
                                 label = stringResource(R.string.settings_notify_lock_privacy),
                                 description = stringResource(R.string.settings_notify_lock_privacy_desc),
                                 checked = settings.lockScreenPrivacy,
@@ -604,7 +789,7 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setLockScreenPrivacy,
                             )
                             SettingsDivider()
-                            SwitchRow(
+                            HapiSwitchRow(
                                 label = stringResource(R.string.settings_notify_reply_preview),
                                 description = stringResource(R.string.settings_notify_reply_preview_desc),
                                 checked = settings.replyPreview,
@@ -810,7 +995,8 @@ private fun MainPage(
     // 子会话独立成组（2026-11-05）：它管的是「谁替谁干活、带什么权限」，
     // 跟聊天显示不是一类，塞进「聊天」里会被当成外观选项。
     if (orchestrationSupported) {
-        SettingsSection(title = stringResource(R.string.settings_section_orchestration)) {
+        // 组名和行名不能同名（2026-11-06）：两个「子会话」叠在一起，层级读不出来。
+        SettingsSection(title = stringResource(R.string.settings_section_orchestration_group)) {
             SettingsRow(
                 label = stringResource(R.string.settings_section_orchestration),
                 value = permissionLabel,
@@ -854,6 +1040,169 @@ private fun openSystemNotificationSettings(context: Context) {
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
+}
+
+/** 跳到某一条系统渠道的设置页；ROM 不认时退回 App 通知页。 */
+private fun openSystemChannelSettings(context: Context, channelId: String) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+        .onFailure { openSystemNotificationSettings(context) }
+}
+
+/** 设置页里带系统渠道状态的六类通知渠道。 */
+private val NOTIFICATION_CATEGORY_CHANNELS = listOf(
+    PushPayload.CHANNEL_PERMISSION_REQUESTS,
+    PushPayload.CHANNEL_INPUT_REQUESTS,
+    PushPayload.CHANNEL_READY,
+    PushPayload.CHANNEL_SCHEDULE_REMINDERS,
+    PushPayload.CHANNEL_SCHEDULE_FAILURES,
+    PushPayload.CHANNEL_SCHEDULE_DIGEST,
+)
+
+/** 一次读齐六条渠道的系统状态（渠道没建出来时 status = MISSING）。 */
+private fun notificationChannelStates(
+    context: Context,
+    appEnabled: Boolean,
+): Map<String, SystemChannelState> {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    return NOTIFICATION_CATEGORY_CHANNELS.associateWith { channelId ->
+        SystemChannelStatusLogic.from(appEnabled, manager?.getNotificationChannel(channelId)?.importance)
+    }
+}
+
+@Composable
+private fun importanceLabel(importance: ChannelImportance): String = stringResource(
+    when (importance) {
+        ChannelImportance.HIGH -> R.string.notify_importance_high
+        ChannelImportance.DEFAULT -> R.string.notify_importance_default
+        ChannelImportance.LOW -> R.string.notify_importance_low
+        ChannelImportance.MIN -> R.string.notify_importance_min
+        ChannelImportance.UNKNOWN -> R.string.notify_importance_unknown
+    },
+)
+
+/**
+ * 通知分类行（2026-11-25）：App 开关 + 系统渠道状态。
+ *
+ * 系统渠道关掉后，App 开关没有意义：整行变成去系统设置的入口，行下方的
+ * 状态文字（开/关/重要性）也一直可点，直达该渠道的系统设置页。
+ */
+@Composable
+private fun NotificationCategoryRow(
+    label: String,
+    description: String,
+    checked: Boolean,
+    channel: SystemChannelState,
+    onCheckedChange: (Boolean) -> Unit,
+    onOpenSystemChannel: () -> Unit,
+) {
+    val systemReady = channel.enabled
+    val statusText = when (channel.status) {
+        ChannelStatus.ON -> stringResource(
+            R.string.notify_channel_status_on,
+            importanceLabel(channel.importance),
+        )
+        ChannelStatus.OFF -> stringResource(R.string.notify_channel_status_off)
+        ChannelStatus.MISSING -> stringResource(R.string.notify_channel_status_missing)
+    }
+    val openLabel = stringResource(R.string.notify_channel_open_a11y)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (systemReady) {
+                        Modifier.toggleable(
+                            value = checked,
+                            role = Role.Switch,
+                            onValueChange = onCheckedChange,
+                        )
+                    } else {
+                        Modifier.clickable(onClick = onOpenSystemChannel)
+                    },
+                )
+                .clearAndSetSemantics {
+                    contentDescription = "$label，$description，$statusText"
+                    if (systemReady) {
+                        role = Role.Switch
+                        toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                        onClick {
+                            onCheckedChange(!checked)
+                            true
+                        }
+                    } else {
+                        role = Role.Button
+                        onClick {
+                            onOpenSystemChannel()
+                            true
+                        }
+                    }
+                }
+                .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = MaterialTheme.spacing.xxs),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                enabled = systemReady,
+                modifier = Modifier.clearAndSetSemantics { },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedThumbColor = Color.White,
+                ),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenSystemChannel)
+                .heightIn(min = 48.dp)
+                .clearAndSetSemantics {
+                    contentDescription = "$statusText，$openLabel"
+                    role = Role.Button
+                    onClick {
+                        onOpenSystemChannel()
+                        true
+                    }
+                }
+                .padding(start = MaterialTheme.spacing.xxxl, end = MaterialTheme.spacing.xxxl, bottom = MaterialTheme.spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (systemReady) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
+            if (!systemReady) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(start = MaterialTheme.spacing.xs)
+                        .size(16.dp),
+                )
+            }
+        }
+    }
 }
 
 /** 把诊断日志交给系统分享面板（发到微信文件传输助手就能传回电脑）。 */
@@ -908,20 +1257,20 @@ private fun LocalMediaSection(
             text = stringResource(R.string.settings_local_media_desc),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
         )
         val current = stats
         if (current == null) {
             Text(
                 text = stringResource(R.string.settings_local_media_usage),
                 style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.xxl),
             )
         } else if (current.count == 0) {
             Text(
                 text = stringResource(R.string.settings_local_media_empty),
                 style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.xxl),
             )
         } else {
             // 「占用」和「查看」合成一行（2026-10-18 曹大人：没必要为浏览再开一个条目）：
@@ -981,7 +1330,7 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             // 标题语义：读屏可用「标题间跳转」在设置分区间直接翻页。
             modifier = Modifier
-                .padding(start = 20.dp, top = 24.dp, bottom = 8.dp)
+                .padding(start = MaterialTheme.spacing.xxxl, top = MaterialTheme.spacing.section, bottom = MaterialTheme.spacing.md)
                 .semantics { heading() },
         )
         SettingsBlock(content = content)
@@ -1006,24 +1355,36 @@ private fun SettingsDivider() {
     // 微信式：分隔线从文字左边缘起、右侧通到屏幕边。
     HorizontalDivider(
         color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(start = 16.dp),
+        // 和文字左缘同一条线（2026-11-06）：原来 16，文字 20，差 4dp 看着像歪了。
+        modifier = Modifier.padding(start = MaterialTheme.spacing.xxxl),
     )
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     label: String,
     value: String? = null,
     description: String? = null,
     onClick: (() -> Unit)? = null,
     testTag: String? = null,
 ) {
+    val spoken = listOfNotNull(label, description, value).joinToString("，")
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                if (onClick != null) {
+                    role = Role.Button
+                    onClick {
+                        onClick()
+                        true
+                    }
+                }
+            }
             .let { if (testTag != null) it.testTag(testTag) else it }
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.xxl),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1033,7 +1394,7 @@ private fun SettingsRow(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = MaterialTheme.spacing.xxs),
                 )
             }
         }
@@ -1044,7 +1405,7 @@ private fun SettingsRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp),
+                modifier = Modifier.padding(start = MaterialTheme.spacing.xl),
             )
         }
         if (onClick != null) {
@@ -1052,45 +1413,9 @@ private fun SettingsRow(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(start = 6.dp),
+                modifier = Modifier.padding(start = MaterialTheme.spacing.sm),
             )
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    label: String,
-    description: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                checkedThumbColor = Color.White,
-            ),
-        )
     }
 }
 
@@ -1141,7 +1466,6 @@ private fun AgentDetailChoiceRow(selected: AgentDetailLevel, onSelect: (AgentDet
     }
 }
 
-/** 聊天背景：一行当前值 + 底部选择面板。 */
 
 // ------------------------------------------------------------------ labels --
 
@@ -1171,6 +1495,40 @@ private fun themeModeLabelRes(mode: ThemeMode): Int = when (mode) {
     ThemeMode.SYSTEM -> R.string.settings_theme_system
     ThemeMode.LIGHT -> R.string.settings_theme_light
     ThemeMode.DARK -> R.string.settings_theme_dark
+}
+
+private fun paletteLabelRes(palette: HapiPalette): Int = when (palette) {
+    HapiPalette.GRAPHITE -> R.string.settings_palette_graphite
+    HapiPalette.STUDY -> R.string.settings_palette_study
+    HapiPalette.SKY -> R.string.settings_palette_sky
+    HapiPalette.OBSIDIAN -> R.string.settings_palette_obsidian
+}
+
+private fun paletteDescriptionRes(palette: HapiPalette): Int = when (palette) {
+    HapiPalette.GRAPHITE -> R.string.settings_palette_graphite_description
+    HapiPalette.STUDY -> R.string.settings_palette_study_description
+    HapiPalette.SKY -> R.string.settings_palette_sky_description
+    HapiPalette.OBSIDIAN -> R.string.settings_palette_obsidian_description
+}
+
+/** 色块：外圈是这间屋子的底色，内点一句签名色。纯装饰，读屏只读行标题。 */
+@Composable
+private fun PaletteSwatch(palette: HapiPalette) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .background(palette.previewBackground(dark), CircleShape)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(12.dp)
+                .background(palette.signatureColor(dark), CircleShape),
+        )
+    }
 }
 
 

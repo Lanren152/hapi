@@ -41,6 +41,8 @@ data class ChatDisplaySettings(
      * Off restores the flat "会话" list.
      */
     val sessionTimeGroups: Boolean = true,
+    /** 会话列表副标题是否显示项目/工作目录；默认只保留机器名与离线标记（217）。 */
+    val showSessionPath: Boolean = false,
     /**
      * 「收纳已归档的会话」：hub 会把 `lifecycleState = archived` 的会话照样列出来，
      * 打开这个开关就把它们从列表里收起来（2026-10-09，默认开）。
@@ -65,7 +67,6 @@ data class ChatDisplaySettings(
     val readingMode: Boolean = false,
     /** Show copy/export action in fenced-code headers. */
     val codeBlockActions: Boolean = false,
-    /** Conversation canvas behind the transcript. */
     /** HH:mm stamp under every message. */
     val showTimestamps: Boolean = true,
     /** Body-text scale for messages (0.85–1.3). */
@@ -137,6 +138,7 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
         .map { prefs ->
             ChatDisplaySettings(
                 sessionTimeGroups = prefs[SESSION_TIME_GROUPS_KEY] ?: true,
+                showSessionPath = prefs[SHOW_SESSION_PATH_KEY] ?: false,
                 hideArchived = prefs[HIDE_ARCHIVED_KEY] ?: true,
                 bubbles = prefs[BUBBLES_KEY] ?: true,
                 showFullTextEntry = prefs[SHOW_FULL_TEXT_ENTRY_KEY] ?: false,
@@ -159,6 +161,10 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setSessionTimeGroups(enabled: Boolean) {
         dataStore.edit { it[SESSION_TIME_GROUPS_KEY] = enabled }
+    }
+
+    suspend fun setShowSessionPath(enabled: Boolean) {
+        dataStore.edit { it[SHOW_SESSION_PATH_KEY] = enabled }
     }
 
     suspend fun setHideArchived(enabled: Boolean) {
@@ -227,6 +233,7 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
 
     companion object {
         val SESSION_TIME_GROUPS_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("sessions_time_groups")
+        val SHOW_SESSION_PATH_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("show_session_path")
         val HIDE_ARCHIVED_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("sessions_hide_archived")
         val BUBBLES_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_bubbles")
         val SHOW_FULL_TEXT_ENTRY_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_show_full_text_entry")

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared UI components (ui/components). Component-only copy lives here;
+         keep the main strings.xml for feature/domain text. -->
+    <string name="components_search_placeholder">Search</string>
+    <string name="components_search_clear">Clear search</string>
+    <string name="components_search_tasks_label">Search tasks</string>
+    <string name="components_search_files_label">Search files</string>
+    <string name="components_search_sessions_label">Search sessions</string>
+    <string name="components_loading_connecting">Connecting to computer</string>
+    <string name="components_loading_reading">Reading list</string>
+    <string name="components_loading_refreshing">Refreshing list</string>
+    <string name="components_loading_directory_slow">Reading directory contents…</string>
+    <string name="components_loading_search_slow">Matching files one by one…</string>
+    <string name="components_loading_file_slow">Reading file contents…</string>
+    <string name="components_loading_storage_slow">Summarizing storage…</string>
+    <string name="components_loading_usage_slow">Summarizing usage…</string>
+    <string name="components_attachments_hint">Images, documents and other files · up to %1$s · drag and drop is not available on mobile</string>
+</resources>

@@ -1,5 +1,6 @@
 package app.hapi.companion.ui.components
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -16,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.theme.Motion
 
 /**
  * 统一的状态圆点：全 App 表达「在跑 / 完成 / 等你 / 失败 / 空闲」都用它。
@@ -36,17 +38,29 @@ fun StatusDot(
     pulsing: Boolean = false,
     size: Dp = 7.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "status-dot")
-    val pulse by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 900), RepeatMode.Reverse),
-        label = "status-dot-pulse",
-    )
+    // 只有真正在跑的状态才创建无限动画。以前每颗灰点也建一条 transition，
+    // 每帧读 alpha，列表里几十颗点会白跑动画、白触发重组。
+    // 系统关闭动画时长（开发者选项/省电模式）时直接静止，满足减弱动态效果。
+    val animated = pulsing && android.animation.ValueAnimator.areAnimatorsEnabled()
+    val alpha = if (animated) {
+        val transition = rememberInfiniteTransition(label = "status-dot")
+        val pulse by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.45f,
+            animationSpec = infiniteRepeatable(
+                tween(durationMillis = Motion.Breath, easing = LinearEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "status-dot-pulse",
+        )
+        pulse
+    } else {
+        1f
+    }
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .size(size)
-            .alpha(if (pulsing) pulse else 1f)
+            .alpha(alpha)
             .clip(CircleShape)
             .background(color),
     )

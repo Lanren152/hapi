@@ -37,21 +37,23 @@ class AttachmentPolicyTest {
     @Test
     fun `oversized recompressible images are still compressed, not rejected`() {
         // Downscaling brings any camera photo far under the cap; the preparer
-        // re-checks the compressed size against the 50 MB contract.
+        // re-checks the compressed size against the 100 MB contract.
         assertEquals(Plan.CompressImage, AttachmentPolicy.planFor("image/jpeg", 60 * MB))
     }
 
     @Test
     fun `oversized non-recompressible files are rejected`() {
-        assertEquals(Plan.Reject, AttachmentPolicy.planFor("application/zip", 51 * MB))
+        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("application/zip", 51 * MB))
+        assertEquals(Plan.Reject, AttachmentPolicy.planFor("application/zip", 101 * MB))
         assertEquals(Plan.Reject, AttachmentPolicy.planFor("video/mp4", 200 * MB))
         // GIF recompression would drop animation — over-cap GIFs reject.
-        assertEquals(Plan.Reject, AttachmentPolicy.planFor("image/gif", 51 * MB))
+        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("image/gif", 51 * MB))
+        assertEquals(Plan.Reject, AttachmentPolicy.planFor("image/gif", 101 * MB))
     }
 
     @Test
-    fun `files at exactly 50MB pass`() {
-        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("application/zip", 50 * MB))
+    fun `files at exactly 100MB pass`() {
+        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("application/zip", 100 * MB))
     }
 
     @Test
@@ -65,6 +67,11 @@ class AttachmentPolicyTest {
         assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("image/gif"))
         assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("video/mp4"))
         assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("application/pdf"))
+    }
+
+    @Test
+    fun `streaming threshold stays at the existing 8MB safety boundary`() {
+        assertEquals(8 * MB, AttachmentPolicy.STREAM_SOURCE_THRESHOLD_BYTES)
     }
 
     // ------------------------------------------------------- bitmap sizing --

@@ -20,9 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import app.hapi.companion.ui.components.PillTabs
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
@@ -37,13 +35,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.feature.shared.InlineLoading
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.protocol.wire.UsageSummaryBucket
 import app.hapi.protocol.wire.UsageSummaryResponse
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.theme.spacing
 import kotlin.math.max
 
 /**
@@ -65,7 +67,12 @@ fun UsageScreen(
         topBar = {
             CenterAlignedTopAppBar(
             colors = hapiTopBarColors(),
-                title = { Text(stringResource(R.string.settings_usage)) },
+                title = {
+                    Text(
+                        stringResource(R.string.settings_usage),
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -82,8 +89,8 @@ fun UsageScreen(
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(MaterialTheme.spacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl),
         ) {
             UsageRangeControl(selected = range, onSelect = viewModel::setRange)
 
@@ -95,18 +102,18 @@ fun UsageScreen(
                 is UsageUiState.Error -> UsagePhase.Error
                 is UsageUiState.Data -> UsagePhase.Data
             }
+            InlineLoading(
+                loading = phase == UsagePhase.Loading,
+                label = stringResource(R.string.components_loading_reading),
+                slowLabel = stringResource(R.string.components_loading_usage_slow),
+            )
             Crossfade(
                 targetState = phase,
                 animationSpec = tween(Motion.Standard),
                 label = "usage-state",
             ) { currentPhase ->
                 when (currentPhase) {
-                    UsagePhase.Loading -> Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
+                    UsagePhase.Loading -> Unit
 
                     UsagePhase.Error -> (state as? UsageUiState.Error)?.let { error ->
                         DashboardError(
@@ -132,18 +139,14 @@ private enum class UsagePhase { Loading, Error, Data }
 
 @Composable
 private fun UsageRangeControl(selected: UsageRange, onSelect: (UsageRange) -> Unit) {
+    // 2026-11-06：分段按钮是第三种页签写法（另外两种是 TabRow 和胶囊），
+    // 全 App 收敛成 PillTabs 一种。
     val options = UsageRange.entries
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == selected,
-                onClick = { onSelect(option) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-            ) {
-                Text(stringResource(rangeLabelRes(option)))
-            }
-        }
-    }
+    PillTabs(
+        labels = options.map { stringResource(rangeLabelRes(it)) },
+        selectedIndex = options.indexOf(selected),
+        onSelect = { onSelect(options[it]) },
+    )
 }
 
 private fun rangeLabelRes(range: UsageRange): Int = when (range) {
@@ -158,7 +161,7 @@ internal fun UsageSummaryContent(
     summary: UsageSummaryResponse,
     dailyBars: List<UsageMath.DailyBar>,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl)) {
         UsageStatTiles(summary = summary)
 
         UsageSection(title = stringResource(R.string.settings_usage_daily_title)) {
@@ -167,7 +170,7 @@ internal fun UsageSummaryContent(
             } else {
                 DailyBarChart(
                     bars = dailyBars,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.xl),
                 )
             }
         }
@@ -201,9 +204,9 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
         R.string.settings_usage_cache_hit_rate to UsageMath.cacheHitRate(totals),
         R.string.settings_usage_requests to UsageMath.formatTokens(totals.requests),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
         tiles.chunked(2).forEach { rowTiles ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
                 rowTiles.forEach { (labelRes, value) ->
                     StatTile(
                         label = stringResource(labelRes),
@@ -223,7 +226,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.lg)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
@@ -234,7 +237,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier.padding(top = MaterialTheme.spacing.xxs),
             )
         }
     }
@@ -251,7 +254,7 @@ private fun UsageSection(title: String, content: @Composable () -> Unit) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.xl, bottom = MaterialTheme.spacing.xs),
             )
             content()
         }
@@ -264,7 +267,7 @@ private fun EmptyHint() {
         text = stringResource(R.string.settings_usage_empty),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.xl),
     )
 }
 
@@ -280,9 +283,9 @@ internal fun UsageBarList(rows: List<UsageSummaryBucket>) {
         return
     }
     val maxTokens = max(rows.first().totalTokens, 1L)
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md)) {
         rows.take(MAX_BUCKET_ROWS).forEach { row ->
-            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+            Column(modifier = Modifier.padding(vertical = MaterialTheme.spacing.sm)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = row.key,
@@ -295,7 +298,7 @@ internal fun UsageBarList(rows: List<UsageSummaryBucket>) {
                         text = UsageMath.formatTokens(row.totalTokens),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 12.dp),
+                        modifier = Modifier.padding(start = MaterialTheme.spacing.xl),
                     )
                 }
                 ShareTrack(fraction = row.totalTokens.toFloat() / maxTokens)
@@ -308,7 +311,7 @@ internal fun UsageBarList(rows: List<UsageSummaryBucket>) {
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = MaterialTheme.spacing.xs),
                 )
             }
         }
@@ -321,7 +324,7 @@ private fun ShareTrack(fraction: Float) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp)
+            .padding(top = MaterialTheme.spacing.sm)
             .height(6.dp)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(3.dp)),
     ) {

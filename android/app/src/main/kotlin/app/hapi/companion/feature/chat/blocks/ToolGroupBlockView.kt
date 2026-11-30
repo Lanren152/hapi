@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat.blocks
 
+import android.content.res.Resources
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -11,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.protocol.chat.ToolGroupActionKind
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.ToolGroupSummary
 
@@ -51,10 +54,19 @@ fun ToolGroupBlockView(
     val inspection = app.hapi.companion.feature.chat.LocalChatInspection.current
     val expansion = LocalGroupExpansion.current
     val expanded = expansion?.expanded?.contains(block.id) == true
+    val resources = LocalContext.current.resources
     val title = if (block.summary.totalTools == 1) stringResource(R.string.chat_group_tools_one)
         else stringResource(R.string.chat_group_tools_many, block.summary.totalTools)
-    val summary = remember(block.summary, block.activityTitle) {
-        listOfNotNull(block.activityTitle, groupSummaryText(block).takeIf { it.isNotEmpty() }).joinToString(" · ").take(240)
+    // A9（2026-11-22）：分类计数「2 reads · 1 search」（iOS categorySummary）。
+    val categories = remember(block.summary.countsByKind, resources) {
+        groupCategorySummary(block.summary, resources)
+    }
+    val summary = remember(block.summary, block.activityTitle, categories) {
+        listOfNotNull(
+            block.activityTitle,
+            categories.takeIf { it.isNotEmpty() },
+            groupSummaryText(block).takeIf { it.isNotEmpty() },
+        ).joinToString(" · ").take(240)
     }
     PlainSurface(
         shape = RoundedCornerShape(if (flat) MaterialTheme.radii.small else MaterialTheme.radii.block),
@@ -96,6 +108,22 @@ private fun groupSummaryText(block: ToolGroupBlock): String {
     val more = targets.size - 3
     return if (more > 0) "$shown +$more" else shown
 }
+
+private val CATEGORY_PLURALS = listOf(
+    ToolGroupActionKind.READ to R.plurals.chat_group_reads,
+    ToolGroupActionKind.SEARCH to R.plurals.chat_group_searches,
+    ToolGroupActionKind.COMMAND to R.plurals.chat_group_commands,
+    ToolGroupActionKind.MUTATION to R.plurals.chat_group_edits,
+    ToolGroupActionKind.WEB to R.plurals.chat_group_web_requests,
+    ToolGroupActionKind.OTHER to R.plurals.chat_group_other_tools,
+)
+
+/** 「2 次读取 · 1 次搜索」：按动作类别计数，零项不出现。 */
+internal fun groupCategorySummary(summary: ToolGroupSummary, resources: Resources): String =
+    CATEGORY_PLURALS.mapNotNull { (kind, plural) ->
+        val count = summary.countsByKind[kind] ?: 0
+        if (count > 0) resources.getQuantityString(plural, count, count) else null
+    }.joinToString(" · ")
 
 @Preview(showBackground = true)
 @Composable

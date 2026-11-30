@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.List
 import androidx.core.content.FileProvider
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.feature.files.DownloadedMediaStore
 import app.hapi.companion.feature.files.formatFileSize
@@ -122,13 +123,13 @@ private fun DownloadedFileRow(media: DownloadedMediaStore.Media, onClick: () -> 
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(badgeColor(category), RoundedCornerShape(8.dp)),
+                .background(badgeColor(media.fileName, category), RoundedCornerShape(MaterialTheme.radii.small)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -177,10 +178,16 @@ private fun mimeForName(fileName: String): String = when (categoryOf(fileName)) 
     DownloadedCategory.Other -> "*/*"
 }
 
-private fun badgeColor(category: DownloadedCategory): Color = when (category) {
-    DownloadedCategory.Image -> Color(0xFF2A6FB0)
-    DownloadedCategory.Video -> Color(0xFF6D4AC4)
-    DownloadedCategory.Audio -> Color(0xFF167A8B)
-    DownloadedCategory.Document -> Color(0xFFC4362F)
-    DownloadedCategory.Other -> Color(0xFF6B7280)
+// 先按扩展名细分（2026-11-06）：表格、PPT、压缩包不再一律染成 PDF 红；
+// .docx 在聊天和下载页是同一个蓝。色板唯一来源 FileTypeColors。
+private fun badgeColor(fileName: String, category: DownloadedCategory): Color {
+    val ext = fileName.substringAfterLast('.', "").lowercase()
+    app.hapi.companion.ui.components.FileTypeColors.byExtension(ext)?.let { return it }
+    return when (category) {
+        DownloadedCategory.Image -> app.hapi.companion.ui.components.FileTypeColors.image
+        DownloadedCategory.Video -> app.hapi.companion.ui.components.FileTypeColors.video
+        DownloadedCategory.Audio -> app.hapi.companion.ui.components.FileTypeColors.audio
+        DownloadedCategory.Document -> app.hapi.companion.ui.components.FileTypeColors.doc
+        DownloadedCategory.Other -> app.hapi.companion.ui.components.FileTypeColors.other
+    }
 }

@@ -95,6 +95,12 @@ data class MessageWindowState(
     val requiresLatestReset: Boolean = false,
     /** Re-activation with persisted state: fetch the current tail first. */
     val preferLatestOnActivation: Boolean = false,
+    /**
+     * Gap-recovery pending (2026-11-22，A4；上游 523decdf)：下一次 tail sync
+     * 必须先用游标补齐断线期间的行，再把权威的最新一页按 id upsert 进来。
+     * 只在本次运行内有效，不持久化。
+     */
+    val pendingGapRecovery: Boolean = false,
     /** Invalidates in-flight tail syncs (compare-and-ignore). */
     val syncGeneration: Long = 0,
     /** Invalidates in-flight older-page loads. */

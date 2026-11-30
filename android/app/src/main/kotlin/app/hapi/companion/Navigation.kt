@@ -1,10 +1,27 @@
 package app.hapi.companion
 
 import android.content.Context
+import android.os.SystemClock
+import android.widget.Toast
 import java.io.File
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.fillMaxSize
+import app.hapi.protocol.wire.SendMessageRequest
+import app.hapi.protocol.wire.SpawnSessionRequest
+import app.hapi.protocol.wire.SessionReadStateRequest
+import app.hapi.data.sse.SseSubscriptionKey
+import app.hapi.data.sse.reconnectNotice
+import app.hapi.companion.ui.components.LocalPageTransitionSettled
+import app.hapi.companion.ui.components.LocalCurrentNavEntryId
+import app.hapi.companion.ui.components.LocalPageTransitionStartedAt
+import app.hapi.companion.ui.components.LocalPageTransitionDurationMs
+import app.hapi.companion.ui.components.LocalPageTransitionIsPop
 import app.hapi.companion.ui.components.PlainSurface
+import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshotFlow
 import app.hapi.companion.ui.navigation.hapiPopExit
 import app.hapi.companion.ui.navigation.hapiPopEnter
@@ -13,9 +30,11 @@ import app.hapi.companion.ui.navigation.hapiEnter
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
@@ -26,6 +45,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
@@ -62,6 +82,16 @@ import app.hapi.companion.feature.scratchlist.ContentResolverAttachmentImporter
 import app.hapi.companion.feature.scratchlist.ScratchlistMedia
 import app.hapi.companion.feature.scratchlist.ScratchlistScreen
 import app.hapi.companion.feature.scratchlist.ScratchlistViewModel
+import app.hapi.companion.feature.schedule.RoutineChatPrefs
+import app.hapi.companion.feature.schedule.butlerSchedulePreamble
+import app.hapi.companion.feature.schedule.RoutineContextCard
+import app.hapi.companion.feature.schedule.RoutineMissing
+import app.hapi.companion.feature.schedule.RoutineTargetPrompt
+import app.hapi.companion.feature.schedule.ScheduleScreen
+import app.hapi.companion.feature.schedule.ScheduleViewModel
+import app.hapi.companion.feature.schedule.SessionPickerDialog
+import app.hapi.companion.feature.schedule.followUpPreamble
+import app.hapi.companion.feature.schedule.routinePreamble
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.feature.settings.SettingsScreen
 import app.hapi.companion.feature.settings.SettingsViewModel
@@ -75,16 +105,34 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 object Routes {
     const val HOME = "home"
 
-    /** Read-only chat (B-M2d2). */
-    const val CHAT = "chat/{sessionId}"
+    /**
+     * Read-only chat (B-M2d2); optional message target for cross-session search.
+     * `routineId/routineMode`（2026-11-24）：从例程管家进入时带上当前例程上下文。
+     */
+    const val CHAT = "chat/{sessionId}?messageId={messageId}&routineId={routineId}&routineMode={routineMode}"
 
-    fun chat(sessionId: String) = "chat/$sessionId"
+    fun chat(
+        sessionId: String,
+        messageId: String? = null,
+        routineId: String? = null,
+        routineMode: String? = null,
+    ): String {
+        val params = buildList {
+            if (!messageId.isNullOrBlank()) add("messageId=" + android.net.Uri.encode(messageId))
+            if (!routineId.isNullOrBlank()) add("routineId=" + android.net.Uri.encode(routineId))
+            if (!routineMode.isNullOrBlank()) add("routineMode=" + android.net.Uri.encode(routineMode))
+        }
+        return "chat/$sessionId" + if (params.isEmpty()) "" else "?" + params.joinToString("&")
+    }
 
     /** Session files browser (B-M4c): Changes / Browse / Search tabs. */
     const val FILES = "chat/{sessionId}/files"
@@ -146,6 +194,26 @@ object Routes {
         if (page.isNullOrBlank()) "settings" else "settings?page=$page"
     const val SETTINGS_USAGE = "settings/usage"
     const val SETTINGS_STORAGE = "settings/storage"
+
+    /**
+     * 每日日程 / 例程中心（2026-11-24）；openId 打开详情，edit=true 直接开表单，
+     * diagnose=true 打开详情后直接弹失败诊断的会话选择器。
+     */
+    const val SCHEDULE = "schedule?openId={openId}&edit={edit}&diagnose={diagnose}"
+
+    fun schedule(openId: String? = null, edit: Boolean = false, diagnose: Boolean = false): String {
+        val params = buildList {
+            if (!openId.isNullOrBlank()) add("openId=${android.net.Uri.encode(openId)}")
+            if (edit) add("edit=true")
+            if (diagnose) add("diagnose=true")
+        }
+        return if (params.isEmpty()) "schedule" else "schedule?" + params.joinToString("&")
+    }
+
+    /** 例程会话（2026-11-24 P3）：上下文卡 + 与目标会话的持续对话。 */
+    const val ROUTINE_CHAT = "routine_chat/{scheduleId}"
+
+    fun routineChat(scheduleId: String): String = "routine_chat/$scheduleId"
 }
 
 /**
@@ -156,6 +224,7 @@ object Routes {
  * pairing confirm card, and a hub switch pops any open chat (its session
  * belongs to the previous hub).
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun HapiNavigation() {
     val graph = LocalAppGraph.current
@@ -192,7 +261,14 @@ fun HapiNavigation() {
     val pendingBind by graph.pendingBindLink.collectAsState()
     LaunchedEffect(pendingBind) {
         if (pendingBind != null) {
-            navController.navigateClearingBackStack(Routes.PAIRING)
+            // 已经在配对页时不要再重建一次配对图（2026-11-11）：重建会换掉
+            // PairingViewModel，预填卡片刚写进旧实例就随它一起没了，表现为
+            // 「点了配对链接没反应」。
+            val onPairing = navController.currentDestination
+                ?.hierarchy?.any { it.route == Routes.PAIRING } == true
+            if (!onPairing) {
+                navController.navigateClearingBackStack(Routes.PAIRING)
+            }
         }
     }
 
@@ -220,6 +296,22 @@ fun HapiNavigation() {
             navController.navigate(Routes.chat(sessionId)) {
                 // Keep the stack shallow: back always lands on the list.
                 popUpTo(Routes.HOME)
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val pendingOpenSchedule by graph.pendingOpenSchedule.collectAsState()
+    LaunchedEffect(pendingOpenSchedule) {
+        val tick = pendingOpenSchedule ?: return@LaunchedEffect
+        graph.pendingOpenSchedule.value = null
+        val openId = graph.pendingOpenScheduleId.value
+        graph.pendingOpenScheduleId.value = null
+        val diagnose = openId != null && graph.pendingDiagnoseScheduleId.value == openId
+        graph.pendingDiagnoseScheduleId.value = null
+        if (graph.hubRegistry.activeHubUrl != null) {
+            navController.navigate(Routes.schedule(openId, diagnose = diagnose)) {
+                // 从任何一页点日程通知都落到日程页；返回键回上一页。
                 launchSingleTop = true
             }
         }
@@ -256,6 +348,7 @@ fun HapiNavigation() {
         }
     }
 
+    PageTransitionProvider(navController) {
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -270,10 +363,25 @@ fun HapiNavigation() {
             val activeHubUrl = registryState.activeHubUrl ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
             val scope = rememberCoroutineScope()
+            val scheduleRows by hubGraph.scheduleStore.schedules.collectAsState()
+            val butlerSessionId by hubGraph.scheduleButler.sessionId.collectAsState()
+            val runSessionIds by hubGraph.scheduleStore.runSessionIds.collectAsState()
+            val sessionTags = remember(scheduleRows, butlerSessionId, runSessionIds) {
+                app.hapi.companion.feature.sessions.buildSessionTags(
+                    scheduleRows,
+                    butlerSessionId,
+                    runSessionIds,
+                )
+            }
             val holder = viewModel<SessionListViewModelHolder>(
                 key = "sessions",
-                factory = viewModelFactory { SessionListViewModelHolder() },
+                factory = viewModelFactory {
+                    SessionListViewModelHolder(graph.sessionTreePrefs) { hubKey ->
+                        graph.sessionListOrderPrefs(hubKey)
+                    }
+                },
             )
+            // launchSingleTop：同一会话连点两下不会压第二层聊天页、也不重播转场。
             HomeScreen(
                 viewModel = holder.forHub(hubGraph),
                 activeHubUrl = activeHubUrl,
@@ -281,10 +389,187 @@ fun HapiNavigation() {
                 onSwitchHub = { hub -> scope.launch { graph.hubRegistry.setActiveHub(hub) } },
                 onPairAnotherHub = { navController.navigate(Routes.PAIRING) },
                 onSignOut = { scope.launch { graph.signOut(activeHubUrl) } },
-                onOpenSession = { sessionId -> navController.navigate(Routes.chat(sessionId)) },
+                // launchSingleTop：同一会话连点两下不会压第二层聊天页、也不重播转场。
+                onOpenSession = { sessionId ->
+                    navController.navigate(Routes.chat(sessionId)) { launchSingleTop = true }
+                },
+                onOpenSessionAt = { sessionId, messageId ->
+                    navController.navigate(Routes.chat(sessionId, messageId)) { launchSingleTop = true }
+                },
                 onNewSession = { navController.navigate(Routes.newSession()) },
                 onOpenSettings = { navController.navigate(Routes.settings()) },
+                onOpenSchedule = { navController.navigate(Routes.schedule()) },
                 onOpenOrchestrationSettings = { navController.navigate(Routes.settings("orchestration")) },
+                sessionTags = sessionTags,
+            )
+        }
+
+        composable(
+            route = Routes.SCHEDULE,
+            arguments = listOf(
+                navArgument("openId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("edit") { type = NavType.BoolType; defaultValue = false },
+                navArgument("diagnose") { type = NavType.BoolType; defaultValue = false },
+            ),
+        ) { entry ->
+            val hubGraph = activeHubGraph ?: return@composable
+            val directoryLookupError = LocalContext.current.getString(R.string.directory_browser_error)
+            val holder = viewModel<ScheduleViewModelHolder>(
+                key = "schedule:${hubGraph.hubUrl}",
+                factory = viewModelFactory {
+                    ScheduleViewModelHolder(hubGraph, directoryLookupError)
+                },
+            )
+            ScheduleScreen(
+                viewModel = holder.viewModel,
+                offline = hubGraph.sseEngine
+                    .connectionState(SseSubscriptionKey.Global)
+                    .map { it.outageStartedAtMs != null }
+                    .distinctUntilChanged(),
+                onBack = { navController.popBackStack() },
+                onOpenSession = { sessionId -> navController.navigate(Routes.chat(sessionId)) },
+                onOpenRoutineChat = { schedule -> navController.navigate(Routes.routineChat(schedule.id)) },
+                onOpenButlerChat = { schedule ->
+                    val butlerId = hubGraph.scheduleButler.sessionId.value
+                    if (butlerId != null) {
+                        navController.navigate(
+                            Routes.chat(butlerId, routineId = schedule.id, routineMode = "modify"),
+                        )
+                    } else {
+                        navController.navigate(Routes.routineChat(schedule.id))
+                    }
+                },
+                onOpenButlerFollowUp = { schedule ->
+                    val butlerId = hubGraph.scheduleButler.sessionId.value
+                    if (butlerId != null) {
+                        navController.navigate(
+                            Routes.chat(butlerId, routineId = schedule.id, routineMode = "followup"),
+                        )
+                    }
+                },
+                initialOpenId = entry.arguments?.getString("openId"),
+                initialEdit = entry.arguments?.getBoolean("edit") ?: false,
+                initialDiagnose = entry.arguments?.getBoolean("diagnose") ?: false,
+            )
+        }
+
+        composable(
+            route = Routes.ROUTINE_CHAT,
+            arguments = listOf(navArgument("scheduleId") { type = NavType.StringType }),
+        ) { entry ->
+            val scheduleId = entry.arguments?.getString("scheduleId") ?: return@composable
+            val hubGraph = activeHubGraph ?: return@composable
+            val schedules by hubGraph.scheduleStore.schedules.collectAsState()
+            LaunchedEffect(scheduleId) {
+                if (schedules.none { it.id == scheduleId }) hubGraph.scheduleStore.refresh()
+            }
+            val schedule = schedules.firstOrNull { it.id == scheduleId }
+            val appContext = LocalContext.current.applicationContext
+            val scope = rememberCoroutineScope()
+            val routinePrefs = remember(appContext) { RoutineChatPrefs(appContext) }
+            val backToList = {
+                if (!navController.popBackStack()) {
+                    navController.navigate(Routes.HOME) { popUpTo(0) }
+                }
+            }
+            if (schedule == null) {
+                RoutineMissing(onBack = backToList)
+                return@composable
+            }
+            var localTarget by remember(scheduleId) { mutableStateOf<String?>(null) }
+            val target = schedule.targetSessionId ?: localTarget ?: routinePrefs.get(schedule.id)
+            if (target == null) {
+                val allSessions by hubGraph.sessionStore.sessions.collectAsState()
+                var pickerOpen by remember { mutableStateOf(false) }
+                if (pickerOpen) {
+                    SessionPickerDialog(
+                        sessions = allSessions,
+                        onDismiss = { pickerOpen = false },
+                        onPick = { session ->
+                            pickerOpen = false
+                            routinePrefs.set(schedule.id, session.id)
+                            localTarget = session.id
+                        },
+                    )
+                }
+                RoutineTargetPrompt(
+                    schedule = schedule,
+                    onChoose = { pickerOpen = true },
+                    onBack = backToList,
+                )
+                return@composable
+            }
+            DisposableEffect(target) {
+                graph.openChatSessionId.value = target
+                onDispose {
+                    if (graph.openChatSessionId.value == target) {
+                        graph.openChatSessionId.value = null
+                    }
+                }
+            }
+            val holder = viewModel<ChatViewModelHolder>(
+                key = "routine-chat:${hubGraph.hubUrl}:$target",
+                factory = viewModelFactory { ChatViewModelHolder(hubGraph, target, appContext) },
+            )
+            ChatHost(
+                viewModel = holder.viewModel,
+                media = remember(hubGraph, target) {
+                    ChatMedia(
+                        imageLoader = hubGraph.imageLoader,
+                        markdownImageLoader = hubGraph.markdownImageLoader,
+                        generatedImageUrl = { imageId -> hubGraph.generatedImageUrl(target, imageId) },
+                        fetchBytes = { imageId -> hubGraph.fetchGeneratedMedia(target, imageId) },
+                        fetchBytesProgress = { imageId, onProgress ->
+                            hubGraph.fetchGeneratedMedia(target, imageId, onProgress)
+                        },
+                        streamHeaders = { hubGraph.mediaStreamHeaders() },
+                        fetchSize = { imageId -> hubGraph.fetchGeneratedMediaSize(target, imageId) },
+                        mediaStore = hubGraph.downloadedMedia,
+                        streamBytes = { imageId, sink, onProgress ->
+                            hubGraph.streamGeneratedMediaTo(target, imageId, sink, onProgress)
+                        },
+                    )
+                },
+                onBack = backToList,
+                onNavigateToSession = { supersededId -> navController.navigate(Routes.chat(supersededId)) },
+                onOpenSession = { id -> navController.navigate(Routes.chat(id)) },
+                dictation = holder.dictation,
+                onOpenFiles = { navController.navigate(Routes.files(target)) },
+                onOpenFile = { path, line ->
+                    navController.navigate(Routes.fileViewer(target, path, mode = "file", line = line))
+                },
+                onOpenScratchlist = { navController.navigate(Routes.scratchlist(target)) },
+                routineHeader = {
+                    RoutineContextCard(
+                        schedule = schedule,
+                        onOpenConfig = {
+                            navController.navigate(Routes.schedule(schedule.id)) { launchSingleTop = true }
+                        },
+                        onEdit = {
+                            navController.navigate(Routes.schedule(schedule.id, edit = true)) { launchSingleTop = true }
+                        },
+                        onRunNow = {
+                            scope.launch {
+                                runCatching { hubGraph.scheduleStore.runNow(schedule.id) }
+                                    .onSuccess {
+                                        Toast.makeText(
+                                            appContext,
+                                            appContext.getString(R.string.schedule_run_started),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                    .onFailure {
+                                        Toast.makeText(
+                                            appContext,
+                                            appContext.getString(R.string.schedule_run_start_failed),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                            }
+                        },
+                    )
+                },
+                routinePreamble = routinePreamble(schedule),
             )
         }
 
@@ -336,11 +621,48 @@ fun HapiNavigation() {
 
         composable(
             route = Routes.CHAT,
-            arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("sessionId") { type = NavType.StringType },
+                navArgument("messageId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("routineId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("routineMode") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId") ?: return@composable
+            val initialJumpMessageId = entry.arguments?.getString("messageId")
+            val routineId = entry.arguments?.getString("routineId")
+            val routineMode = entry.arguments?.getString("routineMode")
             val hubGraph = activeHubGraph ?: return@composable
             val appContext = LocalContext.current.applicationContext
+            val schedules by hubGraph.scheduleStore.schedules.collectAsState()
+            val routineSchedule = routineId?.let { id -> schedules.firstOrNull { it.id == id } }
+            val butlerSessionId by hubGraph.scheduleButler.sessionId.collectAsState()
+            val runSessionIds by hubGraph.scheduleStore.runSessionIds.collectAsState()
+            val sessionTag = remember(schedules, butlerSessionId, runSessionIds, sessionId) {
+                app.hapi.companion.feature.sessions.buildSessionTags(
+                    schedules,
+                    butlerSessionId,
+                    runSessionIds,
+                )[sessionId]
+            }
+            LaunchedEffect(routineId) {
+                if (routineId != null && routineSchedule == null) {
+                    hubGraph.scheduleStore.refresh()
+                }
+            }
+            val chatScope = rememberCoroutineScope()
 
             // Feed the FCM suppress-when-open rule: while this chat is on
             // screen, its session's pushes stay silent (SSE already shows
@@ -371,10 +693,12 @@ fun HapiNavigation() {
             ChatHost(
                 enterSettled = chatTransitionSettled,
                 onOpenOrchestrationSettings = { navController.navigate(Routes.settings("orchestration")) },
+                initialJumpMessageId = initialJumpMessageId,
                 viewModel = holder.viewModel,
                 media = remember(hubGraph, sessionId) {
                     ChatMedia(
                         imageLoader = hubGraph.imageLoader,
+                        markdownImageLoader = hubGraph.markdownImageLoader,
                         generatedImageUrl = { imageId -> hubGraph.generatedImageUrl(sessionId, imageId) },
                         fetchBytes = { imageId -> hubGraph.fetchGeneratedMedia(sessionId, imageId) },
                         fetchBytesProgress = { imageId, onProgress ->
@@ -383,6 +707,9 @@ fun HapiNavigation() {
                         streamHeaders = { hubGraph.mediaStreamHeaders() },
                         fetchSize = { imageId -> hubGraph.fetchGeneratedMediaSize(sessionId, imageId) },
                         mediaStore = hubGraph.downloadedMedia,
+                        streamBytes = { imageId, sink, onProgress ->
+                            hubGraph.streamGeneratedMediaTo(sessionId, imageId, sink, onProgress)
+                        },
                     )
                 },
                 onBack = {
@@ -392,6 +719,7 @@ fun HapiNavigation() {
                         navController.navigate(Routes.HOME) { popUpTo(0) }
                     }
                 },
+                onOpenSession = { id -> navController.navigate(Routes.chat(id)) },
                 onNavigateToSession = { supersededId ->
                     // Resume/reopen handed the conversation to a different id:
                     // replace this chat entry with the superseding session.
@@ -407,6 +735,51 @@ fun HapiNavigation() {
                     navController.navigate(Routes.fileViewer(sessionId, path, mode = "file", line = line))
                 },
                 onOpenScratchlist = { navController.navigate(Routes.scratchlist(sessionId)) },
+                routineHeader = if (routineSchedule != null && routineMode == "modify") {
+                    {
+                        RoutineContextCard(
+                            schedule = routineSchedule,
+                            onOpenConfig = {
+                                navController.navigate(Routes.schedule(routineSchedule.id)) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onEdit = {
+                                navController.navigate(Routes.schedule(routineSchedule.id, edit = true)) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onRunNow = {
+                                chatScope.launch {
+                                    runCatching { hubGraph.scheduleStore.runNow(routineSchedule.id) }
+                                        .onSuccess {
+                                            Toast.makeText(
+                                                appContext,
+                                                appContext.getString(R.string.schedule_run_started),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                appContext,
+                                                appContext.getString(R.string.schedule_run_start_failed),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                }
+                            },
+                        )
+                    }
+                } else {
+                    null
+                },
+                routinePreamble = routineSchedule
+                    ?.takeIf { routineMode == "modify" }
+                    ?.let { butlerSchedulePreamble(it) },
+                initialDraft = routineSchedule
+                    ?.takeIf { routineMode == "followup" }
+                    ?.let { followUpPreamble(it) },
+                sessionTag = sessionTag,
             )
         }
 
@@ -425,6 +798,10 @@ fun HapiNavigation() {
             )
             FilesScreen(
                 viewModel = holder.viewModel,
+                offline = hubGraph.sseEngine
+                    .connectionState(SseSubscriptionKey.Global)
+                    .map { it.outageStartedAtMs != null }
+                    .distinctUntilChanged(),
                 onBack = { navController.popBackStack() },
                 onOpenFile = { path, staged ->
                     navController.navigate(Routes.fileViewer(sessionId, path, staged = staged))
@@ -626,9 +1003,96 @@ fun HapiNavigation() {
             }
         }
     }
+    }
 }
 
 // ------------------------------------------------------ ViewModel holders --
+
+/**
+ * 页面转场遮罩的全局开关：entry 变化后 340ms 内页面底保持不透明，
+ * 盖住旧页；结束后交给 [LocalPageTransitionSettled] 淡出。
+ * 340ms 覆盖 Page(300ms) 与 Pop(Short 200ms) 两种转场，并留一帧余量。
+ */
+@Composable
+private fun PageTransitionProvider(
+    navController: NavHostController,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val entry by navController.currentBackStackEntryAsState()
+    val tracker = remember { PageTransitionTracker() }
+    // 系统把动画调慢时，遮罩也要按同一倍率延长；否则慢放会重新透出旧页。
+    val animatorScale = remember {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ).coerceIn(0f, 20f)
+    }
+    // 关键：开始时刻在**组合阶段**就定下来，不能等 LaunchedEffect。
+    // 目标页可能在同一帧稍后才组合，等 effect 再写状态它会先看到 0。
+    val window = remember(entry?.id) { tracker.begin(entry?.id, animatorScale) }
+    var settled by remember { mutableStateOf(true) }
+    LaunchedEffect(entry?.id, window.startedAt) {
+        if (window.startedAt == 0L) {
+            settled = true
+            return@LaunchedEffect
+        }
+        settled = false
+        val remaining = window.startedAt + window.durationMs - SystemClock.uptimeMillis()
+        if (remaining > 0L) delay(remaining)
+        settled = true
+    }
+    CompositionLocalProvider(
+        LocalPageTransitionSettled provides settled,
+        LocalCurrentNavEntryId provides entry?.id,
+        LocalPageTransitionStartedAt provides window.startedAt,
+        LocalPageTransitionDurationMs provides window.durationMs,
+        LocalPageTransitionIsPop provides window.isPop,
+    ) {
+        content()
+    }
+}
+
+/** 一次转场的时间窗。 */
+private data class PageTransitionWindow(
+    val startedAt: Long,
+    val durationMs: Long,
+    val isPop: Boolean = false,
+)
+
+/**
+ * 记录返回/进入方向，给每次转场算一个时间窗。返回是 Short（200ms），
+ * 进入是 Page（300ms）；之前统一按 340ms 等，返回时目标页如果组合得晚，
+ * 会带着遮罩直接盖住旧页再淡出，看起来就是整页闪一下。
+ */
+private class PageTransitionTracker {
+    private var lastId: String? = null
+    private val seen = mutableSetOf<String>()
+    private var startedAt = 0L
+    private var durationMs = 0L
+    private var currentIsPop = false
+
+    fun begin(id: String?, scale: Float): PageTransitionWindow {
+        if (id == null) return PageTransitionWindow(0L, 0L)
+        if (lastId == id) return PageTransitionWindow(startedAt, durationMs, currentIsPop)
+        val firstEntry = lastId == null
+        val isPop = id in seen
+        lastId = id
+        seen.add(id)
+        if (firstEntry) {
+            startedAt = 0L
+            durationMs = 0L
+            currentIsPop = false
+            return PageTransitionWindow(0L, 0L)
+        }
+        val baseMs = if (isPop) 220L else 340L
+        currentIsPop = isPop
+        startedAt = SystemClock.uptimeMillis()
+        durationMs = (baseMs * scale).toLong().coerceIn(0L, 6_800L)
+        return PageTransitionWindow(startedAt, durationMs, isPop)
+    }
+}
 
 /**
  * Androidx-lifecycle shell around the plain [SessionListViewModel]: survives
@@ -636,7 +1100,11 @@ fun HapiNavigation() {
  * to the same URL creates a new HubGraph and must not revive a closed store
  * or its old filter. The global SSE pipe still belongs to HubGraph.
  */
-private class SessionListViewModelHolder : ViewModel() {
+private class SessionListViewModelHolder(
+    private val treePrefs: app.hapi.companion.feature.sessions.SessionTreePrefs?,
+    /** 按 hub 现取排序偏好：同一个 holder 会跨 hub 切换复用，不能在建的时候定死。 */
+    private val orderStoreForHub: (String) -> app.hapi.companion.feature.sessions.SessionListOrderStore,
+) : ViewModel() {
     private var graph: HubGraph? = null
     private var scope: CoroutineScope? = null
     private var model: SessionListViewModel? = null
@@ -652,8 +1120,33 @@ private class SessionListViewModelHolder : ViewModel() {
             sessionStore = hubGraph.sessionStore,
             machineStore = hubGraph.machineStore,
             lastSeenStore = hubGraph.lastSeenStore,
+            parentStampStore = hubGraph.parentStampStore,
+            treePrefs = treePrefs,
             scope = nextScope,
             hubKey = hubGraph.hubUrl,
+            connectionNotice = hubGraph.sseEngine
+                .connectionState(SseSubscriptionKey.Global)
+                .reconnectNotice { System.currentTimeMillis() },
+            markRead = { id, revision, expected ->
+                val response = hubGraph.session.api.putReadState(
+                    id,
+                    SessionReadStateRequest(type = "read", readRevision = revision, expectedVersion = expected),
+                )
+                hubGraph.lastSeenStore.mergeServerState(id, response.readState)
+            },
+            markUnread = { id, expected ->
+                val response = hubGraph.session.api.putReadState(
+                    id,
+                    SessionReadStateRequest(type = "unread", expectedVersion = expected),
+                )
+                hubGraph.lastSeenStore.mergeServerState(id, response.readState)
+            },
+            searchContent = { query ->
+                hubGraph.session.api.searchSessionContent(query)
+            },
+            orderStore = orderStoreForHub(hubGraph.hubUrl),
+            // 会话行的「任务窗口」标记要日程数据；列表进入/刷新时轻量拉一次。
+            refreshSchedules = { hubGraph.scheduleStore.refresh() },
         ).also { model = it }
     }
 
@@ -677,6 +1170,25 @@ private class ChatViewModelHolder(
         sessionStore = hubGraph.sessionStore,
         machineStore = hubGraph.machineStore,
         lastSeenStore = hubGraph.lastSeenStore,
+        parentStampStore = hubGraph.parentStampStore,
+        hubKey = hubGraph.hubUrl,
+        markRead = { id, revision, expected ->
+            val response = hubGraph.session.api.putReadState(
+                id,
+                SessionReadStateRequest(type = "read", readRevision = revision, expectedVersion = expected),
+            )
+            hubGraph.lastSeenStore.mergeServerState(id, response.readState)
+        },
+        markUnread = { id, expected ->
+            val response = hubGraph.session.api.putReadState(
+                id,
+                SessionReadStateRequest(type = "unread", expectedVersion = expected),
+            )
+            hubGraph.lastSeenStore.mergeServerState(id, response.readState)
+        },
+        remoteContentSearch = { query ->
+            hubGraph.session.api.getSessionContentMatches(sessionId, query).matches
+        },
         messageWindows = hubGraph.messageWindows,
         sseEngine = hubGraph.sseEngine,
         syncTargets = hubGraph.syncTargets,
@@ -814,6 +1326,45 @@ private class StorageViewModelHolder(hubGraph: HubGraph) : ViewModel() {
 
     val viewModel = StorageViewModel(
         gateway = hubGraph.session.api::getSqliteStorageUsage,
+        scope = scope,
+    )
+
+    override fun onCleared() {
+        scope.cancel()
+    }
+}
+
+/** 每日日程页（2026-11-24）：每 hub 一份 store，VM 持有页面级 scope。 */
+private class ScheduleViewModelHolder(
+    hubGraph: HubGraph,
+    directoryLookupFailed: String,
+) : ViewModel() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val viewModel = ScheduleViewModel(
+        store = hubGraph.scheduleStore,
+        sessions = hubGraph.sessionStore.sessions,
+        runEvents = hubGraph.scheduleEvents,
+        sendMessage = { sessionId, text ->
+            hubGraph.session.api.sendMessage(sessionId, SendMessageRequest(text = text))
+        },
+        resumeSession = { sessionId ->
+            hubGraph.session.api.resumeSession(sessionId, permissionMode = null).sessionId
+        },
+        machines = hubGraph.machineStore.machines,
+        listDirectory = { machineId, path, includeHidden ->
+            hubGraph.session.api.listMachineDirectory(machineId, path, includeHidden)
+        },
+        directoryLookupFailed = directoryLookupFailed,
+        butler = hubGraph.scheduleButler,
+        listPrefs = hubGraph.scheduleListPrefs,
+        spawnSession = { machineId, directory ->
+            hubGraph.session.api.spawnSession(
+                machineId,
+                SpawnSessionRequest(directory = directory, agent = "claude"),
+            )
+        },
+        renameSession = { sessionId, name -> hubGraph.session.api.renameSession(sessionId, name) },
         scope = scope,
     )
 

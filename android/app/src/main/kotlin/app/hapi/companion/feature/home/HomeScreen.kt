@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.home
 
+import androidx.activity.compose.BackHandler
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +9,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -27,11 +32,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -42,6 +49,8 @@ import app.hapi.companion.feature.sessions.SessionFilterSheet
 import app.hapi.companion.feature.sessions.SessionListScreen
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.HapiMenuIcon
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 
@@ -55,16 +64,36 @@ fun HomeScreen(
     onPairAnotherHub: () -> Unit,
     onSignOut: () -> Unit,
     onOpenSession: (sessionId: String) -> Unit,
+    /** 跨会话内容搜索命中消息：打开会话并滚到那条。 */
+    onOpenSessionAt: ((sessionId: String, messageId: String) -> Unit)? = null,
     /** "+" FAB on the session list → new-session form (B-M3d). */
     onNewSession: (() -> Unit)? = null,
     /** Hub menu → settings scaffold (B-M4e). */
     onOpenSettings: (() -> Unit)? = null,
+    /** 右上角 ⋯ 菜单 → 每日日程页（2026-11-24）。 */
+    onOpenSchedule: (() -> Unit)? = null,
     /** 「调度中 · N 个子任务」→ 子会话设置（2026-11-05 深链）。 */
     onOpenOrchestrationSettings: (() -> Unit)? = null,
+    /** 会话标记：管家 / 任务会话（2026-11-25）。 */
+    sessionTags: Map<String, app.hapi.companion.feature.sessions.SessionTag> = emptyMap(),
 ) {
     val state by viewModel.uiState.collectAsState()
     var showFilters by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
     var showSignOutConfirm by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
+    // 搜索是列表页的临时视图状态：普通 remember，离开这一屏就复位；
+    // 输入词另外同步给 ViewModel 做过滤。不用 rememberSaveable，避免返回时残留。
+    // 换 hub 也要复位，否则旧搜索词会留在新 hub 的列表上。
+    var searchOpen by remember(activeHubUrl) { mutableStateOf(false) }
+    var searchQuery by remember(activeHubUrl) { mutableStateOf("") }
+    val closeSearch = {
+        searchOpen = false
+        searchQuery = ""
+        viewModel.setSearchQuery("")
+        viewModel.setSearchScope(app.hapi.companion.feature.sessions.SessionSearchScope.Metadata)
+    }
+    // 搜索展开时，系统返回键先收搜索，别把 App 退掉（2026-11-05）。
+    // 页面内状态不接返回键这类问题已经出现三次，首页所有临时视图都要有自己的出口。
+    BackHandler(enabled = searchOpen) { closeSearch() }
 
     // 顶栏浮层（2026-11-04）：列表铺满整屏，滚动时从顶栏背后穿过去。
     HapiOverlayScaffold(
@@ -72,28 +101,56 @@ fun HomeScreen(
             HomeTopBar(
                 activeHubUrl = activeHubUrl,
                 pairedHubs = pairedHubs,
-                hasMachineFilters = state.hasMachineFilters,
-                hasActiveFilter = state.activeMachineFilter != null,
+                // 角标看「任一过滤条件或非默认排序」（2026-11-22 上游口径）。
+                hasActiveFilter = state.isCustomized,
+                searchOpen = searchOpen,
+                onToggleSearch = {
+                    if (searchOpen) {
+                        closeSearch()
+                    } else {
+                        searchOpen = true
+                    }
+                },
                 onOpenFilters = { showFilters = true },
                 onSwitchHub = onSwitchHub,
                 onPairAnotherHub = onPairAnotherHub,
                 onOpenSettings = onOpenSettings,
+                onOpenSchedule = onOpenSchedule,
                 onSignOut = { showSignOutConfirm = true },
             )
         },
     ) { padding ->
         SessionListScreen(
             viewModel = viewModel,
+            sessionTags = sessionTags,
             onOpenSession = onOpenSession,
+            onOpenSessionAt = onOpenSessionAt,
             modifier = Modifier.fillMaxSize(),
             onNewSession = onNewSession,
             topInset = padding.calculateTopPadding(),
             onOpenOrchestrationSettings = onOpenOrchestrationSettings,
+            searchOpen = searchOpen,
+            searchQuery = searchQuery,
+            onSearchQueryChange = { query ->
+                searchQuery = query
+                viewModel.setSearchQuery(query)
+            },
+            onCloseSearch = closeSearch,
         )
     }
 
     if (showFilters) {
-        SessionFilterSheet(state, select = { viewModel.setMachineFilter(it); showFilters = false }, dismiss = { showFilters = false })
+        SessionFilterSheet(
+            state = state,
+            onSelectSort = viewModel::setSort,
+            onSetActiveFirst = viewModel::setActiveFirst,
+            onSelectStatus = viewModel::setStatusFilter,
+            onSetUnreadOnly = viewModel::setUnreadOnly,
+            onSelectMachine = viewModel::setMachineFilter,
+            onSelectDateRange = viewModel::setDateRange,
+            onReset = viewModel::clearFilters,
+            dismiss = { showFilters = false },
+        )
     }
     if (showSignOutConfirm) {
         AlertDialog(
@@ -124,19 +181,29 @@ fun HomeScreen(
 internal fun HomeTopBar(
     activeHubUrl: String,
     pairedHubs: List<String>,
-    hasMachineFilters: Boolean,
     hasActiveFilter: Boolean,
     onOpenFilters: () -> Unit,
     onSwitchHub: (String) -> Unit,
     onPairAnotherHub: () -> Unit,
     onOpenSettings: (() -> Unit)?,
+    /** 右上角 ⋯ 菜单 → 每日日程页（2026-11-24）。 */
+    onOpenSchedule: (() -> Unit)? = null,
     onSignOut: () -> Unit,
+    /** 搜索条展开时放大镜换成关闭图标；两点都是 48dp 触点。 */
+    searchOpen: Boolean = false,
+    onToggleSearch: () -> Unit = {},
 ) {
     var menuOpen by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
+    var overflowOpen by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
     CenterAlignedTopAppBar(
         colors = hapiOverlayTopBarColors(),
         title = {
-            Text(stringResource(R.string.sessions_section_sessions), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                stringResource(R.string.sessions_section_sessions),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
         },
         navigationIcon = {
             // Anchor the only hub menu to its own icon, not the whole toolbar.
@@ -144,7 +211,11 @@ internal fun HomeTopBar(
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp).semantics { stateDescription = activeHubUrl }) {
                     Icon(painterResource(R.drawable.ic_hubs), stringResource(R.string.home_hub_menu))
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                HapiDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    anchorAtEnd = false,
+                ) {
                     Text(
                         stringResource(R.string.home_switch_hub),
                         style = MaterialTheme.typography.labelMedium,
@@ -176,19 +247,68 @@ internal fun HomeTopBar(
             }
         },
         actions = {
-            if (hasMachineFilters) {
-                val filterState = stringResource(if (hasActiveFilter) R.string.sessions_filters_active else R.string.sessions_filter_all)
-                IconButton(onClick = onOpenFilters, modifier = Modifier.size(48.dp).semantics { stateDescription = filterState }) {
+            // 会话搜索（2026-11-05）：入口固定在右侧；展开后同一位置变成关闭，
+            // 用户不用在屏幕里找第二个按钮。
+            IconButton(onClick = onToggleSearch, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                    contentDescription = stringResource(
+                        if (searchOpen) R.string.sessions_search_close else R.string.sessions_search_open,
+                    ),
+                )
+            }
+            // 右上角只保留「搜索 + ⋯」（2026-11-24 例程中心 IA）：筛选、日程、
+            // 设置收进 ⋯ 菜单，筛选仍带角标/状态描述。不新增底部 Tab。
+            val filterState = stringResource(
+                if (hasActiveFilter) R.string.sessions_filters_active else R.string.sessions_filter_all,
+            )
+            Box {
+                IconButton(
+                    onClick = { overflowOpen = true },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { stateDescription = filterState },
+                ) {
                     BadgedBox(badge = { if (hasActiveFilter) Badge() }) {
-                        Icon(painterResource(R.drawable.ic_filter_list), stringResource(R.string.sessions_filters))
+                        HapiMenuIcon(
+                            expanded = overflowOpen,
+                            collapsedIcon = Icons.Filled.MoreVert,
+                            collapsedDescription = stringResource(R.string.home_more),
+                            expandedDescription = stringResource(R.string.sessions_search_close),
+                        )
                     }
                 }
-            }
-            // 设置从左上角的 hub 菜单里独立出来，固定停在右上角：不用先展开
-            // 菜单就能一步进设置，且和「切换 hub / 退出登录」这类账号操作分开。
-            if (onOpenSettings != null) {
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.home_settings))
+                HapiDropdownMenu(
+                    expanded = overflowOpen,
+                    onDismissRequest = { overflowOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.home_filter)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_filter_list), contentDescription = null) },
+                        onClick = {
+                            overflowOpen = false
+                            onOpenFilters()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.home_schedule)) },
+                        leadingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+                        enabled = onOpenSchedule != null,
+                        onClick = {
+                            overflowOpen = false
+                            onOpenSchedule?.invoke()
+                        },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.home_settings)) },
+                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                        enabled = onOpenSettings != null,
+                        onClick = {
+                            overflowOpen = false
+                            onOpenSettings?.invoke()
+                        },
+                    )
                 }
             }
         },

@@ -7,6 +7,7 @@ golden fixtures (`shared/fixtures/`).
 
 - **applicationId**: `run.hapi.companion` · **minSdk** 26 · **target/compileSdk** 36
 - **Toolchain**: Gradle 8.14.2 (wrapper) · AGP 8.11.1 · Kotlin 2.1.21 · Compose BOM 2025.05.00 · JDK 17+ (CI uses 21)
+- **Docs**: 视觉规范 `DESIGN.md` · 组件与页面地图 `DEV-GUIDE.md`
 
 ## Current capabilities
 
@@ -22,8 +23,23 @@ differences, pairing and features currently available through the web.
   Reopen can return another session ID: seed its window, move the draft and
   replace navigation with the returned ID.
 - **Composer:** optimistic send, queue/steer where supported, drafts and
-  attachments uploaded on selection. Slash suggestions combine session
-  metadata and the slash-command RPC; the skills `$` picker has no UI.
+  attachments uploaded on selection. Ordinary attachments default to 100 MiB;
+  Android streams sources above 8 MiB instead of holding the full file in memory.
+  Cursor/selection dragging is blocked while tap positioning, typing, paste and
+  accessibility selection actions remain available.
+  Slash suggestions combine session metadata and the slash-command RPC; the
+  skills `$` picker has no UI.
+- **Media:** generated images/video/audio/documents can be cached for offline
+  use. Auto-download uses WorkManager prefetch plus a 15-minute reconciliation
+  scan; UI and background downloads share streaming progress. Image, video,
+  audio and document cards show the same determinate/indeterminate progress bar.
+- **Routine workspaces:** task details can open the hidden automatic work
+  window, show all direct child tasks (including archived), and jump from a
+  child chat back to its parent. Parent relationships always come from
+  `metadata.parentSessionId`; opening a window never auto-wakes or messages it.
+- **Links:** bare HTTP(S) URLs and code blocks containing exactly one URL render
+  as clickable links. Ordinary code, commands and mixed/multi-line blocks remain
+  code.
 - **Dictation:** provider discovery on chat entry picks the first
   `standard`-capable provider. The microphone stays hidden until one is
   available. First use requests `RECORD_AUDIO`; `MediaRecorder` records
@@ -227,6 +243,15 @@ keytool -genkeypair -v -keystore ~/.hapi/upload.keystore -alias upload \
 
 Keystores never live in the repo (`*.keystore` / `*.jks` are gitignored).
 
+### Local 275 candidate (2026-11-30)
+
+- `versionCode=1000275`, `versionName=0.30.7-local.275`
+- `:app:assembleRelease` and `:app:lintVitalRelease` passed
+- Signed APK: `app/build/outputs/apk/release/app-release.apk` (5,750,411 bytes, SHA-256 `aa6d913ec9df359e82d25e3334949971e6c5157717d64240c8b0b1dc8853f5e7`)
+- Signed with the existing debug signing config through a temporary Gradle init script; v2 verified and the certificate matches build 274.
+- Installed on Redmi M2004J7AC; cold start, session list, upload, URL external link, and long-press menu smoke tests passed.
+- The temporary signing helper stays outside the repository and is not part of the release source.
+
 ## Modules
 
 | Module | Type | Responsibility |
@@ -239,9 +264,10 @@ Dependency direction: `:app` → `:core:data` → `:core:protocol`.
 
 ## Internationalization
 
-The app ships English (default) and Simplified Chinese
-(`app/src/main/res/values-zh-rCN/strings.xml`). App UI strings
-live in resources; both files carry the **same key set** (lint
+The app ships English (default), Simplified Chinese
+(`app/src/main/res/values-zh-rCN/strings.xml`) and Russian
+(`app/src/main/res/values-ru/strings.xml`). App UI strings
+live in resources; all three files carry the **same key set** (lint
 `MissingTranslation` is the gate).
 
 **Adding a string**
@@ -252,8 +278,9 @@ live in resources; both files carry the **same key set** (lint
    `tool_` for tool-card titles). Dynamic values use positional format args
    (`%1$s`, `%2$d`); count-dependent copy uses explicit `_one`/`_many` keys
    (the deliberate house style — no `<plurals>`).
-2. Add the zh-CN twin to `values-zh-rCN/strings.xml`. **Terminology source of
-   truth is the web corpus** `web/src/lib/locales/zh-CN.ts` — reuse its
+2. Add the zh-CN twin to `values-zh-rCN/strings.xml` and the Russian twin to
+   `values-ru/strings.xml`. **Terminology source of truth is the web corpus**
+   `web/src/lib/locales/zh-CN.ts` — reuse its
    product terms (会话 session, 机器 machine, 权限模式 permission mode,
    工作树 worktree, 草稿夹 scratchlist, 语音输入 dictation, 用量 usage,
    智能体/代理 agent). Technical identifiers (model ids, flavor names like
@@ -272,7 +299,7 @@ live in resources; both files carry the **same key set** (lint
 **Language switching**
 
 `Settings → App language` offers Follow system (default) / English /
-简体中文. The choice persists in `LanguagePrefs` (DataStore) and applies
+简体中文 / Русский. The choice persists in `LanguagePrefs` (DataStore) and applies
 immediately via `AppCompatDelegate.setApplicationLocales`:
 
 - `MainActivity` extends `AppCompatActivity` (theme parent
@@ -384,9 +411,13 @@ The home holder follows the active connection instance, releasing the previous
 store and filter even when switching back to a previously used hub URL.
 
 Pairing and Settings both link to the [privacy policy](https://hapi.run/docs/privacy).
-These controls and notices ship in English and Simplified Chinese.
+These controls and notices ship in English, Simplified Chinese and Russian.
 
-### Validation status (2026-09-12)
+### Upstream validation status (2026-09-12, historical)
+
+This snapshot predates the local fork's UI/behavior changes. It is kept for
+upstream context only; current local verification status lives in
+[DESIGN.md](DESIGN.md) §10.4.
 
 Protocol/data/app JVM suites: 722 tests passed. Debug APK, instrumentation APK
 and lint passed. Pixel 6 (Android 17/API 37): installed and visually checked the

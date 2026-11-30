@@ -65,6 +65,8 @@ fun isRenderIrrelevantSessionPatch(session: Session, patch: SessionPatch): Boole
     patch.collaborationMode?.let { if (session.collaborationMode != it) return false }
     patch.copilotAgentMode?.let { if (session.copilotAgentMode != it) return false }
     patch.backgroundTaskCount?.let { if (session.backgroundTaskCount != it) return false }
+    patch.derivedToolWork?.let { if (session.derivedToolWork != it) return false }
+    if (patch.backgroundTasks != null) return false
     if (patch.scratchlistUpdatedAt != null) return false
     return true
 }
@@ -131,6 +133,8 @@ fun applySessionDetailPatch(session: Session, patch: SessionPatch): Session? {
     patch.collaborationMode?.let { if (next.collaborationMode != it) set(next.copy(collaborationMode = it)) }
     patch.copilotAgentMode?.let { if (next.copilotAgentMode != it) set(next.copy(copilotAgentMode = it)) }
     patch.backgroundTaskCount?.let { if (next.backgroundTaskCount != it) set(next.copy(backgroundTaskCount = it)) }
+    patch.derivedToolWork?.let { if (next.derivedToolWork != it) set(next.copy(derivedToolWork = it)) }
+    patch.backgroundTasks?.let { if (next.backgroundTasks != it) set(next.copy(backgroundTasks = it)) }
     // Version gates: dual SSE can deliver duplicates out of order. Only mark
     // changed when a strictly newer version lands — otherwise keep the
     // previous object identity (no redundant render).

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import app.hapi.data.push.PushPayload
 import app.hapi.data.push.PushType
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -13,11 +14,16 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * 通知偏好（2026-11-03）。
+ * 通知偏好（2026-11-03，2026-11-25 分类定稿）。
  *
- * 之前这四类推送各有一条系统通知通道，App 里**没有任何一页能看能调**：
- * 想关掉「回复完成」的提醒，只能去系统设置里猜哪条通道对应哪个事件。
- * 这里把开关收进 App，推送到达时按 [allows] 决定要不要出声。
+ * 分类固定为六类 App 开关 + 一个后台总开关：
+ *  - 需要你处理：[permissionRequests] / [inputRequests]（系统渠道均为 HIGH）；
+ *  - 回复完成：[ready]（DEFAULT，task-notification 也归这一类）；
+ *  - 定时任务：[scheduleReminders]（到点/完成）、[scheduleFailures]（失败）、
+ *    [scheduleDigest]（每日汇总，独立 LOW 渠道）；
+ *  - 后台：[backgroundNotifications] 总开关，控制本地前台服务常开/停止。
+ *
+ * 后台常驻通知（前台服务自己的那条 MIN 通知）不是用户分类，不给开关。
  *
  * 通知是在 [app.hapi.companion.fcm.PushNotifications] 里建的，那个对象拿不到
  * Compose 的 ViewModel，所以设置值由 `AppGraph` 收集进
@@ -31,19 +37,39 @@ data class NotificationSettings(
     val permissionRequests: Boolean = true,
     val inputRequests: Boolean = true,
     val ready: Boolean = true,
-    val taskNotifications: Boolean = true,
     /** 锁屏上不显示对话内容（标题保留，正文换成「有新消息」）。 */
     val lockScreenPrivacy: Boolean = true,
     /** 通知正文带上回复的开头；关掉只留一句「回复完成」这类。 */
     val replyPreview: Boolean = true,
+    /**
+     * 后台通知总开关（2026-11-25）：开着 = 本地前台服务常开，退到后台
+     * 保持 hub 连接；关掉 = 停服务，不再发任何本地通知。
+     */
+    val backgroundNotifications: Boolean = true,
+    /** 定时任务：到点提醒 + 运行完成。 */
+    val scheduleReminders: Boolean = true,
+    /** 定时任务：运行失败 / 超时。 */
+    val scheduleFailures: Boolean = true,
+    /** 定时任务：每日汇总。 */
+    val scheduleDigest: Boolean = true,
 ) {
-    /** 这类推送要不要弹。未知类型照旧放行，交给系统的默认通道。 */
+    /** 这类推送要不要弹。未知类型照旧放行，交给默认渠道。 */
     fun allows(type: PushType?): Boolean = when (type) {
         PushType.PERMISSION_REQUEST -> permissionRequests
         PushType.INPUT_REQUEST -> inputRequests
-        PushType.READY -> ready
-        PushType.TASK_NOTIFICATION -> taskNotifications
+        PushType.READY, PushType.TASK_NOTIFICATION -> ready
         null -> true
+    }
+
+    /**
+     * 日程通知按**渠道**分别判开关：失败关了不影响到点/汇总，汇总关了
+     * 也不影响另外两类。未知渠道放行。
+     */
+    fun allowsScheduleChannel(channelId: String): Boolean = when (channelId) {
+        PushPayload.CHANNEL_SCHEDULE_REMINDERS -> scheduleReminders
+        PushPayload.CHANNEL_SCHEDULE_FAILURES -> scheduleFailures
+        PushPayload.CHANNEL_SCHEDULE_DIGEST -> scheduleDigest
+        else -> true
     }
 }
 
@@ -57,9 +83,12 @@ class NotificationPrefs(private val dataStore: DataStore<Preferences>) {
                 permissionRequests = prefs[PERMISSION] ?: true,
                 inputRequests = prefs[INPUT] ?: true,
                 ready = prefs[READY] ?: true,
-                taskNotifications = prefs[TASK] ?: true,
                 lockScreenPrivacy = prefs[LOCK_PRIVACY] ?: true,
                 replyPreview = prefs[REPLY_PREVIEW] ?: true,
+                backgroundNotifications = prefs[BACKGROUND] ?: true,
+                scheduleReminders = prefs[SCHEDULE_REMINDERS] ?: true,
+                scheduleFailures = prefs[SCHEDULE_FAILURES] ?: true,
+                scheduleDigest = prefs[SCHEDULE_DIGEST] ?: true,
             )
         }
         .distinctUntilChanged()
@@ -67,9 +96,15 @@ class NotificationPrefs(private val dataStore: DataStore<Preferences>) {
     suspend fun setPermissionRequests(value: Boolean) = put(PERMISSION, value)
     suspend fun setInputRequests(value: Boolean) = put(INPUT, value)
     suspend fun setReady(value: Boolean) = put(READY, value)
-    suspend fun setTaskNotifications(value: Boolean) = put(TASK, value)
     suspend fun setLockScreenPrivacy(value: Boolean) = put(LOCK_PRIVACY, value)
     suspend fun setReplyPreview(value: Boolean) = put(REPLY_PREVIEW, value)
+
+    /** 后台通知总开关：服务订阅这条偏好，关掉会自行停止。 */
+    suspend fun setBackgroundNotifications(value: Boolean) = put(BACKGROUND, value)
+
+    suspend fun setScheduleReminders(value: Boolean) = put(SCHEDULE_REMINDERS, value)
+    suspend fun setScheduleFailures(value: Boolean) = put(SCHEDULE_FAILURES, value)
+    suspend fun setScheduleDigest(value: Boolean) = put(SCHEDULE_DIGEST, value)
 
     private suspend fun put(key: Preferences.Key<Boolean>, value: Boolean) {
         dataStore.edit { it[key] = value }
@@ -79,8 +114,14 @@ class NotificationPrefs(private val dataStore: DataStore<Preferences>) {
         val PERMISSION = booleanPreferencesKey("notify_permission_requests")
         val INPUT = booleanPreferencesKey("notify_input_requests")
         val READY = booleanPreferencesKey("notify_ready")
-        val TASK = booleanPreferencesKey("notify_tasks")
         val LOCK_PRIVACY = booleanPreferencesKey("notify_lock_privacy")
         val REPLY_PREVIEW = booleanPreferencesKey("notify_reply_preview")
+
+        /** 新键（2026-11-25）：旧的 `notify_background_service` 不再读取。 */
+        val BACKGROUND = booleanPreferencesKey("notify_background_notifications")
+
+        val SCHEDULE_REMINDERS = booleanPreferencesKey("notify_schedule")
+        val SCHEDULE_FAILURES = booleanPreferencesKey("notify_schedule_failures")
+        val SCHEDULE_DIGEST = booleanPreferencesKey("notify_schedule_digest")
     }
 }

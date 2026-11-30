@@ -48,3 +48,9 @@ fun <VM : ViewModel> viewModelFactory(create: () -> VM): ViewModelProvider.Facto
 
 /** 打开「子会话设置」。null = 当前场景没有入口（预览、独立页面）。 */
 val LocalOrchestrationSettingsOpener = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * 应用内打开另一个会话（2026-11-06）。Parent 头和 `/sessions/<uuid>` 链接走它，
+ * 不再弹外链确认。null = 当前场景没有导航能力（预览、独立页面）。
+ */
+val LocalSessionLinkOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }

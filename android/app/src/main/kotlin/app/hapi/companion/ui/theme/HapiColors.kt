@@ -50,6 +50,11 @@ data class HapiExtendedColors(
     val onAgentBubble: Color,
     /** Agent 气泡里的正文内层（再降一档）。 */
     val agentBubbleInner: Color,
+    /**
+     * 装饰签名色（2026-11-11）：只有曜夜配了金色，用来做细线；
+     * null = 这套主题不用签名线，全部走中性描边。
+     */
+    val signature: Color? = null,
 )
 
 /** Mirrors `:root` (light) tokens in web/src/index.css. */
@@ -78,8 +83,9 @@ val HapiLightExtendedColors = HapiExtendedColors(
     // 三级文字：从 #6B6B6B 提到 #636363，对 #EDEDED 从 4.55:1 到 5.13:1，
     // 空态说明这类整句正文留出余量（2026-11-04）。
     hint = Color(0xFF636363),
-    userBubble = Color(0xFF95EC69),
-    onUserBubble = Color(0xFF191919),
+    // 2026-11-11：微信绿 #95EC69 换成 HAPI 绿的低饱和 tint，整块面积不再抢眼。
+    userBubble = Color(0xFFD8EFC9),
+    onUserBubble = Color(0xFF17351F),
     agentBubble = Color(0xFFFFFFFF),
     onAgentBubble = Color(0xFF1C1C1E),
     agentBubbleInner = Color(0xFFF2F2F2),

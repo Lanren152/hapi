@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,7 +34,7 @@ import androidx.compose.ui.unit.dp
  * 微信绿 `#07C160` 已删除：它在白底上只有 2.38:1，连非文字控件的 3:1 都不到。
  * 用户气泡的 `#95EC69` 保留——那是「我说的话」的标识，不是控件色。
  */
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = Color(0xFF2F7A44),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD7F0C4),
@@ -57,11 +58,17 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainer = Color(0xFFF2F2F2),
     surfaceContainerHigh = Color(0xFFECECEC),
     surfaceContainerHighest = Color(0xFFE7E7E7),
+    // surfaceBright / surfaceDim 不设就会掉回 Material 基线（带紫的中性灰）。
+    // 2026-11-22 上游 a7fe2cda 的配套审计：浅色亮面取纯白、暗面比页底深一档。
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFDCDCDC),
     outline = Color(0xFFC8C8CD),
     outlineVariant = Color(0xFFE5E5E5),
     error = Color(0xFFC62828),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFDE7E7),
+    // 浅色下的错误容器原来太淡（#FDE7E7 在实机上近乎白色），离线横幅读不出「红」。
+    // 加深一档，保持文字对比 ≥ 10:1（2026-11-05）。
+    errorContainer = Color(0xFFF7D6D6),
     onErrorContainer = Color(0xFF5C1010),
     inverseSurface = Color(0xFF2F2F2F),
     inverseOnSurface = Color(0xFFF4F4F4),
@@ -69,7 +76,7 @@ private val LightColorScheme = lightColorScheme(
     scrim = Color(0xFF000000),
 )
 
-private val DarkColorScheme = darkColorScheme(
+internal val DarkColorScheme = darkColorScheme(
     // 深色 = 冷石墨（2026-11-05 三版对比后定）。底偏冷蓝、卡片比底亮两档、
     // 细线跟底色走。纯中性灰在暗底上会发闷，冷调才分得出层次。
     primary = Color(0xFF46B87A),
@@ -95,6 +102,10 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainer = Color(0xFF1A1E21),
     surfaceContainerHigh = Color(0xFF1E2327),
     surfaceContainerHighest = Color(0xFF242A2F),
+    // 深色的亮面比最高一档容器再亮一点，暗面压到页底之下；同样为了
+    // 避开 Material 基线的紫灰（2026-11-22）。
+    surfaceBright = Color(0xFF2E363D),
+    surfaceDim = Color(0xFF0A0C0D),
     outline = Color(0xFF3A4249),
     outlineVariant = Color(0xFF252B31),
     error = Color(0xFFFF8A8A),
@@ -124,7 +135,7 @@ data class HapiSemantic(
     val idle: Color,
 )
 
-private val LightSemantic = HapiSemantic(
+internal val LightSemantic = HapiSemantic(
     success = Color(0xFF2F7A44),
     running = Color(0xFF2F7A44),
     attention = Color(0xFFB45309),
@@ -133,7 +144,7 @@ private val LightSemantic = HapiSemantic(
     idle = Color(0xFF8F8F8F),
 )
 
-private val DarkSemantic = HapiSemantic(
+internal val DarkSemantic = HapiSemantic(
     success = Color(0xFF46B87A),
     running = Color(0xFF46B87A),
     attention = Color(0xFFE0A85C),
@@ -144,6 +155,9 @@ private val DarkSemantic = HapiSemantic(
 
 val LocalHapiSemantic = staticCompositionLocalOf { LightSemantic }
 
+/** 当前配色家族；主题专属材质只在这里读取，业务页面不感知主题名。 */
+val LocalHapiPalette = staticCompositionLocalOf { HapiPalette.GRAPHITE }
+
 /** `MaterialTheme.hapiSemantic.danger` 这样取。 */
 val MaterialTheme.hapiSemantic: HapiSemantic
     @Composable
@@ -153,49 +167,39 @@ val MaterialTheme.hapiSemantic: HapiSemantic
 /**
  * Material3 theme for the HAPI companion app.
  *
- * 固定一套配色（2026-11-04 合并「经典 / 升级」）。同时提供
+ * [palette] 选屋子，[darkTheme] 选开灯/关灯（2026-11-11）。同时提供
  * [LocalHapiExtendedColors]（markdown/code/diff）和 [LocalHapiRadii]（圆角）。
+ * 背景（渐变 + 灯位）由 [hapiThemeTokens] 一并给出，页面自己保持透明。
  */
 @Composable
 fun HapiTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    palette: HapiPalette = HapiPalette.GRAPHITE,
+    /** 背景流动开关；关掉只剩呼吸，再关系统动画就完全静止。 */
+    ambientMotion: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val extendedColors = if (darkTheme) HapiDarkExtendedColors else HapiLightExtendedColors
-    val semantic = if (darkTheme) DarkSemantic else LightSemantic
-    // 页面背景：竖向渐变 + 两团极淡的光（2026-11-04 二稿）。
-    //
-    // 深色比浅色更需要它：纯 #111 摊满整屏是一块死板的板子，什么也不「浮」。
-    // 深色的做法是**把底色拉开**（#171717 → #0B0B0B）再压两层光：右下偏上
-    // 一层 4.5% 的白光当环境光，左下 16% 的灰蓝当冷光。都是大面积、低突变，
-    // 肉眼读作「这块屏幕有纵深」，而不是「有块蓝色」。
-    //
-    // 浅色保持克制：只留左下 9% 的灰蓝，别让页面泛蓝。
-    val backdrop = if (darkTheme) {
-        HapiBackdropColors(
-            // 页顶必须等于 background：顶栏遮罩用的是 background，两者一旦
-            // 不同，标题栏就会像一块压在灰纸上的黑板（2026-11-05 曹大人报）。
-            top = colorScheme.background,
-            bottom = Color(0xFF080A0B),
-            // 白光压到 5% 并往下挪：它的上半圈会把标题栏下面的区域提亮太多。
-            glowPrimary = Color(0xFFFFFFFF).copy(alpha = 0.05f),
-            glowSecondary = Color(0xFF7AA4CE).copy(alpha = 0.26f),
-        )
-    } else {
-        HapiBackdropColors(
-            top = colorScheme.background,
-            bottom = Color(0xFFEAEBEA),
-            glowSecondary = Color(0xFF5B7C99).copy(alpha = 0.09f),
-        )
-    }
+    val dark = darkTheme
+    val tokens = remember(palette, dark) { hapiThemeTokens(palette, dark) }
+    val colorScheme = tokens.scheme
+    val extendedColors = tokens.extended
+    val semantic = tokens.semantic
+    val backdrop = tokens.backdrop
     val radii = HapiRadii.Default
+    val spacing = HapiSpacing.Default
+    // 根层和转场遮罩共用一份时钟：遮罩画的是同一帧背景，淡出时不会闪色。
+    val systemAnimationsEnabled = rememberSystemAnimationsEnabled().value
+    val ambientClock = rememberAmbientClock(systemAnimationsEnabled)
 
     CompositionLocalProvider(
         LocalHapiExtendedColors provides extendedColors,
         LocalHapiSemantic provides semantic,
+        LocalHapiPalette provides palette,
         LocalHapiRadii provides radii,
+        LocalHapiSpacing provides spacing,
         LocalHapiBackdrop provides backdrop,
+        LocalHapiAmbientClock provides ambientClock,
+        LocalAmbientMotion provides ambientMotion,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -256,3 +260,35 @@ val MaterialTheme.radii: HapiRadii
     @Composable
     @ReadOnlyComposable
     get() = LocalHapiRadii.current
+
+/**
+ * 间距档位（2026-11-29）：4dp 网格，6/10 保留为半档。
+ * 存量 feature 代码里 83% 的 dp 落在这一组值上，新增与改动的间距一律从这里取；
+ * 尺寸（宽高、图标、描边）不属于间距，仍可写字面量。
+ */
+@Immutable
+data class HapiSpacing(
+    val xxs: androidx.compose.ui.unit.Dp = 2.dp,
+    val xs: androidx.compose.ui.unit.Dp = 4.dp,
+    val sm: androidx.compose.ui.unit.Dp = 6.dp,
+    val md: androidx.compose.ui.unit.Dp = 8.dp,
+    val lg: androidx.compose.ui.unit.Dp = 10.dp,
+    val xl: androidx.compose.ui.unit.Dp = 12.dp,
+    val xxl: androidx.compose.ui.unit.Dp = 16.dp,
+    val xxxl: androidx.compose.ui.unit.Dp = 20.dp,
+    val section: androidx.compose.ui.unit.Dp = 24.dp,
+    val huge: androidx.compose.ui.unit.Dp = 32.dp,
+    val hero: androidx.compose.ui.unit.Dp = 48.dp,
+) {
+    companion object {
+        val Default = HapiSpacing()
+    }
+}
+
+val LocalHapiSpacing = staticCompositionLocalOf { HapiSpacing.Default }
+
+/** `MaterialTheme.spacing.xxl` 这样取。 */
+val MaterialTheme.spacing: HapiSpacing
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalHapiSpacing.current

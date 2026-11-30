@@ -293,6 +293,11 @@ internal class ScriptedMessagesApi : MessagesApi {
     override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse =
         throw UnsupportedOperationException("queued-state ops are replayed via store primitives, like the web runner")
 
+    override suspend fun getMessageContext(
+        sessionId: String,
+        messageId: String,
+    ): app.hapi.protocol.wire.MessageContextResponse? = null
+
     private fun MessagesQuery.toRequestJson(): JsonObject = when (this) {
         is MessagesQuery.Latest -> buildJsonObject {
             put("limit", limit)

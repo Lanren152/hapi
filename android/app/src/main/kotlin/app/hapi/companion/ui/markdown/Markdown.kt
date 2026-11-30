@@ -1,6 +1,7 @@
 package app.hapi.companion.ui.markdown
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
@@ -40,22 +42,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -63,22 +74,34 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withAnnotation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.di.LocalMessageTextScale
+import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.feature.chat.blocks.ChatImageEntry
+import app.hapi.companion.feature.chat.blocks.ImageGalleryDialog
+import app.hapi.companion.feature.chat.blocks.ImageLoadingPlaceholder
 import app.hapi.companion.ui.components.CollapsibleDetailSection
+import app.hapi.companion.ui.components.PlainSurface
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.hapi.companion.ui.theme.HapiExtendedColors
+import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.protocol.markdown.HrefDecision
 import app.hapi.protocol.markdown.HrefPolicy
 import app.hapi.protocol.markdown.MarkdownTransforms
@@ -333,17 +356,20 @@ private fun MarkdownBlockChildren(parent: Node, parsed: ParsedMarkdown) {
 @Composable
 private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
     when (node) {
-        is Paragraph -> if (looksLikeMachineBlock(node)) {
-            // 纯机器内容（路径清单 / 日志 / 堆栈 / 十六进制），不是人话。
-            // 平铺会把正文淹掉，折成一行，需要时再展开。
-            CollapsibleDetailSection(
-                title = stringResource(R.string.detail_section_raw),
-                itemCount = 1,
-            ) {
-                MarkdownInlineText(node)
+        is Paragraph -> {
+            val image = node.singleImageChild()
+            when {
+                image != null -> MarkdownInlineImage(image) { MarkdownInlineText(node) }
+                // 纯机器内容（路径清单 / 日志 / 堆栈 / 十六进制），不是人话。
+                // 平铺会把正文淹掉，折成一行，需要时再展开。
+                looksLikeMachineBlock(node) -> CollapsibleDetailSection(
+                    title = stringResource(R.string.detail_section_raw),
+                    itemCount = 1,
+                ) {
+                    MarkdownInlineText(node)
+                }
+                else -> MarkdownInlineText(node)
             }
-        } else {
-            MarkdownInlineText(node)
         }
         // heading() 让读屏的「按标题跳转」手势能直接落到长回复的各段落标题上。
         is Heading -> Box(Modifier.semantics { heading() }) {
@@ -352,15 +378,47 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
         is BlockQuote -> MarkdownBlockQuote(node, parsed)
         is BulletList -> MarkdownList(node, ordered = false, parsed = parsed)
         is OrderedList -> MarkdownList(node, ordered = true, parsed = parsed)
-        is FencedCodeBlock -> CodeBlock(
+        is FencedCodeBlock -> MarkdownCodeBlock(
             code = node.literal.orEmpty().trimEnd('\n'),
             language = node.info?.trim()?.takeWhile { !it.isWhitespace() }?.ifEmpty { null },
         )
-        is IndentedCodeBlock -> CodeBlock(code = node.literal.orEmpty().trimEnd('\n'), language = null)
+        is IndentedCodeBlock -> MarkdownCodeBlock(
+            code = node.literal.orEmpty().trimEnd('\n'),
+            language = null,
+        )
         is TableBlock -> MarkdownTable(node)
         is ThematicBreak -> HorizontalDivider(color = MaterialTheme.hapi.divider)
         is HtmlBlock -> HtmlBlockFallback(node.literal.orEmpty())
         else -> if (node.firstChild != null) MarkdownBlockChildren(node, parsed)
+    }
+}
+
+/** 整块只有一个 http(s) URL 时渲染链接卡；其余保持原代码块。 */
+@Composable
+private fun MarkdownCodeBlock(code: String, language: String?) {
+    val url = remember(code) { singleUrlFromCodeBlock(code) }
+    if (url == null) {
+        CodeBlock(code = code, language = language)
+        return
+    }
+    val colors = MaterialTheme.hapi
+    val handler = LocalMarkdownLinkHandler.current
+    val annotated = remember(url, colors, handler) {
+        buildAnnotatedString {
+            appendClassifiedLink(url, InlineContext(colors, handler)) { append(url) }
+        }
+    }
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(MaterialTheme.radii.block),
+        border = hapiCardBorder(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = annotated,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        )
     }
 }
 
@@ -375,6 +433,124 @@ private fun headingStyle(level: Int): TextStyle {
         else -> 15.sp
     }
     return base.copy(fontSize = size, lineHeight = size * 1.4, fontWeight = FontWeight.SemiBold)
+}
+
+// ── Inline images ────────────────────────────────────────────────────────────
+
+/**
+ * A paragraph that is just one image (`![](url)` on its own line) renders as
+ * a real image. Mixed text+image paragraphs keep the alt-link fallback: an
+ * inline image inside an AnnotatedString has no width budget on a phone.
+ * Trailing soft/hard breaks are tolerated (a wrapped image line still counts).
+ */
+private fun Paragraph.singleImageChild(): Image? {
+    val image = firstChild as? Image ?: return null
+    var rest = image.next
+    while (rest != null) {
+        if (rest !is SoftLineBreak && rest !is HardLineBreak) return null
+        rest = rest.next
+    }
+    return image
+}
+
+/**
+ * Coil sources we accept: public HTTPS and `data:image/...`.
+ *
+ * 正文里的图片是 agent 写的第三方 URL，用**不带 hub JWT** 的
+ * [app.hapi.companion.feature.chat.ChatMedia.markdownImageLoader] 加载。
+ * 公网 HTTP 图片拒绝加载，避免 cleartext 流量被 agent 内容触发；本地 hub 的
+ * 生成媒体走独立鉴权 loader，不受这条限制。工作区相对路径 / 绝对路径没有可用
+ * 的读取通道，保持原来的 alt 链接。
+ */
+internal fun markdownImageSource(destination: String): String? {
+    val trimmed = destination.trim()
+    if (trimmed.isEmpty()) return null
+    val lower = trimmed.lowercase()
+    return when {
+        lower.startsWith("https://") -> trimmed
+        lower.startsWith("data:image/") -> trimmed
+        else -> null
+    }
+}
+
+private fun markdownImageFileName(source: String): String {
+    if (source.startsWith("data:", ignoreCase = true)) return "image"
+    val path = source.substringBefore('?').substringBefore('#')
+    return path.substringAfterLast('/').substringAfterLast('\\').ifBlank { "image" }
+}
+
+/**
+ * One markdown image: Coil thumbnail + tap → the shared fullscreen gallery
+ * (`ImageGalleryDialog`, same viewer as generated images: paging, pinch zoom,
+ * long-press save). [fallback] renders the pre-A6 alt link when the source is
+ * unsupported or the download fails.
+ */
+@Composable
+private fun MarkdownInlineImage(node: Image, fallback: @Composable () -> Unit) {
+    val source = remember(node.destination) { markdownImageSource(node.destination.orEmpty()) }
+    val loader = LocalChatMedia.current.markdownImageLoader
+    if (source == null || loader == null) {
+        fallback()
+        return
+    }
+    var viewerOpen by remember { mutableStateOf(false) }
+    // 状态由 Coil 官方 onState 提到 remember（2026-11-23 真机定位后改）。
+    var imageState by remember { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    val loaded = imageState is AsyncImagePainter.State.Success
+    val openLabel = stringResource(R.string.chat_markdown_image_open)
+    val alt = remember(node) { nodePlainText(node).trim() }
+    val description = alt.ifBlank { stringResource(R.string.chat_markdown_image_alt_default) }
+    val fileName = remember(source) { markdownImageFileName(source) }
+
+    // **必须用 Coil 官方布局**（2026-11-23 真机坐实）：SubcomposeAsyncImage
+    // 用 constraints 的 ConstraintsSizeResolver 决定请求尺寸。手写
+    // rememberAsyncImagePainter 时，painter 的默认 SizeResolver 等的是**一次
+    // 非零绘制**（drawSize 的 mapNotNull 流），而我们只在 Success 分支才画
+    // painter——请求等尺寸、尺寸等绘制、绘制等成功，三方死锁；好图坏图都永远
+    // 停在占位符，连 DNS 失败都到不了 Error。
+    SubcomposeAsyncImage(
+        model = source,
+        contentDescription = description,
+        imageLoader = loader,
+        contentScale = ContentScale.Fit,
+        onState = { state -> imageState = state },
+        modifier = Modifier
+            .fillMaxWidth()
+            // 最矮 48dp 保证图标式小图也够点；最高 360dp 不把一屏吃光。
+            .heightIn(min = 48.dp, max = 360.dp)
+            .clip(RoundedCornerShape(MaterialTheme.radii.block))
+            // 只有加载成功才挂点击：失败态显示的是 alt 链接，点它应该走链接，
+            // 不能再弹一个同样加载不出来的大图查看器。
+            .then(
+                if (loaded) {
+                    Modifier.clickable(role = Role.Button, onClickLabel = openLabel) { viewerOpen = true }
+                } else {
+                    Modifier
+                },
+            )
+            .testTag("markdown-image"),
+    ) {
+        when (imageState) {
+            is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
+            is AsyncImagePainter.State.Error -> fallback()
+            else -> ImageLoadingPlaceholder()
+        }
+    }
+
+    if (viewerOpen) {
+        ImageGalleryDialog(
+            entries = listOf(
+                ChatImageEntry(
+                    imageId = source.hashCode().toString(),
+                    fileName = fileName,
+                ),
+            ),
+            startIndex = 0,
+            imageLoader = loader,
+            modelOf = { source },
+            onDismiss = { viewerOpen = false },
+        )
+    }
 }
 
 @Composable
@@ -428,9 +604,9 @@ private fun MarkdownList(list: Node, ordered: Boolean, parsed: ParsedMarkdown) {
 
 @Composable
 private fun MarkdownListItem(item: ListItem, marker: String, parsed: ParsedMarkdown) {
-    // 普通圆点只是装饰：读屏不该为每个列表项多停一次「•」。
-    // 有序号与任务框（☑/☐）带信息，保留可读。
-    val decorative = marker == "•"
+    // 普通圆点和有序序号都是装饰：读屏不该为每个列表项多停一次「•」或「1.」。
+    // 任务框（☑/☐）带状态，保留可读。
+    val decorative = marker == "•" || marker.endsWith(".")
     Row {
         Text(
             text = marker,
@@ -452,7 +628,7 @@ private fun HtmlBlockFallback(literal: String) {
     Text(
         text = literal.trimEnd('\n'),
         style = LocalTextStyle.current.copy(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = HapiTypography.monoFamily,
             fontSize = 14.sp,
             lineHeight = 20.sp,
         ),
@@ -504,7 +680,7 @@ private fun MarkdownTable(table: TableBlock) {
                 modifier = Modifier
                     // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
                     // 表格文字与链接才点得到（见 PlainSurface 的说明）。
-                    .background(colors.tableBackground, RoundedCornerShape(12.dp))
+                    .background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))
                     .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
             ) {
                 TableGrid(rows, columnCount, columnWidths, colors)
@@ -604,7 +780,7 @@ private fun TablePreviewDialog(table: TableBlock, onDismiss: () -> Unit) {
                     .horizontalScroll(horizontal)
                     .padding(8.dp),
             ) {
-                Box(Modifier.background(colors.tableBackground, RoundedCornerShape(12.dp))) {
+                Box(Modifier.background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))) {
                     TableGrid(rows, columnCount, columnWidths, colors)
                 }
             }
@@ -798,10 +974,66 @@ private fun MarkdownInlineText(
             appendInlineChildren(parent, InlineContext(colors, handler), insideLink = false)
         }
     }
+    // 行内代码胶囊（A8，2026-11-22）：按 onTextLayout 的真实字形盒画底，
+    // 不再用 SpanStyle.background（那是整个行盒，看着像荧光笔）。
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val codeBackground = colors.inlineCodeBackground
+    val hasCode = remember(annotated) {
+        annotated.hasStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
+    }
     Text(
         text = annotated,
         style = if (textAlign != null) style.copy(textAlign = textAlign) else style,
+        onTextLayout = { if (hasCode) layout = it },
+        modifier = if (!hasCode) {
+            Modifier
+        } else {
+            Modifier.drawBehind {
+                val result = layout ?: return@drawBehind
+                if (result.layoutInput.text != annotated) return@drawBehind
+                drawInlineCodeBackgrounds(result, codeBackground)
+            }
+        },
     )
+}
+
+private const val INLINE_CODE_TAG = "hapi-inline-code"
+
+/**
+ * 贴字胶囊：从 cap height 上方到 baseline 下方画圆角矩形，左右外扩一点，
+ * 换行时按行拆开（iOS 画的是字形盒，不是 24sp 行盒）。
+ */
+private fun DrawScope.drawInlineCodeBackgrounds(layout: TextLayoutResult, color: Color) {
+    val text = layout.layoutInput.text
+    val outset = 3.dp.toPx()
+    val radius = CornerRadius(4.dp.toPx())
+    // 用段落字号推胶囊高度（代码 run 是固定 em 比例），标题里的胶囊会同比变高。
+    val fontPx = layout.layoutInput.style.fontSize.let { if (it.isSp) it.toPx() else 16.sp.toPx() }
+    for (range in text.getStringAnnotations(INLINE_CODE_TAG, 0, text.length)) {
+        var start = range.start
+        while (start < range.end) {
+            val line = layout.getLineForOffset(start)
+            val lineEnd = minOf(range.end, layout.getLineEnd(line, visibleEnd = true))
+            if (lineEnd <= start) {
+                // 这一行剩下的只有 run 里的尾随空白。
+                start = layout.getLineEnd(line)
+                continue
+            }
+            val first = layout.getBoundingBox(start)
+            val last = layout.getBoundingBox(lineEnd - 1)
+            val baseline = layout.getLineBaseline(line)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(minOf(first.left, last.left) - outset, baseline - fontPx * 0.95f),
+                size = Size(
+                    (maxOf(first.right, last.right) - minOf(first.left, last.left)) + outset * 2,
+                    fontPx * 1.3f,
+                ),
+                cornerRadius = radius,
+            )
+            start = lineEnd
+        }
+    }
 }
 
 private class InlineContext(val colors: HapiExtendedColors, val handler: MarkdownLinkHandler) {
@@ -813,9 +1045,10 @@ private class InlineContext(val colors: HapiExtendedColors, val handler: Markdow
         ),
     )
     val codeSpanStyle = SpanStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = HapiTypography.monoFamily,
         fontSize = 0.9375.em,
-        background = colors.inlineCodeBackground,
+        // 底不铺在文字行盒上（会顶着 24sp 行高，看着像荧光笔）；由
+        // MarkdownInlineText 按字形盒画贴字的圆角胶囊（A8，2026-11-22）。
         color = colors.inlineCodeForeground,
     )
 }
@@ -859,18 +1092,36 @@ private fun AnnotatedString.Builder.appendInlineNode(node: Node, ctx: InlineCont
     }
 }
 
-/** Plain prose: autolink workspace file citations found by the shared detector. */
+/** Plain prose: workspace file citations and bare http(s) URLs. */
 private fun AnnotatedString.Builder.appendTextWithFilePaths(literal: String, ctx: InlineContext) {
     val links = MarkdownTransforms.detectFilePathLinks(literal)
     if (links.isEmpty()) {
-        append(literal)
+        appendBareUrls(literal, ctx)
         return
     }
     var cursor = 0
     for (link in links) {
-        if (link.range.first > cursor) append(literal.substring(cursor, link.range.first))
+        if (link.range.first > cursor) {
+            appendBareUrls(literal.substring(cursor, link.range.first), ctx)
+        }
         appendFilePathLink(link.display, link.path, link.line, ctx, monospace = false)
         cursor = link.range.last + 1
+    }
+    if (cursor < literal.length) appendBareUrls(literal.substring(cursor), ctx)
+}
+
+/** 只在普通 MdText 文本节点调用；Code / Link 不会进入这里。 */
+private fun AnnotatedString.Builder.appendBareUrls(literal: String, ctx: InlineContext) {
+    val urls = findBareUrls(literal)
+    if (urls.isEmpty()) {
+        append(literal)
+        return
+    }
+    var cursor = 0
+    for (url in urls) {
+        if (url.range.first > cursor) append(literal.substring(cursor, url.range.first))
+        appendClassifiedLink(url.url, ctx) { append(url.url) }
+        cursor = url.range.last + 1
     }
     if (cursor < literal.length) append(literal.substring(cursor))
 }
@@ -898,7 +1149,10 @@ private fun AnnotatedString.Builder.appendInlineCode(literal: String, ctx: Inlin
     if (whole != null) {
         appendFilePathLink(whole.display, whole.path, whole.line, ctx, monospace = true)
     } else {
-        withStyle(ctx.codeSpanStyle) { append(literal) }
+        // 打标：MarkdownInlineText 据此在文字下面画贴字胶囊。
+        withAnnotation(INLINE_CODE_TAG, "") {
+            withStyle(ctx.codeSpanStyle) { append(literal) }
+        }
     }
 }
 

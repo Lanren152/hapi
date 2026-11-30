@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Текст страницы расписания, добавленный при визуальной унификации. -->
+    <string name="schedule_loading_title">Загрузка</string>
+    <string name="schedule_loading_slow">Читаю задачи и историю запусков…</string>
+
+    <!-- 205: грамматика статуса строки и техническая информация. -->
+    <string name="schedule_yesterday">Вчера</string>
+    <string name="schedule_row_last_success">Последний успех %1$s</string>
+    <string name="schedule_row_last_failed">Последняя ошибка %1$s</string>
+    <string name="schedule_row_last_stopped">Последняя остановка %1$s</string>
+    <string name="schedule_row_last_run">Последний запуск %1$s</string>
+    <string name="schedule_row_never_run">Ещё не запускалось</string>
+    <string name="schedule_row_no_next">Больше не запустится автоматически</string>
+    <string name="schedule_row_next">Следующий запуск %1$s</string>
+    <string name="schedule_detail_technical_section">Техническая информация</string>
+    <string name="schedule_detail_last_exit">Код выхода %1$s</string>
+
+    <!-- 206: автоматические задачи, фоновые службы, окна запуска. -->
+    <string name="schedule_show_background_services">Показывать фоновые службы</string>
+    <string name="schedule_filter">Фильтр</string>
+    <string name="schedule_filter_scope">Область списка</string>
+    <string name="schedule_group_background_services">Фоновые службы</string>
+    <string name="schedule_open_run_window">Открыть окно запуска</string>
+
+    <!-- 207: страница задачи перестроена вокруг того, что нужно человеку. -->
+    <string name="schedule_detail_next_last">Далее %1$s · последний успех %2$s</string>
+    <string name="schedule_detail_next_only">Далее %1$s</string>
+    <string name="schedule_detail_no_next_last">Больше не запустится автоматически · последний успех %1$s</string>
+    <string name="schedule_detail_never_succeeded">Успешных запусков ещё не было</string>
+
+    <string name="schedule_result_title">Последний результат</string>
+    <string name="schedule_result_last_run_label">Последний запуск</string>
+    <string name="schedule_result_last_run_none">Запусков пока нет</string>
+    <string name="schedule_result_reply_title">Последний ответ</string>
+    <string name="schedule_result_reply_loading">Читаем последний ответ…</string>
+    <string name="schedule_result_reply_empty">Ответа пока нет</string>
+    <string name="schedule_result_view_full">Открыть полный ответ</string>
+    <string name="schedule_result_recent_files">Последние файлы</string>
+    <string name="schedule_result_ask_assistant">Передать помощнику задач</string>
+    <string name="schedule_followup_sent">Отправлено помощнику задач</string>
+    <string name="schedule_result_copy_dir">Копировать папку результатов</string>
+    <string name="schedule_result_copied">Папка результатов скопирована</string>
+    <string name="schedule_result_reminder">Напоминание — результатов нет.</string>
+    <string name="schedule_result_diagnose">Диагностировать этот сбой</string>
+
+    <string name="schedule_runs_recent">Последние запуски</string>
+    <string name="schedule_runs_show_all">Показать всю историю</string>
+    <string name="schedule_runs_show_less">Свернуть</string>
+
+    <string name="schedule_settings_title">Настройки</string>
+    <string name="schedule_settings_trigger">Правило запуска</string>
+    <string name="schedule_settings_run_window">Окно запуска</string>
+    <string name="schedule_settings_run_window_auto">Создаётся автоматически при первом запуске</string>
+    <string name="schedule_settings_output_dir">Папка результатов</string>
+    <string name="schedule_settings_alias">Отображаемое имя</string>
+    <string name="schedule_settings_purpose">Назначение</string>
+
+    <string name="schedule_technical_name">Техническое имя</string>
+    <string name="schedule_technical_workspace">Рабочая папка</string>
+    <string name="schedule_technical_action">Скрипт / команда</string>
+    <string name="schedule_technical_prompt">Инструкция</string>
+    <string name="schedule_technical_exit">Код выхода</string>
+    <string name="schedule_settings_remind">Напоминание</string>
+    <string name="schedule_settings_valid_until">Действует до</string>
+    <string name="schedule_technical_on_pc">Задача с этого ПК; настройки изменяются только на ПК.</string>
+
+    <string name="schedule_form_run_location">Где запускать</string>
+    <string name="schedule_form_run_auto">Автоматически (окно создастся при первом запуске)</string>
+    <string name="schedule_form_run_auto_hint">Выбирать сеанс не требуется; при первом запуске будет автоматически создано окно запуска.</string>
+    <string name="schedule_form_run_session">Указать сеанс</string>
+    <string name="schedule_type_reminder_hint">В назначенное время только пришлёт уведомление, ничего не запуская.</string>
+    <string name="schedule_type_agent_hint">В назначенное время агент выполнит инструкцию; результат появится в окне запуска и карточке задачи.</string>
+    <string name="schedule_form_prompt_placeholder">Что агент должен сделать при запуске?</string>
+    <string name="schedule_time_picker_confirm">Готово</string>
+    <string name="hapi_time_dial">Циферблат</string>
+    <string name="hapi_time_input">Ввод</string>
+    <string name="schedule_form_run_session_hint">Инструкция выполнится в выбранном сеансе.</string>
+    <string name="schedule_form_run_auto_short">Авто</string>
+    <string name="schedule_form_purpose_hint">Необязательно</string>
+
+    <string name="schedule_butler_setup_title">Помощник задач</string>
+    <string name="schedule_butler_setup_body">Помощник задач занимается диагностикой, правками и разбором результатов. Привяжите его один раз; после этого им пользуются все задачи.</string>
+    <string name="schedule_butler_setup_create">Создать помощника</string>
+    <string name="schedule_butler_setup_choose">Выбрать существующий сеанс</string>
+    <string name="schedule_hidden_hint">Скрыто задач: %1$d — открыть</string>
+    <string name="schedule_hidden_section">Скрытые: %1$d</string>
+    <string name="schedule_form_prompt_label">Инструкция задачи (обязательно)</string>
+    <string name="schedule_hold_delete">Удерживайте, чтобы удалить</string>
+    <string name="schedule_retime_date">Дата</string>
+    <string name="schedule_retime_interval">Интервал (минуты)</string>
+    <string name="schedule_retime_interval_hint">Целое положительное число минут, например 30</string>
+    <string name="schedule_retime_interval_error">Введите целое число минут больше 0</string>
+    <string name="schedule_retime_once_past">Время должно быть в будущем</string>
+    <string name="schedule_retime_logon_delay">Задержка после входа (минуты)</string>
+    <string name="schedule_retime_logon_hint">0 = сразу после входа, максимум 1440</string>
+    <string name="schedule_retime_logon_error">Введите целое число минут от 0 до 1440</string>
+    <string name="schedule_file_trigger_title">Запускать автоматически при изменении файлов</string>
+    <string name="schedule_file_trigger_advanced_title">Дополнительные триггеры</string>
+    <string name="schedule_file_trigger_hint">Запускать задачу, когда в этой папке появляется новый файл или файл изменяется</string>
+    <string name="schedule_file_trigger_path">Папка или файл на компьютере</string>
+    <string name="schedule_file_trigger_pattern">Только эти файлы (например, *.mp4)</string>
+    <string name="schedule_file_trigger_events">Когда запускать</string>
+    <string name="schedule_file_trigger_event_created">Создание</string>
+    <string name="schedule_file_trigger_event_modified">Изменение</string>
+    <string name="schedule_file_trigger_event_deleted">Удаление</string>
+    <string name="schedule_file_trigger_debounce">Объединять частые изменения (секунды)</string>
+    <string name="schedule_file_trigger_debounce_hint">Несколько изменений за короткое время считаются одним (1–60 секунд)</string>
+    <string name="schedule_file_trigger_debounce_invalid">Окно объединения должно быть 1–60 секунд</string>
+    <string name="schedule_file_trigger_enabled">Включить этот триггер</string>
+    <string name="schedule_file_trigger_save">Сохранить</string>
+    <string name="schedule_file_trigger_delete">Удалить настройку</string>
+    <string name="schedule_file_trigger_loading">Чтение настройки триггера…</string>
+    <string name="schedule_file_trigger_load_failed">Не удалось прочитать. Проверьте соединение и повторите.</string>
+    <string name="schedule_file_trigger_save_failed">Не удалось сохранить. Повторите позже.</string>
+    <string name="schedule_file_trigger_delete_failed">Не удалось удалить. Повторите позже.</string>
+    <string name="schedule_file_trigger_retry">Повторить</string>
+    <string name="schedule_file_trigger_path_required">Путь обязателен</string>
+    <string name="schedule_file_trigger_pattern_required">Шаблон обязателен</string>
+    <string name="schedule_file_trigger_events_required">Выберите хотя бы одно событие</string>
+    <string name="schedule_event_trigger_title">Триггер по журналу событий</string>
+    <string name="schedule_event_trigger_hint">Запускать задачу при появлении подходящей записи в журнале Windows</string>
+    <string name="schedule_event_trigger_advanced_title">Дополнительно (только для IT)</string>
+    <string name="schedule_event_trigger_advanced_hint">Для опытных пользователей, знакомых с журналом событий Windows; обычным задачам достаточно изменения файлов выше</string>
+    <string name="schedule_event_trigger_summary_event">Событие %1$d</string>
+    <string name="schedule_event_trigger_expand">Развернуть</string>
+    <string name="schedule_event_trigger_collapse">Свернуть</string>
+    <string name="schedule_event_trigger_log_name">Журнал Windows</string>
+    <string name="schedule_event_trigger_log_name_required">Журнал Windows обязателен</string>
+    <string name="schedule_event_trigger_provider">Источник события</string>
+    <string name="schedule_event_trigger_provider_hint">Можно оставить пустым</string>
+    <string name="schedule_event_trigger_event_id">Номер события</string>
+    <string name="schedule_event_trigger_event_id_hint">0–65535; пусто — любое событие</string>
+    <string name="schedule_event_trigger_event_id_invalid">Номер события должен быть целым числом от 0 до 65535</string>
+    <string name="schedule_event_trigger_level">Уровень (необязательно)</string>
+    <string name="schedule_event_trigger_level_critical">Критический</string>
+    <string name="schedule_event_trigger_level_error">Ошибка</string>
+    <string name="schedule_event_trigger_level_warning">Предупреждение</string>
+    <string name="schedule_event_trigger_level_information">Информация</string>
+    <string name="schedule_event_trigger_level_verbose">Подробный</string>
+    <string name="schedule_event_trigger_cooldown">Минимальный интервал между запусками (секунды)</string>
+    <string name="schedule_event_trigger_cooldown_hint">1–3600 секунд</string>
+    <string name="schedule_event_trigger_cooldown_invalid">Минимальный интервал должен быть 1–3600 секунд</string>
+    <string name="schedule_event_trigger_enabled">Включено</string>
+    <string name="schedule_event_trigger_save">Сохранить</string>
+    <string name="schedule_event_trigger_delete">Удалить настройку</string>
+    <string name="schedule_event_trigger_loading">Чтение настройки триггера…</string>
+    <string name="schedule_event_trigger_load_failed">Не удалось прочитать. Проверьте соединение и повторите.</string>
+    <string name="schedule_event_trigger_save_failed">Не удалось сохранить. Повторите позже.</string>
+    <string name="schedule_event_trigger_delete_failed">Не удалось удалить. Повторите позже.</string>
+    <string name="schedule_event_trigger_retry">Повторить</string>
+    <string name="schedule_settings_auto_workspace">Автоматическое рабочее окно</string>
+    <string name="schedule_open_auto_workspace">Открыть автоматическое рабочее окно</string>
+    <string name="schedule_background_tasks_title">Запущено фоновых подзадач: %1$d</string>
+    <string name="schedule_background_tasks_empty">Нет подзадач</string>
+</resources>

@@ -33,6 +33,32 @@ data class MessagesResponse(
     val page: MessagesPage,
 )
 
+/**
+ * Cursor block of `GET /api/sessions/:id/messages/:messageId/context`
+ * (`MessageContextResponse['page']` in `shared/src/apiTypes.ts`): 上下文窗口
+ * 不带 direction/limit/reset 三个键。
+ */
+@Serializable
+data class MessageContextPage(
+    val epoch: Long,
+    val nextBeforeSeq: Long? = null,
+    val nextBeforeAt: Long? = null,
+    val snapshotHeadSeq: Long? = null,
+    val snapshotHeadAt: Long? = null,
+    val hasMore: Boolean,
+)
+
+/**
+ * `GET /api/sessions/:id/messages/:messageId/context` — 以某条消息为中心的
+ * 有界历史窗口。消息找不到时 hub 直接回裸 `null`（A4 的按 id 刷新用）。
+ */
+@Serializable
+data class MessageContextResponse(
+    val messages: List<DecryptedMessage>,
+    val targetMessageId: String,
+    val page: MessageContextPage,
+)
+
 /** `GET /api/sessions`. */
 @Serializable
 data class SessionsResponse(
@@ -281,6 +307,22 @@ data class CodexModelSummary(
     val serviceTiers: List<String>? = null,
 )
 
+/** One row of the `claude` CLI's own model picker (`ClaudeModelSummary`). */
+@Serializable
+data class ClaudeModelSummary(
+    val value: String,
+    val displayName: String? = null,
+    /** `[]` = no effort control; null/absent = unknown. */
+    val effortLevels: List<String>? = null,
+)
+
+@Serializable
+data class ClaudeModelsResponse(
+    val success: Boolean,
+    val availableModels: List<ClaudeModelSummary>? = null,
+    val error: String? = null,
+)
+
 /** `POST /api/sessions/:id/upload` (RPC-wrapped: check [success]). */
 @Serializable
 data class UploadFileResponse(
@@ -345,4 +387,36 @@ data class HubSettingsResponse(
      * 已打开的会话不受影响；子会话永远不进入调度模式。
      */
     val orchestrationDispatcherMode: Boolean = false,
+)
+
+/** 会话内容搜索的命中（0.34+）：消息 id + 角色 + 序号 + 片段。 */
+@Serializable
+data class SessionContentMatch(
+    val messageId: String,
+    /** `"user"` 或 `"assistant"`。 */
+    val role: String,
+    val seq: Long = 0,
+    val createdAt: Long = 0,
+    val snippet: String,
+    val truncated: Boolean = false,
+)
+
+@Serializable
+data class SessionContentMatchesResponse(
+    val matches: List<SessionContentMatch> = emptyList(),
+    val total: Int = 0,
+    val hasPotentiallyIncompleteResults: Boolean = false,
+)
+
+/** One cross-session content-search hit (0.34+): the session plus its matched message. */
+@Serializable
+data class SessionContentSearchResult(
+    val session: SessionSummary,
+    val match: SessionContentMatch,
+)
+
+@Serializable
+data class SessionContentSearchResponse(
+    val results: List<SessionContentSearchResult> = emptyList(),
+    val hasPotentiallyIncompleteResults: Boolean = false,
 )

@@ -1,5 +1,6 @@
 package app.hapi.companion.ui.components
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.spacing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,7 +47,10 @@ fun EmptyView(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier = modifier.padding(horizontal = 32.dp, vertical = 56.dp),
+        modifier = modifier.padding(
+            horizontal = MaterialTheme.spacing.huge,
+            vertical = 56.dp,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -77,7 +80,8 @@ fun EmptyView(
         }
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(20.dp))
-            OutlinedButton(onClick = onAction) { Text(actionLabel) }
+            // 走全 App 统一的次按钮（2026-11-06）：48 高、圆角跟 radii.block 一套。
+            app.hapi.companion.ui.components.HapiSecondaryButton(text = actionLabel, onClick = onAction)
         }
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Метки «помощник / окно запуска» в списке сессий (2026-11-26). -->
+<resources>
+    <string name="session_mark_butler">Помощник</string>
+    <string name="session_mark_task">Дочерний сеанс</string>
+    <string name="session_mark_delete_warning">Это помощник или целевая сессия задач; после удаления связанные задачи перестанут работать</string>
+    <string name="session_mark_archive_warning">Это помощник или целевая сессия задач; после архивации она автоматически проснётся при следующем запуске задачи</string>
+    <string name="session_mark_confirm">Подтвердить</string>
+</resources>

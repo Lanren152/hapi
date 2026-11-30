@@ -34,7 +34,7 @@ internal fun QuestionDetailsView(questions: List<QuestionDetail>) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 question.header?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.hapi.hint) }
                 if (question.question.isNotEmpty()) {
-                    PlainSurface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.hapi.blockquoteBackground) {
+                    PlainSurface(shape = RoundedCornerShape(MaterialTheme.radii.small), color = MaterialTheme.hapi.blockquoteBackground) {
                         Column(Modifier.fillMaxWidth().padding(10.dp)) { QuestionMarkdown(question.question) }
                     }
                 }

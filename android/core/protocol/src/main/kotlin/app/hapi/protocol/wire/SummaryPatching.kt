@@ -167,6 +167,7 @@ object SummaryPatching {
         thinking = session.thinking,
         activeAt = session.activeAt,
         updatedAt = session.updatedAt,
+        createdAt = session.createdAt,
         pinned = session.pinned ?: false,
         globalPinned = session.globalPinned ?: false,
         metadata = toSessionSummaryMetadata(session.metadata),
@@ -178,6 +179,10 @@ object SummaryPatching {
         pendingRequestKinds = computePendingRequestKinds(session.agentState),
         pendingRequests = computePendingRequests(session.agentState, session.updatedAt),
         backgroundTaskCount = session.backgroundTaskCount ?: 0,
+        derivedToolWork = session.derivedToolWork,
+        contentRevision = session.contentRevision,
+        readState = session.readState,
+        lastUserMessageAt = session.lastUserMessageAt,
         futureScheduledMessageCount = 0,
         nextScheduledAt = null,
         model = session.model,
@@ -203,6 +208,8 @@ object SummaryPatching {
      *   (see the class doc for why equality is safe here and only here), then
      *   recompute the derived fields. `pendingRequests`' fallback `since` is
      *   the summary's post-patch `updatedAt`, matching the reference.
+     * - `attachedJob` gates strictly (`>`) on `attachedJobUpdatedAt`, like
+     *   the reference: a lagged heartbeat must not resurrect a clear.
      * - `teamState` is a summary no-op (not rendered on the list).
      * - `activeTurnStartedAt` / `scratchlistUpdatedAt` / `serviceTier` /
      *   `permissionMode` / `collaborationMode` / `copilotAgentMode` have no
@@ -215,6 +222,10 @@ object SummaryPatching {
             activeAt = patch.activeAt ?: current.activeAt,
             updatedAt = patch.updatedAt?.let { max(current.updatedAt, it) } ?: current.updatedAt,
             backgroundTaskCount = patch.backgroundTaskCount ?: current.backgroundTaskCount,
+            derivedToolWork = patch.derivedToolWork ?: current.derivedToolWork,
+            contentRevision = patch.contentRevision ?: current.contentRevision,
+            readState = patch.readState ?: current.readState,
+            lastUserMessageAt = patch.lastUserMessageAt ?: current.lastUserMessageAt,
             model = when (val model = patch.model) {
                 is OptionalField.Present -> model.value
                 OptionalField.Absent -> current.model
@@ -257,6 +268,13 @@ object SummaryPatching {
                     metadata = toSessionSummaryMetadata(metadata.value),
                     metadataVersion = metadata.version,
                 )
+            }
+        }
+        // attachedJob 是严格大于：晚到的旧心跳不能把已经清除的 job 复活
+        // （web `patchSessionSummary` 同口径）。
+        patch.attachedJob?.let { job ->
+            if (job.version > current.attachedJobUpdatedAt) {
+                next = next.copy(attachedJob = job.value, attachedJobUpdatedAt = job.version)
             }
         }
         return next
@@ -309,6 +327,7 @@ object SummaryPatching {
             && current.thinking == next.thinking
             && current.updatedAt == next.updatedAt
             && current.backgroundTaskCount == next.backgroundTaskCount
+            && current.derivedToolWork == next.derivedToolWork
             && current.model == next.model
             && current.modelReasoningEffort == next.modelReasoningEffort
             && current.effort == next.effort
@@ -328,6 +347,9 @@ object SummaryPatching {
             && current.metadataVersion == next.metadataVersion
             && current.agentStateVersion == next.agentStateVersion
             && current.todosUpdatedAt == next.todosUpdatedAt
+            // 心跳只动 heartbeatAt，它正是「无心跳」判定的输入。
+            && current.attachedJob == next.attachedJob
+            && current.attachedJobUpdatedAt == next.attachedJobUpdatedAt
     }
 
     /**

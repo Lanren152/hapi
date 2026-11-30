@@ -1,0 +1,13 @@
+<!-- Power/standby mark for a stopped or archived session's status column
+     (upstream 35898c09 presence stopped, rendered at ~12dp). Heavy stroke
+     because it renders tiny. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#000000" android:strokeWidth="3.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M7.2,6.2a8.6,8.6 0,1 0,9.6 0" />
+    <path android:strokeColor="#000000" android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M12,2v8.4" />
+</vector>

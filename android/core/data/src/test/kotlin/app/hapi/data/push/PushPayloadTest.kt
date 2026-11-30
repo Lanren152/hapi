@@ -67,7 +67,7 @@ class PushPayloadTest {
             assertFalse(payload.supportsActions)
             assertEquals("input-request-${payload.sessionId}", payload.notificationTag)
             assertEquals(if (version == "1") PushPayload.CHANNEL_INPUT_REQUESTS
-                else PushPayload.CHANNEL_TASK_NOTIFICATIONS, payload.channelId)
+                else PushPayload.CHANNEL_READY, payload.channelId)
         }
     }
 
@@ -100,7 +100,7 @@ class PushPayloadTest {
             PushPayload.parse(permissionData("type" to "ready"))!!.channelId,
         )
         assertEquals(
-            PushPayload.CHANNEL_TASK_NOTIFICATIONS,
+            PushPayload.CHANNEL_READY,
             PushPayload.parse(permissionData("type" to "task-notification"))!!.channelId,
         )
     }
@@ -111,7 +111,7 @@ class PushPayloadTest {
 
         assertNull(payload.type)
         assertEquals("mystery-event", payload.rawType)
-        assertEquals(PushPayload.CHANNEL_TASK_NOTIFICATIONS, payload.channelId)
+        assertEquals(PushPayload.CHANNEL_READY, payload.channelId)
         assertEquals("mystery-event-11111111-2222-3333-4444-555555555555", payload.notificationTag)
         assertEquals("Permission Request", payload.displayTitle)
         assertFalse(payload.supportsActions)
@@ -123,7 +123,7 @@ class PushPayloadTest {
 
         assertFalse(payload.isKnownContractVersion)
         assertFalse(payload.supportsActions) // v2 action semantics are unknowable
-        assertEquals(PushPayload.CHANNEL_TASK_NOTIFICATIONS, payload.channelId) // never heads-up
+        assertEquals(PushPayload.CHANNEL_READY, payload.channelId) // never heads-up
         assertEquals("Permission Request", payload.displayTitle)
         assertEquals("Claude Edit: hub/server.ts\nSession: Claude - hapi", payload.displayBody)
     }

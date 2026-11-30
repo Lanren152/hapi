@@ -9,6 +9,7 @@ import app.hapi.data.sse.GlobalSsePipe
 import app.hapi.data.sse.AndroidNetworkMonitor
 import app.hapi.data.sse.OkHttpSseTransport
 import app.hapi.data.sse.SseEngine
+import app.hapi.data.sse.SseSubscriptionKey
 import app.hapi.data.sse.SseTokenProvider
 import app.hapi.data.sse.SyncEventRouter
 import app.hapi.data.sse.SyncTargets
@@ -16,12 +17,14 @@ import app.hapi.data.sse.VisibilityReporter
 import app.hapi.data.store.LastSeenStore
 import app.hapi.data.store.MachineStore
 import app.hapi.data.store.MessageWindowStores
+import app.hapi.data.store.ScheduleStore
 import app.hapi.data.store.ScratchlistStore
 import app.hapi.data.store.SessionStore
 import app.hapi.data.store.StoreSyncTargets
 import app.hapi.data.store.WindowSnapshots
 import app.hapi.companion.feature.files.DownloadedMediaStore
 import app.hapi.protocol.wire.SyncEvent
+import app.hapi.protocol.wire.isAgentReadyEvent
 import coil.ImageLoader
 import java.io.Closeable
 import java.io.File
@@ -29,10 +32,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
@@ -115,7 +120,14 @@ class HubGraph(
 
     val machineStore: MachineStore = MachineStore(session.api, scope, snapshotDir)
 
+    /** 每日日程缓存（2026-11-24）：Windows 镜像 + 手填提醒，快照按 hub 存。 */
+    val scheduleStore: ScheduleStore = ScheduleStore(session.api, scope, snapshotDir)
+
     val lastSeenStore: LastSeenStore = LastSeenStore(scope, snapshotDir)
+
+    /** spawn_peer Parent 头的本机缓存；列表建树的服务端字段缺席时用它兜底。 */
+    val parentStampStore: app.hapi.data.store.ParentStampStore =
+        app.hapi.data.store.ParentStampStore(context)
 
     /** 每个会话的「聊天记录」本地索引（小文件，打开面板时先读它）。 */
     val chatHistoryIndex: app.hapi.companion.feature.chat.ChatHistoryIndexStore =
@@ -148,6 +160,24 @@ class HubGraph(
     /** Hub-pushed in-app banners (never replayed); UI consumption lands in M4/M5. */
     val toasts: SharedFlow<SyncEvent.Toast> = mutableToasts.asSharedFlow()
 
+    private val mutableAgentReady = MutableSharedFlow<String>(extraBufferCapacity = 32)
+
+    /**
+     * CLI 「一轮回复结束」事件的 sessionId（2026-11-23）。
+     *
+     * hub 的 `active` 只表示 CLI 进程还在，常驻 agent 回复完仍是 true；
+     * 本地通知的 READY 必须听这条 ready 事件（`isAgentReadyEvent`）。
+     */
+    val agentReadyEvents: SharedFlow<String> = mutableAgentReady.asSharedFlow()
+
+    private val mutableScheduleEvents = MutableSharedFlow<SyncEvent>(extraBufferCapacity = 16)
+
+    /**
+     * 日程的到点 / 失败 / 早报事件（2026-11-24）：本地通知服务消费。
+     * 只从 global 管道转发，避免与会话管道的重复事件。
+     */
+    val scheduleEvents: SharedFlow<SyncEvent> = mutableScheduleEvents.asSharedFlow()
+
     /** `POST /api/visibility` reporting, fed subscription ids by the handshake hook. */
     val visibilityReporter: VisibilityReporter =
         VisibilityReporter(session.api::setVisibility, scope)
@@ -158,6 +188,24 @@ class HubGraph(
         scope = scope,
         messageWindows = messageWindows,
         onToastEvent = { mutableToasts.tryEmit(it) },
+        onMessageReceivedEvent = { event ->
+            if (isAgentReadyEvent(event.message.content)) mutableAgentReady.tryEmit(event.sessionId)
+        },
+        onScheduleEventTap = { scope, event ->
+            scheduleStore.applyScheduleEvent(event)
+            if (scope is SseSubscriptionKey.Global) {
+                when (event) {
+                    is SyncEvent.ScheduleDue,
+                    is SyncEvent.ScheduleFailed,
+                    is SyncEvent.ScheduleDigest,
+                    is SyncEvent.ScheduleRunFinished,
+                    is SyncEvent.ScheduleCommandUpdated,
+                    -> mutableScheduleEvents.tryEmit(event)
+
+                    else -> Unit
+                }
+            }
+        },
         onHandshakeEvent = visibilityReporter::onHandshake,
     )
 
@@ -187,6 +235,27 @@ class HubGraph(
      */
     val imageLoader: ImageLoader = ImageLoader.Builder(context)
         .okHttpClient(session.imageClient)
+        .build()
+
+    /**
+     * Markdown 正文里内联图片的加载器——**不带 hub JWT**。
+     *
+     * `session.imageClient` 的 `AuthInterceptor` 会给**每个**请求加
+     * `Authorization`；正文里的 `![](https://…)` 指向第三方站点，复用同一个
+     * loader 等于把 hub 令牌发给对方。这里用裸 OkHttp：外部图片按普通公开请求
+     * 加载，hub 自己的图片 URL 在正文里很少见，加载失败会回退成 alt 链接。
+     */
+    val markdownImageLoader: ImageLoader = ImageLoader.Builder(context)
+        .okHttpClient(OkHttpClient.Builder().build())
+        // 不落磁盘：默认的 Coil 磁盘缓存目录和 [imageLoader] 是同一个，
+        // 第二个实例会和它抢同一个 OkHttp cache 目录；第三方图片也不该留盘。
+        .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+        // A6 诊断（临时）：debug 构建把 Coil 管线打到 logcat。
+        .apply {
+            if (app.hapi.companion.BuildConfig.DEBUG) {
+                logger(coil.util.DebugLogger())
+            }
+        }
         .build()
 
     /** Absolute URL of a generated image, for [imageLoader]. */
@@ -262,6 +331,44 @@ class HubGraph(
         }
 
 
+    /**
+     * 流式把生成媒体写进 [sink]（2026-11-24）：视频/音频另存与分享用。
+     * 走 [session.imageClient]（带鉴权），边读边写，几十 MB 不整段进内存；
+     * 协程取消时在 64KB 块之间中断。
+     */
+    suspend fun streamGeneratedMediaTo(
+        sessionId: String,
+        imageId: String,
+        sink: java.io.OutputStream,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(generatedImageUrl(sessionId, imageId)).build()
+        try {
+            session.imageClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use false
+                val body = response.body ?: return@use false
+                val total = body.contentLength().takeIf { it >= 0 } ?: 0L
+                val buffer = ByteArray(64 * 1024)
+                var read = 0L
+                body.byteStream().use { input ->
+                    while (true) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        read += n
+                        sink.write(buffer, 0, n)
+                        onProgress(read, total)
+                    }
+                }
+                true
+            }
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** Absolute URL of a scratchlist attachment's raw bytes, for [imageLoader]. */
     fun scratchlistAttachmentUrl(sessionId: String, attachmentId: String): String =
         "${session.hubUrl}/api/sessions/$sessionId/scratchlist/attachments/$attachmentId"
@@ -269,11 +376,20 @@ class HubGraph(
     /** Per-session composer drafts, keyed under this hub (process-wide DataStore). */
     val chatDrafts: ChatDrafts = DataStoreChatDrafts(context.chatDraftsDataStore, hubKey = session.hubUrl)
 
+    /** 「例程管家」固定会话 id（按 hub，DataStore）。 */
+    val scheduleButler: ScheduleButlerStore =
+        ScheduleButlerStore(context.scheduleButlerDataStore, hubKey = session.hubUrl, scope = scope)
+
+    /** 日程页范围筛选偏好（在用/全部/需处理）。 */
+    val scheduleListPrefs: ScheduleListPrefs =
+        ScheduleListPrefs(context.scheduleListPrefsDataStore, hubKey = session.hubUrl, scope = scope)
+
     override fun close() {
         networkMonitor.close()
         downloadedMedia.close()
         scope.cancel()
         imageLoader.shutdown()
+        markdownImageLoader.shutdown()
         session.close()
     }
 

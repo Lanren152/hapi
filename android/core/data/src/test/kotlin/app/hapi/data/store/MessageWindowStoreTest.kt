@@ -129,6 +129,11 @@ class MessageWindowStoreTest {
 
         override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse =
             QueuedStateResponse(emptyList(), emptyList())
+
+        override suspend fun getMessageContext(
+            sessionId: String,
+            messageId: String,
+        ): app.hapi.protocol.wire.MessageContextResponse? = null
     }
 
     // ------------------------------------------------------------ tail sync --

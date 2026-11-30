@@ -9,6 +9,9 @@ import kotlinx.coroutines.test.runTest
 
 class LastSeenStoreTest {
 
+    private fun unread(row: app.hapi.protocol.wire.SessionSummary, lastSeenAt: Long): Boolean =
+        LastSeenStore.isUnread(row, LastSeenState(lastSeen = mapOf(row.id to lastSeenAt)))
+
     @Test
     fun `markSeen is monotonic max`() = runTest {
         val store = LastSeenStore(backgroundScope)
@@ -24,10 +27,25 @@ class LastSeenStoreTest {
     @Test
     fun `unread compares updatedAt against the watermark`() = runTest {
         val row = summary("s1", updatedAt = 1_000)
-        assertTrue(LastSeenStore.isUnread(row, lastSeenAt = 0))
-        assertTrue(LastSeenStore.isUnread(row, lastSeenAt = 999))
-        assertFalse(LastSeenStore.isUnread(row, lastSeenAt = 1_000))
-        assertFalse(LastSeenStore.isUnread(row, lastSeenAt = 2_000))
+        assertTrue(unread(row, 0))
+        assertTrue(unread(row, 999))
+        assertFalse(unread(row, 1_000))
+        assertFalse(unread(row, 2_000))
+    }
+
+    @Test
+    fun `manual unread survives a read watermark until the session is seen`() = runTest {
+        val store = LastSeenStore(backgroundScope)
+        val row = summary("s1", updatedAt = 1_000)
+        store.markSeen("s1", 1_000)
+        assertFalse(LastSeenStore.isUnread(row, store.state.value))
+
+        store.markUnread("s1")
+        assertTrue(LastSeenStore.isUnread(row, store.state.value))
+
+        // Opening the session clears the manual flag even when updatedAt did not move.
+        store.markSeen("s1", 1_000)
+        assertFalse(LastSeenStore.isUnread(row, store.state.value))
     }
 
     @Test
@@ -41,12 +59,12 @@ class LastSeenStoreTest {
         // Existing watermarks are never overwritten; missing ones seed at updatedAt.
         assertEquals(50, store.lastSeenAt("seen"))
         assertEquals(700, store.lastSeenAt("fresh"))
-        assertFalse(LastSeenStore.isUnread(summary("fresh", updatedAt = 700), store.lastSeenAt("fresh")))
+        assertFalse(unread(summary("fresh", updatedAt = 700), store.lastSeenAt("fresh")))
 
         // Second call for the same scope is a no-op — later sessions stay unread.
         store.initializeBaseline("hub-a", listOf(summary("later", updatedAt = 999)))
         assertEquals(0, store.lastSeenAt("later"))
-        assertTrue(LastSeenStore.isUnread(summary("later", updatedAt = 999), store.lastSeenAt("later")))
+        assertTrue(unread(summary("later", updatedAt = 999), store.lastSeenAt("later")))
     }
 
     @Test

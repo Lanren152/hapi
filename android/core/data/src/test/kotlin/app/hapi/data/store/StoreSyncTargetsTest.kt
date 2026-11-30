@@ -60,6 +60,11 @@ class FakeSessionListStore : SessionListStore {
         calls += "reopen:$sessionId"
         return app.hapi.protocol.wire.ReopenSessionResponse(sessionId = sessionId, resumed = true)
     }
+
+    override suspend fun forkSession(sessionId: String): String {
+        calls += "fork:$sessionId"
+        return "$sessionId-fork"
+    }
 }
 
 class FakeMachineListStore : MachineListStore {
@@ -182,6 +187,11 @@ class StoreSyncTargetsTest {
 
             override suspend fun getQueuedState(sessionId: String, localIds: List<String>) =
                 QueuedStateResponse(emptyList(), emptyList())
+
+            override suspend fun getMessageContext(
+                sessionId: String,
+                messageId: String,
+            ): app.hapi.protocol.wire.MessageContextResponse? = null
         }
         val windows = MessageWindowStores(api = api, scope = scope)
         return windows to windows.open("s1")

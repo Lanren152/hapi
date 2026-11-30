@@ -35,6 +35,11 @@ import coil.ImageLoader
 data class ChatMedia(
     val imageLoader: ImageLoader?,
     val generatedImageUrl: (imageId: String) -> String?,
+    /**
+     * Markdown 正文内联图片（第三方 URL）专用：**不带 hub JWT** 的 loader。
+     * 复用 [imageLoader] 会把 hub 令牌发给外部站点。
+     */
+    val markdownImageLoader: ImageLoader? = null,
     /** agent 发来的非图片媒体：下载原始字节（鉴权）。null = 预览/测试环境。 */
     val fetchBytes: (suspend (imageId: String) -> ByteArray?)? = null,
     /** 带进度的下载（大文件用）；null ⇒ 退回 [fetchBytes]。 */
@@ -45,6 +50,15 @@ data class ChatMedia(
     val fetchSize: (suspend (imageId: String) -> Long?)? = null,
     /** 本地副本存取（自动下载 / 离线打开）。null = 预览/测试环境。 */
     val mediaStore: app.hapi.companion.feature.files.DownloadedMediaStore? = null,
+    /**
+     * 流式写出生成媒体的原始字节（视频/音频保存、分享用，几十 MB 不进内存）。
+     * 成功返回 true；取消协程即中断。null ⇒ 退回 [fetchBytes]。
+     */
+    val streamBytes: (suspend (
+        imageId: String,
+        sink: java.io.OutputStream,
+        onProgress: (Long, Long) -> Unit,
+    ) -> Boolean)? = null,
 )
 
 val LocalChatMedia = staticCompositionLocalOf { ChatMedia(imageLoader = null, generatedImageUrl = { null }) }

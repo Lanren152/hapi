@@ -2,11 +2,19 @@ package app.hapi.companion.feature.chat
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +63,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.CLIPBOARD_TEXT_LIMIT
 import app.hapi.companion.ui.components.FullTextActionResult
@@ -65,6 +78,7 @@ import app.hapi.companion.ui.components.probeBounds
 import app.hapi.companion.ui.components.probeShort
 import app.hapi.companion.ui.components.probeTouch
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.tapProbeListener
 import app.hapi.companion.ui.components.notifyA11ySubtreeChanged
 import app.hapi.data.store.ChatHistoryPagingState
@@ -86,6 +100,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val HISTORY_KEY = "chat-history-control"
 
@@ -130,6 +145,8 @@ internal data class TurnPieceItem(
     /** 回合正文全文，尾部复制按钮用。 */
     val copyText: String,
     val createdAt: Long,
+    /** 回合最近活动时间（工具完成晚于创建，尾部时间取最大值）。 */
+    val lastActivityAt: Long,
     /** 非空 = 这一片是「单独页面查看全部」入口（展开的工具组尾部，2026-10-09）。 */
     val groupBrowser: GroupBrowserEntry? = null,
     /** 非空 = 这一片是「过程」折叠行（思考/工具/终端，2026-10-10）。 */
@@ -241,12 +258,12 @@ internal fun groupTranscriptItems(
         // 拆行后 `turn` 是**片**列表：一个文本块按顶层 markdown 块切成 N 片，每片都
         // 指向同一个 AgentTextBlock。必须先按 stableId 去重，否则复制按钮吐出的正文
         // 会被拼 N 遍（段落越多重复越多）。
-        val copyText = turn.map { it.block }
-            .filterIsInstance<AgentTextBlock>()
-            .distinctBy { it.stableId }
-            .joinToString("\n\n") { it.text }
-        val createdAt = turn.firstOrNull { it.block is ChatBlock }
-            ?.let { (it.block as ChatBlock).createdAt } ?: 0L
+        val turnBlocks = turn.map { it.block }.distinctById { it.stableId }
+        // A7：复制 = 正文 + assistant 终端输出 + Codex 评审；推理/工具/用户命令排除。
+        val copyText = responseCopyText(turnBlocks)
+        val createdAt = turnBlocks.firstOrNull { it is ChatBlock }
+            ?.let { (it as ChatBlock).createdAt } ?: 0L
+        val latestActivity = lastActivityAt(turnBlocks)
         // 过程折叠：先把连续的过程格收成折叠格；展开的那些再把子行接回来。
         val foldedUnits = if (foldProcess) foldProcessRuns(turn, turnId) else turn
         val units = mutableListOf<TurnUnit>()
@@ -270,7 +287,7 @@ internal fun groupTranscriptItems(
                 turnId = turnId, pieceIndex = index, pieceCount = count,
                 block = unit.block, markdownPiece = unit.piece,
                 gapAboveDp = gap, showTail = index == lastContent,
-                copyText = copyText, createdAt = createdAt,
+                copyText = copyText, createdAt = createdAt, lastActivityAt = latestActivity,
                 groupBrowser = if (unit.browser) {
                     GroupBrowserEntry(unit.block.stableId, (unit.block as? ToolGroupBlock)?.summary?.totalTools ?: 0)
                 } else {
@@ -322,14 +339,17 @@ private fun FreeCopyScope(enabled: Boolean, content: @Composable () -> Unit) {
 }
 
 /**
- * 长按检测（2026-10-10）：回合片和用户消息都装，别的东西不装。
+ * 长按检测（2026-10-10，2026-11-30 改为只观察）：回合片和用户消息都装。
  *
  * 刻意不用 `clickable`/`combinedClickable`——它们会给容器加可见语义并合并后代，
- * 正文的「一个自然段 = 一个焦点」契约会当场破掉。`detectTapGestures` 只挂指针
- * 处理，语义树一个节点都不加；键是行 id，行变了检测器跟着重建。
+ * 正文的「一个自然段 = 一个焦点」契约会当场破掉。
  *
- * [enabled] = false 时必须整条让出去：自由复制下长按要用系统文本选择，我们的
- * 检测器抢在前面会把长按吃掉（2026-10-10 模拟器实测踩到）。
+ * 也不能用 `detectTapGestures`：它会在 Initial 阶段消费 down/up，把正文里
+ * `LinkAnnotation.Clickable` 的普通点击一起吞掉（275 真机裸 URL 点不开）。
+ * 这里只观察、不消费任何指针事件；移动超过 touchSlop 或被滚动/子节点消费就取消，
+ * 长按成立后只回调菜单，后续事件仍归子节点。
+ *
+ * [enabled] = false 时必须整条让出去：自由复制下长按要用系统文本选择。
  */
 private fun Modifier.rowLongPressOrNothing(
     row: TranscriptItem,
@@ -339,10 +359,35 @@ private fun Modifier.rowLongPressOrNothing(
     if (!enabled) return this
     if (row !is TurnPieceItem && row !is SingleItem) return this
     return pointerInput(row.id) {
-        detectTapGestures(onLongPress = {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var canceled = false
+            var lifted = false
+            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    if (change == null) {
+                        canceled = true
+                        return@withTimeoutOrNull
+                    }
+                    if (!change.pressed) {
+                        lifted = true
+                        return@withTimeoutOrNull
+                    }
+                    if (change.isConsumed ||
+                        (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                    ) {
+                        canceled = true
+                        return@withTimeoutOrNull
+                    }
+                }
+            }
+            if (canceled || lifted) return@awaitEachGesture
             TapProbe.record("FIRE longpress:" + probeShort(row.id))
             onLongPress(row)
-        })
+            // 不消费事件：长按菜单打开后，子文本/链接仍按自己的规则处理后续指针。
+        }
     }
 }
 
@@ -441,15 +486,29 @@ internal fun ChatTranscript(
     var stickyRows by remember(state.sessionId) { mutableStateOf(rawRows) }
     if (rawRows.isNotEmpty()) stickyRows = rawRows
     val rows = if (rawRows.isEmpty() && stickyRows.isNotEmpty() && state.hasMore) stickyRows else rawRows
-    // 只有「数据追加」出来的尾部新行做一次淡入；滚动带入视野的行不动画
-    // （LazyColumn 的 animateItem 区分不了这两者，会边滚边闪）。行集合一变化，
-    // previousRowIds 在下一帧才更新，正好充当「上一帧的快照」。
+    // 新消息入场的候选行（2026-11-23）：只认「尾部追加」——上一帧的行还在原位，
+    // 新行接在最后一个旧行之后。历史翻页（旧行插到头部）、窗口换页、滚动带入
+    // 视野的行都不算；重进会话时 previousRowIds 还是 null，也不播。
+    // 行类型只取「完整一条消息 / 回合起点」：用户消息 SingleItem 或回合第一片；
+    // 回合内的后续分片属于流式增量，不播。
     var previousRowIds by remember(state.sessionId) { mutableStateOf<Set<String>?>(null) }
     val appendedRowIds = remember(rows) {
         val previous = previousRowIds ?: return@remember emptySet()
-        rows.asSequence().map { it.id }.filterNot { it in previous }.toSet()
+        if (previous.isEmpty()) return@remember emptySet()
+        val lastPreviousIndex = rows.indexOfLast { it.id in previous }
+        if (lastPreviousIndex < 0) return@remember emptySet()
+        rows.drop(lastPreviousIndex + 1).asSequence()
+            .filter { row ->
+                when (row) {
+                    is SingleItem -> row.block is UserTextBlock
+                    is TurnPieceItem -> row.pieceIndex == 0
+                }
+            }
+            .mapTo(mutableSetOf()) { it.id }
     }
     LaunchedEffect(rows) { previousRowIds = rows.map { it.id }.toSet() }
+    // 系统关动画（开发者选项 / 省电模式把时长缩放置 0）直接终态。
+    val motionAllowed = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
     // 「首帧跳位」修复（2026-10-09 用户实测）：LazyColumn 的初始布局在顶部
     // （上面还露着「加载更早的消息」），尾随校正随后才把视图拽到最新——用户
     // 看到的是一段文字先跳一下。落位前把转录区透明，落位即原样显示；本来
@@ -775,8 +834,11 @@ internal fun ChatTranscript(
     }
 
     // 本会话里 agent 生成的全部图片（按顺序）——查看器左右翻页用（微信式）。
+    // distinctBy：同一条消息被流式快照重复投影时，imageId 会重复；Pager 的
+    // key 重复会直接抛 IllegalArgumentException，新图进来时尤其容易撞上。
     val imageGallery = remember(state.blocks) {
         state.blocks.filterIsInstance<app.hapi.protocol.chat.GeneratedImageBlock>()
+            .distinctBy { it.imageId }
             .map { app.hapi.companion.feature.chat.blocks.ChatImageEntry(it.imageId, it.fileName) }
     }
     val groupExpansion = remember(expandedGroups) {
@@ -825,18 +887,15 @@ internal fun ChatTranscript(
             .probeBounds("viewport")
             .tapProbeListener(),
     ) {
-        // 落位后 120ms 淡入，而不是硬弹（硬弹在切页动画之后像又闪了一下）。
-        val contentAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(tailSettled || !followsTail) {
-            if (tailSettled || !followsTail) {
-                contentAlpha.animateTo(1f, app.hapi.companion.ui.theme.Motion.spec(app.hapi.companion.ui.theme.Motion.Micro))
-            }
-        }
+        // M-41：首屏主信息始终完全不透明；只让真正追加的新行走入场动画。
+        if (!tailSettled) ChatSkeleton(Modifier.fillMaxSize())
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .alpha(contentAlpha.value)
+                // 首帧还在顶部，尾随校正随后才把视图拽到最新；落位前透明，
+                // 避免用户先看到旧的一屏再闪跳到最新。1200ms 保险丝在别处。
+                .alpha(if (tailSettled) 1f else 0f)
                 .testTag("chat-transcript"),
             contentPadding = PaddingValues(
                 // 顶部让出浮层顶栏：静止时第一条消息在顶栏下面，滚动后从顶栏背后穿过。
@@ -852,22 +911,42 @@ internal fun ChatTranscript(
             }
             items(rows, key = { it.id }, contentType = { it.contentKind }) { row ->
                 rowState.SaveableStateProvider(row.id) {
-                    // 追加行的入场：从 0 淡到 1（200ms）。已在场的行 alpha 恒为 1。
-                    val rowAppear = remember(row.id) {
-                        androidx.compose.animation.core.Animatable(
-                            if (row.id in appendedRowIds) 0f else 1f,
-                        )
+                    // 新消息入场（2026-11-23）：本帧尾部新追加、且此刻已组合的行，
+                    // 播一次 160ms 淡入 + 8dp 上移。行首次组合才取值，晚些才滚进
+                    // 视野的旧行拿不到动画；阅读模式 / 系统关动画直接终态。
+                    val entrance = remember(row.id) {
+                        row.id in appendedRowIds && !chatDisplay.readingMode && motionAllowed
+                    }
+                    val enterProgress = remember(row.id) {
+                        androidx.compose.animation.core.Animatable(if (entrance) 0f else 1f)
                     }
                     LaunchedEffect(row.id) {
-                        if (rowAppear.value < 1f) {
-                            rowAppear.animateTo(
+                        if (enterProgress.value < 1f) {
+                            enterProgress.animateTo(
                                 1f,
-                                app.hapi.companion.ui.theme.Motion.spec(app.hapi.companion.ui.theme.Motion.Short),
+                                app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Quick),
                             )
                         }
                     }
                     val rowModifier = Modifier
-                        .alpha(rowAppear.value)
+                        .animateItem(
+                            fadeInSpec = if (entrance) {
+                                app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Quick)
+                            } else {
+                                androidx.compose.animation.core.snap()
+                            },
+                            placementSpec = if (entrance) {
+                                app.hapi.companion.ui.theme.Motion.spec<androidx.compose.ui.unit.IntOffset>(
+                                    app.hapi.companion.ui.theme.Motion.Quick,
+                                )
+                            } else {
+                                androidx.compose.animation.core.snap()
+                            },
+                            fadeOutSpec = androidx.compose.animation.core.snap(),
+                        )
+                        .graphicsLayer {
+                            translationY = (1f - enterProgress.value) * 8.dp.toPx()
+                        }
                         .onSizeChanged {
                             heights[row.id] = it.height
                             // 布局动过 → 重新计时防抖，稳定后再清一次读屏缓存。
@@ -908,13 +987,6 @@ internal fun ChatTranscript(
                                 item = row,
                                 basePath = state.basePath,
                                 processSteps = state.processSteps[row.block.stableId],
-                                summary = if (row.showTail) state.agentSummaries[row.turnId] else null,
-                                onOpenSummary = if (row.showTail) {
-                                    state.agentSummaries[row.turnId]
-                                        ?.let { summary -> { onOpenAgentSummary(summary.id) } }
-                                } else {
-                                    null
-                                },
                                 // 尾部「⋯」：长按对触摸探索不可发现，读屏用户
                                 // 只有这条可聚焦的路能打开同一个菜单。
                                 onMore = if (row.showTail) {
@@ -944,6 +1016,9 @@ internal fun ChatTranscript(
                     onQuote = onQuote,
                     onFreeCopy = { freeCopyActive = true },
                     onFork = { forkConfirm = { onFork(null) } },
+                    // 详情入口收进菜单（2026-11-23）：只有摘要存在时才出现。
+                    onViewDetails = state.agentSummaries[target.turnId]
+                        ?.let { summary -> { onOpenAgentSummary(summary.id) } },
                 )
                 is MessageActionTarget.User -> userMessageActions(
                     target = target,
@@ -961,7 +1036,7 @@ internal fun ChatTranscript(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(MaterialTheme.radii.card),
-                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(MaterialTheme.spacing.xl),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1022,12 +1097,18 @@ internal fun ChatTranscript(
         val (awayFromBottom, canScrollForward) = jumpGeometry
         val showJump = state.requiresLatestReset || jumpingLatest ||
             (!followsTail && canScrollForward && awayFromBottom)
-        if (showJump) {
+        // 「回到底部」进出用淡入 + 上浮（2026-11-11）：原来 `if (showJump)`
+        // 一帧出现/消失，像贴纸。
+        AnimatedVisibility(
+            visible = showJump,
+            enter = fadeIn(tween(Motion.Quick)) + slideInVertically(tween(Motion.Quick)) { it / 3 },
+            exit = fadeOut(tween(Motion.Micro)) + slideOutVertically(tween(Motion.Quick)) { it / 3 },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(MaterialTheme.spacing.xl),
+        ) {
             PlainSurface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shape = androidx.compose.foundation.shape.CircleShape,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
             ) {
                 TextButton(
                     onClick = onJumpToLatest, enabled = !jumpingLatest,
@@ -1042,7 +1123,7 @@ internal fun ChatTranscript(
         TapProbeOverlay(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 12.dp, top = 64.dp),
+                .padding(start = MaterialTheme.spacing.xl, top = 64.dp),
         )
     }
     }
@@ -1149,7 +1230,7 @@ private fun HistoryControl(
         // 48dp 触摸目标（原 44dp）：长列表顶上的窄条，读屏/手指都不好够。
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("chat-history"),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
             if (hasMore && busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
             Text(
                 stringResource(when {
@@ -1163,5 +1244,57 @@ private fun HistoryControl(
                 style = MaterialTheme.typography.labelSmall,
             )
         }
+    }
+}
+
+/**
+ * 会话首帧骨架：聊天页在滚到最新前不画旧一屏，用与消息同形的占位承接
+ * 页面推入，避免"先看到旧对话再跳到最新"。读屏由 ChatScreen 的 InlineLoading
+ * 播报；骨架本身不注册语义，也不拦截触摸。
+ */
+@Composable
+internal fun ChatSkeleton(modifier: Modifier = Modifier) {
+    val block = MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(0.46f)
+                .height(14.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(block),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(0.90f)
+                .height(96.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(block),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(0.66f)
+                .height(58.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(block),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(0.78f)
+                .height(14.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(block),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(0.52f)
+                .height(14.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(block),
+        )
     }
 }

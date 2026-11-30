@@ -6,10 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 通知开关的分发规则（2026-11-03）。
+ * 通知开关的分发规则（2026-11-03，2026-11-25 分类定稿）。
  *
- * 四个事件各管各的：关掉「回复完成」不该连审批提醒一起关掉——那是两件
- * 后果完全不同的事。未知类型放行，交给系统通道。
+ * 各类事件各管各的：关掉「回复完成」不该连审批提醒一起关掉——那是两件
+ * 后果完全不同的事。`task-notification` 并入「回复完成」这一类，未知类型
+ * 放行，交给默认渠道。
  */
 class NotificationSettingsTest {
 
@@ -22,10 +23,13 @@ class NotificationSettingsTest {
         assertTrue(NotificationSettings(permissionRequests = false).allows(PushType.INPUT_REQUEST))
 
         assertFalse(NotificationSettings(inputRequests = false).allows(PushType.INPUT_REQUEST))
-        assertTrue(NotificationSettings(inputRequests = false).allows(PushType.TASK_NOTIFICATION))
+        assertTrue(NotificationSettings(inputRequests = false).allows(PushType.READY))
+    }
 
-        assertFalse(NotificationSettings(taskNotifications = false).allows(PushType.TASK_NOTIFICATION))
-        assertTrue(NotificationSettings(taskNotifications = false).allows(PushType.READY))
+    @Test
+    fun taskNotificationsFollowTheReadySwitch() {
+        assertFalse(NotificationSettings(ready = false).allows(PushType.TASK_NOTIFICATION))
+        assertTrue(NotificationSettings(ready = true).allows(PushType.TASK_NOTIFICATION))
     }
 
     @Test
@@ -34,10 +38,14 @@ class NotificationSettingsTest {
         PushType.entries.forEach { assertTrue(settings.allows(it)) }
         assertTrue(settings.lockScreenPrivacy)
         assertTrue(settings.replyPreview)
+        assertTrue(settings.backgroundNotifications)
+        assertTrue(settings.scheduleReminders)
+        assertTrue(settings.scheduleFailures)
+        assertTrue(settings.scheduleDigest)
     }
 
     @Test
     fun unknownTypesAreNeverDropped() {
-        assertTrue(NotificationSettings(ready = false, taskNotifications = false).allows(null))
+        assertTrue(NotificationSettings(ready = false).allows(null))
     }
 }

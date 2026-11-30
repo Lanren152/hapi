@@ -18,7 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -26,6 +29,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -58,6 +63,14 @@ internal fun ExpandedComposerDialog(
         PlainSurface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
             val focusRequester = remember { FocusRequester() }
             val keyboard = LocalSoftwareKeyboardController.current
+            val cursorDragGuard = rememberCursorDragGuard()
+            var fieldValue by remember {
+                mutableStateOf(TextFieldValue(text, TextRange(text.length)))
+            }
+            if (fieldValue.text != text) {
+                // 外部替换文本（听写/送稿）→ 光标仍按原规则落在末尾。
+                fieldValue = TextFieldValue(text, TextRange(text.length))
+            }
             LaunchedEffect(Unit) {
                 focusRequester.requestFocus()
                 keyboard?.show()
@@ -86,20 +99,27 @@ internal fun ExpandedComposerDialog(
                 }
                 HorizontalDivider()
                 BasicTextField(
-                    value = text,
-                    onValueChange = onTextChange,
+                    value = fieldValue,
+                    onValueChange = { next ->
+                        val accepted = cursorDragGuard.filter(fieldValue, next)
+                        if (accepted != fieldValue) {
+                            fieldValue = accepted
+                            onTextChange(accepted.text)
+                        }
+                    },
                     textStyle = HapiTypography.body.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                         lineHeight = HapiTypography.body.lineHeight * 1.15f,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
+                        .cursorDragGuard(cursorDragGuard)
                         .fillMaxSize()
                         .focusRequester(focusRequester)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     decorationBox = { inner ->
                         Box {
-                            if (text.isEmpty()) {
+                            if (fieldValue.text.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.chat_composer_placeholder),
                                     style = MaterialTheme.typography.bodyLarge,

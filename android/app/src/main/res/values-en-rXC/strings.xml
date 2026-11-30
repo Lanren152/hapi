@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AndroidX ships the en-XC RTL pseudolocale with U+200E/U+200F marks in
+         library strings. Override the ModalBottomSheet accessibility labels for
+         that locale so TalkBack does not read bidi marks in English. Normal
+         locales already resolve to clean AndroidX values/translations. -->
+    <string name="close_sheet">Close sheet</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">Drag handle</string>
+</resources>

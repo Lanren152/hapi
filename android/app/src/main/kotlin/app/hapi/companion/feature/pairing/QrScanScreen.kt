@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -155,7 +156,7 @@ fun QrScanScreen(
             Button(
                 onClick = ::startScan,
                 enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(
                     stringResource(
@@ -168,14 +169,14 @@ fun QrScanScreen(
             OutlinedButton(
                 onClick = onManualEntry,
                 enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.pairing_manual_entry))
             }
             TextButton(
                 onClick = onBack,
                 enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.pairing_back))
             }

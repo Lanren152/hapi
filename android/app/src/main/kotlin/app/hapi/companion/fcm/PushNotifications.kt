@@ -39,6 +39,11 @@ object PushNotifications {
     const val ACTION_OPEN_SESSION = "app.hapi.companion.action.OPEN_SESSION"
     const val EXTRA_SESSION_ID = "app.hapi.companion.extra.SESSION_ID"
 
+    /** 日程通知的点击路由：打开日程页（2026-11-24）。 */
+    const val ACTION_OPEN_SCHEDULE = "app.hapi.companion.action.OPEN_SCHEDULE"
+    const val ACTION_DIAGNOSE_SCHEDULE = "app.hapi.companion.action.DIAGNOSE_SCHEDULE"
+    const val EXTRA_SCHEDULE_ID = "app.hapi.companion.extra.SCHEDULE_ID"
+
     const val KEY_REMOTE_INPUT = "hapi_reply"
 
     /** Severity accents per `hub/src/fcm/fcmService.ts` (blue/green/amber/red). */
@@ -88,6 +93,94 @@ object PushNotifications {
         }
 
         notify(context, payload.notificationTag, builder.build())
+    }
+
+    /**
+     * 本地日程通知（2026-11-24）：日程没有 sessionId，不走 [PushPayload]，
+     * 但复用同一套构建器、锁屏隐私和通知权限判断。
+     *
+     * 渠道由调用方选：[PushPayload.CHANNEL_SCHEDULE_REMINDERS]（到点/完成，
+     * DEFAULT）、[PushPayload.CHANNEL_SCHEDULE_FAILURES]（失败，HIGH）或
+     * [PushPayload.CHANNEL_SCHEDULE_DIGEST]（每日汇总，LOW）。每个渠道有
+     * 自己的 App 开关，见 [NotificationSettings.allowsScheduleChannel]。
+     */
+    fun showSchedule(
+        context: Context,
+        tag: String,
+        channelId: String,
+        title: String,
+        text: String,
+        severity: PushSeverity?,
+        settings: NotificationSettings,
+        scheduleId: String? = null,
+        openSessionId: String? = null,
+        diagnoseScheduleId: String? = null,
+    ) {
+        if (!settings.allowsScheduleChannel(channelId)) return
+        val builder = baseBuilder(context, channelId, sessionId = null)
+            .setContentTitle(title)
+            .setContentText(firstLine(text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openScheduleIntent(context, scheduleId))
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        if (settings.lockScreenPrivacy) {
+            builder.setPublicVersion(schedulePublicVersion(context, channelId, scheduleId))
+        }
+        severityColor(severity)?.let(builder::setColor)
+        // Agent 例程完成：给一个直接回会话的动作（别的通知点开是例程详情）。
+        if (openSessionId != null) {
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    /* icon = */ 0,
+                    context.getString(R.string.notif_action_open_session),
+                    openSessionIntent(context, openSessionId),
+                ).build(),
+            )
+        }
+        // 失败通知：一键回 App 打开详情并弹「让 Agent 诊断」的会话选择器。
+        if (diagnoseScheduleId != null) {
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    /* icon = */ 0,
+                    context.getString(R.string.schedule_diagnose_action),
+                    openScheduleIntent(context, diagnoseScheduleId, action = ACTION_DIAGNOSE_SCHEDULE),
+                ).build(),
+            )
+        }
+        notify(context, tag, builder.build())
+    }
+
+    /** 锁屏版：只有 App 名和一句「有新消息」，不带任务名。 */
+    private fun schedulePublicVersion(
+        context: Context,
+        channelId: String,
+        scheduleId: String?,
+    ): Notification =
+        NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_hapi)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.notif_lock_hidden))
+            .apply { setContentIntent(openScheduleIntent(context, scheduleId)) }
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .build()
+
+    private fun openScheduleIntent(
+        context: Context,
+        scheduleId: String?,
+        action: String = ACTION_OPEN_SCHEDULE,
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(action)
+            .apply { scheduleId?.let { putExtra(EXTRA_SCHEDULE_ID, it) } }
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(
+            context,
+            requestCode(action, slot = scheduleId?.hashCode() ?: 0),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     /**

@@ -4,17 +4,25 @@ import app.hapi.data.api.ApiError
 import app.hapi.data.store.LastSeenStore
 import app.hapi.data.store.MachineListStore
 import app.hapi.data.store.SessionListStore
+import app.hapi.protocol.catalog.Flavors
+import app.hapi.protocol.wire.AttachedJob
 import app.hapi.protocol.wire.Machine
+import app.hapi.protocol.wire.SessionContentSearchResponse
+import app.hapi.protocol.wire.SessionListOrder
+import app.hapi.protocol.wire.SessionListSort
 import app.hapi.protocol.wire.SessionSummary
+import app.hapi.protocol.wire.sortSessionSummaries
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
@@ -22,6 +30,16 @@ import kotlinx.coroutines.launch
 
 /** Sessions whose metadata carries no machine id group under this filter id. */
 const val UNKNOWN_MACHINE_ID: String = "__unknown__"
+
+/**
+ * 自动化任务自动创建的工作窗口（206）：主会话列表不显示。
+ * 用户手动选择的会话不带 `routineWorkspace` 标记，照常显示。
+ */
+internal fun SessionSummary.isRoutineWorkspace(): Boolean =
+    metadata?.routineWorkspace == true
+
+internal fun List<SessionSummary>.withoutRoutineWorkspaces(): List<SessionSummary> =
+    filterNot { it.isRoutineWorkspace() }
 
 /** One rendered list row: the summary plus everything derived for display. */
 data class SessionRowUi(
@@ -47,11 +65,36 @@ data class SessionRowUi(
     val depth: Int = 0,
     /** 派发它的父会话标题；根会话为 null。父不在列表里时退回 id 前 8 位。 */
     val parentName: String? = null,
-    /** 名下正在跑（active/thinking）的子会话数量；0 = 不是调度中的父会话。 */
+    /** 名下正在跑（active/thinking/后台任务）的子会话数量。 */
     val runningChildren: Int = 0,
+    /** 名下子会话总数；0 = 不是父会话。 */
+    val childCount: Int = 0,
+    /** 名下等你处理（有 pending request）的子会话数量。 */
+    val waitingChildren: Int = 0,
+    /** 名下未读的子会话数量。 */
+    val unreadChildren: Int = 0,
+    /** 父会话已归档、这一行被提升为根显示（不再缩进到看不见的父行下）。 */
+    val parentArchived: Boolean = false,
+    /**
+     * 搜索词直接命中这一行；false 可能是没搜索，也可能是父行作为上下文
+     * 被补进来的。折叠父行时“N 个结果已折叠”只数 true，免得把上下文
+     * 祖先也算成结果。
+     */
+    val searchMatched: Boolean = false,
 ) {
     val id: String get() = summary.id
+
+    /** 运行中的 attached job 上列表；完成后先留一行，供一次性完成流光收尾。 */
+    val visibleJob: AttachedJob?
+        get() = summary.attachedJob?.takeIf { it.isRunning || it.status == "completed" }
+
+    /** 只有运行中的 attached job；语义/读屏以外的地方沿用这个口径。 */
+    val runningJob: AttachedJob? get() = summary.runningAttachedJob
 }
+
+/** 会话级长任务（tiann/hapi#1404）：活过 agent 本身的工作。 */
+val SessionSummary.runningAttachedJob: AttachedJob?
+    get() = attachedJob?.takeIf { it.isRunning }
 
 /**
  * 根的原始顺序不变，每个根后面紧跟它名下的子会话（递归，最多三层）。
@@ -78,13 +121,13 @@ private fun nestChildrenUnderParents(rows: List<SessionRowUi>): List<SessionRowU
 }
 
 /** 一路沿 parentSessionId 往上数，最多 3 层；环或断链就停。 */
-private fun treeDepth(id: String, byId: Map<String, SessionRowUi>): Int {
+private fun treeDepth(id: String, byId: Map<String, SessionSummary>): Int {
     var depth = 0
-    var current = byId[id]?.summary?.metadata?.parentSessionId
+    var current = byId[id]?.metadata?.parentSessionId
     val seen = mutableSetOf(id)
     while (current != null && depth < 3 && seen.add(current)) {
         depth++
-        current = byId[current]?.summary?.metadata?.parentSessionId
+        current = byId[current]?.metadata?.parentSessionId
     }
     return depth
 }
@@ -95,6 +138,8 @@ data class MachineFilterUi(
     val label: String,
     val sessionCount: Int,
     val unnamed: Boolean = false,
+    /** Latest runner health snapshot (CPU/RAM); null = runner did not report. */
+    val health: app.hapi.protocol.wire.MachineHealth? = null,
 )
 
 /** 归档判定：hub 的 `metadata.lifecycleState`（列表 payload 里就有）。 */
@@ -119,6 +164,84 @@ internal fun visibleSessionRows(
 /** 有条归档会话才值得显示入口；一条都没有时不占地方。 */
 internal fun archivedSessionCount(rows: List<SessionRowUi>): Int = rows.count { it.isArchived() }
 
+/** Runner 能力代差（2026-11-06）：哪台机器、缺哪些能力。 */
+data class SkewedMachineUi(
+    val id: String,
+    val label: String,
+    val missingCapabilities: List<String>,
+)
+
+/** 日期范围过滤（2026-11-05，吸收上游 #2141 的内核）：按天，本地时区。 */
+data class SessionDateRange(val fromEpochDay: Long, val toEpochDay: Long) {
+    fun contains(epochMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Boolean {
+        val day = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate().toEpochDay()
+        return day in fromEpochDay..toEpochDay
+    }
+}
+
+/** 列表搜索范围：标题/元信息，或跨会话的消息内容。 */
+enum class SessionSearchScope { Metadata, Content }
+
+/** 跨会话内容搜索的一条命中。 */
+data class ContentSearchHitUi(
+    val sessionId: String,
+    val sessionTitle: String,
+    val sessionMeta: String?,
+    val messageId: String,
+    /** `"user"` 或 `"assistant"`。 */
+    val role: String,
+    val snippet: String,
+    val createdAt: Long,
+    val truncated: Boolean,
+)
+
+data class ContentSearchState(
+    val query: String = "",
+    val hits: List<ContentSearchHitUi> = emptyList(),
+    val isSearching: Boolean = false,
+    val failed: Boolean = false,
+    val incomplete: Boolean = false,
+)
+
+private data class ChromeState(
+    val refreshing: Boolean,
+    val offline: Boolean,
+    val loaded: Boolean,
+    val range: SessionDateRange?,
+    val reconnecting: Boolean,
+)
+
+/** 列表过滤输入（机器 / 搜索 / Show / 仅未读），组合成一个 flow 免得 combine 参数超限。 */
+private data class ListInputs(
+    val machineFilter: String?,
+    val query: String,
+    val statusFilter: SessionListStatus,
+    val unreadOnly: Boolean,
+)
+
+/**
+ * Web "Show" filter（2026-11-22 上游 35898c09）。这里按**本地**语义收口：
+ * - Active：会话当前连着（`active`），且不在归档里；
+ * - Archived：`metadata.lifecycleState == "archived"`（就是底部「已归档 · N」那批）。
+ *
+ * 和上游「Active / Archived 互为补集」不同——本地把「离线」作为另一条轴展示，
+ * stopped 但没归档的会话只在「全部」里出现。Show 是临时视图状态，不持久化。
+ */
+enum class SessionListStatus {
+    All,
+    Active,
+    Archived;
+
+    fun includes(summary: SessionSummary): Boolean {
+        val archived = summary.metadata?.lifecycleState == "archived"
+        return when (this) {
+            All -> true
+            Active -> !archived && summary.active
+            Archived -> archived
+        }
+    }
+}
+
 data class SessionListUiState(
     val rows: List<SessionRowUi>,
     /** Choices for the filter sheet, derived from all sessions. */
@@ -130,8 +253,30 @@ data class SessionListUiState(
     val hasLoaded: Boolean,
     /** Last refresh failed — show the offline banner over snapshot data. */
     val isOffline: Boolean,
+    /** 当前日期范围；null = 不限。 */
+    val dateRange: SessionDateRange? = null,
+    /** 临时「Show」过滤：全部 / 未归档 / 已归档。 */
+    val statusFilter: SessionListStatus = SessionListStatus.All,
+    /** 临时「仅未读」。 */
+    val unreadOnly: Boolean = false,
+    /** 持久化的排序方式（排序键 + 活跃优先）；搜索时也按它排。 */
+    val order: SessionListOrder = SessionListOrder.Default,
+    /** 传输层重连中（已去抖）；和 [isOffline] 不是一回事。 */
+    val isReconnecting: Boolean = false,
+    /** 客户端搜索词；空白 = 不过滤。 */
+    val searchQuery: String = "",
+    /** 归档会话总数（不受搜索/日期/机器筛选影响，给归档入口用）。 */
+    val archivedTotalCount: Int = 0,
+    /** runner 能力代差；空 = 全部正常。 */
+    val skewedMachines: List<SkewedMachineUi> = emptyList(),
 ) {
     val hasMachineFilters: Boolean get() = machineFilters.size >= 2
+    val hasActiveFilters: Boolean
+        get() = activeMachineFilter != null || dateRange != null ||
+            statusFilter != SessionListStatus.All || unreadOnly
+
+    /** 过滤条件或非默认排序：顶栏筛选按钮的角标看这个。 */
+    val isCustomized: Boolean get() = hasActiveFilters || !order.isDefault
 }
 
 /**
@@ -154,8 +299,52 @@ class SessionListViewModel(
     private val scope: CoroutineScope,
     /** Last-seen baseline scope, e.g. the hub origin. */
     private val hubKey: String = "default",
+    /** Parent 头兜底（2026-11-06）；null = 测试/预览。 */
+    private val parentStampStore: app.hapi.data.store.ParentStampStore? = null,
+    /** 会话树展开/收起记忆（2026-11-11）；null = 测试/预览。 */
+    private val treePrefs: SessionTreePrefs? = null,
+    /**
+     * 传输层"重连中"提示（2026-11-05 吸收上游 #2205 的内核）：已经按 4 秒延迟去抖，
+     * 不会为一次瞬断闪横幅。测试默认不传。
+     */
+    connectionNotice: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.emptyFlow(),
+    /** 把已读上报服务端（0.34+）；null = 测试或老 hub。 */
+    private val markRead: (suspend (String, Long, Long) -> Unit)? = null,
+    /** 手动标未读（0.34+）；null = 测试或老 hub。 */
+    private val markUnread: (suspend (String, Long) -> Unit)? = null,
+    /** 跨会话内容搜索（0.34+）；null = 测试或老 hub。 */
+    private val searchContent: (suspend (String) -> SessionContentSearchResponse)? = null,
+    /**
+     * 排序方式（排序键 + 活跃优先）。Home 传持久化的 prefs；默认值给测试/
+     * 预览用（不落盘）。
+     */
+    private val orderStore: SessionListOrderStore = InMemorySessionListOrderStore(),
+    /**
+     * 会话标记（管家 / 任务窗口）依赖日程数据；列表进入或刷新时顺手拉一次，
+     * 失败静默——日程接口挂了不能把会话列表判成离线。
+     */
+    private val refreshSchedules: (suspend () -> Unit)? = null,
 ) {
     private val machineFilter = MutableStateFlow<String?>(null)
+    private val dateRange = MutableStateFlow<SessionDateRange?>(null)
+    private val statusFilter = MutableStateFlow(SessionListStatus.All)
+    private val unreadOnly = MutableStateFlow(false)
+    private val searchQuery = MutableStateFlow("")
+    private val _searchScope = MutableStateFlow(SessionSearchScope.Metadata)
+    val searchScope: StateFlow<SessionSearchScope> = _searchScope.asStateFlow()
+    private val _contentSearch = MutableStateFlow(ContentSearchState())
+    val contentSearch: StateFlow<ContentSearchState> = _contentSearch.asStateFlow()
+    private var contentSearchJob: Job? = null
+    private val reconnecting = connectionNotice
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** 用户明确收起/展开的组；由 [SessionTreePrefs] 按 hub 持久化。 */
+    val collapsedGroups: StateFlow<Set<String>> =
+        (treePrefs?.collapsed(hubKey) ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+            .stateIn(scope, SharingStarted.Eagerly, emptySet())
+    val expandedGroups: StateFlow<Set<String>> =
+        (treePrefs?.expanded(hubKey) ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+            .stateIn(scope, SharingStarted.Eagerly, emptySet())
     private val isRefreshing = MutableStateFlow(false)
     private val isOffline = MutableStateFlow(false)
     private val hasRefreshedOnce = MutableStateFlow(false)
@@ -204,19 +393,30 @@ class SessionListViewModel(
         sessionStore.sessions,
         machineStore.machines,
         lastSeenStore.state,
-        machineFilter,
-        combine(isRefreshing, isOffline, hasRefreshedOnce) { refreshing, offline, loaded ->
-            Triple(refreshing, offline, loaded)
+        combine(
+            combine(machineFilter, searchQuery, statusFilter, unreadOnly) { filter, query, status, unread ->
+                ListInputs(filter, query, status, unread)
+            },
+            orderStore.order,
+        ) { inputs, order -> inputs to order },
+        combine(isRefreshing, isOffline, hasRefreshedOnce, dateRange, reconnecting) { refreshing, offline, loaded, range, rc ->
+            ChromeState(refreshing, offline, loaded, range, rc)
         },
-    ) { sessions, machines, lastSeen, filter, (refreshing, offline, refreshedOnce) ->
+    ) { sessions, machines, lastSeen, filters, chrome ->
         buildUiState(
             sessions = sessions,
             machines = machines,
-            lastSeen = lastSeen.lastSeen,
-            filter = filter,
-            isRefreshing = refreshing,
-            isOffline = offline,
-            hasLoaded = refreshedOnce || sessions.isNotEmpty(),
+            lastSeen = lastSeen,
+            filter = filters.first.machineFilter,
+            query = filters.first.query,
+            statusFilter = filters.first.statusFilter,
+            unreadOnly = filters.first.unreadOnly,
+            range = chrome.range,
+            order = filters.second,
+            isRefreshing = chrome.refreshing,
+            isOffline = chrome.offline,
+            hasLoaded = chrome.loaded || sessions.isNotEmpty(),
+            isReconnecting = chrome.reconnecting,
         )
     }.stateIn(
         scope = scope,
@@ -244,11 +444,18 @@ class SessionListViewModel(
     /** Screen exit. The hub-lifetime global pipe stays up by design. */
     fun stop() {
         refreshJob?.cancel()
+        contentSearchJob?.cancel()
+        contentSearchJob = null
+        // 搜索是这一屏的临时视图状态：离开列表页就清空，下次进来回到全量列表。
+        searchQuery.value = ""
+        _searchScope.value = SessionSearchScope.Metadata
+        _contentSearch.value = ContentSearchState()
     }
 
     /** Pull-to-refresh / initial load. Coalesces concurrent calls. */
     fun refresh() {
         if (refreshJob?.isActive == true) return
+        refreshSchedulesQuietly()
         refreshJob = scope.launch {
             isRefreshing.value = true
             try {
@@ -280,14 +487,213 @@ class SessionListViewModel(
         }
     }
 
+    /**
+     * 日程数据只用于给会话行打「任务窗口」标记：单独发一个协程去拉，
+     * 不占列表刷新的时间，也不把它的失败算进 [isOffline]。
+     */
+    private fun refreshSchedulesQuietly() {
+        val load = refreshSchedules ?: return
+        scope.launch {
+            try {
+                load()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // 静默：标记晚点出现即可，列表本身不受影响。
+            }
+        }
+    }
+
     fun setMachineFilter(machineId: String?) {
         machineFilter.value = machineId
+        scheduleContentSearch()
     }
 
     /** Call when navigating into a session: stamps the last-seen watermark. */
+    /** 日期范围筛选（null = 不限）。 */
+    fun setDateRange(range: SessionDateRange?) {
+        dateRange.value = range
+    }
+
+    /** Show：全部 / 未归档 / 已归档（临时，不持久化）。 */
+    fun setStatusFilter(status: SessionListStatus) {
+        statusFilter.value = status
+    }
+
+    /** 仅未读（临时）。 */
+    fun setUnreadOnly(enabled: Boolean) {
+        unreadOnly.value = enabled
+    }
+
+    /** 排序键（持久化，应用级）。 */
+    fun setSort(sort: SessionListSort) {
+        scope.launch { orderStore.setSort(sort) }
+    }
+
+    /** 活跃优先（持久化，应用级）。 */
+    fun setActiveFirst(enabled: Boolean) {
+        scope.launch { orderStore.setActiveFirst(enabled) }
+    }
+
+    /** 重置筛选面板的条件；不动搜索词，也不动排序方式（上游口径）。 */
+    fun clearFilters() {
+        machineFilter.value = null
+        dateRange.value = null
+        statusFilter.value = SessionListStatus.All
+        unreadOnly.value = false
+        scheduleContentSearch()
+    }
+
+    /** 客户端搜索（2026-11-05）：标题/元信息只过滤当前快照；内容搜索走服务端。 */
+    fun setSearchQuery(query: String) {
+        searchQuery.value = query
+        scheduleContentSearch()
+    }
+
+    /** 切换「标题 / 内容」搜索范围。 */
+    fun setSearchScope(scope: SessionSearchScope) {
+        if (_searchScope.value == scope) return
+        _searchScope.value = scope
+        scheduleContentSearch()
+    }
+
+    /**
+     * 内容搜索：输入停顿 350ms 再打服务端，避免每敲一下发一次。
+     * 少于两个字符不搜；切回标题搜索立即清空结果。
+     */
+    private fun scheduleContentSearch() {
+        contentSearchJob?.cancel()
+        val query = searchQuery.value.trim()
+        if (_searchScope.value != SessionSearchScope.Content || query.length < 2) {
+            _contentSearch.value = ContentSearchState(query = query)
+            return
+        }
+        // 防抖窗口里先把旧结果清掉并显示「正在搜索」，避免新查询下还挂着
+        // 上一次命中的列表。
+        _contentSearch.value = ContentSearchState(query = query, isSearching = true)
+        contentSearchJob = scope.launch {
+            delay(350)
+            val fetcher = searchContent
+            if (fetcher == null) {
+                _contentSearch.value = ContentSearchState(query = query, failed = true)
+                return@launch
+            }
+            val response = try {
+                fetcher(query)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                if (searchQuery.value.trim() == query &&
+                    _searchScope.value == SessionSearchScope.Content
+                ) {
+                    _contentSearch.value = ContentSearchState(query = query, failed = true)
+                }
+                return@launch
+            }
+            if (searchQuery.value.trim() != query ||
+                _searchScope.value != SessionSearchScope.Content
+            ) {
+                return@launch
+            }
+            val machine = machineFilter.value
+            val results = if (machine == null) {
+                response.results
+            } else {
+                response.results.filter { hit ->
+                    (hit.session.metadata?.machineId ?: UNKNOWN_MACHINE_ID) == machine
+                }
+            }
+            _contentSearch.value = ContentSearchState(
+                query = query,
+                hits = results.map { hit ->
+                    ContentSearchHitUi(
+                        sessionId = hit.session.id,
+                        sessionTitle = sessionTitle(hit.session),
+                        sessionMeta = projectLabel(hit.session) ?: hit.session.id.take(8),
+                        messageId = hit.match.messageId,
+                        role = hit.match.role,
+                        snippet = hit.match.snippet,
+                        createdAt = hit.match.createdAt,
+                        truncated = hit.match.truncated,
+                    )
+                },
+                incomplete = response.hasPotentiallyIncompleteResults,
+            )
+        }
+    }
+
     fun onSessionOpened(sessionId: String) {
         val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId } ?: return
         lastSeenStore.markSeen(sessionId, summary.updatedAt)
+        val revision = summary.contentRevision
+        val report = markRead
+        if (revision != null && report != null) {
+            scope.launch {
+                runCatching { report(sessionId, revision, summary.readState?.version ?: 0) }
+            }
+        }
+    }
+
+    /** 手动标未读：本机立即生效，服务端用 CAS 版本写回（0.34+）。 */
+    fun markSessionUnread(sessionId: String) {
+        lastSeenStore.markUnread(sessionId)
+        val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+        val report = markUnread ?: return
+        scope.launch {
+            runCatching { report(sessionId, summary?.readState?.version ?: 0) }
+        }
+    }
+
+    /** 收起/展开一个父组；写进本机偏好，冷启动保留（2026-11-11）。 */
+    fun setGroupCollapsed(sessionId: String, collapsed: Boolean) {
+        val prefs = treePrefs ?: return
+        scope.launch { prefs.setCollapsed(hubKey, sessionId, collapsed) }
+    }
+
+    /**
+     * 一个父会话的后代统计（2026-11-15）：对话框据此决定能给出哪些选项。
+     * 已归档的子会话不计入归档数量；归档判定看 active / lifecycleState。
+     */
+    data class DescendantSummary(
+        val archivable: Int,
+        val archiveBlocked: Int,
+        val deletable: Int,
+        val deleteBlocked: Int,
+    ) {
+        val total: Int get() = archivable + archiveBlocked
+    }
+
+    fun descendantSummary(sessionId: String): DescendantSummary {
+        val children = descendantsDeepestFirst(sessionId)
+            .filterNot { it.metadata?.lifecycleState == "archived" }
+        val archivable = children.count { it.isArchivable() }
+        val deletable = children.count { !it.active }
+        return DescendantSummary(
+            archivable = archivable,
+            archiveBlocked = children.size - archivable,
+            deletable = deletable,
+            deleteBlocked = children.size - deletable,
+        )
+    }
+
+    private fun SessionSummary.isArchivable(): Boolean =
+        active || metadata?.lifecycleState == "running" || metadata?.lifecycleState == "idle"
+
+    /** 所有后代，按深度从深到浅（先处理深层的，父会话最后）。 */
+    private fun descendantsDeepestFirst(rootId: String): List<SessionSummary> {
+        val all = sessionStore.sessions.value
+        val childrenByParent = all.groupBy { it.metadata?.parentSessionId }
+        val result = mutableListOf<SessionSummary>()
+        val seen = HashSet<String>()
+        fun walk(parentId: String) {
+            childrenByParent[parentId].orEmpty().forEach { child ->
+                if (!seen.add(child.id)) return@forEach
+                walk(child.id)
+                result += child
+            }
+        }
+        walk(rootId)
+        return result
     }
 
     /** `PUT /sessions/:id/pin` with optimistic re-sort; failures surface on [errors]. */
@@ -303,15 +709,63 @@ class SessionListViewModel(
         }
     }
 
-    /** `POST /sessions/:id/archive` with optimistic removal; failures surface on [errors]. */
-    fun archiveSession(sessionId: String) {
+    /**
+     * `POST /sessions/:id/archive` with optimistic removal; failures surface on [errors].
+     *
+     * [includeChildren] = 连同所有后代一起归档（2026-11-15）：先归档最深的子会话，
+     * 父会话最后归档；任何一步失败就停，并报告已完成多少、卡在哪条。
+     * 服务端没有取消归档接口，所以不做回滚承诺。
+     */
+    fun archiveSession(sessionId: String, includeChildren: Boolean = false) {
         scope.launch {
+            if (!includeChildren) {
+                try {
+                    sessionStore.archiveSession(sessionId)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    _errors.tryEmit(SessionListError.ArchiveFailed(sessionId, error.message))
+                }
+                return@launch
+            }
+            val targets = descendantsDeepestFirst(sessionId)
+                .filterNot { it.metadata?.lifecycleState == "archived" }
+                .filter { it.isArchivable() }
+            var done = 0
+            for (target in targets) {
+                try {
+                    sessionStore.archiveSession(target.id)
+                    done += 1
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    _errors.tryEmit(
+                        SessionListError.ArchiveCascadeFailed(
+                            sessionId = sessionId,
+                            failedTitle = sessionTitle(target),
+                            done = done,
+                            total = targets.size + 1,
+                            message = error.message,
+                        ),
+                    )
+                    return@launch
+                }
+            }
             try {
                 sessionStore.archiveSession(sessionId)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _errors.tryEmit(SessionListError.ArchiveFailed(sessionId, error.message))
+                _errors.tryEmit(
+                    SessionListError.ArchiveCascadeFailed(
+                        sessionId = sessionId,
+                        failedTitle = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+                            ?.let { sessionTitle(it) } ?: sessionId.take(8),
+                        done = done,
+                        total = targets.size + 1,
+                        message = error.message,
+                    ),
+                )
             }
         }
     }
@@ -331,20 +785,64 @@ class SessionListViewModel(
         }
     }
 
-    /** `DELETE /sessions/:id` with optimistic removal; 409 while active gets explicit wording (in the UI). */
-    fun deleteSession(sessionId: String) {
+    /**
+     * `DELETE /sessions/:id` with optimistic removal; 409 while active gets explicit wording (in the UI).
+     * [includeChildren] = 连同后代一起删除，先删最深的，父会话最后（2026-11-15）。
+     */
+    fun deleteSession(sessionId: String, includeChildren: Boolean = false) {
         scope.launch {
+            if (!includeChildren) {
+                try {
+                    sessionStore.deleteSession(sessionId)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    val stillActive = error is ApiError && error.status == 409
+                    _errors.tryEmit(
+                        SessionListError.DeleteFailed(
+                            sessionId = sessionId,
+                            message = if (stillActive) null else error.message,
+                            stillActive = stillActive,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val targets = descendantsDeepestFirst(sessionId)
+                .filterNot { it.metadata?.lifecycleState == "archived" }
+            var done = 0
+            for (target in targets) {
+                try {
+                    sessionStore.deleteSession(target.id)
+                    done += 1
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    _errors.tryEmit(
+                        SessionListError.DeleteCascadeFailed(
+                            sessionId = sessionId,
+                            failedTitle = sessionTitle(target),
+                            done = done,
+                            total = targets.size + 1,
+                            message = error.message,
+                        ),
+                    )
+                    return@launch
+                }
+            }
             try {
                 sessionStore.deleteSession(sessionId)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                val stillActive = error is ApiError && error.status == 409
                 _errors.tryEmit(
-                    SessionListError.DeleteFailed(
+                    SessionListError.DeleteCascadeFailed(
                         sessionId = sessionId,
-                        message = if (stillActive) null else error.message,
-                        stillActive = stillActive,
+                        failedTitle = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+                            ?.let { sessionTitle(it) } ?: sessionId.take(8),
+                        done = done,
+                        total = targets.size + 1,
+                        message = error.message,
                     ),
                 )
             }
@@ -387,22 +885,64 @@ class SessionListViewModel(
 
     // ------------------------------------------------------------ mapping --
 
+    /** 搜索命中：标题、meta（项目 / worktree / 机器）、flavor 名称，大小写不敏感。 */
+    private fun matchesSearch(summary: SessionSummary, needle: String, machineLabel: String?): Boolean {
+        val metadata = summary.metadata
+        val fields = buildList {
+            add(sessionTitle(summary))
+            projectLabel(summary)?.let(::add)
+            metadata?.worktree?.let { add(it.name.ifBlank { it.branch }) }
+            metadata?.flavor?.let { flavor ->
+                add(flavor)
+                add(Flavors.label(flavor))
+            }
+            machineLabel?.let(::add)
+        }
+        return fields.any { it.lowercase(java.util.Locale.ROOT).contains(needle) }
+    }
+
     private fun buildUiState(
         sessions: List<SessionSummary>,
         machines: List<Machine>,
-        lastSeen: Map<String, Long>,
+        lastSeen: app.hapi.data.store.LastSeenState,
         filter: String?,
+        query: String,
+        statusFilter: SessionListStatus,
+        unreadOnly: Boolean,
+        range: SessionDateRange?,
+        order: SessionListOrder,
         isRefreshing: Boolean,
         isOffline: Boolean,
         hasLoaded: Boolean,
+        isReconnecting: Boolean,
     ): SessionListUiState {
+        // 服务端没写 parentSessionId 时，用打开过的子会话记下的 Parent 头兜底。
+        // 只补缺失的字段；服务端值永远优先。父子关系在全部会话上解析，
+        // routineWorkspace 母窗口即使不显示，也能提供父名和层级。
+        val inferredParents = parentStampStore?.parentsFor(hubKey).orEmpty()
+        val allSessions = if (inferredParents.isEmpty()) {
+            sessions
+        } else {
+            sessions.map { summary ->
+                val meta = summary.metadata
+                val inferred = inferredParents[summary.id]
+                if (meta != null && meta.parentSessionId.isNullOrBlank() && inferred != null) {
+                    summary.copy(metadata = meta.copy(parentSessionId = inferred))
+                } else {
+                    summary
+                }
+            }
+        }
+        // 自动创建的任务运行窗口不进主会话列表（206）；用户手动选的会话没有标记。
+        val effectiveSessions = allSessions.withoutRoutineWorkspaces()
         val names = machines.mapNotNull { machine ->
             val metadata = machine.metadata ?: return@mapNotNull null
             val name = metadata.displayName?.trim()?.takeIf { it.isNotEmpty() }
                 ?: metadata.host.trim().takeIf { it.isNotEmpty() }
             name?.let { machine.id to it }
         }.toMap()
-        val sessionMachineIds = sessions.map { it.metadata?.machineId ?: UNKNOWN_MACHINE_ID }.toSet()
+        val machinesById = machines.associateBy { it.id }
+        val sessionMachineIds = effectiveSessions.map { it.metadata?.machineId ?: UNKNOWN_MACHINE_ID }.toSet()
         val nameCounts = names.filterKeys { it in sessionMachineIds }.values.groupingBy { it.lowercase(java.util.Locale.ROOT) }.eachCount()
         val shortIds = sessionMachineIds.associateWith { id ->
             var length = minOf(8, id.length)
@@ -410,8 +950,38 @@ class SessionListViewModel(
             id.take(length)
         }
 
+        // 搜索先过一遍（2026-11-05）：标题、项目/机器、flavor 名称，大小写不敏感。
+        // 子会话命中而父会话没命中时把祖先补回来当上下文——否则缩进断在半截，
+        // 也看不出这行是谁派发的。后续日期/机器筛选照旧在这个集合上做。
+        val needle = query.trim().lowercase(java.util.Locale.ROOT)
+        val matchedIds: Set<String> = if (needle.isEmpty()) {
+            emptySet()
+        } else {
+            effectiveSessions.filter { summary ->
+                val machineId = summary.metadata?.machineId ?: UNKNOWN_MACHINE_ID
+                matchesSearch(summary, needle, names[machineId] ?: shortIds[machineId])
+            }.mapTo(HashSet()) { it.id }
+        }
+        val searched = if (needle.isEmpty()) {
+            effectiveSessions
+        } else {
+            val sessionById = effectiveSessions.associateBy { it.id }
+            val included = LinkedHashSet<String>(matchedIds)
+            matchedIds.forEach { id ->
+                val summary = sessionById[id] ?: return@forEach
+                var parentId = summary.metadata?.parentSessionId
+                val seen = mutableSetOf(summary.id)
+                while (parentId != null && seen.add(parentId)) {
+                    val parent = sessionById[parentId] ?: break
+                    included.add(parent.id)
+                    parentId = parent.metadata?.parentSessionId
+                }
+            }
+            effectiveSessions.filter { it.id in included }
+        }
+
         // Derive choices before filtering so the selection cannot hide alternatives.
-        val filters = sessions
+        val filters = effectiveSessions
             .groupBy { it.metadata?.machineId ?: UNKNOWN_MACHINE_ID }
             .map { (id, group) ->
                 MachineFilterUi(
@@ -421,6 +991,7 @@ class SessionListViewModel(
                     } ?: shortIds.getValue(id),
                     sessionCount = group.size,
                     unnamed = id !in names,
+                    health = machinesById[id]?.health,
                 )
             }
             .sortedWith(compareBy<MachineFilterUi> {
@@ -431,17 +1002,30 @@ class SessionListViewModel(
         val activeFilter = filter
             ?.takeIf { filters.size >= 2 && filters.any { chip -> chip.id == it } }
 
-        val visible = if (activeFilter == null) {
-            sessions
+        // 日期范围先过一遍，再按机器过滤；机器筛选项本身仍然按全量算，
+        // 免得选了日期之后别的机器从列表里消失。
+        val ranged = if (range == null) searched else searched.filter { range.contains(it.updatedAt) }
+        val machineScoped = if (activeFilter == null) {
+            ranged
         } else {
-            sessions.filter { (it.metadata?.machineId ?: UNKNOWN_MACHINE_ID) == activeFilter }
+            ranged.filter { (it.metadata?.machineId ?: UNKNOWN_MACHINE_ID) == activeFilter }
         }
+
+        // Show / 仅未读（2026-11-22）：临时透镜，在机器之后、父子嵌套之前。
+        val visible = machineScoped.filter { summary ->
+            statusFilter.includes(summary) &&
+                (!unreadOnly || LastSeenStore.isUnread(summary, lastSeen))
+        }
+
+        // 排序方式（持久化）：置顶段仍最前，其次按用户选择（活跃优先可关）。
+        // 搜索时不改回基础顺序——本地的搜索是过滤，不是相关性排序。
+        val orderedSessions = sortSessionSummaries(visible, order)
 
         // With one machine — or a machine filter active — every visible row
         // shares the machine, so repeating it per row is noise.
         val showMachine = filters.size >= 2 && activeFilter == null
 
-        val rows = visible.map { summary ->
+        val rows = orderedSessions.map { summary ->
             val title = sessionTitle(summary)
             val summaryText = summary.metadata?.summary?.text?.takeIf { it.isNotBlank() }
             SessionRowUi(
@@ -453,7 +1037,8 @@ class SessionListViewModel(
                     summary.metadata?.worktree?.let { add(it.name.ifBlank { it.branch }) }
                 }.takeIf { it.isNotEmpty() }?.joinToString(" · "),
                 flavor = summary.metadata?.flavor,
-                unread = LastSeenStore.isUnread(summary, lastSeen[summary.id] ?: 0),
+                unread = LastSeenStore.isUnread(summary, lastSeen),
+                searchMatched = summary.id in matchedIds,
                 machine = if (showMachine) filters.find { it.id == (summary.metadata?.machineId ?: UNKNOWN_MACHINE_ID) } else null,
             )
         }
@@ -461,15 +1046,29 @@ class SessionListViewModel(
         // 编排关系（2026-11-05）：hub 在 metadata 上写 parentSessionId，这里只做
         // 展示推导——层级、父名、"调度中"的子任务数，都不额外存字段。
         val byId = rows.associateBy { it.id }
+        // 父子关系用全部会话解析：routineWorkspace 母窗口虽不显示，仍是合法父节点。
+        val allById = allSessions.associateBy { it.id }
         val descendants = rows.groupBy { it.summary.metadata?.parentSessionId }
         val treeRows = rows.map { row ->
             val parentId = row.summary.metadata?.parentSessionId
+            val parentSummary = parentId?.let { allById[it] }
+            val parentArchived = parentSummary?.metadata?.lifecycleState == "archived" &&
+                row.summary.metadata?.lifecycleState != "archived"
+            // 首页父行只汇总“还在列表里的子会话”；归档子会话归归档视图，
+            // 不能把已归档的也算进「N 个子会话」（2026-11-07 截图 bug）。
+            val children = descendants[row.id].orEmpty()
+                .filter { it.summary.metadata?.lifecycleState != "archived" }
             row.copy(
-                depth = treeDepth(row.id, byId),
-                parentName = parentId?.let { id -> byId[id]?.title ?: id.take(8) },
-                runningChildren = descendants[row.id].orEmpty().count { child ->
-                    child.summary.active || child.summary.thinking
+                // 父已归档、子还活跃：子提升为根，不缩进到看不见的父行下。
+                depth = if (parentArchived) 0 else treeDepth(row.id, allById),
+                parentName = parentId?.let { id -> byId[id]?.title ?: allById[id]?.let { sessionTitle(it) } ?: id.take(8) },
+                runningChildren = children.count { child ->
+                    child.summary.active || child.summary.thinking || child.summary.backgroundTaskCount > 0
                 },
+                childCount = children.size,
+                waitingChildren = children.count { it.summary.pendingRequestsCount > 0 },
+                unreadChildren = children.count { LastSeenStore.isUnread(it.summary, lastSeen) },
+                parentArchived = parentArchived,
             )
         }
 
@@ -484,6 +1083,23 @@ class SessionListViewModel(
             isRefreshing = isRefreshing,
             hasLoaded = hasLoaded,
             isOffline = isOffline,
+            dateRange = range,
+            statusFilter = statusFilter,
+            unreadOnly = unreadOnly,
+            order = order,
+            isReconnecting = isReconnecting,
+            searchQuery = query,
+            archivedTotalCount = effectiveSessions.count { it.metadata?.lifecycleState == "archived" },
+            skewedMachines = machines.mapNotNull { machine ->
+                val metadata = machine.metadata ?: return@mapNotNull null
+                val missing = app.hapi.protocol.wire.RunnerSkew
+                    .missingRequiredCapabilities(metadata.capabilities)
+                if (missing.isEmpty()) return@mapNotNull null
+                val label = metadata.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: metadata.host.trim().takeIf { it.isNotEmpty() }
+                    ?: machine.id.take(8)
+                SkewedMachineUi(machine.id, label, missing)
+            },
         )
     }
 
@@ -531,6 +1147,15 @@ sealed interface SessionListError {
 
     data class PinFailed(override val sessionId: String, override val message: String?) : SessionListError
     data class ArchiveFailed(override val sessionId: String, override val message: String?) : SessionListError
+
+    /** 批量归档中途失败：已完成 [done]/[total]，卡在 [failedTitle]（2026-11-15）。 */
+    data class ArchiveCascadeFailed(
+        override val sessionId: String,
+        val failedTitle: String,
+        val done: Int,
+        val total: Int,
+        override val message: String?,
+    ) : SessionListError
     data class RenameFailed(override val sessionId: String, override val message: String?) : SessionListError
     data class DeleteFailed(
         override val sessionId: String,
@@ -538,6 +1163,15 @@ sealed interface SessionListError {
         /** `DELETE` answered 409 — session still active; UI shows the archive-first wording. */
         val stillActive: Boolean = false,
     ) : SessionListError
+    /** 批量删除中途失败：已完成 [done]/[total]，卡在 [failedTitle]。 */
+    data class DeleteCascadeFailed(
+        override val sessionId: String,
+        val failedTitle: String,
+        val done: Int,
+        val total: Int,
+        override val message: String?,
+    ) : SessionListError
+
     data class ReopenFailed(override val sessionId: String, override val message: String?) : SessionListError
 
     /** 分叉失败（409 = 原生历史已不连续 / 该 flavor 不支持）。 */

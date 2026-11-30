@@ -1,6 +1,8 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import app.hapi.companion.ui.theme.Motion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -10,10 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,9 +32,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
@@ -41,6 +51,7 @@ import app.hapi.companion.feature.chat.messagePreview
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.AgentTextBlock
 
@@ -95,25 +106,47 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
     val rowState = stringResource(
         if (expanded) R.string.chat_reasoning_state_expanded else R.string.chat_reasoning_state_collapsed,
     )
+    // A8（2026-11-22）：旋转箭头 + 纯文字标签，去掉 emoji 和 ▸/▾ 字符箭头。
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = Motion.spec(Motion.Quick),
+        label = "reasoning-chevron",
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .animateContentSize(
+                animationSpec = app.hapi.companion.ui.theme.Motion.spec(
+                    app.hapi.companion.ui.theme.Motion.Short,
+                ),
+            ),
     ) {
         Row(
             modifier = Modifier
-                .clickable { expanded = !expanded }
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button) { expanded = !expanded }
                 .semantics { stateDescription = rowState }
-                .padding(vertical = 2.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                // 设计审查要求 48dp 触点（上游示例是 32dp，本地规范更严）。
+                .heightIn(min = 48.dp)
+                .padding(end = MaterialTheme.spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = hint,
+                modifier = Modifier
+                    .size(16.dp)
+                    .rotate(chevronRotation),
+            )
             Text(
                 text = stringResource(
                     if (expanded) R.string.chat_reasoning_expanded else R.string.chat_reasoning_collapsed,
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = hint,
+                modifier = Modifier.padding(start = MaterialTheme.spacing.xs),
             )
         }
         if (expanded) {
@@ -121,13 +154,13 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min)
-                    .padding(top = 4.dp),
+                    .padding(top = MaterialTheme.spacing.xs),
             ) {
                 // 引用式竖线（与 Markdown blockquote 同一视觉语言），让展开的
                 // 思考内容一眼读作「背景材料」而不是另一条消息。
                 Box(
                     modifier = Modifier
-                        .padding(start = 8.dp)
+                        .padding(start = MaterialTheme.spacing.md)
                         .width(2.dp)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(1.dp))
@@ -138,7 +171,7 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
                         text = block.text,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 8.dp),
+                            .padding(start = MaterialTheme.spacing.md),
                     )
                 }
             }
@@ -151,7 +184,7 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
 private fun AgentTextBlockPreview() {
     HapiTheme {
         Surface {
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(modifier = Modifier.padding(MaterialTheme.spacing.xl)) {
                 AgentTextBlockView(
                     AgentTextBlock(
                         id = "a1",

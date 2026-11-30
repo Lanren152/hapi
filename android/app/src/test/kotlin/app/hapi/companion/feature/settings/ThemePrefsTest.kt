@@ -2,6 +2,7 @@ package app.hapi.companion.feature.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import app.hapi.companion.ui.theme.HapiPalette
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -58,10 +59,79 @@ class ThemePrefsTest {
     fun `every theme mode round-trips through its storage key`() = runTest {
         val scope = newScope()
         try {
-            val prefs = ThemePrefs(PreferenceDataStoreFactory.create(scope = scope) { storeFile("modes") })
             for (mode in ThemeMode.entries) {
-                prefs.setMode(mode)
-                assertEquals(mode, prefs.settings.first().mode)
+                // JVM 的 android.os.Build.SDK_INT=0，DataStore 走 File.renameTo；
+                // Windows 不能覆盖已存在目标，每个 storage key 用独立文件。
+                val modePrefs = ThemePrefs(
+                    PreferenceDataStoreFactory.create(scope = scope) {
+                        storeFile("mode-${mode.storageKey}")
+                    },
+                )
+                modePrefs.setMode(mode)
+                assertEquals(mode, modePrefs.settings.first().mode)
+            }
+        } finally {
+            scope.coroutineContext[Job]?.cancelAndJoin()
+        }
+    }
+
+
+    @Test
+    fun `every palette round-trips through its storage key`() = runTest {
+        val scope = newScope()
+        try {
+            for (palette in HapiPalette.entries) {
+                val palettePrefs = ThemePrefs(
+                    PreferenceDataStoreFactory.create(scope = scope) {
+                        storeFile("palette-${palette.storageKey}")
+                    },
+                )
+                palettePrefs.setPalette(palette)
+                assertEquals(palette, palettePrefs.settings.first().palette)
+            }
+        } finally {
+            scope.coroutineContext[Job]?.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `legacy aurora palette migrates to graphite on cold start`() = runTest {
+        val file = storeFile("aurora-legacy")
+        val firstScope = newScope()
+        try {
+            // 模拟旧版本写下的 aurora 存储值；升级后必须落回石墨，不能报错。
+            val dataStore = PreferenceDataStoreFactory.create(scope = firstScope) { file }
+            dataStore.edit { it[ThemePrefs.PALETTE_KEY] = "aurora" }
+        } finally {
+            firstScope.coroutineContext[Job]?.cancelAndJoin()
+        }
+
+        val secondScope = newScope()
+        try {
+            val prefs = ThemePrefs(PreferenceDataStoreFactory.create(scope = secondScope) { file })
+            assertEquals(HapiPalette.GRAPHITE, prefs.settings.first().palette)
+        } finally {
+            secondScope.coroutineContext[Job]?.cancelAndJoin()
+        }
+    }
+
+
+    @Test
+    fun `obsidian light and dark modes resolve from preferences`() = runTest {
+        val scope = newScope()
+        try {
+            listOf(ThemeMode.LIGHT, ThemeMode.DARK).forEach { mode ->
+                val dataStore = PreferenceDataStoreFactory.create(scope = scope) {
+                    storeFile("obsidian-${mode.storageKey}")
+                }
+                dataStore.edit {
+                    it[ThemePrefs.PALETTE_KEY] = HapiPalette.OBSIDIAN.storageKey
+                    it[ThemePrefs.MODE_KEY] = mode.storageKey
+                }
+                assertEquals(
+                    ThemeSettings(mode = mode, palette = HapiPalette.OBSIDIAN),
+                    ThemePrefs(dataStore).settings.first(),
+                )
             }
         } finally {
             scope.coroutineContext[Job]?.cancelAndJoin()
@@ -96,8 +166,12 @@ class ThemePrefsTest {
 
             // Nothing stored yet: follow-system is the B-M5a default.
             assertEquals(AppLanguage.SYSTEM, language.language.first())
-            language.setLanguage(AppLanguage.SIMPLIFIED_CHINESE)
-            theme.setMode(ThemeMode.DARK)
+            // 一次原子写入两个 key，避开 Windows JVM 下 File.renameTo 不能覆盖
+            // 已有文件的问题；两个 Flow 仍从同一份真实 DataStore 文件读取。
+            dataStore.edit {
+                it[LanguagePrefs.LANGUAGE_KEY] = AppLanguage.SIMPLIFIED_CHINESE.storageKey
+                it[ThemePrefs.MODE_KEY] = ThemeMode.DARK.storageKey
+            }
 
             assertEquals(AppLanguage.SIMPLIFIED_CHINESE, language.language.first())
             assertEquals(ThemeMode.DARK, theme.settings.first().mode)

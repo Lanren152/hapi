@@ -1,0 +1,572 @@
+package app.hapi.companion.ui.components
+
+import android.animation.ValueAnimator
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidedValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapiGlassSurface
+import kotlin.math.max
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+/**
+ * 根层浮层宿主（2026-11-28，223–227 收口）。
+ *
+ * **为什么存在**：Material3 的 [androidx.compose.material3.ModalBottomSheet] 在
+ * 独立 Dialog 窗口里渲染，拿不到 Activity 背后的页面，所以「底层缩放 + 圆角 +
+ * 压暗」这件事在调用点无法完成（M-14/S-14）。这个 Host 把页面和浮层放进同一个
+ * composition、同一个窗口：
+ *
+ * 1. 页面包在 [Modifier.graphicsLayer] 容器里，浮层打开时缩到 0.96、四角 18dp
+ *    圆角并压暗，关闭时反向；
+ * 2. scrim 和浮层都只是这个 Box 的子节点，不是 Popup/Dialog，不会另开窗口；
+ * 3. 浮层打开期间给页面挂 [clearAndSetSemantics]，读屏只能遍历浮层（等价于
+ *    Dialog 的模态焦点），关闭后恢复；返回键由浮层里的 [BackHandler] 截获。
+ *
+ * 已知边界：浮层内容在 Host 位置组合，页面级 CompositionLocal（NavBackStackEntry
+ * 的 lifecycle / ViewModelStoreOwner、SaveableStateRegistry、转场状态）由
+ * [HapiModalBottomSheet] 捕获后在这里重新提供，别的页面私有 Local 不会自动带过来。
+ */
+@Composable
+fun HapiOverlayHost(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val host = remember { HapiOverlayHostState() }
+    host.scope = rememberCoroutineScope()
+    val menuScrim = remember { HapiMenuScrimState() }
+    val menuScrimAlpha by animateFloatAsState(
+        targetValue = if (menuScrim.visible) 1f else 0f,
+        animationSpec = tween(140),
+        label = "menu-scrim",
+    )
+
+    CompositionLocalProvider(
+        LocalHapiOverlayHost provides host,
+        LocalHapiMenuScrim provides menuScrim,
+    ) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .onSizeChanged { host.hostSize = it }
+                .onGloballyPositioned { host.hostOrigin = it.positionInWindow() },
+        ) {
+            val visible = host.visibleEntry
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = host.progress.value
+                        val scale = 1f - PageRecedeAmount * p
+                        scaleX = scale
+                        scaleY = scale
+                        if (p > 0.001f) {
+                            val radius = PageCornerRadius.toPx() * p
+                            shape = RoundedCornerShape(radius)
+                            clip = true
+                        } else {
+                            clip = false
+                        }
+                    }
+                    // 模态语义：浮层在场时整页对读屏隐身，关闭即恢复（含退场动画期间）。
+                    .then(if (visible != null) Modifier.clearAndSetSemantics {} else Modifier),
+            ) {
+                content()
+            }
+
+            if (menuScrimAlpha > 0.001f) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.16f * menuScrimAlpha))
+                        .pointerInput(menuScrim) {
+                            detectTapGestures { menuScrim.dismiss() }
+                        },
+                )
+            }
+
+            if (visible != null) {
+                // 遮罩：画在页面之上、浮层之下；点按关闭，拦截一切触摸。
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            drawRect(ScrimColor.copy(alpha = ScrimAlpha * host.progress.value))
+                        }
+                        .pointerInput(host) {
+                            detectTapGestures { host.requestDismiss() }
+                        },
+                )
+                HapiOverlaySheetLayer(host, visible)
+            }
+        }
+    }
+}
+
+/** 供 [HapiModalBottomSheet] 注册浮层内容；没有 Host（预览、组件级测试）时为 null。 */
+internal val LocalHapiOverlayHost = staticCompositionLocalOf<HapiOverlayHostState?> { null }
+
+/**
+ * 菜单压暗层：画在页面之上、所有 Popup 之下，只负责视觉和拦截空白点击，
+ * 不再像 236 那样另开一个全屏 Popup 把菜单项一起盖死。
+ */
+@Stable
+class HapiMenuScrimState {
+    var owner: Any? by mutableStateOf(null)
+        private set
+    private var dismissCallback: (() -> Unit)? = null
+
+    val visible: Boolean get() = owner != null
+
+    fun show(token: Any, dismiss: () -> Unit) {
+        owner = token
+        dismissCallback = dismiss
+    }
+
+    fun hide(token: Any) {
+        if (owner === token) {
+            owner = null
+            dismissCallback = null
+        }
+    }
+
+    fun dismiss() {
+        dismissCallback?.invoke()
+    }
+}
+
+val LocalHapiMenuScrim = staticCompositionLocalOf<HapiMenuScrimState?> { null }
+
+@Stable
+internal class HapiOverlayEntry {
+    /** 每次调用点重组都整块替换；Host 读它来决定画什么。 */
+    var spec by mutableStateOf<HapiOverlaySpec?>(null)
+}
+
+@Immutable
+internal data class HapiOverlaySpec(
+    val modifier: Modifier,
+    val content: @Composable ColumnScope.() -> Unit,
+    val onDismissRequest: () -> Unit,
+    val dragHandle: (@Composable () -> Unit)?,
+    val opaque: Boolean,
+    /** S-34：触发控件在窗口坐标里的矩形；null = 仍从底部滑入。 */
+    val originBounds: Rect?,
+    val lifecycleOwner: LifecycleOwner,
+    val viewModelStoreOwner: ViewModelStoreOwner?,
+    val saveableStateRegistry: SaveableStateRegistry?,
+    val transitionSettled: Boolean,
+)
+
+/**
+ * Host 的浮层栈。一次只展示最上面一个（本 App 不会同时开两张 sheet）；
+ * 关闭时先把最后一个快照留在 [exiting] 上播完退场，再释放。
+ */
+@Stable
+internal class HapiOverlayHostState {
+    internal val entries = mutableStateListOf<HapiOverlayEntry>()
+    internal var exiting by mutableStateOf<HapiOverlayEntry?>(null)
+    internal var hostSize by mutableStateOf(IntSize.Zero)
+    internal var hostOrigin by mutableStateOf(Offset.Zero)
+    internal var scope: CoroutineScope? = null
+    internal val progress = Animatable(0f)
+    private var job: Job? = null
+
+    internal val visibleEntry: HapiOverlayEntry?
+        get() = entries.lastOrNull() ?: exiting
+
+    internal fun newEntry(): HapiOverlayEntry = HapiOverlayEntry()
+
+    internal fun attach(entry: HapiOverlayEntry) {
+        if (entries.contains(entry)) return
+        entries.add(entry)
+        // 新浮层顶替正在退场的旧浮层：旧快照直接丢弃，避免退场结束后
+        // visibleEntry 又回落到它身上。
+        exiting = null
+        job?.cancel()
+        val scope = scope ?: return
+        job = scope.launch {
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                progress.snapTo(1f)
+                return@launch
+            }
+            progress.animateTo(1f, tween(Motion.SheetIn, easing = Motion.SpatialEnter))
+        }
+    }
+
+    internal fun detach(entry: HapiOverlayEntry) {
+        val wasVisible = visibleEntry === entry
+        entries.remove(entry)
+        if (!wasVisible) return
+        // 还有下一张浮层：直接顶替，不播退场。
+        if (entries.isNotEmpty()) return
+        if (exiting === entry && job?.isActive == true) return
+        startExit(entry, progress.value)
+    }
+
+    /** 点遮罩 / 返回键 / 调用点主动关闭：只请求，是否真的关由调用点决定。 */
+    internal fun requestDismiss(entry: HapiOverlayEntry? = visibleEntry) {
+        entry?.spec?.onDismissRequest?.invoke()
+    }
+
+    /** 拖拽到阈值：从当前拖拽位置无缝接进退场动画。 */
+    internal fun dismissByDrag(entry: HapiOverlayEntry, fromProgress: Float) {
+        entry.spec?.onDismissRequest?.invoke()
+        startExit(entry, fromProgress)
+    }
+
+    private fun startExit(entry: HapiOverlayEntry, from: Float) {
+        exiting = entry
+        job?.cancel()
+        val scope = scope ?: return
+        job = scope.launch {
+            val animate = ValueAnimator.areAnimatorsEnabled()
+            progress.snapTo(from.coerceIn(0f, 1f))
+            while (true) {
+                if (animate) {
+                    progress.animateTo(0f, tween(Motion.SheetOut, easing = Motion.SpatialExit))
+                } else {
+                    progress.snapTo(0f)
+                }
+                // 新的浮层可能在本轮动画结束的同一帧插进来并取消本 Job：
+                // 状态写入前再确认一次，避免把 exiting 又写回旧快照。
+                ensureActive()
+                if (!entries.contains(entry)) break
+                // 调用点拒绝了关闭（例如脏表单）：回弹到展开态，等下一次关闭请求。
+                exiting = null
+                if (animate) {
+                    progress.animateTo(1f, tween(Motion.SheetIn, easing = Motion.SpatialEnter))
+                } else {
+                    progress.snapTo(1f)
+                }
+                ensureActive()
+                if (!entries.contains(entry)) {
+                    // 回弹途中调用点又关了：接着播下一轮退场。
+                    exiting = entry
+                    continue
+                }
+                return@launch
+            }
+            if (exiting === entry) exiting = null
+        }
+    }
+}
+
+/**
+ * 浮层的实际绘制：滑动/形变、拖拽、返回键、IME 与安全区。
+ *
+ * 以 `availableSize`（IME 让出键盘后的可视区）为坐标系；`originBounds` 是窗口
+ * 坐标，先减去 Host 在窗口里的原点再换算。页面同时按 0.96 缩进，所以起点矩形
+ * 也跟着 [PageRecedeAmount] 修正，浮层和触发控件在动画全程贴合。
+ */
+@Composable
+private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlayEntry) {
+    val spec = entry.spec ?: return
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var availableSize by remember(entry) { mutableStateOf(IntSize.Zero) }
+    var sheetSize by remember(entry) { mutableStateOf(IntSize.Zero) }
+    var dragOffset by remember(entry) { mutableFloatStateOf(0f) }
+    val focusRequester = remember(entry) { FocusRequester() }
+    val sheetHeightPx = sheetSize.height.toFloat()
+    val dismissDistancePx = max(sheetHeightPx * 0.30f, with(density) { 96.dp.toPx() })
+
+    suspend fun settleBack() {
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            dragOffset = 0f
+            return
+        }
+        animate(
+            initialValue = dragOffset,
+            targetValue = 0f,
+            animationSpec = tween(Motion.Quick, easing = Motion.Exit),
+        ) { value, _ -> dragOffset = value }
+    }
+
+    fun settle(velocity: Float) {
+        val dismiss = velocity > DragDismissVelocity ||
+            (sheetHeightPx > 0f && dragOffset > dismissDistancePx)
+        if (!dismiss) {
+            scope.launch { settleBack() }
+            return
+        }
+        val from = if (sheetHeightPx > 0f) {
+            (1f - dragOffset / sheetHeightPx).coerceIn(0f, 1f)
+        } else {
+            host.progress.value
+        }
+        dragOffset = 0f
+        host.dismissByDrag(entry, from)
+    }
+
+    BackHandler { host.requestDismiss(entry) }
+
+    // 滚动内容到顶后继续下拉 → 交给浮层（与 Material3 同一条链路）。
+    // 子级 scrollable 自己消费滚动；只有消费剩下的下拉量才驱动 dragOffset，
+    // 不会和下面的 draggable 重复计数。
+    val nestedScroll = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            // 被拖下来的浮层先收回，再把剩余上滑交给内容。
+            if (source != NestedScrollSource.UserInput || available.y >= 0f || dragOffset <= 0f) {
+                return Offset.Zero
+            }
+            val next = (dragOffset + available.y).coerceAtLeast(0f)
+            val used = next - dragOffset
+            dragOffset = next
+            return Offset(0f, used)
+        }
+
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource,
+        ): Offset {
+            if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+            val limit = sheetSize.height.toFloat()
+            if (limit <= 0f) return Offset.Zero
+            val next = (dragOffset + available.y).coerceIn(0f, limit)
+            val used = next - dragOffset
+            dragOffset = next
+            return Offset(0f, used)
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (available.y > DragDismissVelocity || dragOffset > dismissDistancePx) {
+                settle(available.y)
+            } else if (dragOffset > 0f) {
+                settleBack()
+            }
+            return Velocity.Zero
+        }
+    }
+    // TalkBack 的焦点由「背景整页 clearAndSetSemantics」保证；这里把输入焦点也
+    // 从页面（比如聊天输入框）收过来，否则键盘会留在浮层背后。
+    LaunchedEffect(entry) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    val providedLocals = buildList<ProvidedValue<*>> {
+        add(LocalLifecycleOwner provides spec.lifecycleOwner)
+        add(LocalPageTransitionSettled provides spec.transitionSettled)
+        spec.viewModelStoreOwner?.let { add(LocalViewModelStoreOwner provides it) }
+        spec.saveableStateRegistry?.let { add(LocalSaveableStateRegistry provides it) }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .imePadding(),
+    ) {
+        Box(Modifier.fillMaxSize().onSizeChanged { availableSize = it }) {
+            CompositionLocalProvider(*providedLocals.toTypedArray()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth()
+                        .then(spec.modifier)
+                        .onSizeChanged { sheetSize = it }
+                        .graphicsLayer {
+                            val p = host.progress.value
+                            val sw = sheetSize.width.toFloat()
+                            val sh = sheetSize.height.toFloat()
+                            if (sw > 0f && sh > 0f) {
+                                // 圆角：起始 20dp 四角（贴着行卡片的观感），结束上 28 下 0。
+                                val top = (20f + 8f * p).dp.toPx()
+                                val bottom = (20f * (1f - p)).dp.toPx()
+                                shape = RoundedCornerShape(
+                                    topStart = top,
+                                    topEnd = top,
+                                    bottomStart = bottom,
+                                    bottomEnd = bottom,
+                                )
+                                clip = true
+
+                                val origin = spec.originBounds
+                                if (origin != null && availableSize.width > 0) {
+                                    // 页面缩放和浮层形变同一条进度，起点矩形跟着缩小。
+                                    val pageScale = 1f - PageRecedeAmount * p
+                                    val cx = host.hostSize.width / 2f
+                                    val cy = host.hostSize.height / 2f
+                                    val ox = cx + (origin.left - host.hostOrigin.x - cx) * pageScale
+                                    val oy = cy + (origin.top - host.hostOrigin.y - cy) * pageScale
+                                    val targetLeft = (availableSize.width - sw) / 2f
+                                    val targetTop = availableSize.height - sh
+                                    val startScaleX = (origin.width * pageScale) / sw
+                                    val startScaleY = (origin.height * pageScale) / sh
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                    scaleX = startScaleX + (1f - startScaleX) * p
+                                    scaleY = startScaleY + (1f - startScaleY) * p
+                                    translationX = (ox - targetLeft) * (1f - p)
+                                    translationY = (oy - targetTop) * (1f - p) + dragOffset
+                                    // 起手是行本身，内容半程才完全显形，避免字被压扁时闪。
+                                    alpha = (p / 0.35f).coerceIn(0f, 1f)
+                                } else {
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    translationX = 0f
+                                    translationY = (1f - p) * sh + dragOffset
+                                    alpha = 1f
+                                }
+                            } else {
+                                // 还没量到尺寸：先别在屏幕底部闪一帧原尺寸浮层。
+                                alpha = 0f
+                            }
+                        }
+                        .then(
+                            if (spec.opaque) {
+                                Modifier.background(MaterialTheme.colorScheme.surface)
+                            } else {
+                                Modifier.hapiGlassSurface()
+                            },
+                        )
+                        // 安全区：玻璃铺到屏幕底，内容让开手势条；水平方向兼顾挖孔。
+                        .windowInsetsPadding(
+                            WindowInsets.navigationBars.only(
+                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                            ),
+                        )
+                        .nestedScroll(nestedScroll)
+                        .draggable(
+                            state = rememberDraggableState { delta ->
+                                // 直接读状态：rememberDraggableState 可能持有首帧的
+                                // lambda，闭包里用最新测得的浮层高度。
+                                val limit = sheetSize.height.toFloat()
+                                dragOffset = (dragOffset + delta)
+                                    .coerceIn(0f, if (limit > 0f) limit else Float.MAX_VALUE)
+                            },
+                            orientation = Orientation.Vertical,
+                            onDragStopped = { velocity -> settle(velocity) },
+                        )
+                        .focusRequester(focusRequester)
+                        .focusable(),
+                ) {
+                    // 两张浮层在同一帧交接时，按 entry 分组，避免上一张的
+                    // remember（滚动位置、文本状态）串到下一张。
+                    key(entry) {
+                        spec.dragHandle?.let { handle ->
+                            // M3 的手柄槽默认横向居中；这里保持同样的视觉高度（约 14dp），
+                            // 48dp 触控由整张浮层的拖拽兜底。
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 14.dp)
+                                    .padding(top = 8.dp, bottom = 2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { handle() }
+                        }
+                        spec.content(this)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 调用点保留的「先收起再 dismiss」写法（[SessionFilterSheet]、日程表单）。
+ *
+ * M3 的 [androidx.compose.material3.SheetState] 依赖锚点，Host 方案里没有锚点；
+ * 真正的退场动画统一由 Host 在浮层注销时播放，所以这里只需要可编译的同形 API。
+ */
+@Stable
+class HapiSheetState internal constructor(
+    /** 仅为调用点源码兼容保留；Host 不提供半展开档位。 */
+    val skipPartiallyExpanded: Boolean,
+) {
+    /** 兼容旧写法；退场动画由 Host 播放，本方法立即返回。 */
+    suspend fun hide() = Unit
+}
+
+@Composable
+fun rememberHapiSheetState(skipPartiallyExpanded: Boolean = true): HapiSheetState =
+    remember(skipPartiallyExpanded) { HapiSheetState(skipPartiallyExpanded) }
+
+// ---- 常量：页面缩进与遮罩（DESIGN.md §4.4 弹层 340 进 / 240 出） ----
+
+/** 浮层打开时页面缩到 0.96。 */
+private const val PageRecedeAmount = 0.04f
+
+/** 页面四角圆角上限：18dp（16–20dp 区间的中值）。 */
+private val PageCornerRadius = 18.dp
+
+private const val ScrimAlpha = 0.42f
+
+private val ScrimColor = Color.Black
+
+/** 下拉关闭的速度阈值（px/s）。 */
+private const val DragDismissVelocity = 1_400f

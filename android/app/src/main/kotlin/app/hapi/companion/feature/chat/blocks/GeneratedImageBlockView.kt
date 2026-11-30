@@ -70,8 +70,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
+import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.HapiMenuIcon
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.feature.chat.composer.ImageGlyph
 import app.hapi.companion.feature.chat.modelOf
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.chat.GeneratedImageBlock
@@ -113,18 +117,27 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
     val gallery = LocalChatImageGallery.current
     val openGallery = LocalImageGalleryOpener.current
     val url = remember(block.imageId) { media.generatedImageUrl(block.imageId) }
-    // 本地已有副本就用本地的：断网也打得开。开着自动下载时这里会补下一份。
-    val localFile = rememberLocalMedia(block, media).file
     // 兜底：外面没挂 opener（预览/测试）时，自己在行内开查看器。
     var fallbackViewerOpen by remember { mutableStateOf(false) }
 
     if (media.imageLoader == null || url == null) {
-        Text(
-            text = "🖼 ${block.fileName}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.hapi.hint,
+        Row(
             modifier = modifier.padding(vertical = 4.dp),
-        )
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = ImageGlyph,
+                contentDescription = null,
+                tint = MaterialTheme.hapi.hint,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = block.fileName,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+            )
+        }
         return
     }
 
@@ -146,26 +159,34 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
         }
     }
 
-    SubcomposeAsyncImage(
-        model = localFile ?: url,
-        imageLoader = media.imageLoader,
-        contentDescription = block.fileName,
-        contentScale = ContentScale.Fit,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = 360.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .testTag("chat-image-" + block.imageId)
-            .clickable {
-                if (openGallery != null) {
-                    openGallery(block.imageId)
-                } else {
-                    fallbackViewerOpen = true
-                }
-            },
-        loading = { ImageLoadingPlaceholder() },
-        error = { ImageLoadFailedPlaceholder() },
-    )
+    // 图片分支保留完整下载状态；视频/音频/文件仍由各自卡片订阅，避免重复请求。
+    val localState = rememberLocalMedia(block, media)
+    val localFile = localState.file
+    Column(modifier = modifier.fillMaxWidth()) {
+        SubcomposeAsyncImage(
+            model = localFile ?: url,
+            imageLoader = media.imageLoader,
+            contentDescription = block.fileName,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp)
+                .clip(RoundedCornerShape(MaterialTheme.radii.block))
+                .testTag("chat-image-" + block.imageId)
+                .clickable {
+                    if (openGallery != null) {
+                        openGallery(block.imageId)
+                    } else {
+                        fallbackViewerOpen = true
+                    }
+                },
+            loading = { ImageLoadingPlaceholder() },
+            error = { ImageLoadFailedPlaceholder() },
+        )
+        if (localState.downloading && localFile == null) {
+            MediaDownloadProgress(percent = localState.percent)
+        }
+    }
 
     if (fallbackViewerOpen) {
         val entries = gallery.ifEmpty { listOf(ChatImageEntry(block.imageId, block.fileName)) }
@@ -182,12 +203,12 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
 
 /** 加载中：转圈 + 文案——别让人对着空白猜「是不是没发出来」。 */
 @Composable
-private fun ImageLoadingPlaceholder() {
+internal fun ImageLoadingPlaceholder() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(160.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(MaterialTheme.radii.block))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
@@ -209,7 +230,7 @@ private fun ImageLoadFailedPlaceholder() {
         modifier = Modifier
             .fillMaxWidth()
             .height(120.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(MaterialTheme.radii.block))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
@@ -242,6 +263,15 @@ internal fun ImageGalleryDialog(
     val pagerState = rememberPagerState(initialPage = startIndex.coerceIn(0, entries.lastIndex)) {
         entries.size
     }
+    // 查看器开着时 Agent 又发一张图：entries 会重组。列表变短（历史窗口裁掉旧图）
+    // 时，pager 的 currentPage 可能暂时超过 lastIndex；内容/ key 先做安全访问，
+    // 这里再把页码夹回去，避免越界闪退。
+    LaunchedEffect(entries.size) {
+        if (entries.isNotEmpty() && pagerState.currentPage > entries.lastIndex) {
+            pagerState.scrollToPage(entries.lastIndex)
+        }
+    }
+    val safePage = if (entries.isEmpty()) 0 else pagerState.currentPage.coerceIn(0, entries.lastIndex)
     var zoomed by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -262,7 +292,10 @@ internal fun ImageGalleryDialog(
     // 进场：淡入 + 0.96→1 轻微放大（2026-10-09，纯 transform，零开销）。
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) {
-        appear.animateTo(1f, app.hapi.companion.ui.theme.Motion.spec(app.hapi.companion.ui.theme.Motion.Short))
+        appear.animateTo(
+            1f,
+            app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Short),
+        )
     }
     Dialog(
         onDismissRequest = onDismiss,
@@ -283,17 +316,19 @@ internal fun ImageGalleryDialog(
                 state = pagerState,
                 // 放大后先拖动图片，不再触发翻页；缩回 1× 恢复翻页。
                 userScrollEnabled = !zoomed,
-                key = { entries[it].imageId },
+                key = { index -> entries.getOrNull(index)?.imageId ?: "missing-image-$index" },
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val entry = entries[page]
-                ZoomableImage(
-                    model = modelOf(entry),
-                    imageLoader = imageLoader,
-                    contentDescription = entry.fileName,
-                    onZoomChanged = { zoomed = it },
-                    onLongPress = { save(entry) },
-                )
+                val entry = entries.getOrNull(page)
+                if (entry != null) {
+                    ZoomableImage(
+                        model = modelOf(entry),
+                        imageLoader = imageLoader,
+                        contentDescription = entry.fileName,
+                        onZoomChanged = { zoomed = it },
+                        onLongPress = { save(entry) },
+                    )
+                }
             }
 
             Row(
@@ -306,7 +341,7 @@ internal fun ImageGalleryDialog(
                 Text(
                     text = stringResource(
                         R.string.image_page_indicator,
-                        pagerState.currentPage + 1,
+                        safePage + 1,
                         entries.size,
                     ),
                     color = Color.White.copy(alpha = 0.85f),
@@ -315,13 +350,18 @@ internal fun ImageGalleryDialog(
                 )
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.image_more_actions),
+                    HapiMenuIcon(
+                        expanded = menuOpen,
+                        collapsedIcon = Icons.Default.MoreVert,
+                        collapsedDescription = stringResource(R.string.image_more_actions),
+                        expandedDescription = stringResource(R.string.image_more_actions),
                         tint = Color.White,
                     )
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                HapiDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.image_save_to_device)) },
                         leadingIcon = { Icon(DownloadIcon, contentDescription = null) },

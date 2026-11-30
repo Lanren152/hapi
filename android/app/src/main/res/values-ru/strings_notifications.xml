@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 通知分类定稿（2026-11-25）：分类分组、系统渠道状态、每日汇总渠道。 -->
+    <string name="settings_notify_group_action">Требует вашего действия</string>
+    <string name="settings_notify_group_ready">Ответы агента</string>
+    <string name="settings_notify_group_schedule">Запланированные задачи</string>
+    <string name="settings_notify_schedule_reminders_desc">Напоминания о задачах по времени и уведомления о завершении выполнения</string>
+    <string name="settings_notify_schedule_failures">Сбои задач</string>
+    <string name="settings_notify_schedule_failures_desc">Задача завершилась с ошибкой или по тайм-ауту</string>
+    <string name="settings_notify_schedule_digest">Ежедневная сводка</string>
+    <string name="settings_notify_schedule_digest_desc">Утренняя сводка задач на день</string>
+    <string name="settings_notify_background_master_desc">Поддерживает соединение с хабом в фоне, чтобы вовремя приходили запросы подтверждения, ответы и напоминания. Выключение останавливает фоновое прослушивание. Расходует батарею; в MIUI разрешите автозапуск и отключите оптимизацию батареи для HAPI.</string>
+
+    <string name="notify_channel_status_on">Системный канал: вкл. · %1$s</string>
+    <string name="notify_channel_status_off">Системный канал: выкл. · нажмите, чтобы включить</string>
+    <string name="notify_channel_status_missing">Системный канал не создан · нажмите, чтобы проверить</string>
+    <string name="notify_channel_open_a11y">Открыть системные настройки уведомлений</string>
+    <string name="notify_importance_high">Высокая</string>
+    <string name="notify_importance_default">Обычная</string>
+    <string name="notify_importance_low">Низкая</string>
+    <string name="notify_importance_min">Минимальная</string>
+    <string name="notify_importance_unknown">Неизвестно</string>
+
+    <string name="channel_schedule_digest">Ежедневная сводка</string>
+    <string name="channel_schedule_digest_desc">Ежедневная сводка запланированных задач на текущий день</string>
+</resources>

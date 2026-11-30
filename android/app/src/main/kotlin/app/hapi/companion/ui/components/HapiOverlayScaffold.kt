@@ -1,5 +1,9 @@
 package app.hapi.companion.ui.components
 
+import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,16 +23,49 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/**
+ * 页面转场是否已经结束。
+ *
+ * 页面本身是透明画布（极光在根层）。横推时新页如果直接透明，旧页会从
+ * 底下透出来，FAB、菜单、图片都像残影。转场期间先铺一层不透明页面底，
+ * 结束后淡出，既盖住旧页，又不在每页重复跑一套极光。
+ */
+val LocalPageTransitionSettled = staticCompositionLocalOf { true }
+
+/**
+ * 当前导航目的地的 entry id（2026-11-28）。
+ *
+ * 页面转场时 NavHost 会同时保留旧页和新页；只有**正在进入的那一页**需要
+ * 铺不透明背景盖住旧页。旧页自己保持透明、照常滑出，不能也铺一层：
+ * 旧页会在转场结束被直接销毁，那层背景来不及淡出，就会整屏闪一下。
+ */
+val LocalCurrentNavEntryId = staticCompositionLocalOf<String?> { null }
+
+/**
+ * 本次转场的开始时刻与遮罩应持续的上限（毫秒，uptime 基准）。
+ *
+ * 主线程被聊天流式更新占住时，目标页可能等到转场动画结束后才第一次组合；
+ * 这时再铺遮罩，就会直接盖住旧页再淡出，看起来是整页闪一下。页面用
+ * “实际过了多久”判断自己是不是迟到，迟到就不铺遮罩。
+ */
+val LocalPageTransitionStartedAt = staticCompositionLocalOf { 0L }
+val LocalPageTransitionDurationMs = staticCompositionLocalOf { 0L }
+val LocalPageTransitionIsPop = staticCompositionLocalOf { false }
 
 /**
  * 顶栏浮在内容之上（2026-11-04）。
@@ -55,8 +92,6 @@ fun HapiOverlayScaffold(
     modifier: Modifier = Modifier,
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
-    /** 遮罩底色。默认跟随主题；聊天页要传自己的聊天画布色。 */
-    veilColor: Color? = null,
     topBar: @Composable () -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -72,9 +107,45 @@ fun HapiOverlayScaffold(
     // 看着就是一块实心黑板压在内容上。深色拉到 56dp，浅色 28dp。
     val darkCanvas = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val feather = if (darkCanvas) 56.dp else 28.dp
-    val background = veilColor ?: MaterialTheme.colorScheme.background
+    val background = MaterialTheme.colorScheme.background
+    val owner = LocalViewModelStoreOwner.current
+    val myEntryId = (owner as? NavBackStackEntry)?.id
+    val currentEntryId = LocalCurrentNavEntryId.current
+    val isCurrentPage = currentEntryId == null || myEntryId == null || myEntryId == currentEntryId
+    val transitionStartedAt = LocalPageTransitionStartedAt.current
+    val transitionDurationMs = LocalPageTransitionDurationMs.current
+    val lateArrival = transitionStartedAt > 0L &&
+        transitionDurationMs > 0L &&
+        SystemClock.uptimeMillis() - transitionStartedAt > transitionDurationMs / 2L
+    val isPop = LocalPageTransitionIsPop.current
+    // 旧页永远不铺遮罩：它马上会被销毁，铺上去只会让整页在退场时变暗。
+    // 返回也不铺：返回动画只有 200ms，目标页经常在动画结束后才组合出来，
+    // 遮罩只会变成旧页上的一层彩色洗白（2026-11-28 曹大人报）。
+    val transitionSettled = when {
+        !isCurrentPage -> true
+        isPop -> true
+        lateArrival -> true
+        else -> LocalPageTransitionSettled.current
+    }
+    // 转场中立即变不透明（snap），结束后 120ms 淡出露出根层背景。
+    val veilAlpha by animateFloatAsState(
+        targetValue = if (transitionSettled) 0f else 1f,
+        animationSpec = if (transitionSettled) tween(120) else snap(),
+        label = "page-veil",
+    )
 
     Box(modifier.fillMaxSize()) {
+        // 遮罩画的是根层同一帧的完整背景，不是一块平涂纸色：
+        // 淡出时只有光在呼吸，不会整页变暗/变亮（2026-11-28 曹大人报）。
+        if (veilAlpha > 0.001f) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .alpha(veilAlpha),
+            ) {
+                app.hapi.companion.ui.theme.HapiBackdrop()
+            }
+        }
         content(PaddingValues(top = barHeight))
 
         if (barHeightPx > 0) {

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,17 +18,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import app.hapi.companion.di.AppGraph
 import app.hapi.companion.di.LocalAppGraph
 import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.di.LocalMessageTextScale
+import app.hapi.companion.fcm.NotificationSettingsCache
 import app.hapi.companion.fcm.PushNotifications
+import app.hapi.companion.feature.notify.LocalNotifyService
+import app.hapi.companion.feature.notify.NotificationPermissionCard
 import app.hapi.companion.feature.settings.ChatDisplaySettings
 import app.hapi.companion.feature.settings.ThemeMode
 import app.hapi.companion.feature.settings.ThemeSettings
 import app.hapi.companion.push.PushBinding
+import app.hapi.companion.ui.components.HapiOverlayHost
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.protocol.pairing.BindLink
@@ -52,6 +59,31 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private val appGraph: AppGraph get() = (application as HapiApp).appGraph
+
+    /** N-16：先显示自建说明卡，点同意后才请求系统通知权限。 */
+    private val notificationRationaleVisible = mutableStateOf(false)
+    private val notificationPermissionPrefs by lazy {
+        getSharedPreferences("notification_permission", MODE_PRIVATE)
+    }
+
+    /** 上次 onPause 请求过后台监听：onResume 时用来核对是否真的起来了。 */
+    private var expectedBackgroundListener = false
+
+    /**
+     * 至少完整 resume 过一次（182 P0）：冷启动 + 熄屏/立刻切后台时，主线程
+     * 还在初始化 Compose/Graph，此时 onPause 拉起服务会把 startForeground
+     * 拖过 5 秒 → ForegroundServiceDidNotStartInTimeException。没 resume 过就
+     * 不拉；等用户真正进过一次 App，下次 onPause 再正常启动。
+     */
+    private var hasBeenResumed = false
+
+    /**
+     * 至少获得过一次窗口焦点（2026-11-24 P0 复现补充）：冷启动熄屏时 MIUI 会
+     * 回调 onResume，但窗口从未获得焦点；此时拉起 FGS 会被系统挂起，回前台
+     * stopService 时抛 ForegroundServiceDidNotStartInTimeException。焦点是
+     * 「真正可见」的可靠信号。
+     */
+    private var hasHadWindowFocus = false
 
     private val notificationPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -81,6 +113,8 @@ class MainActivity : AppCompatActivity() {
             // (or re-trigger a notification navigation).
             handleBindIntent(intent)
             handleOpenSessionIntent(intent)
+            handleOpenScheduleIntent(intent)
+            handleDiagnoseScheduleIntent(intent)
             handleShortcutIntent(intent)
         }
         setContent {
@@ -102,7 +136,11 @@ class MainActivity : AppCompatActivity() {
                     isAppearanceLightNavigationBars = !darkTheme
                 }
             }
-            HapiTheme(darkTheme = darkTheme) {
+            HapiTheme(
+                darkTheme = darkTheme,
+                palette = theme.palette,
+                ambientMotion = theme.ambientMotion,
+            ) {
                 // 窗口底色跟着主题走：转场、系统栏、Compose 还没画上的那一两帧
                 // 露出来的是底色，不是系统默认的黑（2026-11-04 深色顶部黑条）。
                 val windowBackground = MaterialTheme.colorScheme.background
@@ -114,7 +152,25 @@ class MainActivity : AppCompatActivity() {
                     LocalChatDisplay provides chatDisplay,
                     LocalMessageTextScale provides chatDisplay.textScale,
                 ) {
-                    HapiNavigation()
+                    // 根层浮层宿主（2026-11-28）：页面缩放/圆角和底部浮层都要在
+                    // 同一个 composition 里才能做（M-14）。导航和通知说明卡都放进
+                    // 宿主内容，浮层打开时一起退到后面。
+                    HapiOverlayHost {
+                        HapiNavigation()
+                        if (notificationRationaleVisible.value) {
+                            NotificationPermissionCard(
+                                onAgree = {
+                                    notificationRationaleVisible.value = false
+                                    notificationPermissionPrefs.edit().putBoolean("asked", true).apply()
+                                    notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                                onLater = {
+                                    notificationRationaleVisible.value = false
+                                    notificationPermissionPrefs.edit().putBoolean("declined", true).apply()
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -125,8 +181,75 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         handleBindIntent(intent)
         handleOpenSessionIntent(intent)
+        handleOpenScheduleIntent(intent)
+        handleDiagnoseScheduleIntent(intent)
         handleShortcutIntent(intent)
         handleShareIntent(intent)
+    }
+
+    /**
+     * 后台监听的生命周期（2026-11-24，2026-11-25 常开化）。
+     *
+     * 启动点必须是 [onPause] 而不是 onStop：熄屏/按电源键时 Activity 先
+     * pause 再 stop，到 stop 时 App 已被判为后台，Android 12+ 会拒绝
+     * `startForegroundService`（实测 `Background start not allowed`）。
+     * pause 阶段 Activity 仍可见，FGS 启动在系统允许范围内。
+     *
+     * 2026-11-25：删掉「后台服务」开关后，服务不再随前后台切换启停——只要
+     * 总开关「后台通知」开着，服务一次拉起后就常开；回到前台也不收回。
+     * 关闭总开关时由设置页/服务自身的偏好收集器停掉。
+     */
+    override fun onResume() {
+        super.onResume()
+        hasBeenResumed = true
+        if (expectedBackgroundListener) {
+            expectedBackgroundListener = false
+            // 用户关掉总开关导致的停止不算失败，只有「开着却没起来」才记。
+            if (!LocalNotifyService.isRunning && NotificationSettingsCache.current.backgroundNotifications) {
+                Log.w(TAG, "后台监听未在 onPause 启动成功（系统拒绝或进程被杀），下一次 onPause 重试")
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hasHadWindowFocus = true
+            // 服务常开（2026-11-25）：窗口真正可见后再拉起，避开冷启动
+            // 「startForeground 5 秒超时」；总开关关着就不拉。
+            ensureBackgroundListener()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // 冷启动还没真正可见（未 resume 或从未拿到窗口焦点）：Compose/Graph
+        // 在主线程初始化，拉起服务会让 startForeground 排队超时（182 P0）。
+        // 这次先不拉；等用户真正进过一次 App，下次 onPause 再正常启动。
+        if (!hasBeenResumed || !hasHadWindowFocus) return
+        // 退到后台/熄屏：总开关开、已配对才拉起本地通知服务。Android 12+ 的
+        // 后台 FGS 限制和 MIUI 的自启动/省电策略都可能拒绝，失败就等下次再试。
+        if (!NotificationSettingsCache.current.backgroundNotifications) return
+        if (appGraph.activeHubGraph.value == null) return
+        // onPause 仍在系统认可的前台生命周期内：立即发起，避免 250ms 后 Activity
+        // 已 stop、Android 12+ 拒绝后台 FGS 启动。冷启动/未聚焦保护见上。
+        ensureBackgroundListener(expected = true)
+    }
+
+    /**
+     * 拉起本地通知服务（幂等）。[expected] = true 时记为「onPause 请求过」，
+     * onResume 用它核对是否真的起来了。
+     */
+    private fun ensureBackgroundListener(expected: Boolean = false) {
+        if (LocalNotifyService.isRunning) return
+        if (!NotificationSettingsCache.current.backgroundNotifications) return
+        if (appGraph.activeHubGraph.value == null) return
+        if (expected) expectedBackgroundListener = true
+        runCatching {
+            ContextCompat.startForegroundService(this, Intent(this, LocalNotifyService::class.java))
+        }.onFailure {
+            Log.w(TAG, "后台监听启动失败，下一次退到后台/获得焦点再试", it)
+        }
     }
 
     /**
@@ -180,22 +303,47 @@ class MainActivity : AppCompatActivity() {
         appGraph.pendingOpenSessionId.value = sessionId
     }
 
+    /** 日程通知点击（2026-11-24）：交给导航打开日程页；可带具体例程 id。 */
+    private fun handleOpenScheduleIntent(intent: Intent?) {
+        if (intent?.action != PushNotifications.ACTION_OPEN_SCHEDULE) return
+        appGraph.pendingOpenScheduleId.value =
+            intent.getStringExtra(PushNotifications.EXTRA_SCHEDULE_ID)
+        appGraph.pendingOpenSchedule.value = System.currentTimeMillis()
+    }
+
+    /** 失败通知的「诊断」动作：打开该例程详情并直接弹会话选择器。 */
+    private fun handleDiagnoseScheduleIntent(intent: Intent?) {
+        if (intent?.action != PushNotifications.ACTION_DIAGNOSE_SCHEDULE) return
+        val scheduleId = intent.getStringExtra(PushNotifications.EXTRA_SCHEDULE_ID) ?: return
+        appGraph.pendingOpenScheduleId.value = scheduleId
+        appGraph.pendingDiagnoseScheduleId.value = scheduleId
+        appGraph.pendingOpenSchedule.value = System.currentTimeMillis()
+    }
+
     /**
      * POST_NOTIFICATIONS (API 33+) — asked only once a hub is actually
-     * paired (never on the pristine first open) and only when push can work
-     * at all ([PushBinding.isAvailable]). Waiting on the roster flow means a
-     * fresh pairing in this very session triggers the prompt right away.
+     * paired (never on the pristine first open). FCM builds need it for
+     * pushes; config-less self-builds need it for the local background
+     * listener (2026-11-23), so [PushBinding.isAvailable] no longer gates
+     * the prompt when that listener is enabled.
      */
     private fun maybeRequestNotificationPermission() {
         if (Build.VERSION.SDK_INT < 33) return
-        if (!PushBinding.isAvailable(this)) return
+        if (!PushBinding.isAvailable(this) && !NotificationSettingsCache.current.backgroundNotifications) return
+        if (notificationPermissionPrefs.getBoolean("asked", false) ||
+            notificationPermissionPrefs.getBoolean("declined", false)
+        ) return
         lifecycleScope.launch {
             appGraph.hubRegistry.state.first { it.hubs.isNotEmpty() }
             val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                notificationRationaleVisible.value = true
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "MainActivity"
     }
 }

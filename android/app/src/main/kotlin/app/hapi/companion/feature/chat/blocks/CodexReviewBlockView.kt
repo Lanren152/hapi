@@ -25,6 +25,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -32,11 +35,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.components.HapiStatusPill
+import app.hapi.companion.ui.components.HapiTone
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.protocol.chat.CodexReview
 import app.hapi.protocol.chat.CodexReviewBlock
 import app.hapi.protocol.chat.CodexReviewFinding
@@ -57,13 +63,17 @@ fun CodexReviewBlockView(block: CodexReviewBlock, modifier: Modifier = Modifier)
         shape = RoundedCornerShape(MaterialTheme.radii.block),
         color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.fillMaxWidth().animateContentSize(),
+        modifier = modifier.fillMaxWidth().animateContentSize(
+            animationSpec = app.hapi.companion.ui.theme.Motion.spec(
+                app.hapi.companion.ui.theme.Motion.Short,
+            ),
+        ),
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -87,7 +97,7 @@ fun CodexReviewBlockView(block: CodexReviewBlock, modifier: Modifier = Modifier)
                 HorizontalDivider(color = colors.divider)
                 Markdown(
                     text = explanation,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
                 )
             }
             if (review.findings.isNotEmpty()) {
@@ -97,18 +107,33 @@ fun CodexReviewBlockView(block: CodexReviewBlock, modifier: Modifier = Modifier)
                 } else {
                     stringResource(R.string.chat_review_findings_many, review.findings.size)
                 }
-                Text(
-                    text = (if (findingsOpen) "▾ " else "▸ ") + findingsLabel,
-                    style = MaterialTheme.typography.labelLarge,
+                val findingsState = stringResource(
+                    if (findingsOpen) R.string.detail_section_expanded
+                    else R.string.detail_section_collapsed,
+                )
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { findingsOpen = !findingsOpen }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                        .semantics { stateDescription = findingsState }
+                        .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 箭头是装饰：展开状态由整行的 stateDescription 报。
+                    Text(
+                        text = if (findingsOpen) "▾" else "▸",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(end = MaterialTheme.spacing.xs).clearAndSetSemantics {},
+                    )
+                    Text(
+                        text = findingsLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
                 if (findingsOpen) {
                     Column(
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(start = MaterialTheme.spacing.xl, end = MaterialTheme.spacing.xl, bottom = MaterialTheme.spacing.xl),
+                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
                     ) {
                         review.findings.forEach { FindingRow(it) }
                     }
@@ -120,35 +145,24 @@ fun CodexReviewBlockView(block: CodexReviewBlock, modifier: Modifier = Modifier)
 
 @Composable
 private fun VerdictBadge(verdict: String) {
-    val (container, content) = when {
-        verdict.contains("incorrect", ignoreCase = true) ->
-            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        verdict.contains("correct", ignoreCase = true) ->
-            MaterialTheme.hapiSemantic.success.copy(alpha = 0.18f) to MaterialTheme.colorScheme.onSurface
-        else ->
-            MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+    val tone = when {
+        verdict.contains("incorrect", ignoreCase = true) -> HapiTone.Failure
+        verdict.contains("correct", ignoreCase = true) -> HapiTone.Success
+        else -> HapiTone.Neutral
     }
-    Text(
-        text = verdict,
-        style = MaterialTheme.typography.labelSmall,
-        color = content,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(container)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
+    HapiStatusPill(text = verdict, tone = tone)
 }
 
 @Composable
 private fun FindingRow(finding: CodexReviewFinding) {
     val colors = MaterialTheme.hapi
     PlainSurface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(MaterialTheme.radii.small),
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(MaterialTheme.spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 finding.priority?.let { priority ->
                     val p = priority.roundToInt()
@@ -159,12 +173,12 @@ private fun FindingRow(finding: CodexReviewFinding) {
                         color = if (p <= 1) MaterialTheme.colorScheme.onErrorContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(MaterialTheme.radii.bubbleTail))
                             .background(
                                 if (p <= 1) MaterialTheme.colorScheme.errorContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHigh,
                             )
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                            .padding(horizontal = MaterialTheme.spacing.xs, vertical = 1.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
@@ -177,14 +191,14 @@ private fun FindingRow(finding: CodexReviewFinding) {
             Text(
                 text = finding.body,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = MaterialTheme.spacing.xs),
             )
             formatLocation(finding)?.let { location ->
                 Text(
                     text = location,
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
                     color = colors.hint,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = MaterialTheme.spacing.xs),
                 )
             }
         }
@@ -236,7 +250,7 @@ private fun CodexReviewBlockPreview() {
                     ),
                     meta = null,
                 ),
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.padding(MaterialTheme.spacing.xl),
             )
         }
     }

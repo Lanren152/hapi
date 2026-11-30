@@ -190,7 +190,17 @@ fun getEventPresentation(event: AgentEvent): EventPresentation {
             val formatted = if (saved >= 1000) "${Math.round(saved / 1000)}K" else formatJsNumber(saved)
             return EventPresentation(icon = "📦", text = "Context compacted (saved $formatted tokens)")
         }
-        "compact" -> return EventPresentation(icon = "📦", text = "Conversation compacted")
+        "compact" -> {
+            // 带上压缩前的上下文大小（2026-11-06）：只写「已压缩」看不出发生了什么，
+            // 有个数字才知道这轮省了多少。事件里只有 preTokens，没有压缩后的值。
+            val pre = asNumber(raw["preTokens"])?.takeIf { it > 0 }
+            val text = if (pre != null) {
+                "Conversation compacted (was ${formatTokenCount(pre)} tokens)"
+            } else {
+                "Conversation compacted"
+            }
+            return EventPresentation(icon = "📦", text = text)
+        }
         "compact-summary" -> return EventPresentation(icon = "📦", text = "Context compacted")
         "recap" -> {
             val text = asString(raw["text"]) ?: ""

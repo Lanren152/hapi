@@ -31,6 +31,10 @@ import app.hapi.companion.ui.theme.hapi
 import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 
 /** 日历里的一天。[hasMessages] 为假时画成灰暗的、不可点。 */
 internal data class CalendarDay(
@@ -209,7 +213,16 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(day: CalendarDay
             .height(CELL_HEIGHT)
             .then(if (clickable) Modifier.clickable { onJump(hit!!.blockId) } else Modifier)
             // 一格一个焦点，标签里把「几号 + 有没有记录」一次说完，读屏不用去猜颜色。
-            .semantics(mergeDescendants = true) { contentDescription = label },
+            .clearAndSetSemantics {
+                contentDescription = label
+                if (clickable) {
+                    role = Role.Button
+                    onClick {
+                        onJump(hit!!.blockId)
+                        true
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -226,7 +239,9 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(day: CalendarDay
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (day.hasMessages || day.isToday) FontWeight.Medium else FontWeight.Normal,
                     color = when {
-                        day.isToday -> Color.White
+                        // 今天压在实心主色圆上，用 onPrimary（深色主题是深绿字），
+                        // 白色在深色主题的 #46B87A 上只有约 2.5:1（2026-11-06）。
+                        day.isToday -> MaterialTheme.colorScheme.onPrimary
                         // 有记录 = 亮；没记录 = 灰（不是靠颜色单独承载信息，标签里也说了）。
                         day.hasMessages -> MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.hapi.hint.copy(alpha = 0.45f)
@@ -254,7 +269,7 @@ private fun WeekdayLabels(): List<String> {
     }
 }
 
-private val CELL_HEIGHT = 46.dp
+private val CELL_HEIGHT = 48.dp
 
 private fun currentYear(): Int = Calendar.getInstance().get(Calendar.YEAR)
 

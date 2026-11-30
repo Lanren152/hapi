@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 sealed interface PrepareResult {
     data class Ready(val attachment: PreparedAttachment) : PrepareResult
 
-    /** Over the 50 MB wire cap (and not recoverable by image compression). */
+    /** Over the 100 MB wire cap (and not recoverable by image compression). */
     data class TooLarge(val filename: String, val sizeBytes: Long) : PrepareResult
 
     /** The content provider would not give us the bytes. */
@@ -52,7 +52,8 @@ class CameraCapture(val uri: Uri, val file: File) {
  * [AttachmentPolicy.IMAGE_COMPRESS_THRESHOLD_BYTES] are downscaled to
  * [AttachmentPolicy.MAX_IMAGE_DIMENSION] px JPEG — phone photos are 5–15 MB
  * of mostly-wasted agent context on mobile data. Non-image files always keep
- * their original bytes; anything still over 50 MB is rejected.
+ * their original bytes; anything still over 100 MB is rejected. Large
+ * originals are copied to a cache file and uploaded through the streaming API.
  */
 class AttachmentPreparer(
     context: Context,
@@ -81,28 +82,84 @@ class AttachmentPreparer(
             ?: "application/octet-stream"
         val filename = displayName ?: fallbackFilename(mimeType)
 
-        // Reject before reading when the provider already told us it's hopeless.
+        // Reject before copying when the provider already told us it's hopeless.
         statedSize?.let { size ->
             if (AttachmentPolicy.planFor(mimeType, size) == AttachmentPolicy.Plan.Reject) {
                 return@withContext PrepareResult.TooLarge(filename, size)
             }
         }
 
-        // Providers may report no size — read behind a capped stream so a
-        // surprise multi-GB pick cannot OOM the process.
         val readCap = AttachmentPolicy.readCapFor(mimeType)
-        val original = try {
-            resolver.openInputStream(uri)?.use { readUpTo(it, readCap) }
-        } catch (_: Exception) {
-            return@withContext PrepareResult.Unreadable(filename)
-        } catch (_: OutOfMemoryError) {
-            return@withContext PrepareResult.Unreadable(filename)
-        } ?: return@withContext PrepareResult.Unreadable(filename)
-
-        if (original.overflowed) {
-            return@withContext PrepareResult.TooLarge(filename, statedSize ?: readCap)
+        val knownSize = statedSize
+        val keepSmallInMemory = knownSize != null
+            && knownSize <= AttachmentPolicy.STREAM_SOURCE_THRESHOLD_BYTES
+            && AttachmentPolicy.planFor(mimeType, knownSize) == AttachmentPolicy.Plan.KeepOriginal
+        if (keepSmallInMemory) {
+            val original = try {
+                resolver.openInputStream(uri)?.use { readUpTo(it, readCap) }
+            } catch (_: Exception) {
+                return@withContext PrepareResult.Unreadable(filename)
+            } catch (_: OutOfMemoryError) {
+                return@withContext PrepareResult.Unreadable(filename)
+            } ?: return@withContext PrepareResult.Unreadable(filename)
+            if (original.overflowed) {
+                return@withContext PrepareResult.TooLarge(filename, statedSize ?: readCap)
+            }
+            return@withContext prepareBytes(filename, mimeType, original.bytes)
         }
-        prepareBytes(filename, mimeType, original.bytes)
+
+        // Large or unknown-size picks are copied through a bounded stream into
+        // cache. The upload layer can stream this file without a full ByteArray
+        // or a full base64 String in the app heap.
+        when (val copied = copyToTemp(uri, readCap)) {
+            CopyResult.Unreadable -> return@withContext PrepareResult.Unreadable(filename)
+            CopyResult.TooLarge -> return@withContext PrepareResult.TooLarge(filename, statedSize ?: readCap)
+            is CopyResult.Ready -> return@withContext prepareFile(filename, mimeType, copied.file)
+        }
+    }
+
+    private sealed interface CopyResult {
+        data class Ready(val file: File) : CopyResult
+        data object Unreadable : CopyResult
+        data object TooLarge : CopyResult
+    }
+
+    private fun copyToTemp(uri: Uri, cap: Long): CopyResult {
+        val dir = File(appContext.cacheDir, "attachments").apply { mkdirs() }
+        val file = File(dir, "picked-${UUID.randomUUID()}.tmp")
+        return try {
+            val input = appContext.contentResolver.openInputStream(uri)
+                ?: return CopyResult.Unreadable.also { file.delete() }
+            var overflowed = false
+            input.use { stream ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > cap) {
+                            overflowed = true
+                            return@use
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            if (overflowed) {
+                file.delete()
+                CopyResult.TooLarge
+            } else {
+                CopyResult.Ready(file)
+            }
+        } catch (_: Exception) {
+            file.delete()
+            CopyResult.Unreadable
+        } catch (_: OutOfMemoryError) {
+            file.delete()
+            CopyResult.Unreadable
+        }
     }
 
     private class CappedRead(val bytes: ByteArray, val overflowed: Boolean)
@@ -120,6 +177,78 @@ class AttachmentPreparer(
             out.write(buffer, 0, read)
         }
         return CappedRead(out.toByteArray(), overflowed = false)
+    }
+
+    /** Apply policy to a copied source, retaining the file only when streaming is needed. */
+    private fun prepareFile(filename: String, mimeType: String, file: File): PrepareResult {
+        val size = file.length()
+        return when (AttachmentPolicy.planFor(mimeType, size)) {
+            AttachmentPolicy.Plan.Reject -> {
+                file.delete()
+                PrepareResult.TooLarge(filename, size)
+            }
+
+            AttachmentPolicy.Plan.KeepOriginal -> {
+                if (size <= AttachmentPolicy.STREAM_SOURCE_THRESHOLD_BYTES) {
+                    val bytes = try {
+                        file.readBytes()
+                    } catch (_: Exception) {
+                        file.delete()
+                        return PrepareResult.Unreadable(filename)
+                    } catch (_: OutOfMemoryError) {
+                        file.delete()
+                        return PrepareResult.Unreadable(filename)
+                    }
+                    file.delete()
+                    prepareBytes(filename, mimeType, bytes)
+                } else {
+                    PrepareResult.Ready(
+                        PreparedAttachment(
+                            id = "att-${UUID.randomUUID()}",
+                            filename = filename,
+                            mimeType = mimeType,
+                            bytes = ByteArray(0),
+                            previewBytes = if (AttachmentPolicy.isImageMime(mimeType)) thumbnail(file) else null,
+                            sourceFile = file,
+                        ),
+                    )
+                }
+            }
+
+            AttachmentPolicy.Plan.CompressImage -> {
+                val compressed = recompress(file)
+                when {
+                    compressed != null -> {
+                        file.delete()
+                        PrepareResult.Ready(
+                            PreparedAttachment(
+                                id = "att-${UUID.randomUUID()}",
+                                filename = AttachmentPolicy.compressedFilename(filename),
+                                mimeType = "image/jpeg",
+                                bytes = compressed,
+                                previewBytes = thumbnail(compressed),
+                            ),
+                        )
+                    }
+                    // Undecodable (e.g. HEIC on API 26/27): keep the original
+                    // file for streaming when it still fits the wire cap.
+                    size <= AttachmentPolicy.MAX_UPLOAD_BYTES -> PrepareResult.Ready(
+                        PreparedAttachment(
+                            id = "att-${UUID.randomUUID()}",
+                            filename = filename,
+                            mimeType = mimeType,
+                            bytes = ByteArray(0),
+                            previewBytes = thumbnail(file),
+                            sourceFile = file,
+                        ),
+                    )
+                    else -> {
+                        file.delete()
+                        PrepareResult.TooLarge(filename, size)
+                    }
+                }
+            }
+        }
     }
 
     /** Policy application over in-memory bytes (shared by every pick source). */
@@ -174,14 +303,29 @@ class AttachmentPreparer(
             AttachmentPolicy.MAX_IMAGE_DIMENSION,
             AttachmentPolicy.COMPRESS_JPEG_QUALITY,
         ) ?: return null
-        // Belt-and-braces: a 2048px JPEG is always far under 50 MB, but the
+        // Belt-and-braces: a 2048px JPEG is always far under 100 MB, but the
         // wire cap is a hard contract.
+        return encoded.takeIf { it.size <= AttachmentPolicy.MAX_UPLOAD_BYTES }
+    }
+
+    private fun recompress(source: File): ByteArray? {
+        val encoded = encodeScaledJpeg(
+            source,
+            AttachmentPolicy.MAX_IMAGE_DIMENSION,
+            AttachmentPolicy.COMPRESS_JPEG_QUALITY,
+        ) ?: return null
         return encoded.takeIf { it.size <= AttachmentPolicy.MAX_UPLOAD_BYTES }
     }
 
     /** Chip/bubble thumbnail (also the wire `previewUrl` payload); null when undecodable. */
     private fun thumbnail(imageBytes: ByteArray): ByteArray? = encodeScaledJpeg(
         imageBytes,
+        AttachmentPolicy.PREVIEW_MAX_DIMENSION,
+        AttachmentPolicy.PREVIEW_JPEG_QUALITY,
+    )
+
+    private fun thumbnail(imageFile: File): ByteArray? = encodeScaledJpeg(
+        imageFile,
         AttachmentPolicy.PREVIEW_MAX_DIMENSION,
         AttachmentPolicy.PREVIEW_JPEG_QUALITY,
     )
@@ -196,6 +340,35 @@ class AttachmentPreparer(
                 inSampleSize = AttachmentPolicy.sampleSizeFor(bounds.outWidth, bounds.outHeight, maxDimension)
             }
             val decoded = BitmapFactory.decodeByteArray(source, 0, source.size, options) ?: return null
+            val (targetW, targetH) = AttachmentPolicy.scaledDimensions(decoded.width, decoded.height, maxDimension)
+            val scaled = if (targetW != decoded.width || targetH != decoded.height) {
+                Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+            val out = ByteArrayOutputStream()
+            val ok = scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            scaled.recycle()
+            return if (ok) out.toByteArray() else null
+        } catch (_: Exception) {
+            return null
+        } catch (_: OutOfMemoryError) {
+            return null
+        }
+    }
+
+    private fun encodeScaledJpeg(source: File, maxDimension: Int, quality: Int): ByteArray? {
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(source.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = AttachmentPolicy.sampleSizeFor(bounds.outWidth, bounds.outHeight, maxDimension)
+            }
+            val decoded = BitmapFactory.decodeFile(source.absolutePath, options) ?: return null
             val (targetW, targetH) = AttachmentPolicy.scaledDimensions(decoded.width, decoded.height, maxDimension)
             val scaled = if (targetW != decoded.width || targetH != decoded.height) {
                 Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {

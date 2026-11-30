@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="hapi_push_identity.xml" />
+    <!-- Keystore-backed credentials cannot be decrypted after restore on another device. -->
+    <exclude domain="sharedpref" path="hapi_credentials.xml" />
 </full-backup-content>

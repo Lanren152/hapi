@@ -26,11 +26,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
+import app.hapi.companion.ui.theme.HapiTypography
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.ui.components.FullTextAction
@@ -100,8 +101,8 @@ fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
             .then(
                 if (quiet) Modifier.border(
                     androidx.compose.foundation.BorderStroke(1.dp, colors.divider),
-                    RoundedCornerShape(12.dp),
-                ) else Modifier.background(colors.codeBackground, RoundedCornerShape(12.dp)),
+                    RoundedCornerShape(MaterialTheme.radii.block),
+                ) else Modifier.background(colors.codeBackground, RoundedCornerShape(MaterialTheme.radii.block)),
             ),
     ) {
         if (!quiet) Row(
@@ -112,8 +113,9 @@ fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = languageLabel.uppercase(),
-                fontFamily = FontFamily.Monospace,
+                // A8（2026-11-22）：小写语言名（iOS 口径），不再是全大写标签。
+                text = languageLabel.lowercase(),
+                fontFamily = HapiTypography.monoFamily,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
                 letterSpacing = 0.8.sp,
@@ -137,7 +139,7 @@ fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
                 paragraphs.forEach { paragraph ->
                     Text(
                         text = paragraph,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = HapiTypography.monoFamily,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         softWrap = true,

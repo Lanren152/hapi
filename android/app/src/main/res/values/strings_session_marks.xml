@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    会话列表的「任务助手 / 运行窗口」标记与防误删文案（2026-11-26）。
+    单独成文件，避免和主 strings.xml 的日常改动互相冲突。
+-->
+<resources>
+    <string name="session_mark_butler">Butler</string>
+    <string name="session_mark_task">Child session</string>
+    <string name="session_mark_delete_warning">This is the task assistant or a task target session; deleting it breaks related tasks</string>
+    <string name="session_mark_archive_warning">This is the task assistant or a task target session; it wakes automatically on the next task run after archiving</string>
+    <string name="session_mark_confirm">Confirm</string>
+</resources>

@@ -30,6 +30,7 @@ import app.hapi.protocol.wire.MessagesPage
 import app.hapi.protocol.wire.MessagesResponse
 import app.hapi.protocol.wire.QueuedStateResponse
 import app.hapi.protocol.wire.Session
+import app.hapi.protocol.wire.SessionMetadata
 import app.hapi.protocol.wire.SessionSummary
 import app.hapi.protocol.wire.SessionSummaryMetadata
 import app.hapi.protocol.wire.SyncEvent
@@ -39,6 +40,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
@@ -175,6 +177,11 @@ private open class FakeMessagesApi : ChatSessionApi {
     override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse =
         QueuedStateResponse(queuedLocalIds = emptyList(), invokedLocalMessages = emptyList())
 
+    override suspend fun getMessageContext(
+        sessionId: String,
+        messageId: String,
+    ): app.hapi.protocol.wire.MessageContextResponse? = null
+
     // Interaction endpoints are exercised by ChatViewModelInteractionTest.
     override suspend fun sendMessage(sessionId: String, message: SendMessageRequest) {}
     override suspend fun cancelMessage(sessionId: String, messageId: String): CancelMessageResponse =
@@ -203,6 +210,8 @@ private open class FakeMessagesApi : ChatSessionApi {
     override suspend fun setModelReasoningEffort(sessionId: String, modelReasoningEffort: String?) {}
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse =
         CodexModelsResponse(success = false, error = "not scripted")
+    override suspend fun getMachineClaudeModels(machineId: String): app.hapi.protocol.wire.ClaudeModelsResponse =
+        app.hapi.protocol.wire.ClaudeModelsResponse(success = false, error = "not scripted")
     override suspend fun getSlashCommands(sessionId: String): app.hapi.protocol.wire.SlashCommandsResponse =
         app.hapi.protocol.wire.SlashCommandsResponse(success = false, error = "not scripted")
     override suspend fun uploadFile(
@@ -278,6 +287,23 @@ private fun detailSession(): Session = Session(
     thinkingAt = 0,
 )
 
+private fun childSummary(parentSessionId: String?): SessionSummary = summary(updatedAt = 1).copy(
+    metadata = SessionSummaryMetadata(
+        name = "Child window",
+        path = "/repo/child",
+        parentSessionId = parentSessionId,
+    ),
+)
+
+private fun childDetail(parentSessionId: String?): Session = detailSession().copy(
+    metadata = SessionMetadata(
+        name = "Child window",
+        path = "/repo/child",
+        host = "devbox",
+        parentSessionId = parentSessionId,
+    ),
+)
+
 /** Transport that hands each connection a handshake verdict from [verdicts] (last repeats). */
 private class ScriptedTransport(private val verdicts: List<String>) : SseTransport {
     var connects = 0
@@ -348,6 +374,59 @@ private class Harness(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
+    @Test
+    fun `header resolves a hidden routine parent from the raw session list`() = runTest {
+        val h = Harness(this, ScriptedTransport(listOf("ok")))
+        val parentId = "parent-12345678"
+        h.sessionStore.detailToLoad = childDetail(parentId)
+        h.sessionStore.summaries.value = listOf(
+            childSummary(parentId),
+            SessionSummary(
+                id = parentId,
+                active = false,
+                metadata = SessionSummaryMetadata(
+                    name = "Hidden routine parent",
+                    path = "/repo/parent",
+                    routineWorkspace = true,
+                ),
+            ),
+        )
+
+        h.viewModel.start()
+        val header = h.viewModel.uiState.first { it.header.parentSessionId == parentId }.header
+
+        assertEquals("Hidden routine parent", header.parentName)
+        h.viewModel.stop()
+    }
+
+    @Test
+    fun `header falls back to the parent id prefix when the parent is missing`() = runTest {
+        val h = Harness(this, ScriptedTransport(listOf("ok")))
+        val parentId = "12345678-aaaa-bbbb-cccc-dddddddddddd"
+        h.sessionStore.detailToLoad = childDetail(parentId)
+        h.sessionStore.summaries.value = listOf(childSummary(parentId))
+
+        h.viewModel.start()
+        val header = h.viewModel.uiState.first { it.header.parentSessionId == parentId }.header
+
+        assertEquals("12345678", header.parentName)
+        h.viewModel.stop()
+    }
+
+    @Test
+    fun `root session header has no parent navigation target`() = runTest {
+        val h = Harness(this, ScriptedTransport(listOf("ok")))
+        h.sessionStore.detailToLoad = childDetail(null)
+        h.sessionStore.summaries.value = listOf(childSummary(null))
+
+        h.viewModel.start()
+        val header = h.viewModel.uiState.first { it.header.title == "Child window" }.header
+
+        assertNull(header.parentSessionId)
+        assertNull(header.parentName)
+        h.viewModel.stop()
+    }
+
     @Test
     fun `inspection cancels hidden history demand and keeps one session subscription`() = runTest {
         val transport = ScriptedTransport(listOf("ok"))
@@ -457,6 +536,19 @@ class ChatViewModelTest {
                                 if (version > 0) withContext(ui) { h.viewModel.historyLaidOut(version, true) }
                             }
                         }
+                        // Paging demand is one-shot (anti-drain); the transcript
+                        // re-reports it from the still-active drag on every
+                        // layout pass (ChatTranscript's keepPulling). Model that
+                        // so each acknowledged page re-arms the pump once.
+                        workers.launch(Dispatchers.Unconfined) {
+                            h.viewModel.historyPaging.collect { paging ->
+                                if (paging.generation > 0 && paging.phase == ChatHistoryPagingState.Phase.Idle) {
+                                    withContext(ui) {
+                                        h.viewModel.readingViewportChanged(false, true, short = false)
+                                    }
+                                }
+                            }
+                        }
                         withContext(ui) { h.viewModel.readingViewportChanged(false, true, short = false) }
                         store.state.first { it.historyVersion == 20L }
                         h.viewModel.historyPaging.first {
@@ -545,6 +637,11 @@ class ChatViewModelTest {
             page("before", false, nextBeforeAt = 8_000, nextBeforeSeq = 8),
         )
         h.viewModel.historyLaidOut(first.historyVersion, madeProgress = true)
+        // The reader is still pulling: the transcript's layout collector keeps
+        // reporting the same demand (keepPulling) after the page is laid out.
+        // Demand itself is one-shot, so this is what resumes the pump — no new
+        // gesture, just the ongoing drag's next report.
+        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true, short = false)
         h.viewModel.uiState.first { it.historyVersion == 2L }
         assertEquals(2, h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
         h.viewModel.stop()

@@ -133,6 +133,20 @@ class FileViewerViewModel(
         stateFlow.update { it.copy(markdownPreview = preview) }
     }
 
+    /**
+     * 文件页「下载」：重新取原始文件（base64 payload）。
+     * 取消/失败返回 null，由页面提示并允许重试。
+     */
+    suspend fun readFileForDownload(): FileReadResponse? =
+        try {
+            gateway.readFile(sessionId, path).takeIf { it.success }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            android.util.Log.w("FileViewer", "read for download failed", error)
+            null
+        }
+
     // ---------------------------------------------------------------- diff --
 
     private fun loadDiff() {

@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -257,10 +259,6 @@ private fun ShareTargetRow(row: SessionRowUi, selected: Boolean, onClick: () -> 
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("share-row-" + row.id)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                else MaterialTheme.colorScheme.background,
-            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -268,6 +266,7 @@ private fun ShareTargetRow(row: SessionRowUi, selected: Boolean, onClick: () -> 
             Text(
                 text = row.title,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -283,10 +282,12 @@ private fun ShareTargetRow(row: SessionRowUi, selected: Boolean, onClick: () -> 
         }
         if (selected) {
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.sessions_share_selected),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+            // 勾 + 加粗，不铺整行底色（2026-11-06）：浅色 10% 主色条读起来像荧光笔。
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = stringResource(R.string.sessions_share_selected),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

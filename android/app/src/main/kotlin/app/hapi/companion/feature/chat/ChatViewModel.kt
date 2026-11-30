@@ -4,6 +4,8 @@ import androidx.annotation.MainThread
 import app.hapi.companion.feature.chat.attachments.ComposerAttachments
 import app.hapi.companion.feature.chat.blocks.planProposalMarkdown
 import app.hapi.companion.feature.chat.composer.ChatDrafts
+import app.hapi.companion.feature.chat.composer.SessionMentionUi
+import app.hapi.companion.feature.chat.composer.SessionMentions
 import app.hapi.companion.feature.chat.composer.SlashCommands
 import app.hapi.companion.feature.chat.composer.insertTranscript
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
@@ -27,6 +29,7 @@ import app.hapi.data.store.ScratchlistCreateResult
 import app.hapi.data.store.SessionDetailStore
 import app.hapi.data.store.SessionScratchlist
 import app.hapi.protocol.catalog.CatalogOption
+import app.hapi.protocol.catalog.ClaudeModels
 import app.hapi.protocol.catalog.Flavors
 import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.catalog.PermissionMode
@@ -51,6 +54,7 @@ import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
+import app.hapi.protocol.wire.ClaudeModelSummary
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.Machine
@@ -111,8 +115,14 @@ data class ChatHeaderUi(
     val flavor: String? = null,
     /** Raw custom `metadata.name` (rename-dialog prefill; the title cascade may show more). */
     val name: String? = null,
+    /** 直接母窗口 id；根会话为 null。只从 metadata.parentSessionId 推导。 */
+    val parentSessionId: String? = null,
+    /** 母窗口显示名；父不在列表里时退回 id 前 8 位。 */
+    val parentName: String? = null,
     val active: Boolean,
     val thinking: Boolean,
+    /** 后台命令数（0 = 没有）。聊天页状态条用它显示「N 个后台任务运行中」。 */
+    val backgroundTaskCount: Int = 0,
 )
 
 /** Optimistic-permission UI state layered over the reduced blocks (M3b). */
@@ -218,6 +228,11 @@ data class ChatUiState(
      */
     val latestUsage: LatestUsage? = null,
     /**
+     * 运行状态面板的数据：目标 / 待办 / 子代理 / 后台终端。null = 四项都空，
+     * 状态条不显示入口。
+     */
+    val runStatus: ChatRunStatusUi? = null,
+    /**
      * Pending tool-permission / user-input requests the agent is blocked on —
      * drives the status line's "permission required" phase, exactly like the
      * web `StatusBar`.
@@ -313,6 +328,10 @@ data class SessionConfigUi(
     val effort: String?,
     /** null → hide the effort section. */
     val effortOptions: List<CatalogOption>?,
+    /** Claude live catalog is being probed; built-in presets stay usable meanwhile. */
+    val modelCatalogLoading: Boolean = false,
+    /** Claude live catalog probe failed; built-in presets stay usable. */
+    val modelCatalogFailed: Boolean = false,
 )
 
 /** One-shot side effects for the screen. */
@@ -338,9 +357,28 @@ sealed interface ChatNotice {
     data object ScratchlistFull : ChatNotice
     data object ScratchlistParkFailed : ChatNotice
     data object AttachmentsUploading : ChatNotice
+    data object ScheduledNoAttachments : ChatNotice
     data object ResumeFailed : ChatNotice
     data object QueuedEditKeptDraft : ChatNotice
     data object QueuedAlreadyDelivered : ChatNotice
+
+    /** 用户主动取消一条排队消息成功；读屏要确认结果，不能只靠提示条。 */
+    data object QueuedCancelled : ChatNotice
+
+    /** 取消时该条结果仍不明（busy）：行已按 indeterminate 还原。 */
+    data object QueuedCancelHeldBusy : ChatNotice
+
+    /** 带附件的定时消息不能改期（wire：定时发送不能带附件）。 */
+    data object ScheduledRescheduleNoAttachments : ChatNotice
+
+    /** 定时面板开太久，选中的时间已经过去。 */
+    data object ScheduledTimeInvalid : ChatNotice
+
+    /** 改期失败：旧行已取消，重发留下一条可重试的未发送消息。 */
+    data object ScheduledRescheduleKept : ChatNotice
+
+    /** 改期成功；带上新时间供界面本地化。 */
+    data class ScheduledRescheduled(val atMillis: Long) : ChatNotice
 
     /** 合并时某条被扣住（发送结果未确认）：没并入，行已还原。 */
     data object QueuedMergeBusy : ChatNotice
@@ -445,6 +483,16 @@ class ChatViewModel(
     private val sessionStore: SessionDetailStore,
     private val machineStore: MachineListStore,
     private val lastSeenStore: LastSeenStore,
+    /** 把已读上报服务端（0.34+）；null = 测试或老 hub，只记本机。 */
+    private val markRead: (suspend (String, Long, Long) -> Unit)? = null,
+    /** 手动标未读（0.34+）；null = 测试或老 hub，只记本机。 */
+    private val markUnread: (suspend (String, Long) -> Unit)? = null,
+    /** 全库内容搜索（0.34+）；null = 测试或老 hub。 */
+    private val remoteContentSearch: (suspend (String) -> List<app.hapi.protocol.wire.SessionContentMatch>)? = null,
+    /** Parent 头缓存（2026-11-06）；null = 测试/预览。 */
+    private val parentStampStore: app.hapi.data.store.ParentStampStore? = null,
+    /** 缓存作用域（hub origin）。 */
+    private val hubKey: String = "",
     private val messageWindows: MessageWindowStores,
     private val sseEngine: SseEngine,
     syncTargets: SyncTargets,
@@ -545,6 +593,16 @@ class ChatViewModel(
     // ------------------------------------------------------------ M3 state --
 
     private val composerText = MutableStateFlow("")
+
+    /**
+     * 例程会话（2026-11-24）：首条用户消息前附带的例程上下文。
+     * 由 RoutineChat 路由注入，发送一次后自动清空。
+     */
+    private var routinePreamble: String? = null
+
+    fun setRoutinePreamble(text: String?) {
+        routinePreamble = text?.takeIf { it.isNotBlank() }
+    }
     /** 输入框光标位置（用户每次输入/移动都会回报；程序化替换文本时归末尾）。 */
     private val composerCaret = MutableStateFlow(0)
     private val sendInFlight = MutableStateFlow(false)
@@ -562,6 +620,57 @@ class ChatViewModel(
     private val queuedOpPending = MutableStateFlow(false)
     private val permissionOverrides = MutableStateFlow<Map<String, PermissionRowOverride>>(emptyMap())
     private val configOpPending = MutableStateFlow(false)
+
+    /**
+     * 配置写入后的本地保护窗（2026-11-22）。
+     *
+     * hub 在配置写入成功后会把**整条 session** 推回来
+     * （`sessionCache.applySessionConfig` 末尾的 `session-updated`，`data`
+     * 带 `id`，客户端按 full session 整条替换详情）。这类 payload 没有配置
+     * 版本，`updatedAt` 也不随配置变化（写库用 `touchUpdatedAt: false`），
+     * 而两条 SSE 管道的游标各自保留、重连会重放旧事件——一个更早的
+     * `session-updated`（比如改模型时带回的旧 effort）在乐观写入之后到达，
+     * 就会把 effort/model 改回旧值。面板上的表现就是「点完高，关掉再打开
+     * 又回到最高」，服务端其实已经是新值。
+     *
+     * 写入后的 [CONFIG_WRITE_GUARD_MS] 内，如果详情里的配置字段被改回别的
+     * 值，就恢复刚写入的值；期间不做任何网络请求。权限档不在此列（本地 TUI
+     * 的 shift+tab 也会推权限事件，不该被拦）。
+     */
+    private data class ConfigWriteGuard(
+        val model: String?,
+        val effort: String?,
+        val modelReasoningEffort: String?,
+        val expiresAtMillis: Long,
+    )
+
+    private val configWriteGuard = MutableStateFlow<ConfigWriteGuard?>(null)
+
+    init {
+        scope.launch {
+            sessionStore.sessionDetail(sessionId).collect { detail ->
+                val guard = configWriteGuard.value ?: return@collect
+                if (detail == null) return@collect
+                if (now() >= guard.expiresAtMillis) {
+                    configWriteGuard.value = null
+                    return@collect
+                }
+                val matches = detail.model == guard.model &&
+                    detail.effort == guard.effort &&
+                    detail.modelReasoningEffort == guard.modelReasoningEffort
+                if (matches) return@collect
+                // 旧事件重放把刚写入的配置覆盖了：恢复本地值，等服务端回显。
+                sessionStore.updateDetailLocal(sessionId) {
+                    it.copy(
+                        model = guard.model,
+                        effort = guard.effort,
+                        modelReasoningEffort = guard.modelReasoningEffort,
+                    )
+                }
+            }
+        }
+    }
+
     private val composerFocusRequest = MutableStateFlow(0L)
     private data class CodexPlanOperations(
         val pendingPlanId: String? = null,
@@ -579,6 +688,16 @@ class ChatViewModel(
     }
 
     private val codexModels = MutableStateFlow<CodexModels>(CodexModels.Idle)
+
+    /** The machine's live Claude `/model` catalog, fetched when the picker opens. */
+    private sealed interface ClaudeModelsState {
+        data object Idle : ClaudeModelsState
+        data object Loading : ClaudeModelsState
+        data class Loaded(val models: List<ClaudeModelSummary>) : ClaudeModelsState
+        data object Failed : ClaudeModelsState
+    }
+
+    private val claudeModels = MutableStateFlow<ClaudeModelsState>(ClaudeModelsState.Idle)
 
     private sealed interface SlashFetch {
         data object Idle : SlashFetch
@@ -607,6 +726,7 @@ class ChatViewModel(
         val window: MessageWindowState,
         val detail: Session?,
         val summary: SessionSummary?,
+        val sessions: List<SessionSummary>,
         val machines: List<Machine>,
         val detailLoadFailed: Boolean,
         val permissionOverrides: Map<String, PermissionRowOverride>,
@@ -620,6 +740,7 @@ class ChatViewModel(
                 store.state,
                 sessionStore.sessionDetail(sessionId),
                 summaryFlow(),
+                sessionStore.sessions,
                 machineStore.machines,
                 detailLoadFailed,
                 permissionOverrides,
@@ -678,10 +799,11 @@ class ChatViewModel(
         sessionStore.sessionDetail(sessionId),
         summaryFlow(),
         codexModels,
+        claudeModels,
         configOpPending,
-    ) { detail, summary, models, _ ->
-        buildConfigUi(detail, summary, models)
-    }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, CodexModels.Idle))
+    ) { detail, summary, models, claude, _ ->
+        buildConfigUi(detail, summary, models, claude)
+    }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, CodexModels.Idle, ClaudeModelsState.Idle))
 
     /**
      * Slash-command dropdown rows (B-M3ce): non-empty only while the composer
@@ -697,6 +819,23 @@ class ChatViewModel(
         val query = SlashCommands.queryOf(text) ?: return@combine emptyList()
         val fetched = (fetch as? SlashFetch.Loaded)?.commands
         SlashCommands.filter(SlashCommands.merge(detail?.metadata?.slashCommands, fetched), query)
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * `@` 会话提及候选（2026-11-10）：光标前是 `@token` 时列出会话，
+     * 选中后插入 `[标题](/sessions/<id>)`。当前会话不出现。
+     */
+    val mentionSuggestions: StateFlow<List<SessionMentionUi>> = combine(
+        composerText,
+        composerCaret,
+        sessionStore.sessions,
+    ) { text, caret, sessions ->
+        val query = SessionMentions.queryOf(text, caret) ?: return@combine emptyList()
+        SessionMentions.suggestions(
+            sessions = sessions,
+            query = query.query,
+            excludeId = sessionId,
+        )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /**
@@ -785,12 +924,35 @@ class ChatViewModel(
             )
                 .filterNotNull()
                 .distinctUntilChanged()
-                .collect { updatedAt -> lastSeenStore.markSeen(sessionId, updatedAt) }
+                .collect { updatedAt ->
+                    lastSeenStore.markSeen(sessionId, updatedAt)
+                    // 内容版本推进时把已读同步到服务端（2026-11-06）：网页和 iOS
+                    // 共用这一份进度，否则「手机读了、网页还红着」。
+                    val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+                    val revision = summary?.contentRevision
+                    if (markRead != null && revision != null && revision > lastReportedRevision) {
+                        reportReadRevision(revision, summary.readState?.version ?: 0L)
+                    }
+                }
         }
     }
 
     /** Tears the session pipe down (engine keeps the resume cursor). */
     @MainThread
+    /**
+     * 从当前可见块里找首条带 Parent 头的用户消息，把「子 → 父」记在本机
+     * （2026-11-06）。列表接口不带消息正文，这是服务端 parentSessionId
+     * 缺席时唯一的兜底；只读推断，不写回服务端。
+     */
+    fun noteParentStamp() {
+        val store = parentStampStore ?: return
+        val stamp = uiState.value.blocks.asSequence()
+            .filterIsInstance<app.hapi.protocol.chat.UserTextBlock>()
+            .mapNotNull { parseParentStamp(it.text) }
+            .firstOrNull() ?: return
+        store.remember(hubKey, sessionId, stamp.sessionId)
+    }
+
     fun stop() {
         started = false
         historyObserver?.cancel()
@@ -1083,12 +1245,15 @@ class ChatViewModel(
             // 才由 `readingViewportChanged` 重新置位。不清的话，「读者停在顶部」这个
             // 永久为真的条件会让 pump 一页接一页连发到把历史抽干——每页还会换掉整个
             // 窗口，屏幕上就是快速闪动（2026-10-12 曹大人实测 + 日志坐实）。
-            historyDemand = false
+            // 被 tail sync 作废的那一页**没有落地**：读者的需求还没被满足，保留它让
+            // 下面的 pump 真正重试（否则这里调度的 pump 会被 no-demand 挡住）。
+            val invalidated = outcome == OlderLoadOutcome.Stopped(OlderLoadOutcome.StopReason.Invalidated) ||
+                outcome == OlderLoadOutcome.Stopped(OlderLoadOutcome.StopReason.EpochReset)
+            if (!invalidated) historyDemand = false
             acknowledgeHistoryLayout()
             // Tail sync may have completed while olderJob blocked observer
             // pumps. An invalidated page has no layout callback to wake us.
-            if (outcome == OlderLoadOutcome.Stopped(OlderLoadOutcome.StopReason.Invalidated) ||
-                outcome == OlderLoadOutcome.Stopped(OlderLoadOutcome.StopReason.EpochReset)) {
+            if (invalidated) {
                 scheduleHistoryPump()
             }
             mutableHistoryPaging.value.retryDelayMillis?.let { milliseconds ->
@@ -1265,6 +1430,18 @@ class ChatViewModel(
         setComposerText("/${command.name} ")
     }
 
+    /** `@` 候选点选：把光标前的 `@token` 换成会话 markdown 链接，保留后文。 */
+    fun selectSessionMention(mention: SessionMentionUi) {
+        val (text, caret) = SessionMentions.insertMention(
+            text = composerText.value,
+            caret = composerCaret.value,
+            title = mention.title,
+            sessionId = mention.id,
+        ) ?: return
+        composerCaret.value = caret
+        publishComposerText(text)
+    }
+
     /**
      * `GET /slash-commands` once per screen (near-static list; a failed fetch
      * retries on the next `/`). RPC failure is silent — the metadata names
@@ -1302,7 +1479,10 @@ class ChatViewModel(
             _events.tryEmit(ChatEvent.Notice(ChatNotice.AttachmentsUploading))
             return
         }
-        val text = composerText.value.trim()
+        val rawText = composerText.value.trim()
+        val preamble = routinePreamble
+        val text = if (preamble.isNullOrBlank()) rawText else preamble + "\n\n" + rawText
+        routinePreamble = null
         val attachmentMetadata = attachments.consume()
         if (text.isEmpty() && attachmentMetadata == null) return
         composerText.value = ""
@@ -1338,6 +1518,44 @@ class ChatViewModel(
     }
 
     /**
+     * 定时发送（2026-11-05）：把当前草稿安排在 [atMillis] 发出。
+     * wire 约束：定时消息不能带附件、不能 steer；空文本直接忽略。
+     */
+    fun sendScheduled(atMillis: Long) {
+        if (sendInFlight.value) return
+        if (atMillis <= now()) return
+        if (attachments.hasUnsettled()) {
+            _events.tryEmit(ChatEvent.Notice(ChatNotice.AttachmentsUploading))
+            return
+        }
+        val text = composerText.value.trim()
+        if (text.isEmpty()) return
+        if (attachments.items.value.isNotEmpty()) {
+            _events.tryEmit(ChatEvent.Notice(ChatNotice.ScheduledNoAttachments))
+            return
+        }
+        composerText.value = ""
+        draftJob?.cancel()
+        sendInFlight.value = true
+        scope.launch {
+            try {
+                drafts?.let { runCatching { it.clear(sessionId) } }
+                performSend(
+                    text = text,
+                    localId = localIdGenerator(),
+                    createdAt = now(),
+                    deliveryMode = "queue",
+                    attachments = null,
+                    scheduledAt = atMillis,
+                    isRetry = false,
+                )
+            } finally {
+                sendInFlight.value = false
+            }
+        }
+    }
+
+    /**
      * The screen is going away for good (holder `onCleared`, not a config
      * change): un-sent uploads are discarded after a best-effort hub delete.
      * Attachments deliberately do not persist in drafts v1.
@@ -1347,6 +1565,10 @@ class ChatViewModel(
     }
 
     /** Tap-to-retry on a failed optimistic row: re-fires the send with the same localId. */
+    /** 全库搜索：交给 hub 在完整历史里查（不受当前窗口限制）。 */
+    suspend fun searchContentRemote(query: String): List<app.hapi.protocol.wire.SessionContentMatch>? =
+        remoteContentSearch?.invoke(query)
+
     fun retryFailedMessage(localId: String) {
         if (sendInFlight.value) return
         scope.launch {
@@ -1391,7 +1613,7 @@ class ChatViewModel(
         attachments: List<AttachmentMetadata>? = null,
         scheduledAt: Long? = null,
         isRetry: Boolean,
-    ) {
+    ): Boolean {
         // Wire constraint (SendMessageRequestSchema): scheduled sends exclude
         // attachments (and steer). No Android surface can produce the combo
         // today — this trips loudly if a scheduled-send UI ever forgets it.
@@ -1399,7 +1621,7 @@ class ChatViewModel(
             "scheduled sends cannot carry attachments"
         }
         sendInFlight.value = true
-        try {
+        return try {
             val store = awaitWindowStore()
             if (isRetry) {
                 store.updateStatus(localId, MessageStatus.Sending)
@@ -1423,6 +1645,7 @@ class ChatViewModel(
             try {
                 api.sendMessage(sessionId, request)
                 store.updateStatus(localId, successStatus())
+                true
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -1430,6 +1653,7 @@ class ChatViewModel(
                     resumeAndRetry(store, request, localId)
                 } else {
                     store.updateStatus(localId, MessageStatus.Failed)
+                    false
                 }
             }
         } finally {
@@ -1452,7 +1676,7 @@ class ChatViewModel(
         store: MessageWindowStore,
         request: SendMessageRequest,
         localId: String,
-    ) {
+    ): Boolean {
         val targetSessionId = try {
             api.resumeSession(sessionId, currentDetail()?.permissionMode).sessionId
         } catch (cancellation: CancellationException) {
@@ -1460,7 +1684,7 @@ class ChatViewModel(
         } catch (error: Exception) {
             store.updateStatus(localId, MessageStatus.Failed)
             _events.tryEmit(ChatEvent.Notice(ChatNotice.ResumeFailed))
-            return
+            return false
         }
 
         val optimisticRow = store.state.value.messages.firstOrNull { it.localId == localId }
@@ -1481,17 +1705,20 @@ class ChatViewModel(
         sessionStore.updateDetailLocal(sessionId) { it.copy(active = true) }
         sessionStore.scheduleRefresh()
 
-        try {
+        val sent = try {
             api.sendMessage(targetSessionId, request)
             targetStore.updateStatus(localId, successStatus())
+            true
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
             targetStore.updateStatus(localId, MessageStatus.Failed)
+            false
         }
         if (targetSessionId != sessionId) {
             _events.tryEmit(ChatEvent.SessionSuperseded(targetSessionId))
         }
+        return sent
     }
 
     /** `POST /abort` — confirm-free stop of the active turn. */
@@ -1508,6 +1735,20 @@ class ChatViewModel(
     }
 
     // ---------------------------------------------------------- session ops --
+
+    /** 手动标未读：本机立即生效，服务端用 CAS 版本写回（0.34+）。 */
+    fun markSessionUnread() {
+        lastSeenStore.markUnread(sessionId)
+        val expected = sessionStore.sessions.value
+            .firstOrNull { it.id == sessionId }
+            ?.readState
+            ?.version
+            ?: 0L
+        val report = markUnread ?: return
+        scope.launch {
+            runCatching { report(sessionId, expected) }
+        }
+    }
 
     /** `PATCH /sessions/:id` rename — optimistic name in the store, rolled forward on failure. */
     fun renameSession(name: String) {
@@ -1605,7 +1846,15 @@ class ChatViewModel(
      * row as sent (web `useCancelQueuedMessage`). Errors restore the row.
      */
     fun cancelQueuedMessage(messageId: String) {
-        scope.launch { cancelQueuedInternal(messageId) }
+        scope.launch {
+            // 结果要发出去：界面靠这条通知做提示和读屏播报。
+            when (cancelQueuedInternal(messageId)) {
+                "cancelled" -> _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedCancelled))
+                "invoked" -> _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedAlreadyDelivered))
+                "busy" -> _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedCancelHeldBusy))
+                else -> Unit
+            }
+        }
     }
 
     /** @return the cancel verdict: `"cancelled"`, `"invoked"`, or null on guard/error. */
@@ -1683,6 +1932,59 @@ class ChatViewModel(
                     }
                 }
                 "invoked" -> _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedAlreadyDelivered))
+                else -> Unit
+            }
+        }
+    }
+
+    /** 带附件的定时消息没有「改期」这条路（wire 约束），界面点进来时给提示。 */
+    fun notifyScheduledRescheduleBlocked() {
+        _events.tryEmit(ChatEvent.Notice(ChatNotice.ScheduledRescheduleNoAttachments))
+    }
+
+    /**
+     * 改期 = 先取消旧行，再用原文本按 [atMillis] 重发。
+     *
+     * 两条失败路径都不丢正文：取消失败时 [cancelQueuedInternal] 已经把旧行还原；
+     * 重发失败时 [performSend] 留下一条带新时间的未发送消息，可以点重试再发。
+     * 定时消息不能带附件、不能 steer，所以重发固定走纯文本 + queue。
+     */
+    fun rescheduleQueuedMessage(messageId: String, atMillis: Long) {
+        if (atMillis <= now()) {
+            _events.tryEmit(ChatEvent.Notice(ChatNotice.ScheduledTimeInvalid))
+            return
+        }
+        scope.launch {
+            val store = awaitWindowStore()
+            val row = store.state.value.messages.firstOrNull { it.id == messageId } ?: return@launch
+            if (row.wire.scheduledAt == null || !canActOnQueuedRow(row)) return@launch
+            val preview = queuedPreview(row)
+            if (preview.attachmentNames.isNotEmpty()) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.ScheduledRescheduleNoAttachments))
+                return@launch
+            }
+            val text = preview.text
+            if (text.isEmpty()) return@launch
+            when (cancelQueuedInternal(messageId)) {
+                "cancelled" -> {
+                    val sent = performSend(
+                        text = text,
+                        localId = localIdGenerator(),
+                        createdAt = now(),
+                        deliveryMode = "queue",
+                        attachments = null,
+                        scheduledAt = atMillis,
+                        isRetry = false,
+                    )
+                    _events.tryEmit(
+                        ChatEvent.Notice(
+                            if (sent) ChatNotice.ScheduledRescheduled(atMillis)
+                            else ChatNotice.ScheduledRescheduleKept,
+                        ),
+                    )
+                }
+                "invoked" -> _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedAlreadyDelivered))
+                "busy" -> _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedCancelHeldBusy))
                 else -> Unit
             }
         }
@@ -1998,9 +2300,31 @@ class ChatViewModel(
 
     /** `POST /model` — null clears back to the agent default. */
     fun setModel(model: String?) {
+        val isClaude = configFlavor() == "claude"
+        val claudeCatalog = (claudeModels.value as? ClaudeModelsState.Loaded)?.models.orEmpty()
+        // Detail is loaded asynchronously; a spawned child may still be on
+        // the list projection when the user picks a model, so fall back to it.
+        val previousEffort = sessionStore.currentDetail(sessionId)?.effort
+            ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.effort
+        val nextEffort = if (isClaude && claudeCatalog.isNotEmpty()) {
+            ClaudeModels.resolveEffort(previousEffort, model, claudeCatalog)
+        } else {
+            previousEffort
+        }
         runConfigChange(
-            optimistic = { it.copy(model = model) },
-            call = { api.setModel(sessionId, model) },
+            optimistic = {
+                if (isClaude) {
+                    it.copy(model = model, effort = nextEffort)
+                } else {
+                    it.copy(model = model)
+                }
+            },
+            call = {
+                api.setModel(sessionId, model)
+                if (isClaude && nextEffort != previousEffort) {
+                    api.setEffort(sessionId, nextEffort)
+                }
+            },
         )
     }
 
@@ -2009,7 +2333,7 @@ class ChatViewModel(
      * `POST /model-reasoning-effort`. Null clears.
      */
     fun setEffort(effort: String?) {
-        val usesReasoningEffort = currentFlavor() == "codex" || currentFlavor() == "opencode"
+        val usesReasoningEffort = configFlavor().let { it == "codex" || it == "opencode" }
         runConfigChange(
             optimistic = {
                 if (usesReasoningEffort) it.copy(modelReasoningEffort = effort) else it.copy(effort = effort)
@@ -2024,9 +2348,15 @@ class ChatViewModel(
         )
     }
 
-    /** Fetch the codex model catalog for the picker (no-op for other flavors). */
+    /** Fetch the live model catalog for the picker (Claude per machine, Codex per session). */
     fun loadModelOptions() {
-        if (currentFlavor() != "codex") return
+        when (configFlavor()) {
+            "codex" -> loadCodexModelOptions()
+            "claude" -> loadClaudeModelOptions()
+        }
+    }
+
+    private fun loadCodexModelOptions() {
         if (codexModels.value is CodexModels.Loading || codexModels.value is CodexModels.Loaded) return
         codexModels.value = CodexModels.Loading
         scope.launch {
@@ -2048,9 +2378,58 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * Claude's real `/model` catalog comes from the machine, not the session.
+     * A failed probe stays silent and the picker keeps the built-in presets.
+     */
+    private fun loadClaudeModelOptions() {
+        if (claudeModels.value is ClaudeModelsState.Loading ||
+            claudeModels.value is ClaudeModelsState.Loaded
+        ) {
+            return
+        }
+        val detail = sessionStore.currentDetail(sessionId)
+        val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+        if ((detail?.active ?: summary?.active) != true) return
+        val machineId = detail?.metadata?.machineId
+            ?: summary?.metadata?.machineId
+            ?: return
+        claudeModels.value = ClaudeModelsState.Loading
+        scope.launch {
+            claudeModels.value = try {
+                val response = api.getMachineClaudeModels(machineId)
+                val models = response.availableModels
+                if (response.success && !models.isNullOrEmpty()) {
+                    ClaudeModelsState.Loaded(models)
+                } else {
+                    ClaudeModelsState.Failed
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                ClaudeModelsState.Failed
+            }
+        }
+    }
+
     private fun runConfigChange(optimistic: (Session) -> Session, call: suspend () -> Unit) {
         if (!configOpPending.compareAndSet(expect = false, update = true)) return
+        val current = sessionStore.currentDetail(sessionId)
+        val next = current?.let(optimistic)
         sessionStore.updateDetailLocal(sessionId, optimistic)
+        // 模型/强度写入后钉住本地值，挡住旧 SSE 事件重放（见 ConfigWriteGuard）。
+        if (current != null && next != null &&
+            (next.model != current.model ||
+                next.effort != current.effort ||
+                next.modelReasoningEffort != current.modelReasoningEffort)
+        ) {
+            configWriteGuard.value = ConfigWriteGuard(
+                model = next.model,
+                effort = next.effort,
+                modelReasoningEffort = next.modelReasoningEffort,
+                expiresAtMillis = now() + CONFIG_WRITE_GUARD_MS,
+            )
+        }
         scope.launch {
             try {
                 call()
@@ -2059,6 +2438,7 @@ class ChatViewModel(
             } catch (error: Exception) {
                 // Roll back by rolling forward to server truth (an SSE patch
                 // may have moved other fields since the optimistic write).
+                configWriteGuard.value = null
                 runCatching { sessionStore.loadSessionDetail(sessionId) }
                 _events.tryEmit(ChatEvent.Notice(ChatNotice.ConfigUpdateFailed(error.message)))
             } finally {
@@ -2067,21 +2447,58 @@ class ChatViewModel(
         }
     }
 
-    private fun buildConfigUi(detail: Session?, summary: SessionSummary?, models: CodexModels): SessionConfigUi {
+    private fun buildConfigUi(
+        detail: Session?,
+        summary: SessionSummary?,
+        models: CodexModels,
+        claudeCatalog: ClaudeModelsState,
+    ): SessionConfigUi {
+        // Spawned child sessions are the rows whose detail can still be in
+        // flight when the sheet opens; the list projection already carries
+        // flavor/model/effort, so use it instead of degrading to a
+        // permission-only sheet.
+        //
+        // An absent flavor falls back to claude exactly like every hub config
+        // route does (`sessions.ts` `/model`, `/effort`, `/permission-mode`:
+        // `metadata?.flavor ?? 'claude'`). Without that fallback the `else`
+        // branch below hid model *and* effort while permission modes still
+        // rendered — the "权限能设置、思考强度看不到" state.
+        // Only default to claude once there is an actual session record to
+        // describe. The eager `config` placeholder (before detail and summary
+        // land) must keep the picker hidden: defaulting it would advertise the
+        // Claude presets for a codex session on the first frame.
         val flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor
-        val model = detail?.model
+            ?: if (detail != null || summary != null) DEFAULT_CONFIG_FLAVOR else null
+        val model = detail?.model ?: summary?.model
         val modelOptions: List<CatalogOption>?
         var modelOptionsLoading = false
+        var modelCatalogLoading = false
+        var modelCatalogFailed = false
         var effort: String? = null
         var effortOptions: List<CatalogOption>? = null
 
         when (flavor) {
             "claude" -> {
-                modelOptions = ModelCatalog.claudeModelOptions(model)
-                effort = detail?.effort
-                effortOptions = ModelCatalog.claudeEffortOptions(effort)
+                val catalog = (claudeCatalog as? ClaudeModelsState.Loaded)?.models.orEmpty()
+                modelCatalogLoading = claudeCatalog is ClaudeModelsState.Loading
+                modelCatalogFailed = claudeCatalog is ClaudeModelsState.Failed
+                modelOptions = if (catalog.isNotEmpty()) {
+                    ClaudeModels.catalogOptions(catalog, model)
+                } else {
+                    ModelCatalog.claudeModelOptions(model)
+                }
+                effort = detail?.effort ?: summary?.effort
+                effortOptions = if (catalog.isNotEmpty()) {
+                    ClaudeModels.effortOptionsForLevels(
+                        currentEffort = effort,
+                        levels = ClaudeModels.effortLevelsForModel(model, catalog),
+                    )
+                } else {
+                    ModelCatalog.claudeEffortOptions(effort)
+                }
             }
             "codex" -> {
+                effort = detail?.modelReasoningEffort ?: summary?.modelReasoningEffort
                 when (models) {
                     is CodexModels.Loaded -> {
                         modelOptions = models.models.map { summaryRow ->
@@ -2089,22 +2506,27 @@ class ChatViewModel(
                                 value = summaryRow.id,
                                 label = summaryRow.displayName + if (summaryRow.isDefault) " · default" else "",
                             )
-                        }
+                        }.distinctBy { it.value }
                         val selected = models.models.firstOrNull { it.id == model }
                             ?: models.models.firstOrNull { it.isDefault }
-                        val efforts = selected?.supportedReasoningEfforts.orEmpty()
-                        if (efforts.isNotEmpty()) {
-                            effort = detail?.modelReasoningEffort
-                            effortOptions = listOf(CatalogOption(null, "Default")) + efforts.map { level ->
-                                CatalogOption(level, level.replaceFirstChar { it.uppercaseChar() })
-                            }
-                        }
+                        // Web parity: a catalog entry that advertises no
+                        // levels keeps the static presets usable instead of
+                        // hiding the effort column.
+                        effortOptions = codexEffortOptions(effort, selected?.supportedReasoningEfforts)
                     }
                     is CodexModels.Loading -> {
                         modelOptions = emptyList()
                         modelOptionsLoading = true
+                        effortOptions = codexEffortOptions(effort, null)
                     }
-                    else -> modelOptions = emptyList()
+                    else -> {
+                        // The per-session catalog needs an active session; a
+                        // spawned child that just ended (or has not connected
+                        // yet) fails that probe. Keep effort settable with the
+                        // presets — the hub persists it for the next resume.
+                        modelOptions = emptyList()
+                        effortOptions = codexEffortOptions(effort, null)
+                    }
                 }
             }
             else -> modelOptions = null // Generic fallback: hide the picker.
@@ -2123,6 +2545,8 @@ class ChatViewModel(
             modelOptionsLoading = modelOptionsLoading,
             effort = effort,
             effortOptions = effortOptions,
+            modelCatalogLoading = modelCatalogLoading,
+            modelCatalogFailed = modelCatalogFailed,
         )
     }
 
@@ -2137,6 +2561,46 @@ class ChatViewModel(
     private fun currentFlavor(): String? =
         currentDetail()?.metadata?.flavor
             ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.metadata?.flavor
+
+    /**
+     * Flavor used by the **config** paths (model/effort pickers and their
+     * POST routes). Same source as [currentFlavor], but an absent value
+     * resolves to claude — the default every hub config route applies
+     * (`sessions.ts`: `metadata?.flavor ?? 'claude'`). This keeps a spawned
+     * child session (detail still loading, summary briefly missing) on the
+     * claude effort control instead of dropping to the flavor-less sheet
+     * that renders permission modes only.
+     */
+    private fun configFlavor(): String = currentFlavor() ?: DEFAULT_CONFIG_FLAVOR
+
+    /**
+     * Codex reasoning-effort rows. Web parity
+     * (`codexReasoningEffortOptions.ts`): the per-session catalog narrows
+     * the list when it is available; without it the static presets stay
+     * usable. Hiding the section instead left spawned children — whose
+     * catalog endpoint requires an active session — with no effort control
+     * at all.
+     */
+    private fun codexEffortOptions(currentEffort: String?, levels: List<String>?): List<CatalogOption> {
+        val normalized = currentEffort?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "default" }
+        val supported = levels?.takeIf { it.isNotEmpty() } ?: CODEX_EFFORT_PRESETS
+        val options = mutableListOf(CatalogOption(value = null, label = "Default"))
+        if (normalized != null && normalized !in supported) {
+            options += CatalogOption(normalized, codexEffortLabel(normalized))
+        }
+        supported.forEach { level -> options += CatalogOption(level, codexEffortLabel(level)) }
+        return options
+    }
+
+    private fun codexEffortLabel(level: String): String = when (level) {
+        "low" -> "Low"
+        "medium" -> "Medium"
+        "high" -> "High"
+        "xhigh" -> "XHigh"
+        "max" -> "Max"
+        "ultra" -> "Ultra"
+        else -> level.replaceFirstChar { it.uppercaseChar() }
+    }
 
     private class SessionLiveState(val active: Boolean, val thinking: Boolean)
 
@@ -2175,9 +2639,10 @@ class ChatViewModel(
             window = values[0] as MessageWindowState,
             detail = values[1] as Session?,
             summary = values[2] as SessionSummary?,
-            machines = values[3] as List<Machine>,
-            detailLoadFailed = values[4] as Boolean,
-            permissionOverrides = values[5] as Map<String, PermissionRowOverride>,
+            sessions = values[3] as List<SessionSummary>,
+            machines = values[4] as List<Machine>,
+            detailLoadFailed = values[5] as Boolean,
+            permissionOverrides = values[6] as Map<String, PermissionRowOverride>,
         )
     }
 
@@ -2215,6 +2680,25 @@ class ChatViewModel(
     )
 
     private var lastTrace: String? = null
+
+    /** 已经成功上报过的内容版本，避免同一版本反复 PUT。 */
+    private var lastReportedRevision: Long = -1L
+
+    private suspend fun reportReadRevision(revision: Long, expectedVersion: Long) {
+        val report = markRead ?: return
+        repeat(MARK_READ_MAX_ATTEMPTS) { attempt ->
+            try {
+                report(sessionId, revision, expectedVersion)
+                lastReportedRevision = revision
+                return
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                if (attempt == MARK_READ_MAX_ATTEMPTS - 1) return
+                delay(MARK_READ_RETRY_BASE_DELAY_MS shl attempt)
+            }
+        }
+    }
 
     private fun buildUiState(inputs: PipelineInputs): ChatUiState {
         val window = inputs.window
@@ -2316,6 +2800,12 @@ class ChatViewModel(
             messagesVersion = window.messagesVersion,
             requiresLatestReset = window.requiresLatestReset,
             latestUsage = reduced.latestUsage,
+            runStatus = buildChatRunStatus(
+                goal = reduced.latestGoal,
+                todos = inputs.detail?.todos,
+                blocks = visibleBlocks,
+                backgroundTasks = inputs.detail?.backgroundTasks,
+            ),
             pendingPermissions = agentState?.requests?.size ?: 0,
             // 分叉能力 / 落点：只看会话详情，摘要里没有这些字段。**不做乐观假设**。
             forkCurrent = history?.forkCurrent == true,
@@ -2350,6 +2840,13 @@ class ChatViewModel(
         val title = detail?.let(::detailTitle)
             ?: summary?.let(SessionListViewModel::sessionTitle)
             ?: sessionId.take(8)
+        val parentSessionId = detail?.metadata?.parentSessionId?.takeIf { it.isNotBlank() }
+            ?: summary?.metadata?.parentSessionId?.takeIf { it.isNotBlank() }
+        val parentName = parentSessionId?.let { id ->
+            inputs.sessions.firstOrNull { it.id == id }
+                ?.let(SessionListViewModel::sessionTitle)
+                ?: id.take(8)
+        }
 
         val flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor
         val machineId = detail?.metadata?.machineId ?: summary?.metadata?.machineId
@@ -2368,8 +2865,11 @@ class ChatViewModel(
             subtitle = subtitle,
             flavor = flavor,
             name = detail?.metadata?.name ?: summary?.metadata?.name,
+            parentSessionId = parentSessionId,
+            parentName = parentName,
             active = detail?.active ?: summary?.active ?: false,
             thinking = detail?.thinking ?: summary?.thinking ?: false,
+            backgroundTaskCount = detail?.backgroundTaskCount ?: summary?.backgroundTaskCount ?: 0,
         )
     }
 
@@ -2382,10 +2882,30 @@ class ChatViewModel(
     }
 
     private companion object {
+        /**
+         * Hub parity for config routing: `sessions.ts` resolves
+         * `metadata?.flavor ?? 'claude'` on `/model`, `/effort` and
+         * `/permission-mode`.
+         */
+        const val DEFAULT_CONFIG_FLAVOR: String = "claude"
+
+        /** Web `CODEX_REASONING_EFFORT_PRESETS` — fallback while the per-session catalog is unavailable. */
+        val CODEX_EFFORT_PRESETS: List<String> = listOf("low", "medium", "high", "xhigh")
+
+        /**
+         * 本地配置写入的保护窗：这段时间内旧 SSE 事件重放不能把刚写入的
+         * model/effort 改回去（详见 [ConfigWriteGuard]）。
+         */
+        const val CONFIG_WRITE_GUARD_MS: Long = 15_000
+
         /** Web-equivalent render batching for the pipeline (the "sample(100ms)"). */
         const val PIPELINE_INTERVAL_MS: Long = 100
 
         const val DRAFT_SAVE_DEBOUNCE_MS: Long = 300
+
+        /** 已读上报最多三次；失败不推进水位，后续版本或重进会话可再试。 */
+        const val MARK_READ_MAX_ATTEMPTS: Int = 3
+        const val MARK_READ_RETRY_BASE_DELAY_MS: Long = 500
 
         /**
          * 「聊天记录」面板最多再翻几页、总共留多少条。

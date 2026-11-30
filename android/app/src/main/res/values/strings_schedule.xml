@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Schedule page copy added by the 2026-11-25 visual-language pass.
+         Existing schedule strings stay in strings.xml. -->
+    <string name="schedule_loading_title">Loading</string>
+    <string name="schedule_loading_slow">Reading tasks and run history…</string>
+
+    <!-- 205: row status grammar and technical info. -->
+    <string name="schedule_yesterday">Yesterday</string>
+    <string name="schedule_row_last_success">Last success %1$s</string>
+    <string name="schedule_row_last_failed">Last failure %1$s</string>
+    <string name="schedule_row_last_stopped">Last stopped %1$s</string>
+    <string name="schedule_row_last_run">Last run %1$s</string>
+    <string name="schedule_row_never_run">Not yet run</string>
+    <string name="schedule_row_no_next">Will not run automatically again</string>
+    <string name="schedule_row_next">Next %1$s</string>
+    <string name="schedule_detail_technical_section">Technical info</string>
+    <string name="schedule_detail_last_exit">Last exit code %1$s</string>
+
+    <!-- 206: automation tasks, background services, run windows. -->
+    <string name="schedule_show_background_services">Show background services</string>
+    <string name="schedule_filter">Filter</string>
+    <string name="schedule_filter_scope">List scope</string>
+    <string name="schedule_group_background_services">Background services</string>
+    <string name="schedule_open_run_window">Open run window</string>
+
+    <!-- 207: detail page rewritten around "what a person needs to know". -->
+    <string name="schedule_detail_next_last">Next %1$s · last success %2$s</string>
+    <string name="schedule_detail_next_only">Next %1$s</string>
+    <string name="schedule_detail_no_next_last">Will not run automatically again · last success %1$s</string>
+    <string name="schedule_detail_never_succeeded">Not yet succeeded</string>
+
+    <string name="schedule_result_title">Latest result</string>
+    <string name="schedule_result_last_run_label">Last run</string>
+    <string name="schedule_result_last_run_none">No runs yet</string>
+    <string name="schedule_result_reply_title">Latest reply</string>
+    <string name="schedule_result_reply_loading">Loading the latest reply…</string>
+    <string name="schedule_result_reply_empty">No reply yet</string>
+    <string name="schedule_result_view_full">View full reply</string>
+    <string name="schedule_result_recent_files">Recent files</string>
+    <string name="schedule_result_ask_assistant">Send to the task assistant</string>
+    <string name="schedule_followup_sent">Sent to the task assistant</string>
+    <string name="schedule_result_copy_dir">Copy output folder</string>
+    <string name="schedule_result_copied">Output folder copied</string>
+    <string name="schedule_result_reminder">Reminder task — no output.</string>
+    <string name="schedule_result_diagnose">Diagnose this failure</string>
+
+    <string name="schedule_runs_recent">Recent runs</string>
+    <string name="schedule_runs_show_all">Show full history</string>
+    <string name="schedule_runs_show_less">Show less</string>
+
+    <string name="schedule_settings_title">Settings</string>
+    <string name="schedule_settings_trigger">Trigger rule</string>
+    <string name="schedule_settings_run_window">Run window</string>
+    <string name="schedule_settings_run_window_auto">Created automatically on first run</string>
+    <string name="schedule_settings_output_dir">Output folder</string>
+    <string name="schedule_settings_alias">Display name</string>
+    <string name="schedule_settings_purpose">Purpose</string>
+
+    <string name="schedule_technical_name">Technical name</string>
+    <string name="schedule_technical_workspace">Working folder</string>
+    <string name="schedule_technical_action">Script / command</string>
+    <string name="schedule_technical_prompt">Instruction</string>
+    <string name="schedule_technical_exit">Last exit code</string>
+    <string name="schedule_settings_remind">Remind</string>
+    <string name="schedule_settings_valid_until">Valid until</string>
+    <string name="schedule_technical_on_pc">Originates from the PC; settings can only be changed on the PC.</string>
+
+    <string name="schedule_form_run_location">Run location</string>
+    <string name="schedule_form_run_auto">Automatic (creates a run window on first run)</string>
+    <string name="schedule_form_run_auto_hint">No session is required now; the first run automatically creates a run window.</string>
+    <string name="schedule_form_run_session">Specific session</string>
+    <string name="schedule_type_reminder_hint">Sends a notification at the scheduled time. Nothing runs.</string>
+    <string name="schedule_type_agent_hint">Runs the prompt with an agent at the scheduled time; results land in the run window and task details.</string>
+    <string name="schedule_form_prompt_placeholder">What should the agent do when it runs?</string>
+    <string name="schedule_time_picker_confirm">OK</string>
+    <string name="hapi_time_dial">Dial</string>
+    <string name="hapi_time_input">Type</string>
+    <string name="schedule_form_run_session_hint">Runs the prompt in the selected session.</string>
+    <string name="schedule_form_run_auto_short">Auto</string>
+    <string name="schedule_form_purpose_hint">Optional</string>
+
+    <string name="schedule_butler_setup_title">Task assistant</string>
+    <string name="schedule_butler_setup_body">The task assistant handles diagnosis, edits and output follow-ups in one place. Bind it once; every task then uses it.</string>
+    <string name="schedule_butler_setup_create">Create task assistant</string>
+    <string name="schedule_butler_setup_choose">Choose an existing session</string>
+    <string name="schedule_hidden_hint">%1$d hidden tasks — view</string>
+    <string name="schedule_hidden_section">Hidden %1$d</string>
+    <string name="schedule_form_prompt_label">Task instruction (required)</string>
+    <string name="schedule_hold_delete">Hold to delete</string>
+    <string name="schedule_retime_date">Date</string>
+    <string name="schedule_retime_interval">Interval (minutes)</string>
+    <string name="schedule_retime_interval_hint">Positive whole minutes, e.g. 30</string>
+    <string name="schedule_retime_interval_error">Enter a whole number of minutes greater than 0</string>
+    <string name="schedule_retime_once_past">Time must be in the future</string>
+    <string name="schedule_retime_logon_delay">Delay after sign-in (minutes)</string>
+    <string name="schedule_retime_logon_hint">0 = immediately after sign-in, maximum 1440</string>
+    <string name="schedule_retime_logon_error">Enter a whole number from 0 to 1440 minutes</string>
+    <string name="schedule_file_trigger_title">Run automatically when files change</string>
+    <string name="schedule_file_trigger_advanced_title">Advanced triggers</string>
+    <string name="schedule_file_trigger_hint">Run this task when a new file appears in this folder or a file is modified</string>
+    <string name="schedule_file_trigger_path">Folder or file on your computer</string>
+    <string name="schedule_file_trigger_pattern">Only these files (e.g. *.mp4)</string>
+    <string name="schedule_file_trigger_events">When to trigger</string>
+    <string name="schedule_file_trigger_event_created">Created</string>
+    <string name="schedule_file_trigger_event_modified">Modified</string>
+    <string name="schedule_file_trigger_event_deleted">Deleted</string>
+    <string name="schedule_file_trigger_debounce">Merge rapid changes (seconds)</string>
+    <string name="schedule_file_trigger_debounce_hint">Several changes in a short time count as one (1–60 seconds)</string>
+    <string name="schedule_file_trigger_debounce_invalid">Merge window must be 1–60 seconds</string>
+    <string name="schedule_file_trigger_enabled">Enable this trigger</string>
+    <string name="schedule_file_trigger_save">Save</string>
+    <string name="schedule_file_trigger_delete">Delete configuration</string>
+    <string name="schedule_file_trigger_loading">Loading file trigger…</string>
+    <string name="schedule_file_trigger_load_failed">Could not load. Check the connection and retry.</string>
+    <string name="schedule_file_trigger_save_failed">Save failed. Please try again.</string>
+    <string name="schedule_file_trigger_delete_failed">Delete failed. Please try again.</string>
+    <string name="schedule_file_trigger_retry">Retry</string>
+    <string name="schedule_file_trigger_path_required">Path is required</string>
+    <string name="schedule_file_trigger_pattern_required">Pattern is required</string>
+    <string name="schedule_file_trigger_events_required">Select at least one event</string>
+    <string name="schedule_event_trigger_title">Event log trigger</string>
+    <string name="schedule_event_trigger_hint">Run this task when a matching Windows event is logged</string>
+    <string name="schedule_event_trigger_advanced_title">Advanced (IT only)</string>
+    <string name="schedule_event_trigger_advanced_hint">For advanced users who understand Windows event logs; most tasks should use file changes above</string>
+    <string name="schedule_event_trigger_summary_event">Event %1$d</string>
+    <string name="schedule_event_trigger_expand">Expand</string>
+    <string name="schedule_event_trigger_collapse">Collapse</string>
+    <string name="schedule_event_trigger_log_name">Windows log</string>
+    <string name="schedule_event_trigger_log_name_required">Windows log is required</string>
+    <string name="schedule_event_trigger_provider">Event source</string>
+    <string name="schedule_event_trigger_provider_hint">Optional</string>
+    <string name="schedule_event_trigger_event_id">Event ID</string>
+    <string name="schedule_event_trigger_event_id_hint">0–65535; leave blank for any event</string>
+    <string name="schedule_event_trigger_event_id_invalid">Event ID must be a whole number from 0 to 65535</string>
+    <string name="schedule_event_trigger_level">Level (optional)</string>
+    <string name="schedule_event_trigger_level_critical">Critical</string>
+    <string name="schedule_event_trigger_level_error">Error</string>
+    <string name="schedule_event_trigger_level_warning">Warning</string>
+    <string name="schedule_event_trigger_level_information">Information</string>
+    <string name="schedule_event_trigger_level_verbose">Verbose</string>
+    <string name="schedule_event_trigger_cooldown">Minimum interval between triggers (seconds)</string>
+    <string name="schedule_event_trigger_cooldown_hint">1–3600 seconds</string>
+    <string name="schedule_event_trigger_cooldown_invalid">Minimum interval must be 1–3600 seconds</string>
+    <string name="schedule_event_trigger_enabled">Enabled</string>
+    <string name="schedule_event_trigger_save">Save</string>
+    <string name="schedule_event_trigger_delete">Delete configuration</string>
+    <string name="schedule_event_trigger_loading">Loading event trigger…</string>
+    <string name="schedule_event_trigger_load_failed">Could not load. Check the connection and retry.</string>
+    <string name="schedule_event_trigger_save_failed">Save failed. Please try again.</string>
+    <string name="schedule_event_trigger_delete_failed">Delete failed. Please try again.</string>
+    <string name="schedule_event_trigger_retry">Retry</string>
+    <string name="schedule_settings_auto_workspace">Automatic work window</string>
+    <string name="schedule_open_auto_workspace">Open automatic work window</string>
+    <string name="schedule_background_tasks_title">%1$d background child tasks dispatched</string>
+    <string name="schedule_background_tasks_empty">No child tasks</string>
+</resources>

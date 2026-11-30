@@ -7,6 +7,7 @@ import app.hapi.protocol.wire.AuthRequest
 import app.hapi.protocol.wire.AuthResponse
 import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
+import app.hapi.protocol.wire.ClaudeModelsResponse
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DeleteUploadRequest
 import app.hapi.protocol.wire.DeleteUploadResponse
@@ -24,6 +25,7 @@ import app.hapi.protocol.wire.MachineListDirectoryResponse
 import app.hapi.protocol.wire.MachinePathsExistsRequest
 import app.hapi.protocol.wire.MachinePathsExistsResponse
 import app.hapi.protocol.wire.MachinesResponse
+import app.hapi.protocol.wire.MessageContextResponse
 import app.hapi.protocol.wire.MessagesResponse
 import app.hapi.protocol.wire.QueuedStateRequest
 import app.hapi.protocol.wire.QueuedStateResponse
@@ -33,6 +35,22 @@ import app.hapi.protocol.wire.RenameSessionRequest
 import app.hapi.protocol.wire.ReopenSessionResponse
 import app.hapi.protocol.wire.ResumeSessionRequest
 import app.hapi.protocol.wire.ResumeSessionResponse
+import app.hapi.protocol.wire.EventTrigger
+import app.hapi.protocol.wire.EventTriggerResponse
+import app.hapi.protocol.wire.FileTrigger
+import app.hapi.protocol.wire.FileTriggerResponse
+import app.hapi.protocol.wire.ScheduleUpsertRequest
+import app.hapi.protocol.wire.ScheduleAliasRequest
+import app.hapi.protocol.wire.ScheduleNotifyModeRequest
+import app.hapi.protocol.wire.ScheduleCommandRequest
+import app.hapi.protocol.wire.ScheduleRetimePayload
+import app.hapi.protocol.wire.ScheduleTimePatchRequest
+import app.hapi.protocol.wire.ScheduleIgnoredRequest
+import app.hapi.protocol.wire.ScheduleCommandResponse
+import app.hapi.protocol.wire.ScheduleCommandsResponse
+import app.hapi.protocol.wire.ScheduleResponse
+import app.hapi.protocol.wire.ScheduleRunsResponse
+import app.hapi.protocol.wire.SchedulesResponse
 import app.hapi.protocol.wire.ScratchlistEntriesResponse
 import app.hapi.protocol.wire.ScratchlistEntryCreateRequest
 import app.hapi.protocol.wire.ScratchlistEntryResponse
@@ -40,6 +58,7 @@ import app.hapi.protocol.wire.ScratchlistEntryUpdateRequest
 import app.hapi.protocol.wire.ScratchlistLimitsResponse
 import app.hapi.protocol.wire.ScratchlistUploadResponse
 import app.hapi.protocol.wire.SendMessageRequest
+import app.hapi.protocol.wire.SessionJobsResponse
 import app.hapi.protocol.wire.SessionResponse
 import app.hapi.protocol.wire.SessionsResponse
 import app.hapi.protocol.wire.SetSessionPinRequest
@@ -204,6 +223,134 @@ class HapiApi internal constructor(
         request("GET", url("api", "sessions", sessionId).build())
 
     /**
+     * `GET /api/sessions/:id/jobs` — every attached job, terminal rows
+     * included. The session summary only ever carries the primary running
+     * job, so a finished job is only visible here.
+     */
+    suspend fun getSessionJobs(sessionId: String): SessionJobsResponse =
+        request("GET", url("api", "sessions", sessionId, "jobs").build())
+
+    // ------------------------------------------------------------ schedules --
+
+    /** `GET /api/schedules` — 服务端时钟 + 日程列表（Windows 镜像 + 手填）。 */
+    suspend fun getSchedules(): SchedulesResponse =
+        request("GET", url("api", "schedules").build())
+
+    /**
+     * `POST /api/schedules`（仅手填行）。
+     *
+     * 契约没约定响应体；按 2xx 成功处理，随后由调用方 refresh（SSE 的
+     * `schedule-updated` 也会触发同一刷新）。
+     */
+    suspend fun createSchedule(body: ScheduleUpsertRequest): ScheduleResponse =
+        request("POST", url("api", "schedules").build(), body.toJsonBody())
+
+    /** `PATCH /api/schedules/:id`（仅手填行；整份可编辑字段提交）。 */
+    suspend fun updateSchedule(scheduleId: String, body: ScheduleUpsertRequest): ScheduleResponse =
+        request("PATCH", url("api", "schedules", scheduleId).build(), body.toJsonBody())
+
+    /** `DELETE /api/schedules/:id`（仅手填行）。 */
+    suspend fun deleteSchedule(scheduleId: String) {
+        request<Unit>("DELETE", url("api", "schedules", scheduleId).build())
+    }
+
+    /** `PATCH /api/schedules/:id {notifyMode}` — 只改提醒方式（schema 40）。 */
+    suspend fun updateScheduleNotifyMode(scheduleId: String, notifyMode: String): ScheduleResponse =
+        request(
+            "PATCH",
+            url("api", "schedules", scheduleId).build(),
+            ScheduleNotifyModeRequest(notifyMode = notifyMode).toJsonBody(),
+        )
+
+    /** `PATCH /api/schedules/:id {alias}` — 只改别名（Windows 行唯一的可写字段）。 */
+    suspend fun updateScheduleAlias(scheduleId: String, alias: String): ScheduleResponse =
+        request(
+            "PATCH",
+            url("api", "schedules", scheduleId).build(),
+            ScheduleAliasRequest(alias = alias).toJsonBody(),
+        )
+
+    /** `POST /api/schedules/:id/run` — 立即运行一次（提醒或 Agent 例程）。 */
+    suspend fun runSchedule(scheduleId: String) {
+        // POST 必须带 body（OkHttp 拒绝 null body），hub 不读内容。
+        request<Unit>("POST", url("api", "schedules", scheduleId, "run").build(), EMPTY_JSON)
+    }
+
+    /** `POST /api/schedules/:id/commands {"action":...}` — Windows 启用/停用/立即运行。 */
+    suspend fun postScheduleCommand(
+        scheduleId: String,
+        action: String,
+        payload: ScheduleRetimePayload? = null,
+    ): ScheduleCommandResponse =
+        request(
+            "POST",
+            url("api", "schedules", scheduleId, "commands").build(),
+            ScheduleCommandRequest(action, payload).toJsonBody(),
+        )
+
+    /** `PATCH /api/schedules/:id {atTime, weekdays?, monthDay?}` — 手机端改时间。 */
+    suspend fun updateScheduleTime(
+        scheduleId: String,
+        request: ScheduleTimePatchRequest,
+    ): ScheduleResponse =
+        request(
+            "PATCH",
+            url("api", "schedules", scheduleId).build(),
+            request.toJsonBody(),
+        )
+
+    /** `GET /api/schedules/:id/file-trigger` — 读取文件变化触发配置。 */
+    suspend fun getScheduleFileTrigger(scheduleId: String): FileTriggerResponse =
+        request("GET", url("api", "schedules", scheduleId, "file-trigger").build())
+
+    /** `PUT /api/schedules/:id/file-trigger` — upsert 文件变化触发配置。 */
+    suspend fun putScheduleFileTrigger(
+        scheduleId: String,
+        body: FileTrigger,
+    ): FileTriggerResponse =
+        request(
+            "PUT",
+            url("api", "schedules", scheduleId, "file-trigger").build(),
+            body.toJsonBody(),
+        )
+
+    /** `DELETE /api/schedules/:id/file-trigger` — 删除文件变化触发配置。 */
+    suspend fun deleteScheduleFileTrigger(scheduleId: String) {
+        request<Unit>("DELETE", url("api", "schedules", scheduleId, "file-trigger").build())
+    }
+
+    /** `GET /api/schedules/:id/event-trigger` — 读取事件日志触发配置。 */
+    suspend fun getScheduleEventTrigger(scheduleId: String): EventTriggerResponse =
+        request("GET", url("api", "schedules", scheduleId, "event-trigger").build())
+
+    /** `PUT /api/schedules/:id/event-trigger` — upsert 事件日志触发配置。 */
+    suspend fun putScheduleEventTrigger(
+        scheduleId: String,
+        body: EventTrigger,
+    ): EventTriggerResponse =
+        request(
+            "PUT",
+            url("api", "schedules", scheduleId, "event-trigger").build(),
+            body.toJsonBody(),
+        )
+
+    /** `DELETE /api/schedules/:id/event-trigger` — 删除事件日志触发配置。 */
+    suspend fun deleteScheduleEventTrigger(scheduleId: String) {
+        request<Unit>("DELETE", url("api", "schedules", scheduleId, "event-trigger").build())
+    }
+
+    /** `GET /api/schedules/:id/commands?limit=` — 最近的命令记录。 */
+    suspend fun getScheduleCommands(scheduleId: String, limit: Int = 20): ScheduleCommandsResponse {
+        val target = url("api", "schedules", scheduleId, "commands")
+            .addQueryParameter("limit", limit.toString())
+        return request("GET", target.build())
+    }
+
+    /** `GET /api/schedules/:id/runs` — 最近运行历史（默认最近在前）。 */
+    suspend fun getScheduleRuns(scheduleId: String): ScheduleRunsResponse =
+        request("GET", url("api", "schedules", scheduleId, "runs").build())
+
+    /**
      * `GET /api/sessions/:id/messages`. Cursors are `(seq, at)` pairs that
      * always travel together; `epoch` accompanies the `after` cursor and a
      * mismatch makes the hub answer the latest page with `reset: true`
@@ -263,6 +410,45 @@ class HapiApi internal constructor(
         request<Unit>("POST", url("api", "sessions", sessionId, "messages").build(), message.toJsonBody())
     }
 
+    /**
+     * `GET /api/sessions/:id/content-search?query=&limit=`（0.34+）：
+     * 在所有历史消息里搜关键词，不受当前窗口限制。
+     */
+    suspend fun getSessionContentMatches(
+        sessionId: String,
+        query: String,
+        limit: Int = 200,
+    ): app.hapi.protocol.wire.SessionContentMatchesResponse {
+        val target = url("api", "sessions", sessionId, "content-search")
+            .addQueryParameter("query", query)
+            .addQueryParameter("limit", limit.toString())
+        return request("GET", target.build())
+    }
+
+    /**
+     * `GET /api/sessions/content-search?query=&limit=`（0.34+）：
+     * 跨会话搜消息内容，结果是「会话 + 命中消息 + 片段」。
+     */
+    suspend fun searchSessionContent(
+        query: String,
+        limit: Int = 50,
+    ): app.hapi.protocol.wire.SessionContentSearchResponse {
+        val target = url("api", "sessions", "content-search")
+            .addQueryParameter("query", query)
+            .addQueryParameter("limit", limit.toString())
+        return request("GET", target.build())
+    }
+
+    /**
+     * `PUT /api/sessions/:id/read-state`（0.34+）：把本机读到的版本写到服务端，
+     * 网页和 iOS 共用同一份已读进度。`expectedVersion` 是 CAS，冲突由服务端纠正。
+     */
+    suspend fun putReadState(
+        sessionId: String,
+        request: app.hapi.protocol.wire.SessionReadStateRequest,
+    ): app.hapi.protocol.wire.SessionReadStateResponse =
+        request("PUT", url("api", "sessions", sessionId, "read-state").build(), request.toJsonBody())
+
     /** `DELETE /api/sessions/:id/messages/:messageId` — cancel a queued message. */
     override suspend fun cancelMessage(sessionId: String, messageId: String): CancelMessageResponse =
         request("DELETE", url("api", "sessions", sessionId, "messages", messageId).build())
@@ -281,6 +467,13 @@ class HapiApi internal constructor(
             url("api", "sessions", sessionId, "messages", "queued-state").build(),
             QueuedStateRequest(localIds).toJsonBody(),
         )
+
+    /**
+     * `GET /api/sessions/:id/messages/:messageId/context` — 以该消息为中心的
+     * 有界历史窗口；消息不 resolvable 时 hub 回裸 `null`（A4 的按 id 刷新用）。
+     */
+    override suspend fun getMessageContext(sessionId: String, messageId: String): MessageContextResponse? =
+        request("GET", url("api", "sessions", sessionId, "messages", messageId, "context").build())
 
     /** `POST /api/sessions/:id/clear` — shared sessions; returns an independent root. */
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse =
@@ -352,6 +545,18 @@ class HapiApi internal constructor(
     suspend fun renameSession(sessionId: String, name: String) {
         request<Unit>("PATCH", url("api", "sessions", sessionId).build(), RenameSessionRequest(name).toJsonBody())
     }
+
+    /** `PATCH /api/schedules/:id {"ignored":...}` — 收纳 / 恢复（schema 42）。 */
+    suspend fun updateScheduleIgnored(scheduleId: String, ignored: Boolean): ScheduleResponse =
+        request(
+            "PATCH",
+            url("api", "schedules", scheduleId).build(),
+            ScheduleIgnoredRequest(ignored = ignored).toJsonBody(),
+        )
+
+    /** `POST /api/schedules/:id/restore` — 撤销手填软删除（schema 42）。 */
+    suspend fun restoreSchedule(scheduleId: String): ScheduleResponse =
+        request("POST", url("api", "schedules", scheduleId, "restore").build(), EMPTY_JSON)
 
     /** `PATCH /api/sessions/:id/summary` (1–255 chars). */
     suspend fun updateSessionSummary(sessionId: String, text: String) {
@@ -553,6 +758,14 @@ class HapiApi internal constructor(
      */
     suspend fun getMachineCodexModels(machineId: String): CodexModelsResponse =
         request("GET", url("api", "machines", machineId, "codex-models").build())
+
+    /**
+     * `GET /api/machines/:id/claude-models` — the machine's actual Claude
+     * `/model` catalog (RPC-wrapped: check `success`). Callers fall back to the
+     * built-in presets when the runner cannot discover models.
+     */
+    override suspend fun getMachineClaudeModels(machineId: String): ClaudeModelsResponse =
+        request("GET", url("api", "machines", machineId, "claude-models").build())
 
     // --------------------------------------------------------- git & files --
     // RAW-stdout contract (`docs/api/client-contract/rest.md` "Git & files"):

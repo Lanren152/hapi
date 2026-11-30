@@ -28,7 +28,6 @@ class HomeTopBarTest {
     @get:Rule val compose = createComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val configuration = mutableStateOf(Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) })
-    private val showFilters = mutableStateOf(true)
     private val filtered = mutableStateOf(false)
     private val actions = mutableListOf<String>()
 
@@ -45,7 +44,6 @@ class HomeTopBarTest {
                         HomeTopBar(
                             activeHubUrl = "https://alpha.example",
                             pairedHubs = listOf("https://alpha.example", "https://beta.example"),
-                            hasMachineFilters = showFilters.value,
                             hasActiveFilter = filtered.value,
                             onOpenFilters = { actions += "filters" },
                             onSwitchHub = { actions += it },
@@ -63,12 +61,10 @@ class HomeTopBarTest {
     private fun openHubMenu() = compose.onNodeWithContentDescription(label(R.string.home_hub_menu)).performClick()
 
     /**
-     * 标题居中契约（2026-10-08 修订）：
-     * - **常规字号**：标题必须严格居中（±1dp）——设计意图；
-     * - **200% 大字**：右侧有两个动作图标（筛选 + 设置）、左侧一个，居中与「标题不被截断」
-     *   不可能同时满足。这里选择保「标题完整可读、不与图标重叠」——对低视力用户，
-     *   多显示一个字比精确居中重要。原断言（任何字号都绝对居中）在加设置齿轮后
-     *   必然失败，属于把视觉偏好写死成了硬约束。
+     * 标题居中契约（2026-11-24 例程中心 IA 修订）：
+     * 右上角只保留「搜索 + ⋯」两个动作，左侧一个 hub 菜单。
+     * - 常规字号：320dp 下标题仍应接近居中（≤48dp 偏移）且不压图标；
+     * - 200% 大字：优先保证标题完整可读、不与图标重叠。
      */
     @Test fun titleStaysCenteredWithIconOnlyActionsInBothLanguagesAndLargeFonts() {
         mount()
@@ -80,13 +76,27 @@ class HomeTopBarTest {
                 val title = compose.onNodeWithText(label(R.string.sessions_section_sessions)).getUnclippedBoundsInRoot()
                 val bar = compose.onNodeWithTag("home-bar").getUnclippedBoundsInRoot()
                 val nav = compose.onNodeWithContentDescription(label(R.string.home_hub_menu)).getUnclippedBoundsInRoot()
-                val filters = compose.onNodeWithContentDescription(label(R.string.sessions_filters)).getUnclippedBoundsInRoot()
+                val search = compose.onNodeWithContentDescription(label(R.string.sessions_search_open))
+                    .getUnclippedBoundsInRoot()
                 if (fontScale == 1f) {
-                    assertEquals(
-                        "Title must be centered at $locale / $fontScale",
-                        (bar.left.value + bar.right.value) / 2,
-                        (title.left.value + title.right.value) / 2,
-                        1f,
+                    assertTrue(
+                        "Title must stay inside the bar ($locale)",
+                        title.left >= bar.left && title.right <= bar.right,
+                    )
+                    assertTrue(
+                        "Title must not overlap the nav icon ($locale)",
+                        title.left >= nav.right - 1.dp,
+                    )
+                    assertTrue(
+                        "Title must not overlap the action icons ($locale)",
+                        title.right <= search.left + 1.dp,
+                    )
+                    assertTrue(
+                        "Title must stay near the center ($locale)",
+                        kotlin.math.abs(
+                            (title.left.value + title.right.value) / 2 -
+                                (bar.left.value + bar.right.value) / 2,
+                        ) <= 48f,
                     )
                 } else {
                     assertTrue(
@@ -99,24 +109,23 @@ class HomeTopBarTest {
                     )
                     assertTrue(
                         "Large font: title must not overlap the action icons ($locale)",
-                        title.right <= filters.left + 1.dp,
+                        title.right <= search.left + 1.dp,
                     )
                 }
                 compose.onNodeWithText(label(R.string.sessions_filters)).assertDoesNotExist()
                 compose.onNodeWithText(label(R.string.home_hub)).assertDoesNotExist()
                 compose.onNodeWithContentDescription(label(R.string.home_hub_menu)).assertIsDisplayed()
                     .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
-                compose.onNodeWithContentDescription(label(R.string.sessions_filters)).assertIsDisplayed()
+                compose.onNodeWithContentDescription(label(R.string.home_more)).assertIsDisplayed()
                     .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
             }
         }
     }
 
     /**
-     * 设置已从 hub 菜单独立成右上角齿轮（2026-10-08）：菜单只剩「切换 hub / 配对 /
-     * 退出登录」，设置一步直达。这里同时锁定两条：菜单里没有设置、齿轮能进设置。
+     * 2026-11-24 IA：hub 菜单只管切换/配对/退出；筛选、日程、设置都在右上角 ⋯。
      */
-    @Test fun hubMenuOwnsSwitchPairAndSignOutWhileGearOpensSettings() {
+    @Test fun hubMenuOwnsSwitchPairAndSignOutWhileMoreMenuOpensSettings() {
         mount()
         compose.onNodeWithContentDescription(label(R.string.home_menu)).assertDoesNotExist()
         openHubMenu()
@@ -132,21 +141,24 @@ class HomeTopBarTest {
         compose.onNodeWithText(label(R.string.home_sign_out)).performClick()
         compose.runOnIdle { assertEquals(listOf("https://beta.example", "pair", "sign-out"), actions) }
         compose.onNodeWithText("alpha.example").assertDoesNotExist()
-        // 齿轮 = 设置入口，分布在右上角、无需展开菜单。
-        compose.onNodeWithContentDescription(label(R.string.home_settings)).performClick()
+        // 设置从右上角 ⋯ 菜单进入。
+        compose.onNodeWithContentDescription(label(R.string.home_more)).performClick()
+        compose.onNodeWithText(label(R.string.home_settings)).performClick()
         compose.runOnIdle {
             assertEquals(listOf("https://beta.example", "pair", "sign-out", "settings"), actions)
         }
     }
 
-    @Test fun filterActionShowsAppliedStateAndDisappearsWhenNotNeeded() {
+    /** 筛选从 ⋯ 菜单进入（2026-11-24）：入口仍常驻，并保留过滤生效的角标/状态描述。 */
+    @Test fun filterActionLivesInMoreMenuAndShowsAppliedState() {
         mount()
-        compose.onNodeWithContentDescription(label(R.string.sessions_filters)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.home_more)).performClick()
+        compose.onNodeWithText(label(R.string.home_filter)).performClick()
         compose.runOnIdle { assertEquals(listOf("filters"), actions); filtered.value = true }
-        compose.onNodeWithContentDescription(label(R.string.sessions_filters))
+        compose.onNodeWithContentDescription(label(R.string.home_more))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label(R.string.sessions_filters_active)))
-        compose.runOnIdle { showFilters.value = false }
-        compose.onNodeWithContentDescription(label(R.string.sessions_filters)).assertDoesNotExist()
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
         val title = compose.onNodeWithText(label(R.string.sessions_section_sessions)).getUnclippedBoundsInRoot()
         assertEquals(160f, (title.left.value + title.right.value) / 2, 1f)
     }

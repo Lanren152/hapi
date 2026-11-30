@@ -1,5 +1,6 @@
 package app.hapi.data.api
 
+import app.hapi.protocol.wire.MessageContextResponse
 import app.hapi.protocol.wire.MessagesResponse
 import app.hapi.protocol.wire.QueuedStateResponse
 
@@ -48,4 +49,11 @@ interface MessagesApi {
 
     /** `POST /api/sessions/:id/messages/queued-state`. */
     suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse
+
+    /**
+     * `GET /api/sessions/:id/messages/:messageId/context` — 以消息为中心的
+     * 有界历史窗口，消息不 resolvable 时返回 null。gap recovery 用它按 id
+     * 刷新「最新一页够不到」的已缓存工具调用行（A4）。
+     */
+    suspend fun getMessageContext(sessionId: String, messageId: String): MessageContextResponse?
 }

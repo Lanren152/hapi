@@ -8,6 +8,7 @@ import app.hapi.protocol.wire.HubSettingsResponse
 import app.hapi.protocol.wire.SessionSummary
 import kotlinx.coroutines.flow.map
 import kotlin.coroutines.cancellation.CancellationException
+import app.hapi.companion.ui.theme.HapiPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -188,12 +189,26 @@ class SettingsViewModel(
         scope.launch { themePrefs.setMode(mode) }
     }
 
+    /** 配色家族（石墨 / 书斋 / 晴空 / 曜夜），2026-11-11。 */
+    fun setThemePalette(palette: HapiPalette) {
+        scope.launch { themePrefs.setPalette(palette) }
+    }
+
+    /** 背景流动开关：关闭后背景灯只呼吸不漂移。 */
+    fun setAmbientMotion(enabled: Boolean) {
+        scope.launch { themePrefs.setAmbientMotion(enabled) }
+    }
+
     fun setHideArchived(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setHideArchived(enabled) }
     }
 
     fun setSessionTimeGroups(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setSessionTimeGroups(enabled) }
+    }
+
+    fun setShowSessionPath(enabled: Boolean) {
+        scope.launch { chatDisplayPrefs.setShowSessionPath(enabled) }
     }
 
     // ------------------------------------------------------------- 通知 --
@@ -210,16 +225,29 @@ class SettingsViewModel(
         scope.launch { notificationPrefs.setReady(enabled) }
     }
 
-    fun setNotifyTasks(enabled: Boolean) {
-        scope.launch { notificationPrefs.setTaskNotifications(enabled) }
-    }
-
     fun setLockScreenPrivacy(enabled: Boolean) {
         scope.launch { notificationPrefs.setLockScreenPrivacy(enabled) }
     }
 
     fun setReplyPreview(enabled: Boolean) {
         scope.launch { notificationPrefs.setReplyPreview(enabled) }
+    }
+
+    /** 后台通知总开关（本地前台服务）。服务本身监听这条偏好，关掉会自行停止。 */
+    fun setBackgroundNotifications(enabled: Boolean) {
+        scope.launch { notificationPrefs.setBackgroundNotifications(enabled) }
+    }
+
+    fun setScheduleReminders(enabled: Boolean) {
+        scope.launch { notificationPrefs.setScheduleReminders(enabled) }
+    }
+
+    fun setScheduleFailures(enabled: Boolean) {
+        scope.launch { notificationPrefs.setScheduleFailures(enabled) }
+    }
+
+    fun setScheduleDigest(enabled: Boolean) {
+        scope.launch { notificationPrefs.setScheduleDigest(enabled) }
     }
 
     fun setBubbles(enabled: Boolean) {

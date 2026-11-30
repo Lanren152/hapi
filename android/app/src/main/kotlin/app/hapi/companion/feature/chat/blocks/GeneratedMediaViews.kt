@@ -6,8 +6,10 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +32,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +45,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,18 +59,24 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import app.hapi.companion.R
+import app.hapi.companion.feature.files.saveToDownloads
 import app.hapi.companion.ui.theme.radii
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.shape.CircleShape
 import app.hapi.companion.feature.chat.ChatMedia
+import app.hapi.companion.feature.chat.rememberMessageTimestamp
 import app.hapi.companion.ui.components.ChoiceOption
 import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.chat.GeneratedImageBlock
 import java.io.File
+import java.io.OutputStream
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -82,6 +93,9 @@ import kotlinx.coroutines.withContext
  */
 
 // ------------------------------------------------------------------ helpers --
+
+/** ChatHost 的 SnackbarHostState；预览/测试环境为 null，提示退回 Toast。 */
+val LocalChatSnackbar = staticCompositionLocalOf<androidx.compose.material3.SnackbarHostState?> { null }
 
 /**
  * 这条媒体的本地副本；开着「自动下载」时顺便补下一份（**只下一次**）。
@@ -102,38 +116,30 @@ internal fun rememberLocalMedia(block: GeneratedImageBlock, media: ChatMedia): L
     val store = media.mediaStore ?: return LocalMediaState(null, false)
     val autoDownload = app.hapi.companion.di.LocalChatDisplay.current.autoDownloadFiles
     var local by remember(block.imageId) { mutableStateOf(store.fileFor(block.imageId)) }
-    var downloading by remember(block.imageId) { mutableStateOf(false) }
-    var percent by remember(block.imageId) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(block.imageId, autoDownload) {
-        if (autoDownload && local == null) {
-            downloading = true
-            try {
-                // 下载跑在 store 自己的作用域里：这一行被回收也不会中断。
-                local = store.request(
-                    imageId = block.imageId,
-                    fileName = block.fileName,
-                    fetch = { id ->
-                        val progressFetch = media.fetchBytesProgress
-                        if (progressFetch != null) {
-                            progressFetch(id) { done, total ->
-                                // 只在整数百分比变化时写状态，别每 64KB 重组一次。
-                                if (total > 0) {
-                                    val next = (done * 100 / total).toInt().coerceIn(0, 100)
-                                    if (next != percent) percent = next
-                                }
-                            }
-                        } else {
-                            media.fetchBytes?.invoke(id)
-                        }
-                    },
-                ).await()
-            } finally {
-                downloading = false
-                percent = null
-            }
+    // 所有卡片订阅同一个下载真源；手动保存/打开如果复用了 store，也会出现在这里。
+    val sharedPercent by store.progressFor(block.imageId).collectAsState()
+    val sharedDownloadIdle = sharedPercent == null
+    LaunchedEffect(block.imageId, sharedDownloadIdle) {
+        if (sharedDownloadIdle) {
+            // 只在下载开始/结束边沿检查本地文件，避免每个百分比都扫磁盘。
+            local = withContext(Dispatchers.IO) { store.fileFor(block.imageId) }
         }
     }
-    return LocalMediaState(local, downloading, percent)
+    LaunchedEffect(block.imageId, autoDownload) {
+        if (!autoDownload) return@LaunchedEffect
+        val existing = withContext(Dispatchers.IO) { store.fileFor(block.imageId) }
+        if (existing != null) {
+            local = existing
+            return@LaunchedEffect
+        }
+        // 下载跑在 store 自己的作用域里：这一行被回收也不会中断。
+        local = downloadMediaToStore(media, block)
+    }
+    return LocalMediaState(
+        file = local,
+        downloading = sharedPercent != null,
+        percent = sharedPercent?.takeIf { it >= 0 },
+    )
 }
 
 /**
@@ -179,6 +185,23 @@ private suspend fun downloadToCache(
     }
 }
 
+/** 打开/分享/保存都先接入持久媒体库；同一 imageId 与自动下载共用任务和进度。 */
+internal suspend fun downloadMediaToStore(
+    media: ChatMedia,
+    block: GeneratedImageBlock,
+    onProgress: ((Long, Long) -> Unit)? = null,
+): File? {
+    val store = media.mediaStore ?: return null
+    store.fileFor(block.imageId)?.let { return it }
+    return store.requestStreaming(
+        imageId = block.imageId,
+        fileName = block.fileName,
+    ) { _, sink, progress ->
+        onProgress?.invoke(0L, 0L)
+        streamMedia(media, block, sink, progress)
+    }.await()
+}
+
 /**
  * 交给系统应用的那份文件。**本地副本直接给，不再复制**（2026-10-18 曹大人：
  * 「开了自动下载，点 APK 还要等一下缓存」——那就是每次都在往 cacheDir 里抄一份整档）。
@@ -188,20 +211,42 @@ internal suspend fun fileForSystem(
     context: Context,
     media: ChatMedia,
     block: GeneratedImageBlock,
+    onProgress: ((Long, Long) -> Unit)? = null,
 ): File? {
     val store = media.mediaStore
     if (store != null) {
         store.fileFor(block.imageId)?.let { return it }
-        // 自动下载可能正在跑：**接上那一个**，别再开一份。两份一起下就是
-        // 「每次点都要重新缓存半天」的另一半原因。
-        store.request(
-            imageId = block.imageId,
-            fileName = block.fileName,
-            fetch = { id -> media.fetchBytes?.invoke(id) },
-        ).await()?.let { return it }
-        return null
+        return downloadMediaToStore(media, block, onProgress)
     }
-    // 没有存储层（预览/测试）：退回一次性缓存。
+    val stream = media.streamBytes
+    if (stream != null) {
+        return withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
+            val safeName = block.fileName.ifBlank { "hapi-file" }.replace(Regex("[/\\\\]"), "_")
+            val target = File(dir, safeName)
+            val temp = File(dir, "$safeName.part")
+            var ok = false
+            try {
+                ok = temp.outputStream().use { out ->
+                    stream(block.imageId, out) { done, total -> onProgress?.invoke(done, total) }
+                }
+                if (ok) {
+                    if (target.exists()) target.delete()
+                    if (temp.renameTo(target)) target else null
+                } else {
+                    temp.delete()
+                    null
+                }
+            } catch (cancellation: CancellationException) {
+                temp.delete()
+                throw cancellation
+            } catch (_: Exception) {
+                temp.delete()
+                null
+            }
+        }
+    }
+    // 老路径（预览/测试）：整段字节落缓存。
     val bytes = media.fetchBytes?.invoke(block.imageId) ?: return null
     return withContext(Dispatchers.IO) {
         runCatching {
@@ -228,29 +273,251 @@ private fun shareFile(context: Context, file: File, mime: String) {
     runCatching { context.startActivity(Intent.createChooser(intent, null)) }
 }
 
-/** 「保存到下载目录」：API 29+ 走 MediaStore（免权限），更老的退到应用目录。 */
-private suspend fun saveToDownloads(context: Context, bytes: ByteArray, fileName: String, mime: String): Boolean =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val name = fileName.ifBlank { "hapi-file" }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(android.provider.MediaStore.Downloads.MIME_TYPE, mime.ifBlank { "application/octet-stream" })
-                    put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
-                }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return@runCatching false
-                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return@runCatching false
-                true
-            } else {
-                val dir = File(context.getExternalFilesDir(null), "downloads").apply { mkdirs() }
-                File(dir, name).writeBytes(bytes)
-                true
-            }
-        }.getOrDefault(false)
+/** 流式写媒体：优先真流式接口，老环境退回整段字节。 */
+private suspend fun streamMedia(
+    media: ChatMedia,
+    block: GeneratedImageBlock,
+    sink: OutputStream,
+    onProgress: (Long, Long) -> Unit,
+): Boolean {
+    media.streamBytes?.let { return it(block.imageId, sink, onProgress) }
+    val bytes = media.fetchBytesProgress?.invoke(block.imageId, onProgress)
+        ?: media.fetchBytes?.invoke(block.imageId)
+        ?: return false
+    if (bytes.isEmpty()) return false
+    sink.write(bytes)
+    onProgress(bytes.size.toLong(), bytes.size.toLong())
+    return true
+}
+
+/** 保存到下载：先接入共享媒体库，再流式拷贝；没有本地副本才直写下载目录。 */
+private suspend fun saveMediaToDownloads(
+    context: Context,
+    media: ChatMedia,
+    block: GeneratedImageBlock,
+    mime: String,
+    localFile: File?,
+    onProgress: (Long, Long) -> Unit,
+): Boolean {
+    val cached = localFile ?: if (media.mediaStore != null) {
+        fileForSystem(context, media, block, onProgress) ?: return false
+    } else {
+        null
     }
+    return saveToDownloads(
+        context = context,
+        fileName = block.fileName,
+        mime = openMimeFor(block.fileName, mime),
+    ) { out ->
+        if (cached != null) {
+            withContext(Dispatchers.IO) {
+                val total = cached.length()
+                var read = 0L
+                cached.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        read += n
+                        out.write(buffer, 0, n)
+                        onProgress(read, total)
+                    }
+                }
+            }
+            true
+        } else {
+            streamMedia(media, block, out, onProgress)
+        }
+    }
+}
+
+private suspend fun shareMedia(
+    context: Context,
+    media: ChatMedia,
+    block: GeneratedImageBlock,
+    mime: String,
+    localFile: File?,
+    onProgress: (Long, Long) -> Unit,
+): Boolean {
+    val file = localFile ?: fileForSystem(context, media, block, onProgress) ?: return false
+    shareFile(context, file, openMimeFor(block.fileName, mime))
+    return true
+}
+
+private suspend fun openMedia(
+    context: Context,
+    media: ChatMedia,
+    block: GeneratedImageBlock,
+    mime: String,
+    localFile: File?,
+    onProgress: (Long, Long) -> Unit,
+): Boolean {
+    val file = localFile ?: fileForSystem(context, media, block, onProgress) ?: return false
+    openWithSystem(context, file, openMimeFor(block.fileName, mime))
+    return true
+}
+
+/**
+ * 视频/音频卡片右侧「⋯」的动作：保存（流式 + 进度 + 失败重试）、分享、打开。
+ * 成功/失败走 ChatHost 的 Snackbar；没有宿主（预览）退回 Toast。
+ */
+private class MediaActionController(
+    private val context: Context,
+    private val media: ChatMedia,
+    private val block: GeneratedImageBlock,
+    private val mime: String,
+    private val localFile: File?,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val snackbar: androidx.compose.material3.SnackbarHostState?,
+) {
+    var menuOpen by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var percent by mutableStateOf<Int?>(null)
+        private set
+
+    /** 只有本地尚无副本时，手动保存/分享/打开才可能产生下载进度。 */
+    val downloading: Boolean
+        get() = busy && localFile == null
+
+    fun openMenu() {
+        menuOpen = true
+    }
+
+    fun dismissMenu() {
+        menuOpen = false
+    }
+
+    fun save() {
+        dismissMenu()
+        runAction(
+            success = context.getString(R.string.media_saved_to_downloads),
+            failure = context.getString(R.string.media_download_failed),
+            retry = ::save,
+        ) { onProgress ->
+            saveMediaToDownloads(context, media, block, mime, localFile, onProgress)
+        }
+    }
+
+    fun share() {
+        dismissMenu()
+        runAction(
+            success = null,
+            failure = context.getString(R.string.media_share_failed),
+            retry = ::share,
+        ) { onProgress ->
+            shareMedia(context, media, block, mime, localFile, onProgress)
+        }
+    }
+
+    fun openWith() {
+        dismissMenu()
+        runAction(
+            success = null,
+            failure = context.getString(R.string.media_open_failed),
+            retry = ::openWith,
+        ) { onProgress ->
+            openMedia(context, media, block, mime, localFile, onProgress)
+        }
+    }
+
+    private fun runAction(
+        success: String?,
+        failure: String,
+        retry: () -> Unit,
+        action: suspend ((Long, Long) -> Unit) -> Boolean,
+    ) {
+        if (busy) return
+        busy = true
+        percent = null
+        scope.launch {
+            val onProgress: (Long, Long) -> Unit = { done, total ->
+                if (total > 0) {
+                    val next = (done * 100 / total).toInt().coerceIn(0, 100)
+                    if (next != percent) percent = next
+                }
+            }
+            val ok = try {
+                action(onProgress)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                false
+            }
+            busy = false
+            percent = null
+            if (ok) {
+                if (success != null) showSnackbar(success)
+            } else {
+                showFailure(failure, retry)
+            }
+        }
+    }
+
+    private fun showSnackbar(text: String) {
+        val host = snackbar
+        if (host == null) {
+            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch { host.showSnackbar(text) }
+    }
+
+    private fun showFailure(text: String, retry: () -> Unit) {
+        val host = snackbar
+        if (host == null) {
+            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch {
+            val result = host.showSnackbar(
+                message = text,
+                actionLabel = context.getString(R.string.media_retry),
+                duration = androidx.compose.material3.SnackbarDuration.Long,
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) retry()
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun MediaActionMenu(
+    fileName: String,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+            Text(
+                text = fileName,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            ChoiceRow(
+                label = stringResource(R.string.media_action_save),
+                selected = false,
+                onClick = onSave,
+            )
+            ChoiceRow(
+                label = stringResource(R.string.media_action_share),
+                selected = false,
+                onClick = onShare,
+            )
+            ChoiceRow(
+                label = stringResource(R.string.media_action_open),
+                selected = false,
+                onClick = onOpen,
+            )
+        }
+    }
+}
 
 // ------------------------------------------------------------------- video --
 
@@ -263,16 +530,37 @@ internal fun VideoBlockView(
     modifier: Modifier = Modifier,
 ) {
     var playerOpen by remember { mutableStateOf(false) }
-    val localFile = rememberLocalMedia(block, media).file
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalChatSnackbar.current
+    val localState = rememberLocalMedia(block, media)
+    val localFile = localState.file
+    val mime = block.mimeType.orEmpty()
+    val actions = remember(block.imageId, localFile) {
+        MediaActionController(context, media, block, mime, localFile, scope, snackbar)
+    }
     MediaCardRow(
         fileName = block.fileName,
-        style = fileTypeStyle(block.fileName, block.mimeType.orEmpty()),
+        style = fileTypeStyle(block.fileName, mime),
         createdAt = block.createdAt,
         sizeProvider = media.fetchSize?.let { fetch -> { fetch(block.imageId) } },
         trailing = MediaTrailing.Play,
+        trailingSpinner = localState.downloading || actions.busy,
+        trailingPercent = actions.percent ?: localState.percent,
+        showProgress = localState.downloading || actions.downloading,
+        onMore = actions::openMenu,
         onClick = { playerOpen = true },
         modifier = modifier,
     )
+    if (actions.menuOpen) {
+        MediaActionMenu(
+            fileName = block.fileName,
+            onDismiss = actions::dismissMenu,
+            onSave = actions::save,
+            onShare = actions::share,
+            onOpen = actions::openWith,
+        )
+    }
     if (playerOpen) {
         VideoPlayerDialog(
             // 本地有副本就播本地的：断网也看得了。
@@ -373,10 +661,16 @@ internal fun AudioBlockView(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = LocalChatSnackbar.current
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
-    val localFile = rememberLocalMedia(block, media).file
+    val localState = rememberLocalMedia(block, media)
+    val localFile = localState.file
+    val mime = block.mimeType.orEmpty()
+    val actions = remember(block.imageId, localFile) {
+        MediaActionController(context, media, block, mime, localFile, scope, snackbar)
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -391,7 +685,10 @@ internal fun AudioBlockView(
         createdAt = block.createdAt,
         sizeProvider = media.fetchSize?.let { fetch -> { fetch(block.imageId) } },
         trailing = MediaTrailing.Play,
-        trailingSpinner = loading,
+        trailingSpinner = loading || localState.downloading || actions.busy,
+        trailingPercent = actions.percent ?: localState.percent,
+        showProgress = localState.downloading || actions.downloading,
+        onMore = actions::openMenu,
         onClick = {
             if (playing) {
                 player?.pause()
@@ -432,6 +729,15 @@ internal fun AudioBlockView(
         },
         modifier = modifier,
     )
+    if (actions.menuOpen) {
+        MediaActionMenu(
+            fileName = block.fileName,
+            onDismiss = actions::dismissMenu,
+            onSave = actions::save,
+            onShare = actions::share,
+            onOpen = actions::openWith,
+        )
+    }
 }
 
 // -------------------------------------------------------------------- file --
@@ -450,6 +756,7 @@ internal fun FileBlockView(
     val mime = block.mimeType.orEmpty()
     var menuOpen by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var percent by remember { mutableStateOf<Int?>(null) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -458,39 +765,36 @@ internal fun FileBlockView(
     val localState = rememberLocalMedia(block, media)
     val localFile = localState.file
 
-    fun withBytes(action: suspend (ByteArray) -> Unit) {
+    fun updateProgress(done: Long, total: Long) {
+        if (total > 0) {
+            percent = (done * 100 / total).toInt().coerceIn(0, 100)
+        }
+    }
+
+    fun withFile(action: suspend (File) -> Unit) {
         if (busy) return
         busy = true
+        percent = null
         scope.launch {
-            // 本地副本优先：断网时预览/分享/另存照样能用。
-            val local = localFile
-            val bytes = if (local != null) {
-                withContext(Dispatchers.IO) { runCatching { local.readBytes() }.getOrNull() }
-            } else {
-                media.fetchBytes?.invoke(block.imageId)
+            try {
+                val file = fileForSystem(context, media, block, ::updateProgress)
+                if (file == null) {
+                    message = failedText
+                } else {
+                    action(file)
+                }
+            } finally {
+                busy = false
+                percent = null
             }
-            if (bytes == null) {
-                message = failedText
-            } else {
-                action(bytes)
-            }
-            busy = false
         }
     }
 
     // 「一点就能用」：点整行 = 直接交给系统应用打开（本地副本优先），不再先弹菜单。
     // 预览 / 另存 / 分享挪到右边的「⋯」，菜单一条不少。
     fun openDirectly() {
-        if (busy) return
-        busy = true
-        scope.launch {
-            val file = fileForSystem(context, media, block)
-            busy = false
-            if (file == null) {
-                message = failedText
-            } else {
-                openWithSystem(context, file, openMimeFor(block.fileName, mime))
-            }
+        withFile { file ->
+            openWithSystem(context, file, openMimeFor(block.fileName, mime))
         }
     }
 
@@ -502,7 +806,8 @@ internal fun FileBlockView(
         // 自动下载中也在转，并且显示百分比：几十 MB 的包要下几十秒，
         // 只有转圈的话用户分不清「在下」还是「卡死」（2026-11-02 曹大人问）。
         trailingSpinner = busy || localState.downloading,
-        trailingPercent = localState.percent,
+        trailingPercent = percent ?: localState.percent,
+        showProgress = localState.downloading || (busy && localFile == null),
         onClick = { openDirectly() },
         onMore = { menuOpen = true },
         modifier = modifier,
@@ -524,7 +829,11 @@ internal fun FileBlockView(
                         selected = false,
                         onClick = {
                             menuOpen = false
-                            withBytes { bytes -> previewText = bytes.toString(Charsets.UTF_8) }
+                            withFile { file ->
+                                previewText = withContext(Dispatchers.IO) {
+                                    runCatching { file.readText() }.getOrNull()
+                                } ?: failedText
+                            }
                         },
                     )
                 }
@@ -541,8 +850,10 @@ internal fun FileBlockView(
                     selected = false,
                     onClick = {
                         menuOpen = false
-                        withBytes { bytes ->
-                            message = if (saveToDownloads(context, bytes, block.fileName, mime)) {
+                        withFile { file ->
+                            message = if (
+                                saveMediaToDownloads(context, media, block, mime, file, ::updateProgress)
+                            ) {
                                 savedText
                             } else {
                                 failedText
@@ -555,17 +866,8 @@ internal fun FileBlockView(
                     selected = false,
                     onClick = {
                         menuOpen = false
-                        withBytes { bytes ->
-                            val file = fileForSystem(context, media, block)
-                                ?: withContext(Dispatchers.IO) { runCatching {
-                                    val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
-                                    File(dir, block.fileName.ifBlank { "hapi-file" }).also { it.writeBytes(bytes) }
-                                }.getOrNull() }
-                            if (file != null) {
-                                shareFile(context, file, openMimeFor(block.fileName, mime))
-                            } else {
-                                message = failedText
-                            }
+                        withFile { file ->
+                            shareFile(context, file, openMimeFor(block.fileName, mime))
                         }
                     },
                 )
@@ -641,37 +943,37 @@ internal fun fileTypeStyle(fileName: String, mime: String): FileTypeStyle {
     val color: Color
     when {
         mime.startsWith("video/") -> {
-            badge = "▶"; labelRes = R.string.media_video; color = Color(0xFF6D4AC4)
+            badge = "▶"; labelRes = R.string.media_video; color = app.hapi.companion.ui.components.FileTypeColors.video
         }
         mime.startsWith("audio/") -> {
-            badge = "♪"; labelRes = R.string.media_audio; color = Color(0xFF167A8B)
+            badge = "♪"; labelRes = R.string.media_audio; color = app.hapi.companion.ui.components.FileTypeColors.audio
         }
         ext == "pdf" -> {
-            badge = "PDF"; labelRes = R.string.media_type_pdf; color = Color(0xFFC4362F)
+            badge = "PDF"; labelRes = R.string.media_type_pdf; color = app.hapi.companion.ui.components.FileTypeColors.pdf
         }
         ext in setOf("xls", "xlsx", "csv", "numbers") -> {
             badge = if (ext == "csv") "CSV" else "XLS"
             labelRes = R.string.media_type_sheet
-            color = Color(0xFF1F8A4C)
+            color = app.hapi.companion.ui.components.FileTypeColors.sheet
         }
         ext in setOf("ppt", "pptx", "key") -> {
-            badge = "PPT"; labelRes = R.string.media_type_slides; color = Color(0xFFC05621)
+            badge = "PPT"; labelRes = R.string.media_type_slides; color = app.hapi.companion.ui.components.FileTypeColors.slides
         }
         ext in setOf("zip", "rar", "7z", "tar", "gz") -> {
-            badge = "ZIP"; labelRes = R.string.media_type_archive; color = Color(0xFF8A6D3B)
+            badge = "ZIP"; labelRes = R.string.media_type_archive; color = app.hapi.companion.ui.components.FileTypeColors.archive
         }
         ext in setOf("doc", "docx", "rtf", "pages") -> {
-            badge = "DOC"; labelRes = R.string.media_type_doc; color = Color(0xFF2A6FB0)
+            badge = "DOC"; labelRes = R.string.media_type_doc; color = app.hapi.companion.ui.components.FileTypeColors.doc
         }
         isPreviewableText(fileName, mime) -> {
             badge = ext.uppercase().take(4).ifEmpty { "TXT" }
             labelRes = R.string.media_type_text
-            color = Color(0xFF2A6FB0)
+            color = app.hapi.companion.ui.components.FileTypeColors.text
         }
         else -> {
             badge = ext.uppercase().take(4).ifEmpty { "FILE" }
             labelRes = R.string.media_type_file
-            color = Color(0xFF6B7280)
+            color = app.hapi.companion.ui.components.FileTypeColors.other
         }
     }
     return FileTypeStyle(badge, stringResource(labelRes), color)
@@ -683,6 +985,7 @@ internal fun fileTypeStyle(fileName: String, mime: String): FileTypeStyle {
  * 原来的 emoji + 「tap to play」文字提示淘汰——识别靠色块、动作靠图标；
  * 大小异步用 Range 请求拿（拿不到就不显示），时间与消息时钟同一套格式。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaCardRow(
     fileName: String,
@@ -694,15 +997,15 @@ private fun MediaCardRow(
     trailing: MediaTrailing = MediaTrailing.Chevron,
     trailingSpinner: Boolean = false,
     trailingPercent: Int? = null,
+    /** 下载中在卡片底部画唯一一条进度条；spinner 仍可保留。 */
+    showProgress: Boolean = false,
     /** 非空 = 右侧多一个「⋯」打开操作菜单（点整行是直接打开）。 */
     onMore: (() -> Unit)? = null,
 ) {
     val sizeText by produceState<String?>(null, fileName) {
         value = sizeProvider?.invoke()?.let { app.hapi.companion.feature.files.formatFileSize(it) }
     }
-    val timeText = remember(createdAt) {
-        app.hapi.companion.feature.chat.formatClock(System.currentTimeMillis(), createdAt)
-    }
+    val timeText = rememberMessageTimestamp(createdAt)
     val meta = listOfNotNull(style.label, sizeText, timeText).joinToString(" · ")
     PlainSurface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -711,10 +1014,15 @@ private fun MediaCardRow(
             .fillMaxWidth()
             .padding(vertical = 6.dp),
     ) {
+        val rowClick = if (onMore != null) {
+            Modifier.combinedClickable(onClick = onClick, onLongClick = onMore)
+        } else {
+            Modifier.clickable(onClick = onClick)
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .then(rowClick)
                 .heightIn(min = 64.dp)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -722,7 +1030,7 @@ private fun MediaCardRow(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(style.color, RoundedCornerShape(9.dp)),
+                    .background(style.color, RoundedCornerShape(MaterialTheme.radii.small)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -795,5 +1103,33 @@ private fun MediaCardRow(
                 }
             }
         }
+        if (showProgress) {
+            MediaDownloadProgress(percent = trailingPercent)
+        }
+    }
+}
+
+/** 卡片下方唯一进度条：有百分比走确定进度，否则走不确定进度。 */
+@Composable
+internal fun MediaDownloadProgress(percent: Int?) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 10.dp)
+        .padding(bottom = 8.dp)
+        .height(3.dp)
+    val value = percent?.coerceIn(0, 100)
+    if (value == null) {
+        LinearProgressIndicator(
+            modifier = modifier,
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+    } else {
+        LinearProgressIndicator(
+            progress = { value / 100f },
+            modifier = modifier,
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
     }
 }

@@ -1,12 +1,20 @@
 package app.hapi.companion.ui.theme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 
 /**
@@ -27,12 +35,16 @@ fun hapiCardColor(base: Color): Color = base
 /**
  * 卡片描边：0.5dp 细线。
  *
- * 白卡压在 `#EDEDED` 上只有 1.2:1 的对比，不画线就分不出「这是一张卡」。
- * 细线比阴影安静，也扛得住深色主题。
+ * 白卡压在页底上只有 1.2:1 的对比，不画线就分不出「这是一张卡」。
+ * 细线比阴影安静，也扛得住深色主题。曜夜用 28% 金线代替中性细线，
+ * 其他主题走 `outlineVariant`。
  */
 @Composable
-fun hapiCardBorder(): BorderStroke =
-    BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+fun hapiCardBorder(): BorderStroke {
+    val signature = MaterialTheme.hapi.signature
+    val color = signature?.copy(alpha = 0.28f) ?: MaterialTheme.colorScheme.outlineVariant
+    return BorderStroke(0.5.dp, color)
+}
 
 /**
  * 顶栏配色：容器透明，底色交给页面和浮层遮罩（[HapiOverlayScaffold]）。
@@ -46,3 +58,46 @@ fun hapiTopBarColors(): TopAppBarColors =
         containerColor = Color.Transparent,
         scrolledContainerColor = Color.Transparent,
     )
+
+/** 弹层顶部圆角，和 DESIGN §4 的「弹层 28」一致。 */
+private val HapiSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+/** 92–95% 不透明；文字对比度不靠背后模糊。 */
+private const val HAPI_GLASS_SURFACE_ALPHA = 0.94f
+private const val HAPI_GLASS_GRAIN_ALPHA = 0.03f
+private const val HAPI_GLASS_TOP_HIGHLIGHT_ALPHA = 0.10f
+private const val HAPI_GLASS_BORDER_WIDTH_DP = 0.5f
+
+/**
+ * 假玻璃浮层（GlassSurface 的 faux 版，2026-11-23）。
+ *
+ * `surfaceContainerHigh` 94% + 0.5dp 描边 + 顶部 1px 高光 + 3% 静态颗粒。
+ * 不承诺折射、不用 RenderEffect/Blur，API 26 全支持。只给底部浮层的容器用，
+ * 不铺卡片/页面。真玻璃的 backdrop blur 需要 API 31+ 离屏合成，本版不做。
+ */
+@Composable
+fun Modifier.hapiGlassSurface(): Modifier {
+    val fallbackOutline = MaterialTheme.hapi.signature?.copy(alpha = 0.28f)
+        ?: MaterialTheme.colorScheme.outlineVariant
+    val container = MaterialTheme.colorScheme.surfaceContainerHigh
+        .copy(alpha = HAPI_GLASS_SURFACE_ALPHA)
+    return this
+        .clip(HapiSheetShape)
+        .background(container, HapiSheetShape)
+        .drawWithContent {
+            // 颗粒压在底色上、文字下；SrcOver + 逐像素 alpha，API 26 稳定。
+            drawRect(
+                brush = hapiGrainBrush(),
+                alpha = HAPI_GLASS_GRAIN_ALPHA,
+            )
+            val hairline = 1.dp.toPx()
+            drawLine(
+                color = Color.White.copy(alpha = HAPI_GLASS_TOP_HIGHLIGHT_ALPHA),
+                start = Offset(0f, hairline / 2f),
+                end = Offset(size.width, hairline / 2f),
+                strokeWidth = hairline,
+            )
+            drawContent()
+        }
+        .border(HAPI_GLASS_BORDER_WIDTH_DP.dp, SolidColor(fallbackOutline), HapiSheetShape)
+}

@@ -1,9 +1,18 @@
 package app.hapi.companion.ui.theme
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 
 /**
@@ -22,11 +31,11 @@ import androidx.compose.animation.core.tween
  * | [SheetIn] 340 / [SheetOut] 240 | 底部弹层 | 进慢出快 |
  * | [Breath] 2400 | 状态点呼吸 | 环境级，不打扰 |
  *
- * ## 两条曲线，一条基准
+ * ## 两域曲线
  *
- * - 进场用 [Enter]（LinearOutSlowIn）：快起步、慢到位，像东西被放下。
- * - 退场用 [Exit]（FastOutLinearIn）：慢起步、快离开，像东西被抽走。
- * - 颜色、透明度这类无方向的过渡用 [Easing]（M3 standard）。
+ * - 位置/尺寸用 [SpatialEnter] / [SpatialExit]：移动和缩放有方向，曲线更重。
+ * - 颜色/透明度/阴影用 [Effects]（M3 standard）：没有方向，不需要位移的惯性。
+ * - 旧 [Enter] / [Exit] / [Easing] 保留给尚未迁移的调用方。
  *
  * 只用这三条，别在业务里另写 `CubicBezierEasing`。
  *
@@ -58,6 +67,15 @@ object Motion {
     /** 退场：慢起步、快离开。 */
     val Exit = FastOutLinearInEasing
 
+    /** 位置/尺寸进场：更重的减速，落到目标时没有硬停。 */
+    val SpatialEnter = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+    /** 位置/尺寸退场：先慢后快，像被抽走。 */
+    val SpatialExit = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+    /** 颜色/透明度统一用 M3 standard。 */
+    val Effects = FastOutSlowInEasing
+
     /** 默认：无方向过渡。 */
     fun <T> spec(durationMillis: Int = Short): FiniteAnimationSpec<T> =
         tween(durationMillis = durationMillis, easing = Easing)
@@ -69,4 +87,73 @@ object Motion {
     /** 退场。 */
     fun <T> exit(durationMillis: Int = Quick): FiniteAnimationSpec<T> =
         tween(durationMillis = durationMillis, easing = Exit)
+
+    /** 位置/尺寸进场。 */
+    fun <T> spatialIn(durationMillis: Int = Standard): FiniteAnimationSpec<T> =
+        tween(durationMillis = durationMillis, easing = SpatialEnter)
+
+    /** 位置/尺寸退场。 */
+    fun <T> spatialOut(durationMillis: Int = Quick): FiniteAnimationSpec<T> =
+        tween(durationMillis = durationMillis, easing = SpatialExit)
+
+    /** 颜色、透明度、阴影浓度。 */
+    fun <T> effects(durationMillis: Int = Quick): FiniteAnimationSpec<T> =
+        tween(durationMillis = durationMillis, easing = Effects)
+
+    // ---- 弹簧（2026-11-29 收口）：业务不再自写 dampingRatio / stiffness ----
+
+    object Springs {
+        /** 按压回弹：轻微过冲，松手就回到 1。 */
+        val Press = spring<Float>(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        )
+
+        /** 里程表数字滚动：小步长、快稳定。 */
+        val Odometer = spring<Float>(
+            dampingRatio = 0.66f,
+            stiffness = Spring.StiffnessMediumLow,
+        )
+
+        /** 手势松手吸附：不回头拨，只做惯性减速。 */
+        val Settle = spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        )
+    }
+
+    // ---- 组件级时长（2026-11-29 收口）：原先散落在各 feature 的本地常量 ----
+
+    /** 数字里程表一次进位。 */
+    const val CountUp = 360
+
+    /** 数字进位的弹起 / 回落。 */
+    const val CountPopRise = 110
+    const val CountPopFall = 150
+
+    /** 完成流光的升起 / 退去。 */
+    const val ShimmerRise = 350
+    const val ShimmerFall = 350
+
+    /** 不确定进度条：慢速爬升 / 收尾 / 淡出。 */
+    const val LoadingSlow = 1200
+    const val LoadingFinish = 120
+    const val LoadingFade = 180
+
+    /** 列表行退场：留出系统动画时长放大（最多约 2x）的余量。 */
+    const val RowExit = 700
+
+    /** 长按删除的进度与完成态。 */
+    const val HoldToDelete = 900
+    const val DeleteComplete = 320
+
+    // ---- 统一配方 ----
+
+    /** 展开横幅：高度先撑、文字后到。 */
+    val bannerEnter: EnterTransition
+        get() = expandVertically(enter(Short)) + fadeIn(enter(Quick))
+
+    /** 收起横幅：文字先走、高度后塌。 */
+    val bannerExit: ExitTransition
+        get() = shrinkVertically(exit(Quick)) + fadeOut(exit(Micro))
 }

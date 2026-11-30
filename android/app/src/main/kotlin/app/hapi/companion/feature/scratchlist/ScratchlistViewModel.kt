@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -45,6 +45,9 @@ data class ScratchlistEditorState(
 sealed interface ScratchlistEvent {
     /** Transient failure/notice for a snackbar (resolved to a string at the UI layer). */
     data class Notice(val notice: ScratchlistNotice) : ScratchlistEvent
+
+    /** 行操作成功：只让读屏播报结果，不再弹 snackbar 重复念一遍。 */
+    data object Deleted : ScratchlistEvent
 }
 
 /** Semantic scratchlist notices (B-M5a) — localized by the screen. */
@@ -54,6 +57,7 @@ sealed interface ScratchlistNotice {
     data object NeedsContent : ScratchlistNotice
     data object SaveFailed : ScratchlistNotice
     data object DeleteFailed : ScratchlistNotice
+    data object MoveFailed : ScratchlistNotice
     data object AttachFailed : ScratchlistNotice
     data object RemoveAttachmentFailed : ScratchlistNotice
     data object UploadTooLarge : ScratchlistNotice
@@ -114,17 +118,25 @@ class ScratchlistViewModel(
     private val scope: CoroutineScope,
     private val importer: ScratchlistAttachmentImporter? = null,
 ) {
-    val uiState: StateFlow<ScratchlistUiState> = store.state(sessionId)
-        .map { st ->
-            ScratchlistUiState(
-                entries = st.entries,
-                isLoading = !st.loaded && !st.loadFailed,
-                loadFailed = st.loadFailed,
-                atCap = st.atCap,
-                uploadsInFlight = st.uploadsInFlight,
-            )
-        }
-        .stateIn(scope, SharingStarted.Eagerly, ScratchlistUiState())
+    /**
+     * 手动排序（entryId）。hub 的 scratchlist 没有 position 字段，上游 web
+     * 也只做本地重排并把它记为已知限制；这里同样只维护本机显示顺序——
+     * 但按 entryId 记住后，刷新和 SSE 回推不会把用户刚调好的顺序冲掉。
+     */
+    private val manualOrder = MutableStateFlow<List<String>>(emptyList())
+
+    val uiState: StateFlow<ScratchlistUiState> = combine(
+        store.state(sessionId),
+        manualOrder,
+    ) { st, order ->
+        ScratchlistUiState(
+            entries = applyManualOrder(st.entries, order),
+            isLoading = !st.loaded && !st.loadFailed,
+            loadFailed = st.loadFailed,
+            atCap = st.atCap,
+            uploadsInFlight = st.uploadsInFlight,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, ScratchlistUiState())
 
     private val _editor = MutableStateFlow<ScratchlistEditorState?>(null)
 
@@ -227,10 +239,35 @@ class ScratchlistViewModel(
     fun deleteEntry(entryId: String) {
         if (_editor.value?.entryId == entryId) _editor.value = null
         scope.launch {
-            if (!store.deleteEntry(sessionId, entryId)) {
+            if (store.deleteEntry(sessionId, entryId)) {
+                _events.tryEmit(ScratchlistEvent.Deleted)
+            } else {
                 notice(ScratchlistNotice.DeleteFailed)
             }
         }
+    }
+
+    /**
+     * 行操作「上移/下移」。同步改本地顺序，不碰 hub：
+     * 没有 position 字段可写，硬改 createdAt 只能删了重建，代价是条目
+     * 身份和附件引用都会断。目标位置越界（列表已被别处改掉）时保持原序，
+     * 由界面给失败提示。
+     */
+    fun moveEntry(entryId: String, up: Boolean): Boolean {
+        // 直接从 store + 最新顺序算，避开 stateIn 的异步回放：
+        // 连点两次上移时第二次必须看到第一次的结果。
+        val current = applyManualOrder(store.currentState(sessionId).entries, manualOrder.value)
+        val index = current.indexOfFirst { it.entryId == entryId }
+        val target = if (up) index - 1 else index + 1
+        if (index < 0 || target !in current.indices) {
+            notice(ScratchlistNotice.MoveFailed)
+            return false
+        }
+        val reordered = current.toMutableList().apply {
+            add(target, removeAt(index))
+        }
+        manualOrder.value = reordered.map { it.entryId }
+        return true
     }
 
     // --------------------------------------------------------- attachments --
@@ -317,6 +354,21 @@ class ScratchlistViewModel(
                 is ScratchlistAttachmentDeleteResult.Failed -> Unit
             }
         }
+    }
+
+    /**
+     * 把本地顺序套到 hub 列表上：记住的条目按记录顺序排，没记录的
+     * （刚新建的、或别处推来的）保持 hub 的 createdAt DESC 顺序放在最前。
+     */
+    private fun applyManualOrder(
+        entries: List<ScratchlistEntry>,
+        order: List<String>,
+    ): List<ScratchlistEntry> {
+        if (order.isEmpty()) return entries
+        val byId = entries.associateBy { it.entryId }
+        val ordered = order.mapNotNull { byId[it] }
+        val known = ordered.mapTo(HashSet()) { it.entryId }
+        return entries.filterNot { it.entryId in known } + ordered
     }
 
     private fun uploadFailureNotice(failed: ScratchlistUploadResult.Failed): ScratchlistNotice =

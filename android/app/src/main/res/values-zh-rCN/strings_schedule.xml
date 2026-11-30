@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 日程页视觉统一新增文案；既有日程文案仍在 strings.xml。 -->
+    <string name="schedule_loading_title">正在载入</string>
+    <string name="schedule_loading_slow">正在读取任务与运行记录…</string>
+
+    <!-- 205：行状态语法与技术信息。 -->
+    <string name="schedule_yesterday">昨天</string>
+    <string name="schedule_row_last_success">上次成功 %1$s</string>
+    <string name="schedule_row_last_failed">上次失败 %1$s</string>
+    <string name="schedule_row_last_stopped">上次已停止 %1$s</string>
+    <string name="schedule_row_last_run">上次运行 %1$s</string>
+    <string name="schedule_row_never_run">尚未运行</string>
+    <string name="schedule_row_no_next">不会再自动运行</string>
+    <string name="schedule_row_next">下次 %1$s</string>
+    <string name="schedule_detail_technical_section">技术信息</string>
+    <string name="schedule_detail_last_exit">上次退出码 %1$s</string>
+
+    <!-- 206：自动化任务、后台服务、运行窗口。 -->
+    <string name="schedule_show_background_services">显示后台服务</string>
+    <string name="schedule_filter">筛选</string>
+    <string name="schedule_filter_scope">列表范围</string>
+    <string name="schedule_group_background_services">后台服务</string>
+    <string name="schedule_open_run_window">打开运行窗口</string>
+
+    <!-- 207：详情页按「人怎么看」重排。 -->
+    <string name="schedule_detail_next_last">下次 %1$s · 上次成功 %2$s</string>
+    <string name="schedule_detail_next_only">下次 %1$s</string>
+    <string name="schedule_detail_no_next_last">不会再自动运行 · 上次成功 %1$s</string>
+    <string name="schedule_detail_never_succeeded">尚未成功</string>
+
+    <string name="schedule_result_title">最近结果</string>
+    <string name="schedule_result_last_run_label">上次运行</string>
+    <string name="schedule_result_last_run_none">暂无运行记录</string>
+    <string name="schedule_result_reply_title">最新回复</string>
+    <string name="schedule_result_reply_loading">正在读取最新回复…</string>
+    <string name="schedule_result_reply_empty">暂无回复</string>
+    <string name="schedule_result_view_full">查看完整回复</string>
+    <string name="schedule_result_recent_files">最近文件</string>
+    <string name="schedule_result_ask_assistant">交由任务助手处理</string>
+    <string name="schedule_followup_sent">已发送给任务助手</string>
+    <string name="schedule_result_copy_dir">复制产出目录</string>
+    <string name="schedule_result_copied">已复制产出目录</string>
+    <string name="schedule_result_reminder">提醒任务，无产出。</string>
+    <string name="schedule_result_diagnose">诊断本次失败</string>
+
+    <string name="schedule_runs_recent">最近运行</string>
+    <string name="schedule_runs_show_all">查看完整历史</string>
+    <string name="schedule_runs_show_less">收起</string>
+
+    <string name="schedule_settings_title">设置</string>
+    <string name="schedule_settings_trigger">触发规则</string>
+    <string name="schedule_settings_run_window">运行窗口</string>
+    <string name="schedule_settings_run_window_auto">首次运行时自动创建</string>
+    <string name="schedule_settings_output_dir">产出目录</string>
+    <string name="schedule_settings_alias">显示名称</string>
+    <string name="schedule_settings_purpose">用途</string>
+
+    <string name="schedule_technical_name">技术名</string>
+    <string name="schedule_technical_workspace">工作目录</string>
+    <string name="schedule_technical_action">脚本 / 参数</string>
+    <string name="schedule_technical_prompt">指令</string>
+    <string name="schedule_technical_exit">上次退出码</string>
+    <string name="schedule_settings_remind">提醒</string>
+    <string name="schedule_settings_valid_until">有效期至</string>
+    <string name="schedule_technical_on_pc">来自电脑端，配置仅可在电脑端修改。</string>
+
+    <string name="schedule_form_run_location">运行位置</string>
+    <string name="schedule_form_run_auto">自动（首次运行创建运行窗口）</string>
+    <string name="schedule_form_run_auto_hint">当前无需选择会话，首次运行将自动创建运行窗口。</string>
+    <string name="schedule_form_run_session">指定会话</string>
+    <string name="schedule_type_reminder_hint">到点只发通知，不执行任务。</string>
+    <string name="schedule_type_agent_hint">到点让 Agent 执行指令，结果回到运行窗口和任务详情。</string>
+    <string name="schedule_form_prompt_placeholder">到点让 Agent 做什么</string>
+    <string name="schedule_time_picker_confirm">确定</string>
+    <string name="hapi_time_dial">表盘</string>
+    <string name="hapi_time_input">输入</string>
+    <string name="schedule_form_run_session_hint">到点直接在这个会话里执行指令。</string>
+    <string name="schedule_form_run_auto_short">自动</string>
+    <string name="schedule_form_purpose_hint">可选</string>
+
+    <string name="schedule_butler_setup_title">任务助手</string>
+    <string name="schedule_butler_setup_body">任务助手集中处理诊断、修改与产出跟进；绑定一次后，所有任务统一使用该助手。</string>
+    <string name="schedule_butler_setup_create">创建任务助手</string>
+    <string name="schedule_butler_setup_choose">选择现有会话</string>
+    <string name="schedule_hidden_hint">已隐藏 %1$d 个任务，去查看</string>
+    <string name="schedule_hidden_section">已隐藏 %1$d</string>
+    <string name="schedule_form_prompt_label">任务指令（必填）</string>
+    <string name="schedule_hold_delete">按住删除</string>
+    <string name="schedule_retime_date">日期</string>
+    <string name="schedule_retime_interval">间隔（分钟）</string>
+    <string name="schedule_retime_interval_hint">正整数分钟，例如 30</string>
+    <string name="schedule_retime_interval_error">请输入大于 0 的整数分钟</string>
+    <string name="schedule_retime_once_past">时间必须晚于现在</string>
+    <string name="schedule_retime_logon_delay">登录后延迟（分钟）</string>
+    <string name="schedule_retime_logon_hint">0 = 登录后立即，最大 1440</string>
+    <string name="schedule_retime_logon_error">请输入 0–1440 的整数分钟</string>
+    <string name="schedule_file_trigger_title">文件变化时自动运行</string>
+    <string name="schedule_file_trigger_advanced_title">高级触发</string>
+    <string name="schedule_file_trigger_hint">电脑上这个文件夹出现新文件，或文件被修改时，自动运行这个任务</string>
+    <string name="schedule_file_trigger_path">电脑上的文件夹或文件</string>
+    <string name="schedule_file_trigger_pattern">只看这些文件（如 *.mp4）</string>
+    <string name="schedule_file_trigger_events">什么时候触发</string>
+    <string name="schedule_file_trigger_event_created">新增</string>
+    <string name="schedule_file_trigger_event_modified">修改</string>
+    <string name="schedule_file_trigger_event_deleted">删除</string>
+    <string name="schedule_file_trigger_debounce">连续变化合并（秒）</string>
+    <string name="schedule_file_trigger_debounce_hint">短时间内多次变化只算一次（1–60 秒）</string>
+    <string name="schedule_file_trigger_debounce_invalid">连续变化合并需为 1–60 秒</string>
+    <string name="schedule_file_trigger_enabled">启用这个触发</string>
+    <string name="schedule_file_trigger_save">保存</string>
+    <string name="schedule_file_trigger_delete">删除配置</string>
+    <string name="schedule_file_trigger_loading">正在读取文件触发配置…</string>
+    <string name="schedule_file_trigger_load_failed">读取失败，请检查连接后重试</string>
+    <string name="schedule_file_trigger_save_failed">保存失败，请稍后重试</string>
+    <string name="schedule_file_trigger_delete_failed">删除失败，请稍后重试</string>
+    <string name="schedule_file_trigger_retry">重试</string>
+    <string name="schedule_file_trigger_path_required">路径不能为空</string>
+    <string name="schedule_file_trigger_pattern_required">匹配规则不能为空</string>
+    <string name="schedule_file_trigger_events_required">至少选择一个事件</string>
+    <string name="schedule_event_trigger_title">事件日志触发</string>
+    <string name="schedule_event_trigger_hint">Windows 事件日志出现匹配记录时自动运行这个任务</string>
+    <string name="schedule_event_trigger_advanced_title">高级（仅 IT）</string>
+    <string name="schedule_event_trigger_advanced_hint">仅适合懂 Windows 事件日志的高级用户；普通任务用上面的文件变化即可</string>
+    <string name="schedule_event_trigger_summary_event">事件 %1$d</string>
+    <string name="schedule_event_trigger_expand">展开</string>
+    <string name="schedule_event_trigger_collapse">收起</string>
+    <string name="schedule_event_trigger_log_name">Windows 日志</string>
+    <string name="schedule_event_trigger_log_name_required">Windows 日志不能为空</string>
+    <string name="schedule_event_trigger_provider">事件来源</string>
+    <string name="schedule_event_trigger_provider_hint">可留空</string>
+    <string name="schedule_event_trigger_event_id">事件编号</string>
+    <string name="schedule_event_trigger_event_id_hint">0–65535，留空表示任意事件</string>
+    <string name="schedule_event_trigger_event_id_invalid">事件编号需为 0–65535 的整数</string>
+    <string name="schedule_event_trigger_level">级别（可选）</string>
+    <string name="schedule_event_trigger_level_critical">严重</string>
+    <string name="schedule_event_trigger_level_error">错误</string>
+    <string name="schedule_event_trigger_level_warning">警告</string>
+    <string name="schedule_event_trigger_level_information">信息</string>
+    <string name="schedule_event_trigger_level_verbose">详细</string>
+    <string name="schedule_event_trigger_cooldown">最短触发间隔（秒）</string>
+    <string name="schedule_event_trigger_cooldown_hint">1–3600 秒</string>
+    <string name="schedule_event_trigger_cooldown_invalid">最短触发间隔需为 1–3600 秒</string>
+    <string name="schedule_event_trigger_enabled">启用</string>
+    <string name="schedule_event_trigger_save">保存</string>
+    <string name="schedule_event_trigger_delete">删除配置</string>
+    <string name="schedule_event_trigger_loading">正在读取事件触发配置…</string>
+    <string name="schedule_event_trigger_load_failed">读取失败，请检查连接后重试</string>
+    <string name="schedule_event_trigger_save_failed">保存失败，请稍后重试</string>
+    <string name="schedule_event_trigger_delete_failed">删除失败，请稍后重试</string>
+    <string name="schedule_event_trigger_retry">重试</string>
+    <string name="schedule_settings_auto_workspace">自动工作窗口</string>
+    <string name="schedule_open_auto_workspace">打开自动工作窗口</string>
+    <string name="schedule_background_tasks_title">后台任务派发了 %1$d 个子任务</string>
+    <string name="schedule_background_tasks_empty">暂无子任务</string>
+</resources>

@@ -172,6 +172,65 @@ class SessionDecodingTest {
     }
 
     @Test
+    fun `decodes orchestration ownership and parent from session metadata`() {
+        val session = HapiJson.decodeFromString(
+            Session.serializer(),
+            """
+            {
+              "id": "child-1",
+              "namespace": "default",
+              "seq": 1,
+              "createdAt": 1,
+              "updatedAt": 2,
+              "active": true,
+              "parentSessionId": "top-level-value-must-be-ignored",
+              "metadata": {
+                "path": "/repo/child",
+                "host": "devbox",
+                "parentSessionId": "parent-12345678",
+                "routineWorkspace": true,
+                "routineScheduleId": "schedule-1"
+              },
+              "metadataVersion": 1,
+              "agentStateVersion": 1,
+              "thinking": false,
+              "thinkingAt": 0
+            }
+            """
+        )
+
+        val metadata = assertNotNull(session.metadata)
+        assertEquals("parent-12345678", metadata.parentSessionId)
+        assertEquals(true, metadata.routineWorkspace)
+        assertEquals("schedule-1", metadata.routineScheduleId)
+    }
+
+    @Test
+    fun `decodes routine schedule ownership in session summary metadata`() {
+        val response = HapiJson.decodeFromString(
+            SessionsResponse.serializer(),
+            """
+            {"sessions": [{
+              "id": "routine-1",
+              "active": false,
+              "metadata": {
+                "name": "Nightly run",
+                "path": "/repo/app",
+                "parentSessionId": "parent-12345678",
+                "routineWorkspace": true,
+                "routineScheduleId": "schedule-1"
+              }
+            }]}
+            """
+        )
+
+        val metadata = assertNotNull(response.sessions.single().metadata)
+        assertEquals("parent-12345678", metadata.parentSessionId)
+        assertEquals(true, metadata.routineWorkspace)
+        assertEquals("schedule-1", metadata.routineScheduleId)
+    }
+
+    @Test
     fun `decodes a messages page envelope`() {
         val response = HapiJson.decodeFromString(
             MessagesResponse.serializer(),

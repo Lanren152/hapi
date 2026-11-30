@@ -47,6 +47,7 @@ private class FakeGateway : NewSessionGateway {
     val pathsExistCalls = mutableListOf<Pair<String, List<String>>>()
     val spawnCalls = mutableListOf<Pair<String, SpawnSessionRequest>>()
     val codexCalls = mutableListOf<String>()
+    val claudeCalls = mutableListOf<String>()
     val availabilityCalls = mutableListOf<String>()
     val includeHiddenCalls = mutableListOf<Boolean>()
 
@@ -54,6 +55,8 @@ private class FakeGateway : NewSessionGateway {
     var existsAnswer: (String) -> Boolean? = { true }
     var spawnResult: SpawnResponse = SpawnResponse(type = "success", sessionId = "s-new")
     var codexResult: CodexModelsResponse = CodexModelsResponse(success = true, models = emptyList())
+    var claudeResult: app.hapi.protocol.wire.ClaudeModelsResponse =
+        app.hapi.protocol.wire.ClaudeModelsResponse(success = true, availableModels = emptyList())
     var codexThrows: Exception? = null
     var availabilityResult = AgentAvailabilityResponse(
         AgentFlavor.CREATABLE.map { AgentAvailabilityEntry(agent = it.id, available = true) },
@@ -96,6 +99,11 @@ private class FakeGateway : NewSessionGateway {
         codexCalls.add(machineId)
         codexThrows?.let { throw it }
         return codexResult
+    }
+
+    override suspend fun claudeModels(machineId: String): app.hapi.protocol.wire.ClaudeModelsResponse {
+        claudeCalls.add(machineId)
+        return claudeResult
     }
 }
 

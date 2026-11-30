@@ -1,5 +1,7 @@
 package app.hapi.companion.feature.files
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,18 +20,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,20 +43,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
+import app.hapi.companion.feature.shared.ConnectionBanner
+import app.hapi.companion.feature.shared.InlineLoading
+import app.hapi.companion.feature.shared.rememberConnectionNotice
+import app.hapi.companion.feature.shared.pageTitleFocus
+import app.hapi.companion.feature.shared.rememberPageTitleFocus
+import app.hapi.companion.ui.components.EmptyView
+import app.hapi.companion.ui.components.HapiListGroupHeader
 import app.hapi.companion.ui.components.PillTabs
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiSearchField
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.git.GitFileStatus
 import app.hapi.protocol.wire.FileSearchItem
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 
 /**
  * Session files browser (`chat/{sessionId}/files`), the Android take on web
@@ -70,6 +91,8 @@ fun FilesScreen(
     onBack: () -> Unit,
     onOpenFile: (path: String, staged: Boolean?) -> Unit,
     modifier: Modifier = Modifier,
+    /** 全局 SSE 离线状态（S-25）；默认空流供预览/测试。 */
+    offline: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     DisposableEffect(viewModel) {
         viewModel.start()
@@ -79,6 +102,9 @@ fun FilesScreen(
     val changes by viewModel.changes.collectAsState()
     val browse by viewModel.browse.collectAsState()
     val search by viewModel.search.collectAsState()
+    val isOffline by offline.collectAsState(initial = false)
+    val connectionNotice = rememberConnectionNotice(isOffline)
+    val titleFocus = rememberPageTitleFocus()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     HapiOverlayScaffold(
@@ -91,7 +117,14 @@ fun FilesScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.files_back))
                     }
                 },
-                title = { Text(stringResource(R.string.files_title)) },
+                title = {
+                    Text(
+                        stringResource(R.string.files_title),
+                        modifier = Modifier
+                            .pageTitleFocus(titleFocus)
+                            .semantics { heading() },
+                    )
+                },
                 actions = {
                     IconButton(
                         onClick = {
@@ -113,6 +146,7 @@ fun FilesScreen(
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding()),
         ) {
+            ConnectionBanner(notice = connectionNotice)
             PillTabs(
                 labels = listOf(
                     stringResource(R.string.files_tab_changes),
@@ -121,21 +155,29 @@ fun FilesScreen(
                 ),
                 selectedIndex = tab,
                 onSelect = { tab = it },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
             )
-            when (tab) {
-                0 -> ChangesTab(changes, onOpenFile)
-                1 -> BrowseTab(
-                    browse,
-                    onToggleDirectory = viewModel::toggleDirectory,
-                    onToggleHidden = viewModel::setShowHidden,
-                    onOpenFile = { path -> onOpenFile(path, null) },
-                )
-                else -> SearchTab(
-                    search,
-                    onQueryChange = viewModel::setSearchQuery,
-                    onOpenFile = { path -> onOpenFile(path, null) },
-                )
+            Crossfade(
+                targetState = tab,
+                animationSpec = tween(Motion.Quick),
+                label = "files-tab",
+            ) { selected ->
+                when (selected) {
+                    0 -> ChangesTab(changes, viewModel::refreshChanges, onOpenFile)
+                    1 -> BrowseTab(
+                        browse,
+                        onToggleDirectory = viewModel::toggleDirectory,
+                        onToggleHidden = viewModel::setShowHidden,
+                        onOpenFile = { path -> onOpenFile(path, null) },
+                        onRetry = viewModel::refreshBrowse,
+                    )
+                    else -> SearchTab(
+                        search,
+                        onQueryChange = viewModel::setSearchQuery,
+                        onOpenFile = { path -> onOpenFile(path, null) },
+                        onRetry = viewModel::refreshSearch,
+                    )
+                }
             }
         }
     }
@@ -146,25 +188,34 @@ fun FilesScreen(
 @Composable
 private fun ChangesTab(
     state: ChangesUiState,
+    onRetry: () -> Unit,
     onOpenFile: (path: String, staged: Boolean?) -> Unit,
 ) {
     val colors = MaterialTheme.hapi
 
     Column(modifier = Modifier.fillMaxSize()) {
-        state.error?.let { ErrorBanner(it) }
+        state.error?.let { ErrorBanner(onRetry) }
 
+        val initialLoading = state.loading && state.status == null
+        InlineLoading(
+            loading = initialLoading,
+            label = stringResource(R.string.components_loading_connecting),
+            slowLabel = stringResource(R.string.components_loading_directory_slow),
+        )
         when {
-            state.loading && state.status == null -> CenteredProgress()
-            state.status == null -> CenteredHint(stringResource(R.string.files_git_unavailable))
+            state.status == null -> if (!initialLoading) {
+                CenteredHint(stringResource(R.string.files_git_unavailable))
+            }
+
             else -> {
                 val status = state.status
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
                 ) {
                     Icon(
                         GitBranchGlyph,
@@ -196,7 +247,11 @@ private fun ChangesTab(
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         if (status.stagedFiles.isNotEmpty()) {
                             item(key = "staged-header") {
-                                SectionHeader(stringResource(R.string.files_staged_header, status.stagedFiles.size))
+                                HapiListGroupHeader(
+                                    stringResource(R.string.files_staged_header, status.stagedFiles.size),
+                                    topPadding = 6.dp,
+                                    bottomPadding = 6.dp,
+                                )
                             }
                             items(
                                 status.stagedFiles.size,
@@ -208,7 +263,11 @@ private fun ChangesTab(
                         }
                         if (status.unstagedFiles.isNotEmpty()) {
                             item(key = "unstaged-header") {
-                                SectionHeader(stringResource(R.string.files_unstaged_header, status.unstagedFiles.size))
+                                HapiListGroupHeader(
+                                    stringResource(R.string.files_unstaged_header, status.unstagedFiles.size),
+                                    topPadding = 6.dp,
+                                    bottomPadding = 6.dp,
+                                )
                             }
                             items(
                                 status.unstagedFiles.size,
@@ -226,20 +285,6 @@ private fun ChangesTab(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.hapi.hint,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.hapi.codeHeaderBackground)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-    )
-}
-
-@Composable
 private fun GitFileRow(file: GitFileStatus, onClick: () -> Unit) {
     val colors = MaterialTheme.hapi
 
@@ -247,9 +292,10 @@ private fun GitFileRow(file: GitFileStatus, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.lg),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -294,8 +340,8 @@ private fun StatusBadge(file: GitFileStatus) {
         fontWeight = FontWeight.SemiBold,
         color = color,
         modifier = Modifier
-            .border(1.dp, color, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .border(1.dp, color, RoundedCornerShape(MaterialTheme.radii.bubbleTail))
+            .padding(horizontal = MaterialTheme.spacing.sm, vertical = MaterialTheme.spacing.xxs),
     )
 }
 
@@ -307,6 +353,7 @@ private fun BrowseTab(
     onToggleDirectory: (String) -> Unit,
     onToggleHidden: (Boolean) -> Unit,
     onOpenFile: (path: String) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val colors = MaterialTheme.hapi
 
@@ -315,7 +362,8 @@ private fun BrowseTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onToggleHidden(!state.showHidden) }
-                .padding(horizontal = 8.dp),
+                .heightIn(min = 48.dp)
+                .padding(horizontal = MaterialTheme.spacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(checked = state.showHidden, onCheckedChange = onToggleHidden)
@@ -323,25 +371,60 @@ private fun BrowseTab(
         }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(state.rows.size) { index ->
-                when (val row = state.rows[index]) {
-                    is BrowseRow.Dir -> DirectoryRow(row, onToggleDirectory)
-                    is BrowseRow.File -> FileRow(row, onOpenFile)
-                    is BrowseRow.Loading -> Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = rowIndent(row.depth) + 16.dp, top = 10.dp, bottom = 10.dp),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            // 展开目录时子行推入、下方行连续让位（2026-11-10）：原来整表一帧重排。
+            items(
+                count = state.rows.size,
+                key = { index -> browseRowKey(state.rows[index]) },
+            ) { index ->
+                val row = state.rows[index]
+                Box(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = Motion.enter(Motion.Quick),
+                        placementSpec = Motion.spec(Motion.Short),
+                        fadeOutSpec = Motion.exit(Motion.Quick),
+                    ),
+                ) {
+                    when (row) {
+                        is BrowseRow.Dir -> DirectoryRow(row, onToggleDirectory)
+                        is BrowseRow.File -> FileRow(row, onOpenFile)
+                        is BrowseRow.Loading -> Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(
+                                    start = rowIndent(row.depth) + 16.dp,
+                                    end = 16.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                        is BrowseRow.Error -> Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(
+                                    start = rowIndent(row.depth) + 16.dp,
+                                    top = 4.dp,
+                                    bottom = 4.dp,
+                                    end = 8.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.runtime_files_error),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onRetry) {
+                                Text(
+                                    stringResource(R.string.runtime_retry),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
                     }
-                    is BrowseRow.Error -> Text(
-                        text = row.message,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = rowIndent(row.depth) + 16.dp, top = 8.dp, bottom = 8.dp, end = 16.dp),
-                    )
                 }
             }
         }
@@ -350,19 +433,45 @@ private fun BrowseTab(
 
 private fun rowIndent(depth: Int) = (depth * 16).dp
 
+/** 稳定身份：展开/收起目录时靠它让既有行保持原位、只让新行进出。 */
+private fun browseRowKey(row: BrowseRow): String = when (row) {
+    is BrowseRow.Dir -> "dir:${row.path}"
+    is BrowseRow.File -> "file:${row.path}"
+    is BrowseRow.Loading -> "loading:${row.parentPath}:${row.depth}"
+    is BrowseRow.Error -> "error:${row.parentPath}:${row.depth}"
+}
+
 @Composable
 private fun DirectoryRow(row: BrowseRow.Dir, onToggle: (String) -> Unit) {
+    val spoken = stringResource(
+        if (row.expanded) R.string.files_dir_expanded_desc else R.string.files_dir_collapsed_desc,
+        row.name,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onToggle(row.path) }
-            .padding(start = rowIndent(row.depth) + 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = Role.Button
+                onClick {
+                    onToggle(row.path)
+                    true
+                }
+            }
+            .heightIn(min = 48.dp)
+            .padding(
+                start = rowIndent(row.depth) + MaterialTheme.spacing.md,
+                end = MaterialTheme.spacing.xxl,
+                top = MaterialTheme.spacing.md,
+                bottom = MaterialTheme.spacing.md,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs),
     ) {
         Icon(
             if (row.expanded) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = stringResource(if (row.expanded) R.string.files_collapse else R.string.files_expand),
+            contentDescription = null,
             tint = MaterialTheme.hapi.hint,
             modifier = Modifier.size(18.dp),
         )
@@ -383,12 +492,28 @@ private fun DirectoryRow(row: BrowseRow.Dir, onToggle: (String) -> Unit) {
 
 @Composable
 private fun FileRow(row: BrowseRow.File, onOpenFile: (String) -> Unit) {
+    val spoken = listOfNotNull(row.name, formatFileMetadata(row.size, row.modified))
+        .joinToString("，")
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onOpenFile(row.path) }
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = Role.Button
+                onClick {
+                    onOpenFile(row.path)
+                    true
+                }
+            }
             // Files align with sibling directory names (chevron width offset).
-            .padding(start = rowIndent(row.depth) + 30.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .heightIn(min = 48.dp)
+            .padding(
+                start = rowIndent(row.depth) + 30.dp,
+                end = MaterialTheme.spacing.xxl,
+                top = MaterialTheme.spacing.md,
+                bottom = MaterialTheme.spacing.md,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -412,25 +537,33 @@ private fun SearchTab(
     state: SearchUiState,
     onQueryChange: (String) -> Unit,
     onOpenFile: (path: String) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val colors = MaterialTheme.hapi
 
     Column(modifier = Modifier.fillMaxSize()) {
-        OutlinedTextField(
+        HapiSearchField(
             value = state.query,
             onValueChange = onQueryChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text(stringResource(R.string.files_search_placeholder)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            singleLine = true,
+            label = stringResource(R.string.components_search_files_label),
+            placeholder = stringResource(R.string.files_search_placeholder),
+            modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
+        )
+        InlineLoading(
+            loading = state.loading,
+            label = stringResource(
+                if (state.searched) R.string.components_loading_reading
+                else R.string.components_loading_connecting,
+            ),
+            slowLabel = stringResource(
+                if (state.searched) R.string.components_loading_search_slow
+                else R.string.components_loading_directory_slow,
+            ),
         )
 
         when {
             state.query.isBlank() -> CenteredHint(stringResource(R.string.files_search_hint))
-            state.loading -> CenteredProgress()
-            state.error != null -> ErrorBanner(state.error)
+            state.error != null -> ErrorBanner(onRetry)
             state.searched && state.results.isEmpty() -> CenteredHint(stringResource(R.string.files_search_no_match))
             else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(state.results, key = { it.fullPath }) { item ->
@@ -443,11 +576,22 @@ private fun SearchTab(
 
 @Composable
 private fun SearchResultRow(item: FileSearchItem, onClick: () -> Unit) {
+    val spoken = listOfNotNull(item.fullPath, formatFileMetadata(item.size, item.modified))
+        .joinToString("，")
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = Role.Button
+                onClick {
+                    onClick()
+                    true
+                }
+            }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -467,38 +611,37 @@ private fun SearchResultRow(item: FileSearchItem, onClick: () -> Unit) {
 // ------------------------------------------------------------------ misc --
 
 @Composable
-private fun ErrorBanner(message: String) {
-    Text(
-        text = message,
-        fontSize = 12.sp,
-        color = MaterialTheme.colorScheme.onErrorContainer,
+private fun ErrorBanner(onRetry: () -> Unit) {
+    // T-03：只显示用户能执行的提示与重试，原始命令/错误码留在日志里。
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun CenteredProgress() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 48.dp),
-        contentAlignment = Alignment.Center,
+            .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xs, top = MaterialTheme.spacing.xs, bottom = MaterialTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator()
+        Text(
+            text = stringResource(R.string.runtime_files_error),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = MaterialTheme.spacing.md),
+        )
+        TextButton(onClick = onRetry) {
+            Text(
+                stringResource(R.string.runtime_retry),
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
     }
 }
 
 @Composable
 private fun CenteredHint(text: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 48.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = text, fontSize = 13.sp, color = MaterialTheme.hapi.hint)
-    }
+    EmptyView(
+        icon = Icons.Filled.Info,
+        title = text,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

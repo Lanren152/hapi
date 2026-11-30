@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 通知分类定稿（2026-11-25）：分类分组、系统渠道状态、每日汇总渠道。 -->
+    <string name="settings_notify_group_action">需要你处理</string>
+    <string name="settings_notify_group_ready">助手回复</string>
+    <string name="settings_notify_group_schedule">定时任务</string>
+    <string name="settings_notify_schedule_reminders_desc">每日任务准时提醒；任务执行完成也会通知</string>
+    <string name="settings_notify_schedule_failures">定时任务失败</string>
+    <string name="settings_notify_schedule_failures_desc">定时任务运行失败或超时</string>
+    <string name="settings_notify_schedule_digest">每日汇总</string>
+    <string name="settings_notify_schedule_digest_desc">每日早晨汇总当天的任务</string>
+    <string name="settings_notify_background_master_desc">退到后台后保持与 Hub 的连接，及时收到审批、回复和定时任务通知。关闭后停止后台监听；会增加耗电，MIUI 需允许 HAPI 自启动并关闭电池优化。</string>
+
+    <string name="notify_channel_status_on">系统渠道：已开启 · %1$s</string>
+    <string name="notify_channel_status_off">系统渠道：已关闭 · 点此开启</string>
+    <string name="notify_channel_status_missing">系统渠道尚未创建 · 点此查看</string>
+    <string name="notify_channel_open_a11y">打开系统通知设置</string>
+    <string name="notify_importance_high">高</string>
+    <string name="notify_importance_default">默认</string>
+    <string name="notify_importance_low">低</string>
+    <string name="notify_importance_min">极低</string>
+    <string name="notify_importance_unknown">未知</string>
+
+    <string name="channel_schedule_digest">每日汇总</string>
+    <string name="channel_schedule_digest_desc">每日汇总当天的定时任务</string>
+</resources>

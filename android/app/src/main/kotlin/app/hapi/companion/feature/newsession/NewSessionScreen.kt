@@ -1,6 +1,8 @@
 package app.hapi.companion.feature.newsession
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -8,17 +10,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -30,6 +32,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,13 +48,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.feature.shared.pageTitleFocus
+import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.ui.components.SegmentedChoice
 import app.hapi.companion.ui.components.ChoiceSheet
 import app.hapi.companion.ui.components.ChoiceOption
@@ -62,6 +73,7 @@ import app.hapi.companion.feature.directorybrowser.RemoteDirectoryBrowserSheet
 import app.hapi.companion.ui.components.AgentFlavorIcon
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 
@@ -80,6 +92,7 @@ fun NewSessionScreen(
     onCreated: (sessionId: String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val titleFocus = rememberPageTitleFocus()
     val directoryBrowser by viewModel.directoryBrowser.state.collectAsState()
 
     LaunchedEffect(viewModel) {
@@ -90,7 +103,14 @@ fun NewSessionScreen(
         topBar = {
             CenterAlignedTopAppBar(
             colors = hapiTopBarColors(),
-                title = { Text(stringResource(R.string.new_session_title)) },
+                title = {
+                    Text(
+                        stringResource(R.string.new_session_title),
+                        modifier = Modifier
+                            .pageTitleFocus(titleFocus)
+                            .semantics { heading() },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -168,9 +188,14 @@ internal fun NewSessionContent(
     val form = state.form
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
+            .fillMaxSize()
             .imePadding(),
     ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
         FormBlock(title = stringResource(R.string.new_session_group_place)) {
             MachineSection(state, onMachineSelected)
             FormDivider()
@@ -260,7 +285,7 @@ internal fun NewSessionContent(
                     text = stringResource(R.string.new_session_fast_mode),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.xxs),
                 )
             }
         }
@@ -274,24 +299,30 @@ internal fun NewSessionContent(
                 text = error,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
             )
         }
 
-        Button(
-            onClick = onCreate,
-            enabled = state.canCreate,
+        }
+
+        // 主操作吸底（2026-11-10）：长表单滚到哪都能提交。底部用一层从透明
+        // 到画布色的渐变，不铺整块实心板，页面背景继续透上来。
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            if (state.isSpawning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.padding(end = 8.dp),
-                    strokeWidth = 2.dp,
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Transparent,
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                            MaterialTheme.colorScheme.background,
+                        ),
+                    ),
                 )
-            }
-            Text(
+                .navigationBarsPadding()
+                .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+        ) {
+            HapiPrimaryButton(
                 text = stringResource(
                     when {
                         state.isSpawning -> R.string.new_session_creating
@@ -299,6 +330,10 @@ internal fun NewSessionContent(
                         else -> R.string.new_session_create
                     },
                 ),
+                onClick = onCreate,
+                enabled = state.canCreate,
+                loading = state.isSpawning,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -326,7 +361,7 @@ private fun MachineSection(state: NewSessionUiState, onMachineSelected: (String)
             text = health,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, bottom = MaterialTheme.spacing.lg),
         )
     }
     state.runnerSpawnError?.let { error ->
@@ -334,7 +369,7 @@ private fun MachineSection(state: NewSessionUiState, onMachineSelected: (String)
             text = stringResource(R.string.new_session_runner_spawn_error, error),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, bottom = MaterialTheme.spacing.lg),
         )
     }
 }
@@ -351,8 +386,8 @@ private fun DirectorySection(
     onBrowseDirectory: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
     ) {
         OutlinedTextField(
             value = state.form.directory,
@@ -406,7 +441,7 @@ private fun DirectorySection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 state.recentPaths.forEach { path ->
@@ -466,7 +501,7 @@ private fun SessionTypeSection(
             ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.xxs),
         )
         if (worktree) {
             OutlinedTextField(
@@ -484,7 +519,7 @@ private fun SessionTypeSection(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = MaterialTheme.spacing.sm),
             )
         }
     }
@@ -500,14 +535,14 @@ private fun AgentSection(
     onRetryAvailability: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs),
     ) {
         Text(
             text = stringResource(R.string.new_session_agent),
             style = MaterialTheme.typography.bodyLarge,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm)) {
             state.agents.forEach { agent ->
                 FilterChip(
                     selected = state.form.agent == agent.value,
@@ -568,7 +603,13 @@ private fun PermissionSection(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .toggleable(
+                        value = state.form.yolo,
+                        enabled = !state.isSpawning,
+                        role = Role.Switch,
+                        onValueChange = onYoloToggle,
+                    )
+                    .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -590,8 +631,9 @@ private fun PermissionSection(
                 }
                 Switch(
                     checked = state.form.yolo,
-                    onCheckedChange = onYoloToggle,
+                    onCheckedChange = null,
                     enabled = !state.isSpawning,
+                    modifier = Modifier.clearAndSetSemantics { },
                     colors = SwitchDefaults.colors(
                         checkedTrackColor = MaterialTheme.colorScheme.primary,
                         checkedThumbColor = androidx.compose.ui.graphics.Color.White,
@@ -601,8 +643,8 @@ private fun PermissionSection(
         }
 
         PermissionUi.Managed -> Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxs),
         ) {
             Text(
                 text = stringResource(R.string.new_session_permission_managed),
@@ -659,7 +701,7 @@ private fun OptionDropdown(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = enabled && options.isNotEmpty()) { expanded = true }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = MaterialTheme.spacing.xxl, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -673,13 +715,13 @@ private fun OptionDropdown(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp),
+                modifier = Modifier.padding(start = MaterialTheme.spacing.xl),
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(start = 6.dp),
+                modifier = Modifier.padding(start = MaterialTheme.spacing.sm),
             )
         }
         supportingError?.let { error ->
@@ -687,7 +729,7 @@ private fun OptionDropdown(
                 text = error,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, bottom = MaterialTheme.spacing.lg),
             )
         }
     }
@@ -713,7 +755,7 @@ private fun FormBlock(title: String, content: @Composable () -> Unit) {
             text = title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.xxl, bottom = MaterialTheme.spacing.md),
         )
         PlainSurface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -728,7 +770,7 @@ private fun FormBlock(title: String, content: @Composable () -> Unit) {
 private fun FormDivider() {
     HorizontalDivider(
         color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(start = 16.dp),
+        modifier = Modifier.padding(start = MaterialTheme.spacing.xxl),
     )
 }
 

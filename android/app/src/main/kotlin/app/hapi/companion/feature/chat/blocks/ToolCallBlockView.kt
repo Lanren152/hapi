@@ -1,5 +1,7 @@
 package app.hapi.companion.feature.chat.blocks
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,11 +13,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,8 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +50,7 @@ import app.hapi.companion.ui.components.probeBounds
 import app.hapi.companion.ui.components.probeShort
 import app.hapi.companion.ui.components.probeTouch
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiCardBorder
@@ -107,9 +116,9 @@ fun ToolCallBlockView(
                     animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
                 ),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                    animationSpec = app.hapi.companion.ui.theme.Motion.exit(app.hapi.companion.ui.theme.Motion.Collapse),
                 ) + androidx.compose.animation.fadeOut(
-                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                    animationSpec = app.hapi.companion.ui.theme.Motion.exit(app.hapi.companion.ui.theme.Motion.Collapse),
                 ),
             ) {
                 ToolCallBody(
@@ -176,6 +185,8 @@ internal fun ToolSummaryRow(
         ToolState.RUNNING -> stringResource(R.string.chat_tool_status_running)
         ToolState.PENDING -> stringResource(R.string.chat_tool_status_pending)
         ToolState.ERROR -> stringResource(R.string.chat_tool_status_error)
+        // 终态也给一句文字：状态章只是视觉，读屏只听终态（2026-11-23）。
+        ToolState.COMPLETED -> stringResource(R.string.chat_tool_status_done)
         else -> null
     }
     val described = listOfNotNull(stateLabel, expansionLabel).joinToString(" · ").takeIf { it.isNotEmpty() }
@@ -213,17 +224,100 @@ internal fun ToolSummaryRow(
                         color = MaterialTheme.hapi.hint, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (!stacked) SummaryStatus(state, expanded)
+            if (!stacked) SummaryStatus(state, expanded, probeId)
         }
-        if (stacked) SummaryStatus(state, expanded)
+        if (stacked) SummaryStatus(state, expanded, probeId)
     }
 }
 
 @Composable
-private fun SummaryStatus(state: String, expanded: Boolean?) {
+private fun SummaryStatus(state: String, expanded: Boolean?, markId: String?) {
     Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (state != ToolState.COMPLETED) ToolStatusIndicator(state)
-        Text(if (expanded == true) "⌄" else "›", modifier = Modifier.padding(start = 8.dp), color = MaterialTheme.hapi.hint)
+        val transitioned = remember(markId, state) {
+            markId != null && StatusMarkPlayed.consumeTransition("tool:" + markId, state)
+        }
+        if (state == ToolState.COMPLETED) {
+            // 终态勾常驻；动画只在亲眼看到 running→completed 时播一次。
+            StatusMark(animationKey = "done:$markId", play = transitioned) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.hapiSemantic.success,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        } else {
+            StatusMark(
+                animationKey = "status:$markId:$state",
+                play = transitioned && state == ToolState.ERROR,
+            ) {
+                ToolStatusIndicator(state)
+            }
+        }
+        // 展开箭头是装饰：整行已有 stateDescription 报状态，读屏不该多停一次「⌄/›」。
+        Text(
+            if (expanded == true) "⌄" else "›",
+            modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics {},
+            color = MaterialTheme.hapi.hint,
+        )
+    }
+}
+
+/**
+ * 状态章去重（2026-11-23）。
+ *
+ * 只播**亲眼看到的状态迁移**：
+ * - 第一次见到某个 id 的终态（冷启动/直接翻到旧历史）不算迁移，不播；
+ * - 行被 LazyColumn 回收后再次组合，lastStatus 已是终态，不播；
+ * - 进程内记一次，翻页、重进会话都不重播。
+ */
+internal object StatusMarkPlayed {
+    private val lastStatus = HashMap<String, String>()
+    private val played = HashSet<String>()
+
+    /** 记录当前状态（pending/running…），不触发动画。 */
+    fun observe(id: String, status: String) {
+        lastStatus[id] = status
+    }
+
+    /** true = 从别的状态迁到 [status]，且这个组合还没播过。 */
+    fun consumeTransition(id: String, status: String): Boolean {
+        val previous = lastStatus.put(id, status)
+        if (previous == null || previous == status) return false
+        return played.add("$id|$status")
+    }
+}
+
+/**
+ * 状态章的一次性入场：160ms 淡入 + 0.9→1 缩放（在 120–180ms 区间内）。
+ *
+ * - [play] = false 或系统关动画时直接静止终态；
+ * - 只做绘制层 alpha/scale，不改变布局，不注册语义；读屏仍只读旁边的文字。
+ */
+@Composable
+internal fun StatusMark(
+    animationKey: Any?,
+    play: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val progress = remember(animationKey) {
+        Animatable(if (play && ValueAnimator.areAnimatorsEnabled()) 0f else 1f)
+    }
+    LaunchedEffect(animationKey) {
+        if (progress.value < 1f) {
+            progress.animateTo(1f, Motion.enter(Motion.Quick))
+        }
+    }
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = progress.value
+            val scale = 0.9f + 0.1f * progress.value
+            scaleX = scale
+            scaleY = scale
+        },
+    ) {
+        content()
     }
 }
 
@@ -283,24 +377,32 @@ internal fun ToolStatusIndicator(state: String) {
 @Composable
 private fun PermissionStateRow(permission: ToolPermission) {
     when (permission.status) {
-        "pending" -> PlainSurface(
-            color = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(
-                    text = stringResource(R.string.chat_tool_awaiting_approval_badge),
-                    style = MaterialTheme.typography.labelLarge,
-                )
+        "pending" -> {
+            // 只读路径也记一笔 pending，随后变成终态时同一套状态章才有「迁移」可播。
+            LaunchedEffect(permission.id) {
+                StatusMarkPlayed.observe("perm:" + permission.id, "pending")
+            }
+            PlainSurface(
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.chat_tool_awaiting_approval_badge),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
         "approved" -> PermissionLine(
             stringResource(R.string.chat_tool_approved) + (permission.mode?.let { " · $it" } ?: ""),
+            markKey = permission.id,
         )
         "denied" -> PermissionLine(
             stringResource(R.string.chat_tool_denied) + (permission.reason?.let { " · $it" } ?: ""),
             error = true,
+            markKey = permission.id,
         )
         "resolved" -> PermissionLine(stringResource(R.string.chat_tool_resolved))
         "canceled" -> PermissionLine(stringResource(R.string.chat_tool_canceled))
@@ -308,13 +410,39 @@ private fun PermissionStateRow(permission: ToolPermission) {
 }
 
 @Composable
-private fun PermissionLine(text: String, error: Boolean = false) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.hapi.hint,
+private fun PermissionLine(text: String, error: Boolean = false, markKey: String? = null) {
+    val markStatus = if (error) "denied" else "approved"
+    val play = remember(markKey, markStatus) {
+        markKey != null && StatusMarkPlayed.consumeTransition("perm:" + markKey, markStatus)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
-    )
+    ) {
+        if (markKey != null) {
+            StatusMark(
+                animationKey = "perm:$markKey:$markStatus",
+                play = play,
+                modifier = Modifier.padding(end = 4.dp),
+            ) {
+                Icon(
+                    imageVector = if (error) Icons.Filled.Close else Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = if (error) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.hapiSemantic.success
+                    },
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.hapi.hint,
+        )
+    }
 }
 
 // -------------------------------------------------------------- previews --

@@ -104,6 +104,55 @@ fun parseAskUserQuestions(input: JsonElement?, cursorDialect: Boolean): List<Ask
 /** Codex wire value; UI translations must never replace it in answers. */
 const val REQUEST_USER_INPUT_OTHER = "None of the above"
 
+/**
+ * CLI 合成的「打开登录页」确认问题 id（Codex elicitation `mode: 'url'`）：
+ * 只有一个选项，`description` 就是 URL；选中它等于同意打开。wire 值，永不本地化。
+ */
+const val REQUEST_USER_INPUT_URL_CONFIRMATION_ID = "__mcp_url_confirmation"
+
+/** `parseRequestUserInput` 的结果：问题列表 + 需要打开的登录页 url。 */
+data class RequestUserInputParsed(
+    val questions: List<RequestUserInputQuestion>,
+    /** 只接受 http/https；其它协议一律不打开。 */
+    val url: String?,
+)
+
+/** `parseRequestUserInputInput`：问题 + 校验过的 url。 */
+fun parseRequestUserInput(input: JsonElement?): RequestUserInputParsed {
+    val url = input.objOrNull?.get("url").stringOrNull?.let(::normalizeRequestUserInputUrl)
+    return RequestUserInputParsed(
+        questions = parseRequestUserInputQuestions(input),
+        url = url,
+    )
+}
+
+/** url 只认 http/https；用 java.net.URI（app 模块没有 okhttp）。 */
+fun normalizeRequestUserInputUrl(raw: String): String? {
+    val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    if (uri.host.isNullOrBlank()) return null
+    return raw
+}
+
+/**
+ * 只有当 `__mcp_url_confirmation` 这个问题存在、且选中的某个选项的
+ * `description` 正好等于 url 时，才算用户确认打开登录页。
+ */
+fun isRequestUserInputUrlConfirmed(
+    parsed: RequestUserInputParsed,
+    selectedByQuestion: Map<String, List<String>>,
+): Boolean {
+    val url = parsed.url ?: return false
+    return parsed.questions.any { question ->
+        question.id == REQUEST_USER_INPUT_URL_CONFIRMATION_ID &&
+            question.options.any { option ->
+                option.label in (selectedByQuestion[question.id] ?: emptyList()) &&
+                    option.description == url
+            }
+    }
+}
+
 data class RequestUserInputQuestion(
     val id: String,
     val question: String,

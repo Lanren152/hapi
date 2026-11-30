@@ -1,8 +1,10 @@
 package app.hapi.companion.ui.components
 
+import app.hapi.companion.ui.theme.radii
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +18,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -59,6 +60,8 @@ internal fun ChoiceRow(
     description: String? = null,
     /** 权限档位色：危险档位标签染红、警示染橙（只染文字，底不染色）。 */
     tone: PermissionModeTone? = null,
+    /** 行首附加物（配色预览色块等）。纯装饰，自带语义除外。 */
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val labelColor = when (tone) {
         PermissionModeTone.Danger -> MaterialTheme.colorScheme.error
@@ -75,6 +78,9 @@ internal fun ChoiceRow(
             .padding(horizontal = 20.dp, vertical = if (description == null) 14.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leading != null) {
+            Box(modifier = Modifier.padding(end = 12.dp)) { leading() }
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 text = label,
@@ -133,7 +139,7 @@ internal fun SegmentedChoice(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                shape = RoundedCornerShape(9.dp),
+                shape = RoundedCornerShape(MaterialTheme.radii.small),
                 // 选中=主色描边，不填色；未选中=细灰边。色块类选择靠形状，不靠铺底。
                 border = if (isSelected) {
                     BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
@@ -167,7 +173,7 @@ internal fun ChoiceSheet(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    HapiModalBottomSheet(onDismissRequest = onDismiss) {
         A11yCacheRepair()
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(

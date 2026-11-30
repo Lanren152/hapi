@@ -102,17 +102,16 @@ data class PushPayload(
 
     /**
      * Notification channel routing: `permission_requests` / `input_requests` (HIGH) /
-     * `ready` (DEFAULT) / `task_notifications` (DEFAULT). Unknown types and
-     * unknown contract versions land in the default-importance
-     * `task_notifications` bucket — never in the heads-up channel.
+     * `ready` (DEFAULT). Unknown types, unknown contract versions and
+     * `task-notification` land in the default-importance `ready` bucket —
+     * never in a heads-up channel.
      */
     val channelId: String
         get() = when {
-            !isKnownContractVersion -> CHANNEL_TASK_NOTIFICATIONS
+            !isKnownContractVersion -> CHANNEL_READY
             type == PushType.PERMISSION_REQUEST -> CHANNEL_PERMISSION_REQUESTS
             type == PushType.INPUT_REQUEST -> CHANNEL_INPUT_REQUESTS
-            type == PushType.READY -> CHANNEL_READY
-            else -> CHANNEL_TASK_NOTIFICATIONS
+            else -> CHANNEL_READY
         }
 
     /**
@@ -155,7 +154,15 @@ data class PushPayload(
         const val CHANNEL_PERMISSION_REQUESTS = "permission_requests"
         const val CHANNEL_INPUT_REQUESTS = "input_requests"
         const val CHANNEL_READY = "ready"
-        const val CHANNEL_TASK_NOTIFICATIONS = "task_notifications"
+
+        /** 日程到点 / 完成（2026-11-24）：本地通知专用，DEFAULT。 */
+        const val CHANNEL_SCHEDULE_REMINDERS = "schedule_reminders"
+
+        /** 日程失败：需要打断，HIGH。 */
+        const val CHANNEL_SCHEDULE_FAILURES = "schedule_failures"
+
+        /** 每日汇总（2026-11-25）：独立渠道，LOW，不抢注意力。 */
+        const val CHANNEL_SCHEDULE_DIGEST = "schedule_digest"
 
         private const val DEFAULT_TITLE = "HAPI"
 

@@ -10,11 +10,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.hapi.companion.R
 
 /**
  * 字阶（2026-11-03 按 dsh-Go 的表对齐）。
@@ -30,6 +32,15 @@ import androidx.compose.ui.unit.sp
  * sp 会把缩放（含 Android 14 的非线性缩放）交给平台处理，不要自己乘。
  */
 object HapiTypography {
+
+    /**
+     * JetBrains Mono NL（SIL OFL 1.1，2026-11-22 A13）：代码块与行内代码的等宽字体。
+     * 无连字切版——agent 输出里的 `!=`、`->` 保持字面形状，不会被合成一个字。
+     */
+    val monoFamily = FontFamily(
+        Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+        Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+    )
 
     /** 交给 [androidx.compose.material3.MaterialTheme] 的完整字阶。 */
     val Typography = Typography(
@@ -87,7 +98,7 @@ object HapiTypography {
     val body = TextStyle(fontSize = 16.sp, lineHeight = 26.sp)
 
     /** 等宽正文（代码井、命令）。 */
-    val code = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp)
+    val code = TextStyle(fontFamily = monoFamily, fontSize = 14.sp, lineHeight = 20.sp)
 
     /** 说明、元信息。 */
     val caption = TextStyle(fontSize = 12.sp, lineHeight = 18.sp)
@@ -106,7 +117,7 @@ object HapiTypography {
      * 观感参差；等将来打包等宽字体，只改这一处。
      */
     fun mono(size: TextUnit = 13.sp, lineHeight: TextUnit = 20.sp): TextStyle =
-        TextStyle(fontFamily = FontFamily.Monospace, fontSize = size, lineHeight = lineHeight)
+        TextStyle(fontFamily = monoFamily, fontSize = size, lineHeight = lineHeight)
 
     /** 工具输出正文。 */
     fun monoSmall(): TextStyle = mono(size = 12.sp, lineHeight = 18.sp)

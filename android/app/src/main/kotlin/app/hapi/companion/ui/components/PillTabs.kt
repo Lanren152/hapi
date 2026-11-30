@@ -22,9 +22,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
 
 /**
  * 胶囊页签（2026-11-03）：一排等宽的胶囊，选中的那颗有一层实心底。
@@ -33,7 +36,7 @@ import app.hapi.companion.ui.theme.Motion
  * 的其余部分（微信纸感、圆角卡片、无分割线）不是一套语言，之前聊天记录页
  * 和会话文件页各顶着一排下划线，看着像另一个 App。
  *
- * - 轨道高 44（36 的可见高 + 上下 4 的留白），满足最小触点。
+ * - 轨道高 48（可见高 48，满足最小触点）。
  * - 选中态用 [MaterialTheme.colorScheme.surface] 实心 + 文字转 onSurface；
  *   未选中透明 + onSurfaceVariant。颜色切换 [Motion.Short]，不做滑块位移
  *   （位移要逐帧量宽度，收益不抵复杂度）。
@@ -45,18 +48,29 @@ fun PillTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** 单个胶囊的最小高度；外层轨道高度 = 它 + 上下 [trackVerticalPadding]。 */
+    itemMinHeight: Dp = 48.dp,
+    /** 可点击区域高度（A-03）；默认与视觉同高，紧凑页签可传 48dp 保持 36dp 视觉。 */
+    itemTouchHeight: Dp = itemMinHeight,
+    itemVerticalPadding: Dp = 10.dp,
+    trackVerticalPadding: Dp = 0.dp,
+    labelStyle: TextStyle = MaterialTheme.typography.labelLarge,
 ) {
     val colors = MaterialTheme.colorScheme
-    // 选中底：在轨道上叠一层 onSurface 的 10%。深色下变亮、浅色下变暗，
-    // 两个主题都读作「按下去了」。直接用 surface 不行：深色里 surface 比
-    // 轨道还黑，选中的那颗会变成一个洞。
-    val thumb = colors.onSurface.copy(alpha = 0.10f)
+    // 选中滑块（2026-11-06）：浅色用白滑块 + 主色字，和 DESIGN §3 的选中语言一致；
+    // 深色没有「白」这一层，改用一层抬高的中性色，避免白块在暗底上刺眼。
+    // 直接用 surface 不行：深色里 surface 比轨道还黑，选中的那颗会变成一个洞。
+    val thumb = if (MaterialTheme.hapi.isDark) {
+        colors.onSurface.copy(alpha = 0.14f)
+    } else {
+        colors.surfaceContainerLowest
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(percent = 50))
             .background(colors.surfaceContainerHigh)
-            .padding(4.dp)
+            .padding(horizontal = 4.dp, vertical = trackVerticalPadding)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -68,32 +82,41 @@ fun PillTabs(
                 label = "pill-tab-bg-$index",
             )
             val foreground by animateColorAsState(
-                targetValue = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
                 animationSpec = tween(Motion.Quick),
                 label = "pill-tab-fg-$index",
             )
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(background)
+                    .heightIn(min = itemTouchHeight)
                     .selectable(
                         selected = selected,
                         role = Role.Tab,
                         onClick = { if (!selected) onSelect(index) },
                     )
-                    .heightIn(min = 36.dp)
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
                     .testTag("pill-tab-$index"),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // 视觉胶囊与触点分层：紧凑形态仍是 36dp，命中区守 48dp（A-03）。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = itemMinHeight)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(background)
+                        .padding(horizontal = 8.dp, vertical = itemVerticalPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = labelStyle,
+                        fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                        color = foreground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

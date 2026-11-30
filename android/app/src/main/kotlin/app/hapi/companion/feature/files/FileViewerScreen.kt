@@ -1,6 +1,9 @@
 package app.hapi.companion.feature.files
 
+import app.hapi.companion.ui.components.HapiSnackbarHost
 import android.graphics.BitmapFactory
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,7 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +28,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,27 +42,119 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.R
+import app.hapi.companion.feature.shared.InlineLoading
+import app.hapi.companion.feature.shared.pageTitleFocus
+import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.ui.components.DiffView
 import app.hapi.companion.ui.markdown.CodeBlock
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import android.webkit.MimeTypeMap
+import java.io.OutputStream
+import java.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+/** Material「下载」箭头（核心图标集没有 Download，画一个 24dp 的）。 */
+private val DownloadIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Download",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(5f, 20f)
+            horizontalLineTo(19f)
+            verticalLineTo(18f)
+            horizontalLineTo(5f)
+            close()
+            moveTo(19f, 9f)
+            horizontalLineTo(15f)
+            verticalLineTo(3f)
+            horizontalLineTo(9f)
+            verticalLineTo(9f)
+            horizontalLineTo(5f)
+            lineTo(12f, 16f)
+            close()
+        }
+    }.build()
+}
+
+/**
+ * 分块解码 base64 写进 [out]：hub 只能给 JSON+base64，这里避免再整段
+ * decode 出第二个 ByteArray；每 64KB 报一次进度，协程取消在块间生效。
+ */
+private suspend fun writeBase64(
+    encoded: String,
+    out: OutputStream,
+    sizeHint: Long?,
+    onProgress: (Long, Long) -> Unit,
+) {
+    val clean = if (encoded.any { it.isWhitespace() }) encoded.filterNot { it.isWhitespace() } else encoded
+    val total = sizeHint?.takeIf { it > 0 } ?: ((clean.length / 4L) * 3L)
+    if (clean.isEmpty()) {
+        onProgress(0, total)
+        return
+    }
+    val decoder = Base64.getDecoder()
+    val chunk = 64 * 1024
+    var offset = 0
+    var written = 0L
+    while (offset < clean.length) {
+        currentCoroutineContext().ensureActive()
+        var end = minOf(offset + chunk, clean.length)
+        if (end < clean.length) end -= (end - offset) % 4
+        if (end <= offset) end = clean.length
+        val bytes = decoder.decode(clean.substring(offset, end))
+        out.write(bytes)
+        written += bytes.size
+        onProgress(written, total)
+        offset = end
+    }
+}
+
+private fun mimeTypeFor(fileName: String): String {
+    val ext = fileName.substringAfterLast('.', "").lowercase()
+    return if (ext.isEmpty()) {
+        "application/octet-stream"
+    } else {
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    }
+}
 
 /**
  * Single-file viewer (`chat/{sessionId}/file`), the Android take on web
@@ -79,9 +181,59 @@ fun FileViewerScreen(
     }
 
     val state by viewModel.state.collectAsState()
+    val titleFocus = rememberPageTitleFocus()
     val colors = MaterialTheme.hapi
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var downloading by remember { mutableStateOf(false) }
+    var percent by remember { mutableStateOf<Int?>(null) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
+    val savedText = stringResource(R.string.files_download_saved)
+    val failedText = stringResource(R.string.files_download_failed)
+    val retryText = stringResource(R.string.media_retry)
+    val downloadLabel = stringResource(R.string.files_download)
+    val cancelDownloadLabel = stringResource(R.string.files_download_cancel)
+
+    fun startDownload() {
+        if (downloading) return
+        downloading = true
+        percent = null
+        val fileName = state.fileName
+        downloadJob = scope.launch(Dispatchers.IO) {
+            var ok = false
+            try {
+                val response = viewModel.readFileForDownload()
+                if (response != null) {
+                    ok = saveToDownloads(context, fileName, mimeTypeFor(fileName)) { out ->
+                        writeBase64(response.content.orEmpty(), out, response.size) { done, total ->
+                            if (total > 0) {
+                                val next = (done * 100 / total).toInt().coerceIn(0, 100)
+                                if (next != percent) percent = next
+                            }
+                        }
+                        true
+                    }
+                }
+            } finally {
+                downloading = false
+                percent = null
+            }
+            if (ok) {
+                snackbarHostState.showSnackbar(savedText)
+            } else {
+                val result = snackbarHostState.showSnackbar(
+                    message = failedText,
+                    actionLabel = retryText,
+                    duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) startDownload()
+            }
+        }
+    }
 
     HapiOverlayScaffold(
+        snackbarHost = { HapiSnackbarHost(snackbarHostState) },
         modifier = modifier.fillMaxSize(),
         topBar = {
             CenterAlignedTopAppBar(
@@ -97,6 +249,9 @@ fun FileViewerScreen(
                             text = state.fileName,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .pageTitleFocus(titleFocus)
+                                .semantics { heading() },
                         )
                         Text(
                             text = formatFileMetadata(state.sizeBytes, state.modifiedAt) ?: state.path,
@@ -108,6 +263,50 @@ fun FileViewerScreen(
                     }
                 },
                 actions = {
+                    if (downloading && percent != null) {
+                        Text(
+                            text = "$percent%",
+                            fontSize = 11.sp,
+                            color = colors.hint,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (downloading) {
+                                downloadJob?.cancel()
+                                downloading = false
+                                percent = null
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.files_download_cancelled),
+                                    )
+                                }
+                            } else {
+                                startDownload()
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics {
+                                contentDescription = if (downloading) {
+                                    cancelDownloadLabel
+                                } else {
+                                    downloadLabel
+                                }
+                            },
+                    ) {
+                        if (downloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = DownloadIcon,
+                                contentDescription = null,
+                            )
+                        }
+                    }
                     IconButton(onClick = viewModel::refresh) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.files_refresh))
                     }
@@ -127,12 +326,19 @@ fun FileViewerScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
             ) {
-                when (state.mode) {
-                    ViewerMode.DIFF -> DiffContent(state)
-                    ViewerMode.FILE -> FileContent(state)
+                // Diff/文件切换淡换（2026-11-11）：两种内容整块替换，硬切会闪。
+                Crossfade(
+                    targetState = state.mode,
+                    animationSpec = tween(Motion.Quick),
+                    label = "viewer-mode",
+                ) { mode ->
+                    when (mode) {
+                        ViewerMode.DIFF -> DiffContent(state, viewModel::refresh)
+                        ViewerMode.FILE -> FileContent(state, viewModel::refresh)
+                    }
                 }
             }
         }
@@ -156,9 +362,9 @@ private fun PathRow(path: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp),
+            .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
     ) {
         Text(
             text = path,
@@ -174,11 +380,12 @@ private fun PathRow(path: String) {
             fontWeight = FontWeight.Medium,
             color = if (copied) MaterialTheme.colorScheme.primary else colors.hint,
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .clickable {
                     clipboard.setText(AnnotatedString(path))
                     copied = true
                 }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = MaterialTheme.spacing.md, vertical = MaterialTheme.spacing.sm),
         )
     }
 }
@@ -192,9 +399,9 @@ private fun ModeToggleRow(state: FileViewerUiState, viewModel: FileViewerViewMod
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
     ) {
         if (hasDiff) {
             ModeChip(stringResource(R.string.files_viewer_diff), state.mode == ViewerMode.DIFF) { viewModel.setMode(ViewerMode.DIFF) }
@@ -215,7 +422,7 @@ private fun ModeToggleRow(state: FileViewerUiState, viewModel: FileViewerViewMod
                 text = stringResource(R.string.files_viewer_line, line),
                 fontSize = 11.sp,
                 color = MaterialTheme.hapi.hint,
-                modifier = Modifier.padding(start = 4.dp),
+                modifier = Modifier.padding(start = MaterialTheme.spacing.xs),
             )
         }
     }
@@ -234,19 +441,31 @@ private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 color = if (selected) MaterialTheme.colorScheme.primary else colors.codeHeaderBackground,
                 shape = RoundedCornerShape(50),
             )
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = MaterialTheme.spacing.lg, vertical = MaterialTheme.spacing.xs),
     )
 }
 
 // ---------------------------------------------------------------- content --
 
 @Composable
-private fun DiffContent(state: FileViewerUiState) {
+private fun DiffContent(
+    state: FileViewerUiState,
+    onRetry: () -> Unit,
+) {
+    InlineLoading(
+        loading = state.diff is DiffUiState.Loading,
+        label = stringResource(R.string.components_loading_reading),
+        slowLabel = stringResource(R.string.components_loading_file_slow),
+    )
     when (val diff = state.diff) {
-        DiffUiState.Loading -> LoadingBlock()
+        DiffUiState.Loading -> Unit
         DiffUiState.Empty -> HintBlock(stringResource(R.string.files_viewer_no_changes))
-        is DiffUiState.Failed -> HintBlock(diff.message)
+        is DiffUiState.Failed -> HintBlock(
+            text = stringResource(R.string.runtime_file_error),
+            onRetry = onRetry,
+        )
         is DiffUiState.Ready -> diff.files.forEach { file ->
             DiffView(file = file, compact = false, modifier = Modifier.fillMaxWidth())
         }
@@ -254,10 +473,21 @@ private fun DiffContent(state: FileViewerUiState) {
 }
 
 @Composable
-private fun FileContent(state: FileViewerUiState) {
+private fun FileContent(
+    state: FileViewerUiState,
+    onRetry: () -> Unit,
+) {
+    InlineLoading(
+        loading = state.content is FileContentUiState.Loading,
+        label = stringResource(R.string.components_loading_reading),
+        slowLabel = stringResource(R.string.components_loading_file_slow),
+    )
     when (val content = state.content) {
-        FileContentUiState.Loading -> LoadingBlock()
-        is FileContentUiState.Failed -> HintBlock(content.message)
+        FileContentUiState.Loading -> Unit
+        is FileContentUiState.Failed -> HintBlock(
+            text = stringResource(R.string.runtime_file_error),
+            onRetry = onRetry,
+        )
         FileContentUiState.Empty -> HintBlock(stringResource(R.string.files_viewer_empty))
         FileContentUiState.Binary -> HintBlock(stringResource(R.string.files_viewer_binary))
         is FileContentUiState.Image -> ImageContent(content, state.fileName)
@@ -293,23 +523,24 @@ private fun ImageContent(content: FileContentUiState.Image, fileName: String) {
 }
 
 @Composable
-private fun LoadingBlock() {
-    Box(
+private fun HintBlock(
+    text: String,
+    onRetry: (() -> Unit)? = null,
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 48.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = MaterialTheme.spacing.md, vertical = MaterialTheme.spacing.xxl),
     ) {
-        CircularProgressIndicator()
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            color = MaterialTheme.hapi.hint,
+        )
+        if (onRetry != null) {
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.runtime_retry))
+            }
+        }
     }
-}
-
-@Composable
-private fun HintBlock(text: String) {
-    Text(
-        text = text,
-        fontSize = 13.sp,
-        color = MaterialTheme.hapi.hint,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
-    )
 }

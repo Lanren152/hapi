@@ -10,11 +10,13 @@ import app.hapi.companion.feature.newsession.NewSessionLogic.worktreeNameError
 import app.hapi.data.api.ApiError
 import app.hapi.data.store.MachineListStore
 import app.hapi.protocol.catalog.AgentFlavor
+import app.hapi.protocol.catalog.ClaudeModels
 import app.hapi.protocol.catalog.CodexCollaborationMode
 import app.hapi.protocol.catalog.CopilotAgentMode
 import app.hapi.protocol.catalog.Flavors
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
+import app.hapi.protocol.wire.ClaudeModelSummary
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.AgentAvailabilityEntry
 import app.hapi.protocol.wire.Machine
@@ -103,6 +105,14 @@ sealed interface CodexModelsUi {
     data class Failed(val message: String) : CodexModelsUi
 }
 
+/** Machine Claude `/model` catalog state; failure/missing keeps the static presets. */
+sealed interface ClaudeModelsUi {
+    data object Hidden : ClaudeModelsUi
+    data object Loading : ClaudeModelsUi
+    data class Loaded(val models: List<ClaudeModelSummary>) : ClaudeModelsUi
+    data class Failed(val message: String) : ClaudeModelsUi
+}
+
 sealed interface AgentAvailabilityUi {
     data object Loading : AgentAvailabilityUi
     data class Loaded(val agents: List<AgentAvailabilityEntry>) : AgentAvailabilityUi
@@ -172,6 +182,7 @@ class NewSessionViewModel(
     private val form = MutableStateFlow(NewSessionForm())
     private val prefsData = MutableStateFlow(NewSessionPrefsData())
     private val codexModels = MutableStateFlow<CodexModelsUi>(CodexModelsUi.Hidden)
+    private val claudeModels = MutableStateFlow<ClaudeModelsUi>(ClaudeModelsUi.Hidden)
     private val agentAvailability = MutableStateFlow<AgentAvailabilityUi>(AgentAvailabilityUi.Loading)
     private val suggestions = MutableStateFlow<List<String>>(emptyList())
     private val pathExistence = MutableStateFlow<Map<String, Boolean>>(emptyMap())
@@ -194,9 +205,11 @@ class NewSessionViewModel(
 
     private var directoryJob: Job? = null
     private var codexJob: Job? = null
+    private var claudeJob: Job? = null
     private var availabilityJob: Job? = null
     private var defaultDirectoryJob: Job? = null
     private var codexFetchedForMachine: String? = null
+    private var claudeFetchedForMachine: String? = null
     private var suppressSuggestions = false
     private var spawnInFlight = false
     private var directoryRequestVersion = 0L
@@ -239,6 +252,7 @@ class NewSessionViewModel(
             form.value = initial
             refreshAgentAvailability()
             refreshCodexModelsIfNeeded()
+            refreshClaudeModelsIfNeeded()
             // A restored directory should probe existence but not pop the
             // autocomplete dropdown — suggestions belong to typing.
             suppressSuggestions = true
@@ -286,7 +300,9 @@ class NewSessionViewModel(
     val uiState: StateFlow<NewSessionUiState> = combine(
         form,
         machineStore.machines,
-        combine(codexModels, agentAvailability) { codex, availability -> CatalogState(codex, availability) },
+        combine(codexModels, claudeModels, agentAvailability) { codex, claude, availability ->
+            CatalogState(codex, claude, availability)
+        },
         combine(suggestions, pathExistence, prefsData, outsideWorkspaceRoots, directoryLookupError) {
                 s, exists, stored, outside, lookupError ->
             DirectoryData(s, exists, stored, outside, lookupError)
@@ -303,7 +319,7 @@ class NewSessionViewModel(
         initialValue = buildUiState(
             form.value,
             machineStore.machines.value,
-            CatalogState(codexModels.value, agentAvailability.value),
+            CatalogState(codexModels.value, claudeModels.value, agentAvailability.value),
             DirectoryData(emptyList(), emptyMap(), prefsData.value, emptySet(), null),
             SpawnFlags(isSpawning = false, spawnError = null, confirmed = false, machinesSettled = false),
         ),
@@ -318,6 +334,7 @@ class NewSessionViewModel(
 
     private data class CatalogState(
         val codex: CodexModelsUi,
+        val claude: ClaudeModelsUi,
         val availability: AgentAvailabilityUi,
     )
 
@@ -378,6 +395,7 @@ class NewSessionViewModel(
             )
         }
         refreshCodexModelsIfNeeded()
+        refreshClaudeModelsIfNeeded()
         // 记住这次选的 agent，下次新建以它开头（只影响预填，不影响已建会话）。
         scope.launch {
             val data = runCatching { prefs.readPrefs() }.getOrNull() ?: return@launch
@@ -390,7 +408,11 @@ class NewSessionViewModel(
     fun setModel(model: String) {
         form.update { current ->
             val next = current.copy(model = model)
-            if (current.agent == "codex") reconcileCodexSelections(next) else next
+            when (current.agent) {
+                "codex" -> reconcileCodexSelections(next)
+                "claude" -> reconcileClaudeSelections(next)
+                else -> next
+            }
         }
     }
 
@@ -418,6 +440,7 @@ class NewSessionViewModel(
     fun retryCodexModels() {
         codexFetchedForMachine = null
         refreshCodexModelsIfNeeded()
+        refreshClaudeModelsIfNeeded()
     }
 
     fun retryAgentAvailability() = refreshAgentAvailability(force = true)
@@ -567,6 +590,7 @@ class NewSessionViewModel(
         if (resetDirectory) resolveDefaultDirectory(machineId, fallback)
         refreshAgentAvailability(force = true)
         refreshCodexModelsIfNeeded()
+        refreshClaudeModelsIfNeeded()
         scheduleDirectoryWork()
     }
 
@@ -676,6 +700,85 @@ class NewSessionViewModel(
         }
     }
 
+    private fun refreshClaudeModelsIfNeeded() {
+        val current = form.value
+        if (current.agent != "claude") {
+            claudeJob?.cancel()
+            claudeFetchedForMachine = null
+            claudeModels.value = ClaudeModelsUi.Hidden
+            return
+        }
+        val machineId = current.machineId
+        if (machineId == null) {
+            claudeModels.value = ClaudeModelsUi.Hidden
+            return
+        }
+        if (claudeFetchedForMachine == machineId && claudeModels.value !is ClaudeModelsUi.Hidden) return
+        claudeFetchedForMachine = machineId
+        claudeJob?.cancel()
+        claudeModels.value = ClaudeModelsUi.Loading
+        claudeJob = scope.launch {
+            val state = try {
+                val response = gateway.claudeModels(machineId)
+                val models = response.availableModels
+                if (response.success && !models.isNullOrEmpty()) {
+                    ClaudeModelsUi.Loaded(models)
+                } else {
+                    ClaudeModelsUi.Failed(response.error ?: strings.modelsFailedDetail.format("Claude"))
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                ClaudeModelsUi.Failed(error.message ?: strings.modelsFailedDetail.format("Claude"))
+            }
+            claudeModels.value = state
+            if (state is ClaudeModelsUi.Loaded) {
+                form.update { reconcileClaudeSelections(it) }
+            }
+        }
+    }
+
+    private fun reconcileClaudeSelections(current: NewSessionForm): NewSessionForm {
+        val loaded = claudeModels.value as? ClaudeModelsUi.Loaded ?: return current
+        val nextEffort = ClaudeModels.resolveEffort(
+            effort = current.effort.takeUnless { it == "auto" },
+            model = current.model.takeUnless { it == "auto" },
+            catalog = loaded.models,
+        )
+        val normalized = nextEffort ?: "auto"
+        return if (normalized != current.effort) current.copy(effort = normalized) else current
+    }
+
+    private fun claudeModelOptions(
+        model: String,
+        state: ClaudeModelsUi,
+    ): List<OptionItem> {
+        val catalog = (state as? ClaudeModelsUi.Loaded)?.models.orEmpty()
+        if (catalog.isEmpty()) return NewSessionCatalogs.CLAUDE_MODELS
+        return ClaudeModels.catalogOptions(
+            catalog = catalog,
+            currentModel = model.takeUnless { it == "auto" },
+        ).map { OptionItem(it.value ?: "auto", it.label) }
+    }
+
+    private fun claudeEffortOptions(
+        model: String,
+        effort: String,
+        state: ClaudeModelsUi,
+    ): List<OptionItem> {
+        val catalog = (state as? ClaudeModelsUi.Loaded)?.models.orEmpty()
+        if (catalog.isEmpty()) return NewSessionCatalogs.CLAUDE_EFFORTS
+        val levels = ClaudeModels.effortLevelsForModel(
+            model = model.takeUnless { it == "auto" },
+            catalog = catalog,
+        ) ?: return NewSessionCatalogs.CLAUDE_EFFORTS
+        if (levels.isEmpty()) return listOf(OptionItem("auto", "Auto"))
+        return ClaudeModels.effortOptionsForLevels(
+            currentEffort = effort.takeUnless { it == "auto" },
+            levels = levels,
+        ).orEmpty().map { OptionItem(it.value ?: "auto", it.label) }
+    }
+
     private fun refreshCodexModelsIfNeeded() {
         val current = form.value
         if (current.agent != "codex") {
@@ -782,6 +885,7 @@ class NewSessionViewModel(
         flags: SpawnFlags,
     ): NewSessionUiState {
         val codex = catalogs.codex
+        val claude = catalogs.claude
         val availability = catalogs.availability
         val currentSuggestions = directoryData.suggestions
         val exists = directoryData.exists
@@ -819,7 +923,7 @@ class NewSessionViewModel(
         }
 
         val modelOptions: List<OptionItem>? = when {
-            agent == "claude" -> NewSessionCatalogs.CLAUDE_MODELS
+            agent == "claude" -> claudeModelOptions(currentForm.model, claude)
             agent == "codex" && codex is CodexModelsUi.Loaded -> {
                 listOf(OptionItem("auto", "Default")) + codex.models.map { OptionItem(it.id, it.displayName) }
             }
@@ -876,7 +980,11 @@ class NewSessionViewModel(
             modelOptions = modelOptions,
             modelsLoading = agent == "codex" && codex is CodexModelsUi.Loading,
             modelsError = (codex as? CodexModelsUi.Failed)?.message?.let { strings.modelsFailedDetail.format(it) },
-            effortOptions = if (agent == "claude") NewSessionCatalogs.CLAUDE_EFFORTS else null,
+            effortOptions = if (agent == "claude") {
+                claudeEffortOptions(currentForm.model, currentForm.effort, claude)
+            } else {
+                null
+            },
             reasoningEffortOptions = reasoningEffortOptions,
             permission = permission,
             showCollaborationMode = agent == "codex",

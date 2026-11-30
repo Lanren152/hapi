@@ -2,6 +2,7 @@ package app.hapi.protocol.patch
 
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.AgentStateRequest
+import app.hapi.protocol.wire.BackgroundTask
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.OptionalField
 import app.hapi.protocol.wire.Session
@@ -363,6 +364,25 @@ class SessionPatchingTest {
     }
 
     // --- SessionPatches.parse: strictness + tri-state decoding ---
+
+    @Test
+    fun `background task snapshots parse and apply as a full list`() {
+        val patch = assertNotNull(
+            SessionPatches.parse(
+                HapiJson.parseToJsonElement(
+                    """{"backgroundTasks":[{"id":"bg-1","type":"local_bash","description":"npm test"}]}""",
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(BackgroundTask(id = "bg-1", type = "local_bash", description = "npm test")),
+            patch.backgroundTasks,
+        )
+        assertEquals(
+            listOf("bg-1"),
+            applySessionDetailPatch(makeSession(), patch)?.backgroundTasks?.map { it.id },
+        )
+    }
 
     @Test
     fun `parse rejects unknown keys - a full Session payload is not a patch`() {

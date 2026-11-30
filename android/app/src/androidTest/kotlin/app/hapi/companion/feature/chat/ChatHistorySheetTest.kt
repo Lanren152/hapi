@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.UserTextBlock
@@ -17,9 +18,8 @@ import org.junit.Test
 /**
  * 聊天记录面板的两条入口（2026-10-18 曹大人定稿）：
  *
- * - **顶栏入口**（`searchOnly = false`）开三档，默认「我的消息」——全是自己发的，
- *   点哪条跳哪条。这是他要的那个功能。
- * - **⋯ 菜单里的「搜索」**（`searchOnly = true`）只做关键词搜索，不列聊天记录。
+ * - 打开面板默认三档，默认「我的消息」——全是自己发的，点哪条跳哪条。
+ * - 顶部搜索框输入关键词后切到命中列表（2026-11-06 搜索并入面板）。
  *
  * 断言只用测试数据（消息正文），不碰本地化文案：跑在前面的用例会把 App 语言改掉。
  */
@@ -40,14 +40,13 @@ class ChatHistorySheetTest {
         ),
     )
 
-    private fun mount(searchOnly: Boolean, indexing: Boolean = false) {
+    private fun mount(indexing: Boolean = false) {
         compose.setContent {
             HapiTheme {
                 ChatSearchSheet(
                     blocks = blocks,
                     onJump = { jumped.set(it) },
                     onDismiss = {},
-                    searchOnly = searchOnly,
                     indexing = indexing,
                 )
             }
@@ -56,7 +55,7 @@ class ChatHistorySheetTest {
     }
 
     @Test fun historyEntryListsMyOwnMessagesAndJumpsOnTap() {
-        mount(searchOnly = false)
+        mount()
 
         compose.onNodeWithText("PROMPT-ALPHA").assertIsDisplayed()
         // Agent 的回复不许混进「我的消息」。
@@ -66,12 +65,13 @@ class ChatHistorySheetTest {
         assertEquals("点哪条就该跳到哪条", "u-1", jumped.get())
     }
 
-    @Test fun searchEntryDoesNotListTheHistory() {
-        mount(searchOnly = true)
+    @Test fun typingSwitchesFromHistoryToSearchHits() {
+        mount()
 
-        // 关键词搜索面板：没输入时不列任何命中，聊天记录那三档也不在。
-        compose.onNodeWithText("PROMPT-ALPHA").assertDoesNotExist()
-        compose.onNodeWithText("REPLY-BETA").assertDoesNotExist()
+        // 空查询先看到三档浏览；输入关键词后切到命中列表。
+        compose.onNodeWithTag("chat-history-search").performTextInput("PROMPT")
+        compose.onNodeWithTag("chat-search-hits").assertExists()
+        compose.onNodeWithText("PROMPT-ALPHA").assertIsDisplayed()
     }
 
     /**
@@ -81,12 +81,12 @@ class ChatHistorySheetTest {
      * （2026-10-18 曹大人就是这么报的：面板只索引了预载的那几十条）。
      */
     @Test fun indexingStateIsVisibleWhileHistoryLoads() {
-        mount(searchOnly = false, indexing = true)
+        mount(indexing = true)
         compose.onNodeWithTag("chat-history-indexing").assertExists()
     }
 
     @Test fun noIndexingBannerOnceHistoryIsLoaded() {
-        mount(searchOnly = false, indexing = false)
+        mount(indexing = false)
         compose.onNodeWithTag("chat-history-indexing").assertDoesNotExist()
     }
 }

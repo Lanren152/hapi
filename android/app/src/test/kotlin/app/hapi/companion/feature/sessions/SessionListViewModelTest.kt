@@ -111,6 +111,10 @@ private fun summary(
     summaryText: String? = null,
     path: String = "/repo/app",
     worktree: WorktreeMetadata? = null,
+    parentSessionId: String? = null,
+    lifecycleState: String? = null,
+    routineWorkspace: Boolean = false,
+    routineScheduleId: String? = null,
 ): SessionSummary = SessionSummary(
     id = id,
     active = active,
@@ -124,6 +128,10 @@ private fun summary(
         summary = summaryText?.let { SummaryText(it) },
         flavor = "claude",
         worktree = worktree,
+        parentSessionId = parentSessionId,
+        lifecycleState = lifecycleState,
+        routineWorkspace = routineWorkspace,
+        routineScheduleId = routineScheduleId,
     ),
     metadataVersion = 0,
     agentStateVersion = 0,
@@ -414,6 +422,67 @@ class SessionListViewModelTest {
     }
 
     @Test
+    fun `hidden routine workspace still resolves as visible child parent`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(
+            summary(
+                "routine",
+                name = "Auto window",
+                routineWorkspace = true,
+                routineScheduleId = "schedule-1",
+            ),
+            summary("child", name = "Child", parentSessionId = "routine"),
+        )
+
+        val row = viewModel.uiState.first { it.rows.size == 1 }.rows.single()
+        assertEquals("Child", row.title)
+        assertEquals("Auto window", row.parentName)
+        assertEquals(1, row.depth)
+        assertFalse(row.summary.isRoutineWorkspace())
+    }
+
+    @Test
+    fun `cascade delete skips archived descendants and keeps deepest first`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(
+            summary("parent"),
+            summary("archived", parentSessionId = "parent", lifecycleState = "archived"),
+            summary("grandchild", parentSessionId = "archived"),
+            summary("sibling", parentSessionId = "parent"),
+        )
+
+        viewModel.deleteSession("parent", includeChildren = true)
+        runCurrent()
+
+        assertEquals(
+            listOf("delete:grandchild", "delete:sibling", "delete:parent"),
+            sessions.calls.value,
+        )
+        assertFalse("delete:archived" in sessions.calls.value)
+    }
+
+    @Test
+    fun `cascade delete failure total excludes archived descendants`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(
+            summary("parent"),
+            summary("archived", parentSessionId = "parent", lifecycleState = "archived"),
+            summary("child", parentSessionId = "parent"),
+        )
+        sessions.deleteFailure = RuntimeException("boom")
+
+        var seen: SessionListError? = null
+        val collector = launch { seen = viewModel.errors.first() }
+        viewModel.deleteSession("parent", includeChildren = true)
+        collector.join()
+
+        val error = seen
+        assertTrue(error is SessionListError.DeleteCascadeFailed)
+        assertEquals(2, error.total)
+        assertEquals(0, error.done)
+    }
+
+    @Test
     fun `reopen emits the returned (possibly superseding) id`() = runTest {
         val (viewModel, sessions, _) = buildViewModel()
         sessions.set(summary("s1"))
@@ -447,5 +516,35 @@ class SessionListViewModelTest {
         val error = seen
         assertTrue(error is SessionListError.ReopenFailed)
         assertEquals("Cannot reopen (missing: cursorSessionId)", error.message)
+    }
+
+    /**
+     * 会话标记要日程数据：进入列表/下拉刷新时静默拉一次。
+     * 日程接口失败不能把会话列表判成离线，也不能拖住列表刷新。
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `refresh pulls schedule data once and keeps a failure silent`() = runTest {
+        var scheduleLoads = 0
+        val viewModel = SessionListViewModel(
+            sessionStore = FakeSessionStore(),
+            machineStore = FakeMachineStore(),
+            lastSeenStore = LastSeenStore(backgroundScope),
+            scope = backgroundScope,
+            hubKey = "hub-test",
+            refreshSchedules = {
+                scheduleLoads += 1
+                throw RuntimeException("schedules offline")
+            },
+        )
+
+        viewModel.refresh()
+        // backgroundScope 的任务由 runCurrent 推到当前虚拟时间执行；
+        // advanceUntilIdle 在 1.10.2 里不等后台协程。
+        runCurrent()
+
+        assertEquals(1, scheduleLoads)
+        val state = viewModel.uiState.first { !it.isRefreshing && it.hasLoaded }
+        assertFalse(state.isOffline)
     }
 }

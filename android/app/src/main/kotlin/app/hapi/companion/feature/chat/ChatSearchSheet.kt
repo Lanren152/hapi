@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,14 +57,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.blocks.fileTypeStyle
 import app.hapi.companion.ui.components.A11yCacheRepair
+import app.hapi.companion.ui.components.HapiSearchField
+import app.hapi.companion.ui.components.HapiSectionHeader
 import app.hapi.companion.ui.components.PillTabs
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.GeneratedImageBlock
 import app.hapi.protocol.chat.UserTextBlock
@@ -73,6 +77,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 
 /** 一条搜索命中：定位用的 block id + 展示用的摘录。 */
 internal data class ChatSearchHit(
@@ -115,7 +120,8 @@ private val HISTORY_MODES = listOf(SearchMode.Mine, SearchMode.Date, SearchMode.
  * 「我的消息 / 日期 / 文件」，点一行跳到那条消息。
  *
  * 「我的消息」是默认那档——自己发过的每一条都是锚点，这是最常用的找法。
- * 关键词搜索走另一条路（⋯ 菜单 → 搜索），[searchOnly] 为真时只显示搜索框。
+ * 搜索框并进面板顶部（2026-11-06）：关键词搜索原来藏在 ⋯ 菜单里，打开的是
+ * 同一个面板的另一种模式；现在一个面板既有搜索框，也有三档浏览，输入即切到命中列表。
  *
  * 面板本身不注册任何全局手势，命中的每一行是一个标准可点行。
  */
@@ -125,8 +131,6 @@ internal fun ChatSearchSheet(
     blocks: List<VisibleChatBlock>,
     onJump: (blockId: String) -> Unit,
     onDismiss: () -> Unit,
-    /** true = 只做关键词搜索（⋯ 菜单里的「搜索」）；false = 聊天记录三档（顶栏入口）。 */
-    searchOnly: Boolean = false,
     /** 文件那档显示大小用；null = 测试/预览，只显示类型与日期。 */
     media: ChatMedia? = null,
     /** 正在把历史翻到底（面板打开时）。列表这时只有最近一段，得说一声。 */
@@ -135,13 +139,39 @@ internal fun ChatSearchSheet(
     historyIndex: ChatHistoryIndex? = null,
     /** 打开时停在哪一档（预览用；正式入口一律默认「我的消息」）。 */
     initialMode: String = SearchMode.Mine.name,
+    /** 全库内容搜索（0.34+）；null = 只在当前窗口里搜。 */
+    remoteSearch: (suspend (String) -> List<app.hapi.protocol.wire.SessionContentMatch>)? = null,
 ) {
     var mode by rememberSaveable { mutableStateOf(initialMode) }
     var query by rememberSaveable { mutableStateOf("") }
-    val activeMode = if (searchOnly) {
-        SearchMode.Mine
-    } else {
-        HISTORY_MODES.firstOrNull { it.name == mode } ?: SearchMode.Mine
+    val activeMode = HISTORY_MODES.firstOrNull { it.name == mode } ?: SearchMode.Mine
+    // 全库搜索：本地窗口之外的历史只在服务端，输入停顿 350ms 再查，避免每敲一下打一次。
+    var remoteHits by remember { mutableStateOf(emptyList<app.hapi.protocol.wire.SessionContentMatch>()) }
+    var remoteBusy by remember { mutableStateOf(false) }
+    var remoteFailed by remember { mutableStateOf(false) }
+    var requestGeneration by remember { mutableStateOf(0L) }
+    LaunchedEffect(query, remoteSearch) {
+        val generation = ++requestGeneration
+        val search = remoteSearch
+        val trimmed = query.trim()
+        remoteHits = emptyList()
+        remoteBusy = false
+        remoteFailed = false
+        if (search == null || trimmed.length < 2) return@LaunchedEffect
+        delay(350)
+        if (generation != requestGeneration) return@LaunchedEffect
+        remoteBusy = true
+        try {
+            val result = search(trimmed)
+            if (generation != requestGeneration) return@LaunchedEffect
+            remoteHits = result
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            if (generation == requestGeneration) remoteFailed = true
+        } finally {
+            if (generation == requestGeneration) remoteBusy = false
+        }
     }
     val hits = remember(blocks, query) {
         // blockId 去重：LazyColumn 的 key 必须唯一，重复 id 会直接闪退（见 distinctById）。
@@ -159,12 +189,6 @@ internal fun ChatSearchSheet(
             record.createdAt.takeIf { it > 0 }?.let { dayKeyOf(it) }
         }.size
     }
-    val focusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(searchOnly) {
-        if (searchOnly) runCatching { focusRequester.requestFocus() }
-    }
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -173,14 +197,14 @@ internal fun ChatSearchSheet(
         // 走 App 的统一框架：Scaffold + CenterAlignedTopAppBar + TabRow，
         // 与「会话文件」「设置」那些页长得一样（2026-10-18 曹大人：之前那版
         // 顶着一排 FilterChip、没有标题栏，跟全 App 不是一个风格）。
-        PlainSurface(
-            color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        // 面板保留 Dialog：模态焦点、返回键、输入法避让都靠它，拆成窗内浮层
+        // 会把 TalkBack 焦点漏到背后的聊天页（2026-11-06 评估）。只把底色换成
+        // 主题画布——Dialog 是独立窗口，不换的话从渐变页跳进一块纯色板。
+        Box(modifier = Modifier.fillMaxSize()) {
+            app.hapi.companion.ui.theme.HapiBackdrop()
             Scaffold(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 // 系统栏由外层吃掉，Scaffold 不要再补一遍。
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
@@ -195,12 +219,7 @@ internal fun ChatSearchSheet(
                             }
                         },
                         title = {
-                            Text(
-                                stringResource(
-                                    if (searchOnly) R.string.chat_search
-                                    else R.string.chat_history_find,
-                                ),
-                            )
+                            Text(stringResource(R.string.chat_history_find))
                         },
                     )
                 },
@@ -210,18 +229,22 @@ internal fun ChatSearchSheet(
                         .fillMaxSize()
                         .padding(padding),
                 ) {
-                    if (searchOnly) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text(stringResource(R.string.chat_search_hint)) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .focusRequester(focusRequester),
-                        )
-                    } else {
+                    HapiSearchField(
+                        value = query,
+                        onValueChange = {
+                            requestGeneration += 1
+                            query = it
+                            remoteHits = emptyList()
+                            remoteBusy = false
+                            remoteFailed = false
+                        },
+                        placeholder = stringResource(R.string.chat_search_hint),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md)
+                            .testTag("chat-history-search"),
+                    )
+                    if (query.isBlank()) {
                         HistorySummary(
                             // 分开取复数：英文 1 是 day / message / file，中文只有一档。
                             text = listOf(
@@ -241,25 +264,55 @@ internal fun ChatSearchSheet(
                             labels = HISTORY_MODES.map { stringResource(it.labelRes) },
                             selectedIndex = HISTORY_MODES.indexOf(activeMode),
                             onSelect = { mode = HISTORY_MODES[it].name },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
                         )
                     }
 
-                if (searchOnly) {
+                if (query.isNotBlank()) {
+                    // 本窗口命中和全库命中分开两段（2026-11-06）：上面是眼前这些，
+                    // 下面是服务端还有的，后者覆盖已被裁掉的历史。
+                    val localIds = hits.mapTo(HashSet()) { it.blockId }
+                    val remoteOnly = remoteHits.filter { it.messageId !in localIds }
                     when {
-                        query.isBlank() -> EmptyHint(
+                        hits.isEmpty() && remoteOnly.isEmpty() && !remoteBusy -> EmptyHint(
                             icon = Icons.Default.Search,
                             title = stringResource(R.string.chat_search),
-                            message = stringResource(R.string.chat_search_prompt),
+                            message = stringResource(
+                                if (remoteFailed) R.string.chat_search_remote_failed
+                                else R.string.chat_search_no_results,
+                            ),
                         )
-                        hits.isEmpty() -> EmptyHint(
-                            icon = Icons.Default.Search,
-                            title = stringResource(R.string.chat_search),
-                            message = stringResource(R.string.chat_search_no_results),
-                        )
-                        else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        else -> LazyColumn(modifier = Modifier.fillMaxSize().testTag("chat-search-hits")) {
                             items(hits, key = { "k:" + it.blockId }) { hit ->
                                 ChatSearchHitRow(hit) { onJump(hit.blockId) }
+                            }
+                            if (remoteBusy) {
+                                item(key = "remote-loading") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(MaterialTheme.spacing.xxl),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text(
+                                            text = stringResource(R.string.chat_search),
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                }
+                            }
+                            if (remoteOnly.isNotEmpty()) {
+                                item(key = "remote-header") {
+                                    Text(
+                                        text = stringResource(R.string.chat_search_remote_section, remoteOnly.size),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.xl, bottom = MaterialTheme.spacing.xs),
+                                    )
+                                }
+                                items(remoteOnly, key = { "r:" + it.messageId }) { hit ->
+                                    RemoteSearchHitRow(hit) { onJump(hit.messageId) }
+                                }
                             }
                         }
                     }
@@ -299,7 +352,7 @@ internal fun ChatSearchSheet(
                             LazyColumn(modifier = Modifier.fillMaxSize()) {
                                 filesByMonth(files).forEach { (monthLabel, group) ->
                                     item(key = "fm:" + monthLabel) {
-                                        SectionHeader(monthLabel)
+                                        HapiSectionHeader(monthLabel)
                                     }
                                     items(group, key = { "f:" + it.blockId }) { file ->
                                         ChatFileRow(file, media) { onJump(file.blockId) }
@@ -328,9 +381,9 @@ private fun HistorySummary(text: String, indexing: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp),
+            .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
     ) {
         Text(
             text = text,
@@ -361,17 +414,42 @@ private fun EmptyHint(icon: ImageVector, title: String, message: String) {
     app.hapi.companion.ui.components.EmptyView(icon = icon, title = title, message = message)
 }
 
-/** 分组标题：12 号 600 字距 0.8 的三级色，靠 24 的间距分组，不画分隔条。 */
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        style = HapiTypography.eyebrow,
-        color = MaterialTheme.hapi.hint,
+private fun RemoteSearchHitRow(
+    hit: app.hapi.protocol.wire.SessionContentMatch,
+    onClick: () -> Unit,
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 6.dp),
-    )
+            .clickable(onClick = onClick)
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxs),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(
+                    if (hit.role == "user") R.string.chat_search_role_user else R.string.chat_search_role_agent,
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+            )
+            if (hit.createdAt > 0) {
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = rememberMessageTimestamp(hit.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                )
+            }
+        }
+        Text(
+            text = hit.snippet,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -380,8 +458,8 @@ private fun ChatSearchHitRow(hit: ChatSearchHit, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxs),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -389,12 +467,12 @@ private fun ChatSearchHitRow(hit: ChatSearchHit, onClick: () -> Unit) {
                     if (hit.isUser) R.string.chat_search_role_user else R.string.chat_search_role_agent,
                 ),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.hapi.hint,
             )
             if (hit.createdAt > 0) {
                 Spacer(modifier = Modifier.size(8.dp))
                 Text(
-                    text = formatClock(System.currentTimeMillis(), hit.createdAt),
+                    text = rememberMessageTimestamp(hit.createdAt),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.hapi.hint,
                 )
@@ -419,7 +497,7 @@ private fun ChatUserMessageRow(hit: ChatSearchHit, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -432,7 +510,7 @@ private fun ChatUserMessageRow(hit: ChatSearchHit, onClick: () -> Unit) {
         if (hit.createdAt > 0) {
             Spacer(modifier = Modifier.size(12.dp))
             Text(
-                text = formatClock(System.currentTimeMillis(), hit.createdAt),
+                text = rememberMessageTimestamp(hit.createdAt),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.hapi.hint,
             )
@@ -458,13 +536,13 @@ private fun ChatFileRow(hit: ChatFileHit, media: ChatMedia?, onClick: () -> Unit
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .background(style.color, RoundedCornerShape(9.dp)),
+                .background(style.color, RoundedCornerShape(MaterialTheme.radii.small)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -489,7 +567,7 @@ private fun ChatFileRow(hit: ChatFileHit, media: ChatMedia?, onClick: () -> Unit
                 color = MaterialTheme.hapi.hint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier.padding(top = MaterialTheme.spacing.xxs),
             )
         }
         Spacer(Modifier.size(12.dp))

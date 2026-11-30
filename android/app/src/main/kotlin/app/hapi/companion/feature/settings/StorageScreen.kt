@@ -43,12 +43,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.feature.shared.InlineLoading
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.theme.spacing
 
 /**
  * Owner-only sqlite storage dashboard (web
@@ -69,7 +73,12 @@ fun StorageScreen(
         topBar = {
             CenterAlignedTopAppBar(
             colors = hapiTopBarColors(),
-                title = { Text(stringResource(R.string.settings_storage)) },
+                title = {
+                    Text(
+                        stringResource(R.string.settings_storage),
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -86,8 +95,8 @@ fun StorageScreen(
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(MaterialTheme.spacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl),
         ) {
             Text(
                 text = stringResource(R.string.settings_storage_description),
@@ -101,18 +110,18 @@ fun StorageScreen(
                 is StorageUiState.Error -> StoragePhase.Error
                 is StorageUiState.Data -> StoragePhase.Data
             }
+            InlineLoading(
+                loading = phase == StoragePhase.Loading,
+                label = stringResource(R.string.components_loading_reading),
+                slowLabel = stringResource(R.string.components_loading_storage_slow),
+            )
             Crossfade(
                 targetState = phase,
                 animationSpec = tween(Motion.Standard),
                 label = "storage-state",
             ) { currentPhase ->
                 when (currentPhase) {
-                    StoragePhase.Loading -> Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
+                    StoragePhase.Loading -> Unit
 
                     StoragePhase.Error -> (state as? StorageUiState.Error)?.let { error ->
                         DashboardError(
@@ -156,8 +165,8 @@ internal fun DashboardError(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(MaterialTheme.spacing.xxl),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl),
         ) {
             Text(
                 text = stringResource(
@@ -189,7 +198,7 @@ internal fun StorageUsageCard(usage: SqliteStorageUsageResponse, modifier: Modif
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(modifier = Modifier.padding(MaterialTheme.spacing.xxl), verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl)) {
             Text(
                 text = stringResource(R.string.settings_storage_chart_title),
                 style = MaterialTheme.typography.titleSmall,
@@ -246,7 +255,7 @@ private fun StorageLegendRow(slice: StorageMath.Slice) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = MaterialTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -257,7 +266,7 @@ private fun StorageLegendRow(slice: StorageMath.Slice) {
         Text(
             text = stringResource(sliceLabelRes(slice.key)),
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(start = 10.dp),
+            modifier = Modifier.padding(start = MaterialTheme.spacing.lg),
         )
         Spacer(modifier = Modifier.weight(1f))
         Text(
@@ -314,16 +323,27 @@ private fun sliceLabelRes(key: StorageMath.SliceKey): Int = when (key) {
 @Composable
 internal fun StorageDonut(slices: List<StorageMath.Slice>, modifier: Modifier = Modifier) {
     val colors = slices.map { sliceColor(it.key) }
+    // 圆环顺时针画出来（2026-11-10）：数据到达时不再一帧跳满。
+    val drawn = androidx.compose.animation.core.Animatable(0f)
+    LaunchedEffect(slices) {
+        drawn.snapTo(0f)
+        drawn.animateTo(360f, Motion.enter(Motion.Page))
+    }
     Canvas(modifier = modifier) {
         val thickness = 26.dp.toPx()
         val inset = thickness / 2
         val arcSize = Size(size.width - thickness, size.height - thickness)
         val gapDegrees = if (slices.size > 1) 2f else 0f
+        val budget = drawn.value
         slices.forEachIndexed { index, slice ->
             val rawSweep = slice.endAngle - slice.startAngle
+            // Only the part of the ring the animation has reached.
+            val reachable = (slice.startAngle + rawSweep).coerceAtMost(budget) - slice.startAngle
+            if (reachable <= 0f) return@forEachIndexed
+            val rawDrawn = reachable.coerceAtMost(rawSweep)
             // Keep hairline slices visible: drop the gap before dropping the arc.
-            val gapped = rawSweep - gapDegrees > MIN_SWEEP_DEGREES
-            val sweep = if (gapped) rawSweep - gapDegrees else rawSweep.coerceAtLeast(MIN_SWEEP_DEGREES)
+            val gapped = rawDrawn - gapDegrees > MIN_SWEEP_DEGREES
+            val sweep = if (gapped) rawDrawn - gapDegrees else rawDrawn.coerceAtLeast(MIN_SWEEP_DEGREES)
             drawArc(
                 color = colors[index],
                 startAngle = if (gapped) slice.startAngle + gapDegrees / 2 else slice.startAngle,

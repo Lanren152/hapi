@@ -64,3 +64,48 @@ internal val ExpandGlyph: ImageVector by lazy {
         1.9f,
     )
 }
+
+/** Clock — scheduled send. */
+internal val ScheduleGlyph: ImageVector by lazy {
+    strokeIcon(
+        "HapiSchedule",
+        "M12 21 A9 9 0 1 0 12 3 A9 9 0 1 0 12 21 M12 7 L12 12 L15 14",
+        1.8f,
+    )
+}
+
+/** Picture — attachment picker / image chips (vector, replaces emoji). */
+internal val ImageGlyph: ImageVector by lazy {
+    strokeIcon(
+        "HapiImage",
+        "M4 5 L20 5 L20 19 L4 19 Z M4 16 L9 11 L13 15 L16 12 L20 16 M15 9 A1.5 1.5 0 1 1 15 9.01",
+        1.7f,
+    )
+}
+
+/** Camera — attachment picker. */
+internal val CameraGlyph: ImageVector by lazy {
+    strokeIcon(
+        "HapiCamera",
+        "M4 8 L8 8 L9.5 6 L14.5 6 L16 8 L20 8 L20 19 L4 19 Z M12 15.5 A3 3 0 1 1 12 9.5 A3 3 0 1 1 12 15.5",
+        1.7f,
+    )
+}
+
+/** Document — attachment picker / file chips. */
+internal val DocumentGlyph: ImageVector by lazy {
+    strokeIcon(
+        "HapiDocument",
+        "M6 3 L14 3 L18 7 L18 21 L6 21 Z M14 3 L14 7 L18 7",
+        1.7f,
+    )
+}
+
+/** Paperclip — generic attachment chip. */
+internal val AttachGlyph: ImageVector by lazy {
+    strokeIcon(
+        "HapiAttach",
+        "M16.5 7 L8.5 15 A2.5 2.5 0 0 0 12 18.5 L19 11.5 A4 4 0 0 0 13.5 6 L6.5 13 A5.5 5.5 0 0 0 14 21",
+        1.7f,
+    )
+}

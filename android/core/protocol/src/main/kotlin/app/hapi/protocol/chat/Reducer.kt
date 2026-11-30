@@ -176,7 +176,10 @@ fun reduceChatBlocks(
     }
 
     return ReduceChatBlocksResult(
-        blocks = filterSilentGoalBlocks(dedupeAgentEvents(foldApiErrorEvents(rootResult.blocks))),
+        // 空思考块会把相邻的工具调用隔开，分组就断了（上游 #1fcce105）。
+        // 流式追加的中间态也会先空后有，所以只在整轮归并完成后滤一次。
+        blocks = filterSilentGoalBlocks(dedupeAgentEvents(foldApiErrorEvents(rootResult.blocks)))
+            .filterNot { it is AgentReasoningBlock && it.text.isBlank() },
         hasReadyEvent = hasReadyEvent,
         latestUsage = latestUsage,
         latestGoal = getLatestThreadGoal(goalStateMessages ?: normalized),

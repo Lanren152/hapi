@@ -3,7 +3,11 @@ package app.hapi.companion.feature.chat
 import android.content.Context
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
@@ -14,9 +18,20 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -50,6 +65,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -612,6 +628,93 @@ class ChatTranscriptTest {
         compose.waitForIdle()
         assertEquals("第一段", quoted.get())
     }
+
+    /**
+     * 行级长按检测只观察、不消费：普通点击链接必须照常落到 LinkAnnotation。
+     *
+     * 用一个最小 composable 复现「只观察长按 + Text/LinkAnnotation」，
+     * 不挂完整 ChatTranscript 的持续动画/时钟，避免 ComposeNotIdleException。
+     */
+    @Test fun plainLinkClickIsNotConsumedByObserverOnlyLongPress() {
+        val url = "https://example.com/hapi"
+        var opened: String? = null
+        var longPressed = false
+        compose.setContent {
+            androidx.compose.material3.MaterialTheme {
+                androidx.compose.material3.Text(
+                    text = buildAnnotatedString {
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                "url:$url",
+                                TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)),
+                                LinkInteractionListener { opened = url },
+                            ),
+                        ) { append("链接") }
+                    },
+                    modifier = Modifier
+                        .testTag("observer-row")
+                        .observerOnlyLongPressForTest { longPressed = true },
+                )
+            }
+        }
+        compose.onNodeWithText("链接").performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals(url, opened)
+        assertTrue("普通点击不能触发长按", !longPressed)
+    }
+
+    @Test fun observerOnlyLongPressStillFires() {
+        var longPressed = false
+        compose.setContent {
+            androidx.compose.material3.MaterialTheme {
+                BasicText(
+                    text = "长按正文",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("observer-row")
+                        .observerOnlyLongPressForTest { longPressed = true },
+                )
+            }
+        }
+        compose.onNodeWithTag("observer-row").performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertTrue(longPressed)
+    }
+
+    /**
+     * 测试内的最小复现，策略与生产 `ChatTranscript.rowLongPressOrNothing` 一致：
+     * Initial 观察、不消费、超 slop/被消费/抬手都取消，到点才回调。
+     */
+    private fun Modifier.observerOnlyLongPressForTest(onLongPress: () -> Unit): Modifier =
+        pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                var canceled = false
+                var lifted = false
+                withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            canceled = true
+                            return@withTimeoutOrNull
+                        }
+                        if (!change.pressed) {
+                            lifted = true
+                            return@withTimeoutOrNull
+                        }
+                        if (change.isConsumed ||
+                            (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                        ) {
+                            canceled = true
+                            return@withTimeoutOrNull
+                        }
+                    }
+                }
+                if (canceled || lifted) return@awaitEachGesture
+                onLongPress()
+            }
+        }
 
     /** 菜单里选「自由复制」→ 进入自由复制（提示条出现）。 */
     @Test fun freeCopyActionEntersFreeCopyMode() {

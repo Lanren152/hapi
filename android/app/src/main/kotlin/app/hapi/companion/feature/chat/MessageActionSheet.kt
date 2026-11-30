@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import app.hapi.companion.ui.components.HapiModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
@@ -59,7 +63,7 @@ internal fun MessageActionSheet(
     actions: List<MessageActionItem>,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
+    HapiModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("message-action-sheet"),
     ) {
@@ -69,13 +73,22 @@ internal fun MessageActionSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = action.label,
+                        ) {
                             // 先收起面板再执行：不然面板要等动作跑完才消失。
                             onDismiss()
                             action.onSelect()
                         }
                         .heightIn(min = 52.dp)
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 16.dp)
+                        // 每项只暴露一个可聚焦 Button：中文动作名 + 点击动作，
+                        // 不让读屏先停在无点击语义的 Text 上。
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = action.label
+                            role = Role.Button
+                        },
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text(
@@ -91,8 +104,9 @@ internal fun MessageActionSheet(
 
 /**
  * Agent 回合的菜单项（2026-10-11）：
- * 复制整条回复 / 复制这一段 / 引用这一段 / 自由复制 [/ 从这里分叉]。
+ * 复制整条回复 / 查看回复详情 / 复制这一段 / 引用这一段 / 自由复制 [/ 从这里分叉]。
  *
+ * 「查看回复详情」只在有摘要数据时出现（2026-11-23，从常驻按钮收进菜单）；
  * 「复制这一段」「引用这一段」「自由复制」只有长按落在**正文片**上才出现——工具卡、
  * 图片、折叠行都不是可引用的正文。[canForkHere] 由能力位 + 「是不是最后一段」共同决定。
  */
@@ -105,9 +119,14 @@ internal fun turnMessageActions(
     onQuote: (String) -> Unit,
     onFreeCopy: () -> Unit,
     onFork: () -> Unit,
+    /** 非空 = 这一回合有回复摘要，菜单里给「查看回复详情」。 */
+    onViewDetails: (() -> Unit)? = null,
 ): List<MessageActionItem> = buildList {
     if (target.replyText.isNotBlank()) {
         add(MessageActionItem(stringResource(R.string.chat_action_copy_turn)) { onCopyReply() })
+    }
+    onViewDetails?.let { openDetails ->
+        add(MessageActionItem(stringResource(R.string.chat_agent_summary_view)) { openDetails() })
     }
     val paragraph = target.paragraph
     if (!paragraph.isNullOrBlank()) {

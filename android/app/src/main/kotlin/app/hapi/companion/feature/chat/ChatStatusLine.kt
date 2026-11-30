@@ -1,10 +1,10 @@
 package app.hapi.companion.feature.chat
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -31,8 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,15 +44,18 @@ import app.hapi.companion.R
 import app.hapi.companion.ui.components.StatusDot
 import app.hapi.protocol.chat.ContextUsage
 import app.hapi.companion.ui.theme.hapiSemantic
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
 
 /**
  * hub 网页版 `StatusBar.tsx` 那张状态条的安卓版：一个脉冲圆点 + 一句话，
- * 放在输入框正上方；**右侧**再挂上当前的权限模式（网页版右侧那一栏）。
+ * 放在输入框正上方；右侧挂上下文用量，有运行状态时尾部再加一个「状态」入口。
  *
- * 四种相位（与网页一一对应）：
+ * 五种相位（与网页一一对应，按优先级）：
  * - 会话不在线 → `offline`（灰）
  * - 有未决的工具授权请求 → `permission required`（橙，脉冲）
  * - 正在跑 → 随机彩蛋词 + `…`（蓝，脉冲），如 `concocting…`
+ * - 没在跑但有后台任务 → 「N 个后台任务运行中」（蓝，脉冲）
  * - 其余 → `online`（绿）
  *
  * 纯视觉：不注册 liveRegion，状态变化不会打断读屏正在读的内容；整行读起来
@@ -60,6 +67,11 @@ internal fun ChatStatusLine(
     thinking: Boolean,
     pendingPermissions: Int,
     modifier: Modifier = Modifier,
+    /** 后台命令数；>0 且没在思考时显示「N 个后台任务运行中」。 */
+    backgroundTaskCount: Int = 0,
+    /** 有目标/待办/子代理/后台终端时，状态条右侧出现「状态」入口。 */
+    runStatusAvailable: Boolean = false,
+    onOpenRunStatus: (() -> Unit)? = null,
     /** 上下文用量（网页版 StatusBar 右侧那一栏）。null = 还没有数据，不显示。 */
     contextSize: Double? = null,
     /** 窗口上限；null = 认不出模型/flavor，只显示 token 数不显示百分比。 */
@@ -73,6 +85,14 @@ internal fun ChatStatusLine(
     val online = stringResource(R.string.chat_status_online)
     val offline = stringResource(R.string.chat_status_offline)
     val permission = stringResource(R.string.chat_status_permission_required)
+    val backgroundTasks = pluralStringResource(
+        R.plurals.chat_status_background_tasks,
+        backgroundTaskCount,
+        backgroundTaskCount,
+    )
+    val runStatusLabel = stringResource(R.string.chat_run_status_entry)
+    val runStatusDescription = stringResource(R.string.chat_run_status_entry_a11y)
+    val canOpenRunStatus = runStatusAvailable && onOpenRunStatus != null
 
     val label: String
     val color: Color
@@ -96,6 +116,12 @@ internal fun ChatStatusLine(
             pulsing = true
         }
 
+        backgroundTaskCount > 0 -> {
+            label = backgroundTasks
+            color = MaterialTheme.hapiSemantic.running
+            pulsing = true
+        }
+
         else -> {
             label = online
             color = MaterialTheme.hapiSemantic.success
@@ -106,21 +132,59 @@ internal fun ChatStatusLine(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp),
+            .animateContentSize(
+                animationSpec = app.hapi.companion.ui.theme.Motion.spec(
+                    app.hapi.companion.ui.theme.Motion.Quick,
+                ),
+            )
+            .padding(
+                horizontal = 16.dp,
+                vertical = if (canOpenRunStatus) 0.dp else 3.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        StatusDot(color = color, pulsing = pulsing)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            // 文字用常规前景色，不用状态色：绿色/橙色小字在浅色底上对比度不足。
-            // 颜色语义只由左侧圆点承担。
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .then(
+                    if (canOpenRunStatus) {
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenRunStatus)
+                            .semantics {
+                                contentDescription = "$label · $runStatusDescription"
+                                role = androidx.compose.ui.semantics.Role.Button
+                            }
+                            .padding(end = 2.dp)
+                    } else {
+                        Modifier
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatusDot(color = color, pulsing = pulsing)
+            // M-40：状态文案直接交接，避免 Crossfade 两段中间透明度重叠。
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                // 文字用常规前景色，不用状态色：绿色/橙色小字在浅色底下对比度不足。
+                // 颜色语义只由左侧圆点承担。
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (canOpenRunStatus) {
+                Text(
+                    text = runStatusLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+        }
         if (contextSize != null) {
             ContextUsageButton(
                 contextSize = contextSize,
@@ -174,9 +238,18 @@ private fun ContextUsageButton(
     Row(
         modifier = Modifier
             .testTag("chat-context-usage")
+            // 触控下限 48dp（巡检：加 padding 后实测 46dp）。视觉不变，只撑命中区。
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(6.dp))
             .clickable { open = true }
-            .semantics { contentDescription = description }
+            .clearAndSetSemantics {
+                contentDescription = description
+                role = Role.Button
+                onClick {
+                    open = true
+                    true
+                }
+            }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -206,7 +279,8 @@ private fun ContextUsageButton(
             Text(
                 text = stringResource(R.string.chat_context_remaining_only, remainingPercent ?: 0),
                 style = MaterialTheme.typography.labelSmall,
-                color = tone,
+                // 11sp 文字不用警示色（橙/红压浅底都在 4.3–4.5），颜色语义交给右侧色带。
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
         }

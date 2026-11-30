@@ -205,6 +205,11 @@ private class RecordingChatApi : ChatSessionApi {
     override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse =
         QueuedStateResponse(queuedLocalIds = localIds, invokedLocalMessages = emptyList())
 
+    override suspend fun getMessageContext(
+        sessionId: String,
+        messageId: String,
+    ): app.hapi.protocol.wire.MessageContextResponse? = null
+
     override suspend fun sendMessage(sessionId: String, message: SendMessageRequest) {
         sendCalls.value = sendCalls.value + (sessionId to message)
         sendFailures.removeFirstOrNull()?.let { throw it }
@@ -278,6 +283,8 @@ private class RecordingChatApi : ChatSessionApi {
     }
 
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse = codexModelsResult
+    override suspend fun getMachineClaudeModels(machineId: String): app.hapi.protocol.wire.ClaudeModelsResponse =
+        app.hapi.protocol.wire.ClaudeModelsResponse(success = false, error = "not scripted")
 
     var slashCommandsResult: SlashCommandsResponse = SlashCommandsResponse(success = false, error = "not scripted")
     val slashCommandsCalls = MutableStateFlow(0)

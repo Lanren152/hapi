@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.ui.theme.HapiExtendedColors
 import app.hapi.companion.ui.theme.hapi
@@ -61,7 +62,7 @@ fun DiffView(
         modifier = modifier
             // 带形状的 background 代替 Modifier.clip：长 diff 不留超大裁剪层，
             // 层内按钮（展开/收起）才点得到（见 PlainSurface 的说明）。
-            .background(colors.codeBackground, RoundedCornerShape(12.dp)),
+            .background(colors.codeBackground, RoundedCornerShape(MaterialTheme.radii.block)),
     ) {
         DiffHeader(file, colors)
 

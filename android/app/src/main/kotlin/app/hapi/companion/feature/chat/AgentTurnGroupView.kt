@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.chat
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.heightIn
@@ -70,8 +71,6 @@ internal fun TurnPieceView(
     item: TurnPieceItem,
     basePath: String?,
     processSteps: Int?,
-    summary: AgentReplySummary? = null,
-    onOpenSummary: (() -> Unit)? = null,
     /** 「⋯」入口（读屏路径）：打开这一回合的操作菜单。 */
     onMore: (() -> Unit)? = null,
 ) {
@@ -115,15 +114,12 @@ internal fun TurnPieceView(
                     index = piece,
                     modifier = Modifier.fillMaxWidth().padding(6.dp),
                 )
+                // 思考只有**一层**折叠（A8，2026-11-22）：里面再套一层
+                // CollapsibleDetailSection 会让读者点两次才看到内容。
                 block is AgentReasoningBlock -> if (proseOnly) {
                     FoldedProseLine(stringResource(R.string.chat_folded_reasoning))
                 } else {
-                    CollapsibleDetailSection(
-                        title = stringResource(R.string.detail_section_thinking),
-                        itemCount = 1,
-                    ) {
-                        AgentReasoningBlockView(block)
-                    }
+                    AgentReasoningBlockView(block)
                 }
                 block is AgentEventBlock -> AgentEventBlockView(block)
                 block is CliOutputBlock -> if (proseOnly) {
@@ -143,36 +139,39 @@ internal fun TurnPieceView(
                     flat = true,
                 )
             }
-
-            if (item.showTail) {
-                Spacer(Modifier.height(6.dp))
-                if (summary != null && onOpenSummary != null) {
-                    AgentReplySummaryRow(summary, onOpenSummary)
-                    Spacer(Modifier.height(6.dp))
-                }
-                MessageActions(
-                    text = item.copyText,
-                    createdAt = item.createdAt,
-                    probeId = item.turnId,
-                    onMore = onMore,
-                )
-            }
         }
     }
 
     Column(Modifier.fillMaxWidth()) {
         if (first) Spacer(Modifier.height(10.dp))
         if (display.bubbles && !display.readingMode) {
+            // 加一道 0.5dp 描边（2026-11-11 曹大人反馈「Agent 背景没变化」）：
+            // 浅色主题里纸白卡压在近白页面上只有 1.2:1，没有描边就看不见边界，
+            // 开关阅读模式看起来像什么都没发生。
             PlainSurface(
                 color = hapi.agentBubble,
                 contentColor = hapi.onAgentBubble,
                 shape = shape,
+                border = app.hapi.companion.ui.theme.hapiCardBorder(),
                 modifier = Modifier.fillMaxWidth(),
                 content = body,
             )
         } else {
             // Full-width mode: no outer bubble, prose stays on the canvas.
             Column(Modifier.fillMaxWidth(), content = { body() })
+        }
+        // 操作行放在气泡**外面**（2026-11-11 曹大人）：用户消息的「⋯」和时间
+        // 一直在气泡下方，Agent 却包在卡片里，两种消息读起来不统一。
+        // 2026-11-23：尾行固定为「复制 → ⋯ → 时间」；回复详情收进 ⋯ 菜单。
+        if (item.showTail) {
+            Spacer(Modifier.height(6.dp))
+            MessageActions(
+                text = item.copyText,
+                createdAt = item.lastActivityAt,
+                probeId = item.turnId,
+                onMore = onMore,
+                modifier = Modifier.padding(start = 8.dp),
+            )
         }
     }
 }
@@ -199,13 +198,20 @@ private fun ProcessFoldRow(fold: app.hapi.companion.feature.chat.ProcessFoldEntr
             .fillMaxWidth()
             .clickable { expansion?.toggle(fold.id) }
             .semantics { stateDescription = stateLabel }
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
             .testTag("process-fold-" + fold.id)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 箭头是装饰：展开状态由整行的 stateDescription 报，读屏不再单独念 ▸/▾。
         Text(
-            text = (if (expanded) "▾ " else "▸ ") + label,
+            text = if (expanded) "▾" else "▸",
+            modifier = Modifier.padding(end = 4.dp).clearAndSetSemantics {},
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.hapi.hint,
+        )
+        Text(
+            text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.hapi.hint,
             maxLines = 2,

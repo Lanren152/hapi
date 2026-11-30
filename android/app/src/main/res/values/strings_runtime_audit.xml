@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="runtime_loading">Loading…</string>
+    <string name="runtime_retry">Retry</string>
+    <string name="runtime_files_error">Couldn’t load files. Check the computer connection and retry.</string>
+    <string name="runtime_file_error">Couldn’t read this file. Check the computer connection and retry.</string>
+    <string name="runtime_offline_cached">Computer offline — showing the last synced data</string>
+    <string name="runtime_reconnected">Connection restored</string>
+    <string name="runtime_schedule_deleted_many">%1$d tasks deleted</string>
+    <string name="runtime_schedule_show_all">Show all</string>
+    <string name="runtime_schedule_fail_permission">No permission to run this task</string>
+    <string name="runtime_schedule_fail_stopped">Task stopped or an administrator refused the request</string>
+    <string name="runtime_schedule_fail_generic">Script exited with an error</string>
+    <string name="runtime_schedule_title_required">Title (required)</string>
+    <string name="runtime_time_format_helper">24-hour clock, format HH:MM</string>
+    <string name="runtime_technical_exit">Last exit code</string>
+    <string name="runtime_technical_exit_value">%1$s (%2$s)</string>
+    <string name="runtime_notification_permission_title">Turn on task notifications?</string>
+    <string name="runtime_notification_permission_body">HAPI uses notifications to tell you when an agent needs approval, a reply is ready, or a scheduled task finishes.</string>
+    <string name="runtime_notification_permission_benefit">You can respond without keeping the app open. SSE and in-app updates still work if you skip this.</string>
+    <string name="runtime_notification_permission_agree">Turn on notifications</string>
+    <string name="runtime_notification_permission_later">Not now</string>
+    <string name="runtime_show_session_path">Show session paths</string>
+    <string name="runtime_show_session_path_description">Show the project and working directory in the session list</string>
+</resources>

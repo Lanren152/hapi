@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -79,7 +80,7 @@ fun ManualEntryScreen(
                     autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Uri,
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             )
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(
@@ -94,7 +95,7 @@ fun ManualEntryScreen(
                     autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Ascii,
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             )
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -103,7 +104,7 @@ fun ManualEntryScreen(
             Button(
                 onClick = { onPair(hubUrl, accessToken) },
                 enabled = !validating && hubUrl.isNotBlank() && accessToken.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.pairing_pair_button))
             }

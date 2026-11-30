@@ -127,6 +127,86 @@ sealed interface SyncEvent {
         val localId: String? = null,
     ) : SyncEvent
 
+    /** 日程新增/修改/删除：客户端刷新 `GET /api/schedules`（载荷未约定）。 */
+    @Serializable
+    data class ScheduleUpdated(
+        override val namespace: String? = null,
+        val id: String? = null,
+    ) : SyncEvent
+
+    /** 一条日程到点：本地通知用。 */
+    @Serializable
+    data class ScheduleDue(
+        override val namespace: String? = null,
+        val id: String,
+        val title: String,
+        val dueAt: Long,
+        /** [Schedule.SOURCE_MANUAL] / [Schedule.SOURCE_WINDOWS]。 */
+        val source: String? = null,
+    ) : SyncEvent
+
+    /** Windows 计划任务运行失败。 */
+    @Serializable
+    data class ScheduleFailed(
+        override val namespace: String? = null,
+        val id: String,
+        val title: String,
+        /** `LastTaskResult` 可能超过 Int.MAX_VALUE，见 [Schedule.lastResult]。 */
+        val result: Long? = null,
+        val finishedAt: Long? = null,
+    ) : SyncEvent
+
+    /**
+     * Windows 任务命令状态（2026-11-24）：pending → dispatched → done/failed。
+     * failed 时 `result.message` 给电脑侧的原因，直接展示给用户。
+     */
+    @Serializable
+    data class ScheduleCommandUpdated(
+        override val namespace: String? = null,
+        val id: String? = null,
+        val scheduleId: String? = null,
+        val action: String? = null,
+        val status: String? = null,
+        val result: ScheduleCommandResult? = null,
+        val finishedAt: Long? = null,
+    ) : SyncEvent
+
+    /** 每日早报（可选功能）：今天有几个任务、最近一个是什么。 */
+    @Serializable
+    data class ScheduleDigest(
+        override val namespace: String? = null,
+        /** 本地日期键（hub 的 `YYYY-MM-DD`）：客户端的每日去重依据。 */
+        val date: String? = null,
+        val count: Int,
+        val nextTitle: String? = null,
+        val nextAt: Long? = null,
+        // schema 40：早报分档计数（缺省 0，旧 hub 兼容）。
+        val silentCount: Int = 0,
+        val failedCount: Int = 0,
+        val needsActionCount: Int = 0,
+    ) : SyncEvent
+
+    /**
+     * 一次例程运行结束（2026-11-24）。契约尚未定字段名，这里做成宽容形状：
+     * 例程 id 可能是 `scheduleId` 也可能是 `id`；状态/摘要/产出都可选。
+     * 用 [scheduleKey] 取例程 id。
+     */
+    @Serializable
+    data class ScheduleRunFinished(
+        override val namespace: String? = null,
+        val id: String? = null,
+        val scheduleId: String? = null,
+        val runId: String? = null,
+        val title: String? = null,
+        /** `success` / `failed` / `timeout`。 */
+        val status: String? = null,
+        val summary: String? = null,
+        val outputCount: Int? = null,
+        val finishedAt: Long? = null,
+    ) : SyncEvent {
+        val scheduleKey: String? get() = scheduleId ?: id
+    }
+
     /** Staleness-watchdog food; carries no SSE `id`. */
     @Serializable
     data class Heartbeat(
@@ -200,6 +280,12 @@ object SyncEvents {
             "messages-indeterminate" -> SyncEvent.MessagesIndeterminate.serializer()
             "messages-requeued" -> SyncEvent.MessagesRequeued.serializer()
             "message-cancelled" -> SyncEvent.MessageCancelled.serializer()
+            "schedule-updated" -> SyncEvent.ScheduleUpdated.serializer()
+            "schedule-due" -> SyncEvent.ScheduleDue.serializer()
+            "schedule-failed" -> SyncEvent.ScheduleFailed.serializer()
+            "schedule-digest" -> SyncEvent.ScheduleDigest.serializer()
+            "schedule-command-updated" -> SyncEvent.ScheduleCommandUpdated.serializer()
+            "schedule-run-finished" -> SyncEvent.ScheduleRunFinished.serializer()
             "heartbeat" -> SyncEvent.Heartbeat.serializer()
             "connection-changed" -> SyncEvent.ConnectionChanged.serializer()
             else -> return SyncEvent.Unknown(type = type, raw = obj)

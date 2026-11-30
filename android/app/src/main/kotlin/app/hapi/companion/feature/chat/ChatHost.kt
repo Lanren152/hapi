@@ -1,11 +1,13 @@
 package app.hapi.companion.feature.chat
 
+import app.hapi.companion.ui.components.HapiSnackbarHost
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,8 +38,11 @@ import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.ReadingColumn
+import android.provider.Settings
+import app.hapi.companion.ui.components.LocalPageTransitionSettled
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.protocol.chat.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Session lifetime surrounds native navigation. The holder stops the pipe on exit,
@@ -48,6 +53,8 @@ internal fun ChatHost(
     media: ChatMedia,
     onBack: () -> Unit,
     onNavigateToSession: (String) -> Unit,
+    /** 应用内打开另一个会话（Parent 头 / `/sessions/<uuid>` 链接）。 */
+    onOpenSession: (String) -> Unit = {},
     dictation: DictationController?,
     onOpenFiles: () -> Unit,
     onOpenFile: (String, Int?) -> Unit,
@@ -56,6 +63,15 @@ internal fun ChatHost(
     enterSettled: Boolean = true,
     /** 子会话通知卡里的「调度设置」入口（2026-11-05）。 */
     onOpenOrchestrationSettings: (() -> Unit)? = null,
+    /** 跨会话搜索命中消息：进会话后滚到这条。 */
+    initialJumpMessageId: String? = null,
+    /** 例程会话：顶部固定上下文卡 + 首条消息前的例程上下文（2026-11-24）。 */
+    routineHeader: (@Composable () -> Unit)? = null,
+    routinePreamble: String? = null,
+    /** 「交给管家处理」：打开会话时预填到输入框（可编辑后发送）。 */
+    initialDraft: String? = null,
+    /** 任务管家 / 任务目标会话标记，用于删除确认的二次提醒。 */
+    sessionTag: app.hapi.companion.feature.sessions.SessionTag? = null,
 ) {
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
@@ -63,6 +79,14 @@ internal fun ChatHost(
     val transcriptList = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val state by viewModel.uiState.collectAsState()
+    LaunchedEffect(viewModel, routinePreamble) {
+        viewModel.setRoutinePreamble(routinePreamble)
+    }
+    LaunchedEffect(viewModel, initialDraft) {
+        if (!initialDraft.isNullOrBlank() && viewModel.composer.value.text.isBlank()) {
+            viewModel.setComposerText(initialDraft)
+        }
+    }
     val reset by viewModel.inspection.reset.collectAsState()
     var handledReset by rememberSaveable(viewModel.sessionId) { mutableLongStateOf(0L) }
     val latestDictation by rememberUpdatedState(dictation)
@@ -73,6 +97,9 @@ internal fun ChatHost(
     val snackbar = remember { SnackbarHostState() }
 
     // Keep session events alive while any inspector is covering the conversation.
+    // Parent 头兜底：打开带 Parent 的子会话后记下父子关系，列表才能建树。
+    LaunchedEffect(viewModel, state.blocks) { viewModel.noteParentStamp() }
+
     LaunchedEffect(viewModel, context) {
         viewModel.events.collect { event ->
             when (event) {
@@ -135,10 +162,30 @@ internal fun ChatHost(
         LocalChatInspection provides actions,
         LocalChatInteractions provides interactions,
         LocalChatMedia provides media,
+        app.hapi.companion.feature.chat.blocks.LocalChatSnackbar provides snackbar,
         LocalMarkdownRenderCache provides viewModel.markdownCache,
         LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = openFile),
     ) {
         Box(Modifier.fillMaxSize()) {
+            // 会话内部的详情/工具页也走横推；同样在转场期间铺不透明页底，
+            // 避免旧聊天内容从新页的透明画布里透出来。
+            var lastChatEntryId by remember { mutableStateOf<String?>(null) }
+            var chatSettled by remember { mutableStateOf(true) }
+            LaunchedEffect(entry?.id) {
+                val id = entry?.id
+                if (lastChatEntryId != null && id != lastChatEntryId) {
+                    chatSettled = false
+                    val scale = Settings.Global.getFloat(
+                        context.contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    ).coerceIn(0f, 20f)
+                    delay((340L * scale).toLong().coerceIn(0L, 6_800L))
+                    chatSettled = true
+                }
+                lastChatEntryId = id
+            }
+            CompositionLocalProvider(LocalPageTransitionSettled provides chatSettled) {
             NavHost(
                 navigation,
                 startDestination = "thread",
@@ -156,6 +203,10 @@ internal fun ChatHost(
                         transcriptList = transcriptList, readingState = reading,
                         enterSettled = enterSettled,
                         onOpenOrchestrationSettings = onOpenOrchestrationSettings,
+                        onOpenSession = onOpenSession,
+                        initialJumpMessageId = initialJumpMessageId,
+                        routineHeader = routineHeader,
+                sessionTag = sessionTag,
                     )
                 }
                 for (kind in listOf("group", "tool", "process", "message", "turn")) {
@@ -189,8 +240,9 @@ internal fun ChatHost(
                     }
                 }
             }
+            }
             if (entry?.destination?.route != "thread") {
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                HapiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
             }
         }
     }
@@ -335,8 +387,35 @@ private fun ToolReader(
                 item("notice") { InspectionNotice(inspected.stale) }
                 item("body") {
                     Column {
-                        Text(tool.name, style = MaterialTheme.typography.titleMedium)
-                        ToolStatusIndicator(tool.state)
+                        // A9（2026-11-22）：友好标题 + 原始工具名 + 状态文字 + 可选中路径。
+                        val resources = LocalContext.current.resources
+                        val presentation = remember(tool.name, tool.input, tool.description, basePath, resources) {
+                            toolSummaryPresentation(tool, basePath, resources)
+                        }
+                        Text(presentation.title, style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                tool.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // ToolStatusIndicator 自带状态文字（运行中/等待中/错误/已完成），
+                            // 这里不再另写一份。
+                            ToolStatusIndicator(tool.state)
+                        }
+                        if (path != null) {
+                            SelectionContainer {
+                                Text(
+                                    path,
+                                    style = HapiTypography.monoLabel(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
                         if (path != null && name in setOf("Edit", "MultiEdit", "Write", "NotebookEdit")) {
                             TextButton(onClick = { openFile(path, null) }) { Text(stringResource(R.string.chat_view_current_file)) }
                         }

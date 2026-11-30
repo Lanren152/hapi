@@ -1,10 +1,10 @@
 package app.hapi.companion.feature.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -15,19 +15,29 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import app.hapi.companion.ui.components.HapiModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -45,12 +55,20 @@ import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
 import app.hapi.protocol.catalog.PermissionModeTone
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import app.hapi.companion.ui.theme.Motion
 
 /**
- * 会话设置面板（2026-10-09 定稿）：**三栏并排——模型 | 强度 | 权限**。
+ * 会话设置面板（2026-11-29 定稿）：**三排同构——模型 / 思考强度 / 权限模式**。
  *
- * 一轮弯路记在这：先做成三段上下铺（错），用户三次强调是「三列」——正是最初
- * 两列方案的形态。入口仍是输入栏左下「模型与权限」一处，点开就是这三栏。
+ * 历史：2026-10-09 曾做成三栏并排；2026-11-29 曹大人指出「上面一个、下面两个」
+ * 的 1+2 布局看着乱，改为三排整行入口，点开哪排在下面就地展开，一次只开一排。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,7 +82,15 @@ fun SessionConfigSheet(
 ) {
     LaunchedEffect(Unit) { onLoadModelOptions() }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    HapiModalBottomSheet(
+        onDismissRequest = onDismiss,
+        // 英文界面下「Drag handle」的描述来自依赖库打包的 values-en-rXC 伪本地化资源，
+        // 前面带一长串 U+200E/U+200F（巡检 2026-11-23）。拖动条本身没有可执行动作，
+        // 清掉语义即可；关闭仍走遮罩、返回键和下滑手势。
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(modifier = Modifier.clearAndSetSemantics {})
+        },
+    ) {
         A11yCacheRepair()
         SessionConfigSheetContent(
             config = config,
@@ -74,6 +100,11 @@ fun SessionConfigSheet(
         )
     }
 }
+
+private const val SECTION_NONE = 0
+private const val SECTION_MODEL = 1
+private const val SECTION_EFFORT = 2
+private const val SECTION_PERMISSION = 3
 
 @Composable
 internal fun SessionConfigSheetContent(
@@ -94,75 +125,223 @@ internal fun SessionConfigSheetContent(
             Notice(stringResource(R.string.chat_config_terminal_note))
         }
 
-        // 三栏并排：模型 | 强度 | 权限。每栏自带滚动，选项多也顶不出屏幕。
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            val modelOptions = config.modelOptions
-            ConfigColumn(
-                title = stringResource(R.string.chat_config_model),
-                modifier = Modifier.weight(1f),
-            ) {
-                when {
-                    config.modelOptionsLoading -> ColumnHint(
-                        text = stringResource(R.string.chat_config_loading_models),
-                        busy = true,
+        // 三排同构（2026-11-29 曹大人）：模型 / 思考强度 / 权限模式各占整行，
+        // 点开哪排哪排在下方就地展开，一次只开一排。
+        var openSection by rememberSaveable { mutableStateOf(SECTION_NONE) }
+        val modelOptions = config.modelOptions
+        val modelsReady = !modelOptions.isNullOrEmpty()
+        val modelNote = modelCatalogNote(config)
+        val currentModel = normalizedCurrentModel(config)
+        val currentLabel = modelOptions?.firstOrNull { it.value == currentModel }
+            ?.let { option ->
+                option.value?.let { option.label }
+                    ?: catalogDefaultLabel(CatalogDefaultKind.Model)
+            }
+            ?: currentModel
+            ?: catalogDefaultLabel(CatalogDefaultKind.Model)
+
+        val effortOptions = config.effortOptions.orEmpty()
+        val currentEffort = normalizedCurrentEffort(config)
+        val currentEffortLabel = effortOptions.firstOrNull { it.value == currentEffort }
+            ?.let { effortLabel(it.value, it.label) ?: catalogDefaultLabel(CatalogDefaultKind.Effort) }
+            ?: catalogDefaultLabel(CatalogDefaultKind.Effort)
+
+        val permissionModes = config.permissionModes
+        val currentPermission = config.permissionMode ?: PermissionMode.Default.wireId
+        val currentPermissionLabel = permissionModes.firstOrNull { it.wireId == currentPermission }
+            ?.let { permissionModeLabel(it) }
+            ?: currentPermission
+
+        ConfigPickerRow(
+            title = stringResource(R.string.chat_config_model),
+            value = currentLabel,
+            note = modelNote,
+            enabled = modelsReady,
+            expanded = openSection == SECTION_MODEL,
+            onClick = {
+                openSection = if (openSection == SECTION_MODEL) SECTION_NONE else SECTION_MODEL
+            },
+        )
+        if (openSection == SECTION_MODEL && modelsReady) {
+            ConfigOptions {
+                modelOptions?.forEach { option ->
+                    ColumnChoice(
+                        label = option.value?.let { option.label }
+                            ?: catalogDefaultLabel(CatalogDefaultKind.Model),
+                        selected = option.value == currentModel,
+                        onClick = {
+                            onSetModel(option.value)
+                            openSection = SECTION_NONE
+                        },
                     )
-                    modelOptions.isNullOrEmpty() -> ColumnHint(
-                        text = stringResource(R.string.chat_config_models_unavailable),
-                    )
-                    else -> {
-                        val currentModel = normalizedCurrentModel(config)
-                        modelOptions.forEach { option ->
-                            ColumnChoice(
-                                label = option.value?.let { option.label }
-                                    ?: catalogDefaultLabel(CatalogDefaultKind.Model),
-                                selected = option.value == currentModel,
-                                onClick = { onSetModel(option.value) },
-                            )
-                        }
-                    }
                 }
             }
+        }
 
-            config.effortOptions?.let { effortOptions ->
-                ConfigColumn(
-                    title = stringResource(R.string.chat_config_effort),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    val currentEffort = normalizedCurrentEffort(config)
+        if (effortOptions.isNotEmpty()) {
+            ConfigPickerRow(
+                title = stringResource(R.string.chat_config_effort),
+                value = currentEffortLabel,
+                note = null,
+                expanded = openSection == SECTION_EFFORT,
+                onClick = {
+                    openSection = if (openSection == SECTION_EFFORT) SECTION_NONE else SECTION_EFFORT
+                },
+            )
+            if (openSection == SECTION_EFFORT) {
+                ConfigOptions {
                     effortOptions.forEach { option ->
                         ColumnChoice(
                             label = effortLabel(option.value, option.label)
                                 ?: catalogDefaultLabel(CatalogDefaultKind.Effort),
                             selected = option.value == currentEffort,
-                            onClick = { onSetEffort(option.value) },
-                        )
-                    }
-                }
-            }
-
-            if (config.permissionModes.isNotEmpty()) {
-                ConfigColumn(
-                    title = stringResource(R.string.chat_config_permission_mode),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    val current = config.permissionMode ?: PermissionMode.Default.wireId
-                    config.permissionModes.forEach { mode ->
-                        ColumnChoice(
-                            label = permissionModeLabel(mode),
-                            selected = mode.wireId == current,
-                            tone = mode.tone,
-                            onClick = { onSetPermissionMode(mode) },
+                            onClick = {
+                                onSetEffort(option.value)
+                                openSection = SECTION_NONE
+                            },
                         )
                     }
                 }
             }
         }
+
+        if (permissionModes.isNotEmpty()) {
+            ConfigPickerRow(
+                title = stringResource(R.string.chat_config_permission_mode),
+                value = currentPermissionLabel,
+                note = null,
+                expanded = openSection == SECTION_PERMISSION,
+                onClick = {
+                    openSection = if (openSection == SECTION_PERMISSION) SECTION_NONE else SECTION_PERMISSION
+                },
+            )
+            if (openSection == SECTION_PERMISSION) {
+                ConfigOptions {
+                    permissionModes.forEach { mode ->
+                        ColumnChoice(
+                            label = permissionModeLabel(mode),
+                            selected = mode.wireId == currentPermission,
+                            tone = mode.tone,
+                            onClick = {
+                                onSetPermissionMode(mode)
+                                openSection = SECTION_NONE
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+    }
+}
+
+/** 一项模型读取状态：只做提示，不挡列表。 */
+@Composable
+private fun modelCatalogNote(config: SessionConfigUi): String? = when {
+    config.modelCatalogLoading -> stringResource(R.string.chat_config_loading_models)
+    config.modelCatalogFailed -> stringResource(R.string.chat_config_models_fallback)
+    else -> null
+}
+
+/** 三个配置区的统一入口行：整行可点，展开时箭头转 90°。 */
+@Composable
+private fun ConfigPickerRow(
+    title: String,
+    value: String,
+    note: String?,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val activate = onClick
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = Motion.spec(Motion.Quick),
+        label = "config-row-chevron",
+    )
+    val expandedState = stringResource(R.string.detail_section_expanded)
+    val collapsedState = stringResource(R.string.detail_section_collapsed)
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(MaterialTheme.radii.small),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled, onClick = activate)
+                .heightIn(min = 56.dp)
+                .clearAndSetSemantics {
+                    contentDescription = buildString {
+                        append(title)
+                        append("，")
+                        append(value)
+                        note?.let {
+                            append("，")
+                            append(it)
+                        }
+                    }
+                    role = Role.Button
+                    stateDescription = if (expanded) expandedState else collapsedState
+                    if (enabled) {
+                        onClick {
+                            activate()
+                            true
+                        }
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                note?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.hapi.hint,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.rotate(rotation),
+            )
+        }
+    }
+}
+
+/** 展开区：与入口行同宽的内缩容器。 */
+@Composable
+private fun ConfigOptions(content: @Composable ColumnScope.() -> Unit) {
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(MaterialTheme.radii.small),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            content = content,
+        )
     }
 }
 
@@ -174,38 +353,6 @@ private fun normalizedCurrentModel(config: SessionConfigUi): String? =
 
 private fun normalizedCurrentEffort(config: SessionConfigUi): String? =
     if (config.flavor == "claude") ModelCatalog.normalizeClaudeEffort(config.effort) else config.effort
-
-/** 一栏：灰小标题 + 内凹圆角块，列表超长时栏内滚动。 */
-@Composable
-private fun ConfigColumn(
-    title: String,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Column(modifier = modifier) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-        )
-        PlainSurface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(MaterialTheme.radii.small),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(4.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                content()
-            }
-        }
-    }
-}
 
 /** 栏内一行：标签（最多 3 行）+ 选中绿勾；选中整行浅绿底。 */
 @Composable
@@ -224,6 +371,7 @@ private fun ColumnChoice(
         modifier = Modifier
             .fillMaxWidth()
             .selectable(selected = selected, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -245,25 +393,6 @@ private fun ColumnChoice(
                 modifier = Modifier.padding(start = 2.dp).size(14.dp),
             )
         }
-    }
-}
-
-/** 栏内占位（加载 / 不可用）。 */
-@Composable
-private fun ColumnHint(text: String, busy: Boolean = false) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.height(4.dp))
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.hapi.hint,
-        )
     }
 }
 

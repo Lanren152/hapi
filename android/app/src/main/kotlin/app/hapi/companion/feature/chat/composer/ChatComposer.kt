@@ -1,10 +1,23 @@
 package app.hapi.companion.feature.chat.composer
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +48,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.hapiPressScale
+import app.hapi.companion.ui.components.softShadow
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeBounds
 import androidx.compose.material3.Text
@@ -44,15 +60,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.SolidColor
@@ -75,18 +97,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.ComposerUiState
+import app.hapi.companion.feature.chat.attachments.AttachmentPolicy
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentUi
 import app.hapi.companion.feature.chat.attachments.rememberChipThumbnail
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.protocol.wire.SlashCommand
 import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
 
 /**
  * The chat input card (B-M3a, extended in B-M3ce/B-M3f): attachments and the
@@ -123,6 +151,9 @@ fun ChatComposer(
     onExpandEditor: (() -> Unit)? = null,
     slashSuggestions: List<SlashCommand> = emptyList(),
     onSlashCommandSelected: (SlashCommand) -> Unit = {},
+    /** `@` 会话提及候选；非空时优先于斜杠候选显示。 */
+    mentionSuggestions: List<SessionMentionUi> = emptyList(),
+    onSessionMentionSelected: (SessionMentionUi) -> Unit = {},
     /** null ⇒ dictation unavailable (no controller wired) — mic button hidden. */
     dictation: DictationState? = null,
     onDictationToggle: () -> Unit = {},
@@ -146,51 +177,95 @@ fun ChatComposer(
             keyboard?.show()
         }
     }
+    // 常显形态（210）：不再按聚焦/草稿收拢。空、未聚焦时也保留附件、输入、
+    // 模型与权限、语音、发送，输入区高度保持稳定。
+    val recording = dictation as? DictationState.Recording
     // 透明底（2026-11-05）：输入区不再铺一层不透明面色，页面渐变一直铺到
     // 屏幕底边。实心的话底部会跟顶部一样变成一块压上去的板。
     PlainSurface(
         color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(vertical = 8.dp)) {
-            if (slashSuggestions.isNotEmpty()) {
+        Column(modifier = Modifier.padding(vertical = MaterialTheme.spacing.md)) {
+            if (mentionSuggestions.isNotEmpty()) {
+                SessionMentionDropdown(
+                    suggestions = mentionSuggestions,
+                    onSelect = onSessionMentionSelected,
+                    modifier = Modifier.padding(bottom = MaterialTheme.spacing.sm),
+                )
+            } else if (slashSuggestions.isNotEmpty()) {
                 SlashCommandDropdown(
                     suggestions = slashSuggestions,
                     onSelect = onSlashCommandSelected,
-                    modifier = Modifier.padding(bottom = 6.dp),
+                    modifier = Modifier.padding(bottom = MaterialTheme.spacing.sm),
                 )
             }
             // 输入条圆角跟主题走：经典 20，升级 28（和内部按钮的胶囊端头同心）。
             val fieldShape = RoundedCornerShape(MaterialTheme.radii.field)
+            val fieldRadius = MaterialTheme.radii.field
+            val cardFill = app.hapi.companion.ui.theme.hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
             PlainSurface(
-                color = app.hapi.companion.ui.theme.hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow),
+                color = cardFill,
                 shape = fieldShape,
                 border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth().shadow(2.dp, fieldShape),
+                // A12（2026-11-22）：Material elevation 的底边暗影改成 iOS 式均匀投影；
+                // 深色不投影，靠面色差 + 描边立住（§4 材质）。
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (MaterialTheme.hapi.isDark) {
+                            Modifier
+                        } else {
+                            Modifier.drawWithCache { softShadow(cardFill, fieldRadius) }
+                        },
+                    ),
             ) {
-                Column {
+                Column(modifier = Modifier.animateContentSize(Motion.spatialIn(Motion.Short))) {
                     if (attachments.isNotEmpty()) {
                         LazyRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                .padding(start = MaterialTheme.spacing.xl, end = MaterialTheme.spacing.xl, top = MaterialTheme.spacing.md, bottom = MaterialTheme.spacing.xxs),
+                            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
                         ) {
                             items(attachments, key = { it.id }) { attachment ->
-                                ComposerAttachmentChip(
-                                    attachment = attachment,
-                                    onRetry = { onAttachmentRetry(attachment.id) },
-                                    onRemove = { onAttachmentRemove(attachment.id) },
-                                )
+                                // 附件进出加位移动画（2026-11-11）：删一张时右边
+                                // 的缩略图连续让位，不再一帧重排。
+                                Box(
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = Motion.enter(Motion.Quick),
+                                        placementSpec = Motion.spec(Motion.Short),
+                                        fadeOutSpec = Motion.exit(Motion.Quick),
+                                    ),
+                                ) {
+                                    ComposerAttachmentChip(
+                                        attachment = attachment,
+                                        onRetry = { onAttachmentRetry(attachment.id) },
+                                        onRemove = { onAttachmentRemove(attachment.id) },
+                                    )
+                                }
                             }
                         }
+                        Text(
+                            text = stringResource(
+                                R.string.components_attachments_hint,
+                                "${AttachmentPolicy.MAX_UPLOAD_BYTES / (1024L * 1024L)} MB",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                            modifier = Modifier.padding(
+                                start = MaterialTheme.spacing.xl,
+                                end = MaterialTheme.spacing.xl,
+                                top = MaterialTheme.spacing.xxs,
+                                bottom = MaterialTheme.spacing.xxs,
+                            ),
+                        )
                     }
-                    val recording = dictation as? DictationState.Recording
                     if (recording != null) {
                         RecordingChip(
                             startedAtMs = recording.startedAtMs,
                             onCancel = onDictationCancel,
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+                            modifier = Modifier.padding(start = MaterialTheme.spacing.xl, end = MaterialTheme.spacing.xl, top = MaterialTheme.spacing.md, bottom = MaterialTheme.spacing.xxs),
                         )
                     }
                     // 占位文案只是 decorationBox 里的一个独立 Text，语义上跟
@@ -202,6 +277,7 @@ fun ChatComposer(
                     // 保留光标——听写追加后光标会落在「最后一个字前面」之类的位置
                     // （用户实测：光标自己乱跳）。规则：
                     //   外部文本变了 → 光标放末尾；用户自己打字 → 光标原样保留。
+                    val cursorDragGuard = rememberCursorDragGuard()
                     var fieldValue by remember {
                         mutableStateOf(TextFieldValue(state.text, TextRange(state.text.length)))
                     }
@@ -214,67 +290,98 @@ fun ChatComposer(
                         )
                     }
                     var fieldLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                    BasicTextField(
-                        value = fieldValue,
-                        onTextLayout = { fieldLayout = it },
-                        onValueChange = { fieldValue = it; onTextChange(it.text, it.selection.end) },
-                        textStyle = app.hapi.companion.ui.theme.HapiTypography.body.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        maxLines = 6,
-                        modifier = Modifier
-                            .focusRequester(focusRequester)
-                            .testTag("chat-composer-input")
-                            .fillMaxWidth()
-                            .onPreviewKeyEvent { event ->
-                                handleComposerKey(
-                                    event = event,
-                                    enterSends = hardwareEnterSends,
-                                    canSend = state.text.isNotBlank(),
-                                    onSend = onSend,
-                                    onAbort = onAbort,
-                                    lastEscapeAt = lastEscapeAt,
-                                    setLastEscapeAt = { lastEscapeAt = it },
-                                )
-                            }
-                            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)
-                            .semantics { contentDescription = composerHint },
-                        decorationBox = { inner ->
-                            Box {
-                                if (state.text.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.chat_composer_placeholder),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.hapi.hint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                inner()
-                            }
-                        },
+                    // F-10：接近 6 行上限时 16 → 15 → 14sp；带滞回，避免行数在阈值附近抖动。
+                    var composerFontStep by remember { mutableIntStateOf(0) }
+                    val composerLineCount = maxOf(
+                        fieldLayout?.lineCount ?: 1,
+                        state.text.count { it == '\n' } + 1,
                     )
-                    ComposerScrollHint(
-                        layout = fieldLayout,
-                        caret = fieldValue.selection.start,
-                        visibleLines = 6,
+                    LaunchedEffect(composerLineCount) {
+                        composerFontStep = nextComposerFontStep(composerLineCount, composerFontStep)
+                    }
+                    val composerTextStyle = app.hapi.companion.ui.theme.HapiTypography.body.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = (app.hapi.companion.ui.theme.HapiTypography.body.fontSize.value - composerFontStep).sp,
                     )
+                    Row(
+                        // 触控下限 48dp：这里再显式兜一层，防止小字号/紧凑主题
+                        // 把整行压到 48 以下（巡检 2026-11-23）。
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        // 常显与展开共用同一个输入框实例：焦点、光标和输入法不重建。
+                        Box(modifier = Modifier.weight(1f)) {
+                            BasicTextField(
+                                value = fieldValue,
+                                onTextLayout = { fieldLayout = it },
+                                onValueChange = { next ->
+                                    val accepted = cursorDragGuard.filter(fieldValue, next)
+                                    if (accepted != fieldValue) {
+                                        fieldValue = accepted
+                                        onTextChange(accepted.text, accepted.selection.end)
+                                    }
+                                },
+                                textStyle = composerTextStyle,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                maxLines = 6,
+                                modifier = Modifier
+                                    .cursorDragGuard(cursorDragGuard)
+                                    .focusRequester(focusRequester)
+                                    .testTag("chat-composer-input")
+                                    .fillMaxWidth()
+                                    .onPreviewKeyEvent { event ->
+                                        handleComposerKey(
+                                            event = event,
+                                            enterSends = hardwareEnterSends,
+                                            canSend = state.text.isNotBlank(),
+                                            onSend = onSend,
+                                            onAbort = onAbort,
+                                            lastEscapeAt = lastEscapeAt,
+                                            setLastEscapeAt = { lastEscapeAt = it },
+                                        )
+                                    }
+                                    // 输入框自身也要 ≥48dp：内边距 12+4 之外，
+                                    // 小字号时不能再缩（巡检 2026-11-23）。
+                                    .heightIn(min = 48.dp)
+                                    .padding(start = MaterialTheme.spacing.xl, end = MaterialTheme.spacing.xl, top = MaterialTheme.spacing.xl, bottom = MaterialTheme.spacing.xs)
+                                    .semantics { contentDescription = composerHint },
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (state.text.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.chat_composer_placeholder),
+                                                style = composerTextStyle,
+                                                color = MaterialTheme.hapi.hint,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                            )
+                            ComposerScrollHint(
+                                layout = fieldLayout,
+                                caret = fieldValue.selection.start,
+                                visibleLines = 6,
+                            )
+                        }
                     }
                     // 文字区和按钮排之间原本是贴着的（2026-11-05）。一条
                     // 0.5dp 的细线，左右缩进 12，颜色压到最淡，只负责分开。
                     HorizontalDivider(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xl),
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            // 软键盘弹出时底部行也要守住 48dp，不能被 IME 高度压扁（A-03）。
+                            .heightIn(min = 48.dp)
                             // 48 dp touch slot with a centered 38 dp circle:
                             // 7 + 5 = the shared 12 dp visual inset.
-                            .padding(start = 7.dp, end = 7.dp, bottom = 4.dp),
+                            .padding(start = 7.dp, end = 7.dp, bottom = MaterialTheme.spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // 左半：模型与权限、放大编辑——都是「改这次怎么说」的动作，
@@ -282,7 +389,9 @@ fun ChatComposer(
                         if (modelLabel != null && onOpenModelConfig != null) {
                             ConfigTextButton(label = modelLabel, onClick = onOpenModelConfig)
                         }
-                        if (onExpandEditor != null) {
+                        // 放大编辑只在长文时出现（2026-11-06）。单行时它和发送键抢位置，
+                        // 360dp 屏上四个动作排下来会把发送键挤到屏外。
+                        if (onExpandEditor != null && (state.text.length > 80 || state.text.contains('\n'))) {
                             ComposerActionButton(
                                 contentDescription = stringResource(R.string.chat_expand_editor),
                                 onClick = onExpandEditor,
@@ -354,10 +463,10 @@ private fun ComposerAttachmentChip(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = MaterialTheme.spacing.sm, top = MaterialTheme.spacing.sm, bottom = MaterialTheme.spacing.sm),
         ) {
             ChipThumb(attachment)
-            Column(modifier = Modifier.padding(start = 8.dp).widthIn(max = 132.dp)) {
+            Column(modifier = Modifier.padding(start = MaterialTheme.spacing.md).widthIn(max = 132.dp)) {
                 Text(
                     text = attachment.filename,
                     style = MaterialTheme.typography.labelMedium,
@@ -381,12 +490,16 @@ private fun ComposerAttachmentChip(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onRemove)
-                    .semantics(mergeDescendants = true) {
+                    .clearAndSetSemantics {
                         role = Role.Button
                         contentDescription = removeAttachmentLabel
+                        onClick {
+                            onRemove()
+                            true
+                        }
                     },
             ) {
                 Text(
@@ -405,7 +518,7 @@ private fun ChipThumb(attachment: ComposerAttachmentUi) {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(36.dp)
-            .clip(RoundedCornerShape(8.dp)),
+            .clip(RoundedCornerShape(MaterialTheme.radii.small)),
     ) {
         val thumbnail = rememberChipThumbnail(attachment.previewBytes)
         if (thumbnail != null) {
@@ -421,7 +534,12 @@ private fun ChipThumb(attachment: ComposerAttachmentUi) {
             )
         } else {
             PlainSurface(color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(36.dp)) {}
-            Text(text = if (attachment.mimeType.startsWith("image/")) "🖼" else "📎", fontSize = 15.sp)
+            Icon(
+                imageVector = if (attachment.mimeType.startsWith("image/")) ImageGlyph else AttachGlyph,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
         }
         if (attachment.status == ComposerAttachmentStatus.Uploading) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -451,7 +569,7 @@ private fun ConfigTextButton(label: String, onClick: () -> Unit) {
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = MaterialTheme.spacing.lg),
     ) {
         Text(
             text = label,
@@ -459,7 +577,7 @@ private fun ConfigTextButton(label: String, onClick: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 140.dp),
+            modifier = Modifier.widthIn(max = 112.dp),
         )
     }
 }
@@ -480,18 +598,24 @@ private fun ComposerActionButton(
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
+    /** 主操作（发送/停止）才开按压光斑；附件/麦克风等普通按钮保持安静。 */
+    spotlight: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 enabled = enabled,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
+            .hapiPressScale(interaction, enabled)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
                 role = Role.Button
@@ -509,12 +633,140 @@ private fun ComposerActionButton(
             shape = CircleShape,
             modifier = Modifier.size(38.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) { content() }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (spotlight) {
+                            Modifier
+                                .clip(CircleShape)
+                                .then(spotlightModifier(interaction, MaterialTheme.colorScheme.onSurface))
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                content()
+            }
         }
     }
 }
 
+/**
+ * 按压光斑（Spotlight 触控版，2026-11-23）。
+ *
+ * - [interactionSource] 的 pressed 只负责 90ms 淡入淡出（不常亮）；
+ * - 触点在 `PointerEventPass.Initial` 旁听，**不消费**，点击/长按照旧；
+ * - 150dp 径向渐变裁在 38dp 按钮圆内，只画中性 onSurface（峰值 10%），不做 Blur；
+ * - 48dp 触控区和按钮语义都不动，读屏用户走原来的点击反馈。
+ */
+@Composable
+private fun spotlightModifier(interactionSource: InteractionSource, color: Color): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val glow = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        glow.animateTo(
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = tween(durationMillis = Motion.Micro, easing = Motion.Easing),
+        )
+    }
+    var touch by remember { mutableStateOf(Offset.Unspecified) }
+    return Modifier
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull() ?: continue
+                    touch = change.position
+                }
+            }
+        }
+        .drawBehind {
+            val intensity = glow.value
+            if (intensity <= 0.01f) return@drawBehind
+            val origin = if (touch == Offset.Unspecified) center else touch
+            val glowRadius = 150.dp.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        color.copy(alpha = 0.10f * intensity),
+                        color.copy(alpha = 0.05f * intensity),
+                        Color.Transparent,
+                    ),
+                    center = origin,
+                    radius = glowRadius,
+                ),
+                radius = glowRadius,
+                center = origin,
+            )
+        }
+}
+
 // -------------------------------------------------------- slash dropdown --
+
+/**
+ * `@` 会话候选：标题 + 项目/运行状态，点选插入 `[标题](/sessions/<id>)`。
+ */
+@Composable
+private fun SessionMentionDropdown(
+    suggestions: List<SessionMentionUi>,
+    onSelect: (SessionMentionUi) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val popupFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val popupRadius = MaterialTheme.radii.block
+    val popupShadow = MaterialTheme.colorScheme.scrim.copy(alpha = 0.06f)
+    PlainSurface(
+        color = popupFill,
+        shape = RoundedCornerShape(popupRadius),
+        // A12：候选弹层用更轻的 iOS 式投影（6% / 6dp），深色不投影。
+        modifier = modifier.fillMaxWidth().then(
+            if (MaterialTheme.hapi.isDark) {
+                Modifier
+            } else {
+                Modifier.drawWithCache {
+                    softShadow(popupFill, popupRadius, popupShadow, blur = 6.dp)
+                }
+            },
+        ),
+    ) {
+        LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
+            items(suggestions, key = { it.id }) { mention ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // 48dp 最小触点：先约束行高再挂点击，整行（含内边距）都可点。
+                        .heightIn(min = 48.dp)
+                        .clickable { onSelect(mention) }
+                        .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
+                ) {
+                    Text(
+                        text = "@${mention.title}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = listOfNotNull(
+                        mention.subtitle,
+                        if (mention.active) stringResource(R.string.session_row_running) else null,
+                    ).joinToString(" · ")
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+            }
+        }
+    }
+}
 
 /**
  * Filtered command list above the input (web `Autocomplete.tsx` twin):
@@ -526,18 +778,32 @@ private fun SlashCommandDropdown(
     onSelect: (SlashCommand) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val popupFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val popupRadius = MaterialTheme.radii.block
+    val popupShadow = MaterialTheme.colorScheme.scrim.copy(alpha = 0.06f)
     PlainSurface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(MaterialTheme.radii.block),
-        modifier = modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(MaterialTheme.radii.block)),
+        color = popupFill,
+        shape = RoundedCornerShape(popupRadius),
+        // A12：候选弹层用更轻的 iOS 式投影（6% / 6dp），深色不投影。
+        modifier = modifier.fillMaxWidth().then(
+            if (MaterialTheme.hapi.isDark) {
+                Modifier
+            } else {
+                Modifier.drawWithCache {
+                    softShadow(popupFill, popupRadius, popupShadow, blur = 6.dp)
+                }
+            },
+        ),
     ) {
         LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
             items(suggestions, key = { "${it.source}:${it.name}" }) { command ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 48dp 最小触点：先约束行高再挂点击，整行（含内边距）都可点。
+                        .heightIn(min = 48.dp)
                         .combinedClickable(onClick = { onSelect(command) })
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
                 ) {
                     Text(
                         text = "/${command.name}",
@@ -594,7 +860,7 @@ private fun RecordingChip(
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = MaterialTheme.spacing.xl, top = MaterialTheme.spacing.xs, bottom = MaterialTheme.spacing.xs),
             )
             TextButton(onClick = onCancel) { Text(stringResource(R.string.chat_cancel)) }
         }
@@ -655,6 +921,7 @@ private fun PrimaryActionButton(
     onSend: () -> Unit,
     onSendSteer: () -> Unit,
     onAbort: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var steerMenuOpen by remember { mutableStateOf(false) }
     val hasText = state.text.isNotBlank()
@@ -671,8 +938,23 @@ private fun PrimaryActionButton(
         else -> ComposerPrimaryAction.Send
     }
 
-    Box(Modifier.probeBounds("send")) {
-        when (action) {
+    Box(modifier = modifier.probeBounds("send")) {
+        AnimatedContent(
+            targetState = action,
+            transitionSpec = {
+                (fadeIn(tween(Motion.Quick)) + scaleIn(
+                    initialScale = 0.9f,
+                    animationSpec = Motion.enter(Motion.Quick),
+                )).togetherWith(
+                    fadeOut(tween(Motion.Micro)) + scaleOut(
+                        targetScale = 0.9f,
+                        animationSpec = Motion.exit(Motion.Micro),
+                    ),
+                )
+            },
+            label = "composer-primary-action",
+        ) { current ->
+        when (current) {
             ComposerPrimaryAction.Sending -> ComposerActionButton(
                 contentDescription = stringResource(R.string.chat_composer_send),
                 onClick = {},
@@ -690,6 +972,7 @@ private fun PrimaryActionButton(
                 onClick = onAbort,
                 color = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError,
+                spotlight = true,
             ) {
                 Icon(StopGlyph, contentDescription = null, modifier = Modifier.size(19.dp))
             }
@@ -721,12 +1004,14 @@ private fun PrimaryActionButton(
                 } else {
                     MaterialTheme.hapi.hint
                 },
+                spotlight = true,
             ) {
                 Icon(ArrowUpGlyph, contentDescription = null, modifier = Modifier.size(20.dp))
             }
         }
+        }
         if (action == ComposerPrimaryAction.Send) {
-            DropdownMenu(expanded = steerMenuOpen, onDismissRequest = { steerMenuOpen = false }) {
+            HapiDropdownMenu(expanded = steerMenuOpen, onDismissRequest = { steerMenuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_send_steer)) },
                     onClick = {
@@ -800,7 +1085,7 @@ private const val ESCAPE_PAIR_WINDOW_MS = 500L
 private fun ChatComposerPreview() {
     HapiTheme {
         Surface {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
                 ChatComposer(
                     state = ComposerUiState(text = "", isSending = false, canSteer = false),
                     onTextChange = { _, _ -> }, onSend = {}, onSendSteer = {}, onAbort = {},

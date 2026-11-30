@@ -30,6 +30,8 @@ import app.hapi.protocol.markdown.HrefDecision
 @Composable
 fun rememberChatLinkHandler(
     onOpenFile: (path: String, line: Int?) -> Unit = { _, _ -> },
+    /** `/sessions/<uuid>` 走应用内导航；null = 当普通外链处理。 */
+    onOpenSession: ((String) -> Unit)? = null,
 ): MarkdownLinkHandler {
     val context = LocalContext.current
     var confirmUrl by remember { mutableStateOf<String?>(null) }
@@ -53,11 +55,23 @@ fun rememberChatLinkHandler(
         )
     }
 
-    return remember(context, onOpenFile) {
+    return remember(context, onOpenFile, onOpenSession) {
         object : MarkdownLinkHandler {
             override fun onFilePath(path: String, line: Int?) = onOpenFile(path, line)
 
             override fun onUrl(url: String, decision: HrefDecision) {
+                DiagnosticTrace.log(
+                    "link",
+                    "onUrl decision=${decision.javaClass.simpleName} host=${runCatching { url.toUri().host }.getOrNull() ?: "none"}",
+                )
+                DiagnosticTrace.flush()
+                // 会话内链先拦：Parent 头和各种「去某个会话」的链接不该弹外链确认。
+                internalSessionId(url)?.let { id ->
+                    if (onOpenSession != null) {
+                        onOpenSession(id)
+                        return
+                    }
+                }
                 when (decision) {
                     is HrefDecision.Allowed -> context.openUrl(url)
                     is HrefDecision.ConfirmFirst -> confirmUrl = url
@@ -69,9 +83,16 @@ fun rememberChatLinkHandler(
 }
 
 private fun Context.openUrl(url: String) {
+    DiagnosticTrace.log(
+        "link",
+        "openUrl host=${runCatching { url.toUri().host }.getOrNull() ?: "none"}",
+    )
+    DiagnosticTrace.flush()
     try {
         startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     } catch (_: ActivityNotFoundException) {
+        DiagnosticTrace.log("link", "openUrl no-activity")
+        DiagnosticTrace.flush()
         Toast.makeText(this, getString(R.string.chat_link_no_app), Toast.LENGTH_SHORT).show()
     }
 }

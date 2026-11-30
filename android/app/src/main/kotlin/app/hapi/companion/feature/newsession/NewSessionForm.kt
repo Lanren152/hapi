@@ -1,8 +1,6 @@
 package app.hapi.companion.feature.newsession
 
 import app.hapi.protocol.catalog.AgentFlavor
-import app.hapi.protocol.catalog.ClaudeEfforts
-import app.hapi.protocol.catalog.ClaudeModels
 import app.hapi.protocol.catalog.PermissionModes
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.SpawnSessionRequest
@@ -59,12 +57,12 @@ object NewSessionLogic {
         val isClaude = form.agent == "claude"
         val model = when {
             !isClaude -> "auto"
-            defaults.model == "auto" || defaults.model in ClaudeModels.PRESETS -> defaults.model
+            defaults.model.isNotBlank() -> defaults.model
             else -> "auto"
         }
         val effort = when {
             !isClaude -> "auto"
-            defaults.effort == "auto" || defaults.effort in ClaudeEfforts.LEVELS -> defaults.effort
+            defaults.effort.isNotBlank() -> defaults.effort
             else -> "auto"
         }
         return form.copy(

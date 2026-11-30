@@ -1,5 +1,6 @@
 package app.hapi.data.store
 
+import app.hapi.protocol.wire.SessionReadState
 import app.hapi.protocol.wire.SessionSummary
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,10 @@ import kotlinx.serialization.Serializable
 data class LastSeenState(
     val lastSeen: Map<String, Long> = emptyMap(),
     val baselines: Set<String> = emptySet(),
+    /** 服务端已读状态缓存（0.34+）；和 lastSeen 取较大者。 */
+    val server: Map<String, SessionReadState> = emptyMap(),
+    /** 本机手动标回未读的会话；打开会话时清掉。 */
+    val manualUnread: Set<String> = emptySet(),
 )
 
 /**
@@ -45,6 +50,26 @@ class LastSeenStore(
 
     fun lastSeenAt(sessionId: String): Long = _state.value.lastSeen[sessionId] ?: 0
 
+    /** 合并服务端推来的已读状态（SSE / 写回响应）。 */
+    fun mergeServerState(sessionId: String, incoming: SessionReadState?) {
+        if (incoming == null || sessionId.isEmpty()) return
+        updateState { state ->
+            val current = state.server[sessionId]
+            val merged = SessionReadState.merge(current, incoming) ?: return@updateState state
+            val incomingWins = current == null || incoming.version > current.version
+            val manualUnread = if (incomingWins) {
+                if (merged.manualUnread) state.manualUnread + sessionId
+                else state.manualUnread - sessionId
+            } else {
+                state.manualUnread
+            }
+            state.copy(
+                server = state.server + (sessionId to merged),
+                manualUnread = manualUnread,
+            )
+        }
+    }
+
     /** Forces the debounced snapshot to disk (app background / tests). */
     suspend fun flushPersistence() {
         snapshot?.flush()
@@ -56,8 +81,35 @@ class LastSeenStore(
         updateState { state ->
             val current = state.lastSeen[sessionId] ?: 0
             val next = maxOf(current, seenAt)
-            if (next == current && state.lastSeen.containsKey(sessionId)) state
-            else state.copy(lastSeen = state.lastSeen + (sessionId to next))
+            val manualUnread = state.manualUnread - sessionId
+            val server = state.server[sessionId]
+            // 本地已经打开并看到内容时，服务端的 manualUnread 先按已读处理；
+            // 之后若有更高版本的 manualUnread=true 再重新标红（别的设备刚标的）。
+            val nextServer = if (server?.manualUnread == true) {
+                state.server + (sessionId to server.copy(manualUnread = false))
+            } else {
+                state.server
+            }
+            if (next == current && state.lastSeen.containsKey(sessionId) &&
+                manualUnread == state.manualUnread && nextServer === state.server
+            ) {
+                state
+            } else {
+                state.copy(
+                    lastSeen = state.lastSeen + (sessionId to next),
+                    manualUnread = manualUnread,
+                    server = nextServer,
+                )
+            }
+        }
+    }
+
+    /** 手动标回未读；打开会话由 [markSeen] 清掉。 */
+    fun markUnread(sessionId: String) {
+        if (sessionId.isEmpty()) return
+        updateState { state ->
+            if (sessionId in state.manualUnread) state
+            else state.copy(manualUnread = state.manualUnread + sessionId)
         }
     }
 
@@ -91,7 +143,24 @@ class LastSeenStore(
 
     companion object {
         /** `sessionIsUnread`: activity newer than the operator's watermark. */
-        fun isUnread(summary: SessionSummary, lastSeenAt: Long): Boolean =
-            summary.updatedAt > lastSeenAt
+        /**
+         * `sessionIsUnread`（0.34 语义）：
+         * - 有 `contentRevision` 时按内容版本比：本机 lastSeen 和服务端 readRevision 取大者；
+         * - 手动标未读（manualUnread）直接算未读；
+         * - 老 hub 没有这些字段，退回 updatedAt 与 lastSeen 比较。
+         */
+        fun isUnread(summary: SessionSummary, state: LastSeenState): Boolean {
+            val id = summary.id
+            if (id in state.manualUnread) return true
+            val server = SessionReadState.merge(state.server[id], summary.readState)
+            if (server?.manualUnread == true) return true
+            val revision = summary.contentRevision
+            if (revision != null && server != null || revision != null) {
+                val readUpTo = maxOf(server?.readRevision ?: 0, state.lastSeen[id] ?: 0)
+                if (revision > readUpTo) return true
+                if (server != null) return false
+            }
+            return summary.updatedAt > (state.lastSeen[id] ?: 0)
+        }
     }
 }

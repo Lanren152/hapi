@@ -59,7 +59,7 @@ internal fun AgentReplySummaryRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
             .clickable(onClick = onOpen)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("agent-summary-${summary.id}"),

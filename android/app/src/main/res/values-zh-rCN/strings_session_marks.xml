@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 会话列表的「任务助手 / 运行窗口」标记与防误删文案（2026-11-26）。 -->
+<resources>
+    <string name="session_mark_butler">管家</string>
+    <string name="session_mark_task">子窗口</string>
+    <string name="session_mark_delete_warning">这是任务助手/任务目标会话，删除后相关任务会失效</string>
+    <string name="session_mark_archive_warning">这是任务助手/任务目标会话，归档后下次任务运行会自动唤醒</string>
+    <string name="session_mark_confirm">确认</string>
+</resources>

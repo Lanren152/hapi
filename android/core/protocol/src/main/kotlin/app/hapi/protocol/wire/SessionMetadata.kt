@@ -28,6 +28,10 @@ data class SessionMetadata(
     val lifecycleState: String? = null,
     /** 编排（2026-11-05）：直接父会话 id；根会话没有这个键。 */
     val parentSessionId: String? = null,
+    /** 自动化任务自动创建的工作窗口；用户手动选择的会话不带这个标记。 */
+    val routineWorkspace: Boolean = false,
+    /** 创建这个例程工作窗口的日程 id。 */
+    val routineScheduleId: String? = null,
     val worktree: WorktreeMetadata? = null,
     val capabilities: SessionCapabilities? = null,
     /**

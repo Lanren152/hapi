@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="runtime_loading">Загрузка…</string>
+    <string name="runtime_retry">Повторить</string>
+    <string name="runtime_files_error">Не удалось загрузить файлы. Проверьте подключение к компьютеру и повторите попытку.</string>
+    <string name="runtime_file_error">Не удалось прочитать файл. Проверьте подключение к компьютеру и повторите попытку.</string>
+    <string name="runtime_offline_cached">Компьютер не в сети — показаны последние синхронизированные данные</string>
+    <string name="runtime_reconnected">Соединение восстановлено</string>
+    <string name="runtime_schedule_deleted_many">Удалено задач: %1$d</string>
+    <string name="runtime_schedule_show_all">Показать все</string>
+    <string name="runtime_schedule_fail_permission">Нет разрешения на запуск этой задачи</string>
+    <string name="runtime_schedule_fail_stopped">Задача остановлена или администратор отклонил запрос</string>
+    <string name="runtime_schedule_fail_generic">Скрипт завершился с ошибкой</string>
+    <string name="runtime_schedule_title_required">Название (обязательно)</string>
+    <string name="runtime_time_format_helper">24-часовой формат, HH:MM</string>
+    <string name="runtime_technical_exit">Последний код выхода</string>
+    <string name="runtime_technical_exit_value">%1$s (%2$s)</string>
+    <string name="runtime_notification_permission_title">Включить уведомления о задачах?</string>
+    <string name="runtime_notification_permission_body">HAPI сообщает, когда агенту нужно разрешение, ответ готов или задача по расписанию завершилась.</string>
+    <string name="runtime_notification_permission_benefit">Можно реагировать, не держа приложение открытым. SSE и обновления внутри приложения работают и без уведомлений.</string>
+    <string name="runtime_notification_permission_agree">Включить уведомления</string>
+    <string name="runtime_notification_permission_later">Не сейчас</string>
+    <string name="runtime_show_session_path">Показывать пути сеансов</string>
+    <string name="runtime_show_session_path_description">Показывать проект и рабочий каталог в списке сеансов</string>
+</resources>

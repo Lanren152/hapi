@@ -60,6 +60,12 @@ fun DailyBarChart(
     var selectedIndex by remember(bars) { mutableStateOf<Int?>(null) }
     var plotSize by remember { mutableStateOf(IntSize.Zero) }
     var tooltipSize by remember { mutableStateOf(IntSize.Zero) }
+    // 柱子从基线长上来（2026-11-10）：换区间时整组重画也看得见生长，不再一帧跳满。
+    val growth = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(bars) {
+        growth.snapTo(0f)
+        growth.animateTo(1f, app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Page))
+    }
 
     val barColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -93,6 +99,7 @@ fun DailyBarChart(
                 gridColor = gridColor,
                 labelStyle = labelStyle,
                 textMeasurer = textMeasurer,
+                growth = growth.value,
             )
         }
 
@@ -154,6 +161,7 @@ private fun DrawScope.drawDailyBars(
     gridColor: Color,
     labelStyle: TextStyle,
     textMeasurer: TextMeasurer,
+    growth: Float = 1f,
 ) {
     if (bars.isEmpty()) return
     val plotHeight = size.height - plotBottomInset
@@ -182,7 +190,7 @@ private fun DrawScope.drawDailyBars(
     bars.forEachIndexed { index, bar ->
         if (bar.totalTokens <= 0) return@forEachIndexed
         val barHeight = max(
-            (plotHeight - topPad) * (bar.totalTokens.toFloat() / maxTokens),
+            (plotHeight - topPad) * (bar.totalTokens.toFloat() / maxTokens) * growth,
             2.dp.toPx(),
         )
         val left = slot * index + (slot - barWidth) / 2f

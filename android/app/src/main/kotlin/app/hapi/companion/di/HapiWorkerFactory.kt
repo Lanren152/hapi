@@ -7,6 +7,7 @@ import androidx.work.WorkerParameters
 import app.hapi.companion.fcm.PermissionActionWorker
 import app.hapi.companion.fcm.RegisterDeviceWorker
 import app.hapi.companion.fcm.SendMessageWorker
+import app.hapi.companion.feature.files.MediaPrefetchWorker
 
 /**
  * Hand-rolled worker construction (no Hilt, per the plan): the push workers
@@ -33,6 +34,8 @@ class HapiWorkerFactory(private val appGraph: () -> AppGraph) : WorkerFactory() 
             SendMessageWorker(appContext, workerParameters, appGraph())
         RegisterDeviceWorker::class.java.name ->
             RegisterDeviceWorker(appContext, workerParameters, appGraph())
+        MediaPrefetchWorker::class.java.name ->
+            MediaPrefetchWorker(appContext, workerParameters, appGraph())
         else -> null // unknown class: let WorkManager's default factory try
     }
 }

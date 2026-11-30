@@ -1,6 +1,8 @@
 package app.hapi.companion.feature.chat.blocks
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -10,6 +12,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import kotlinx.serialization.json.contentOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,6 +44,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.R
 import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.di.LocalMessageTextScale
@@ -56,6 +62,11 @@ import app.hapi.companion.feature.chat.attachments.rememberPreviewImage
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.protocol.chat.ChatAttachment
 import app.hapi.protocol.chat.UserTextBlock
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 
 /**
  * Operator prompt: right-aligned bubble (whitespace preserved — prompts are
@@ -77,24 +88,34 @@ fun UserTextBlockView(
     // user，但**不是我说的话**。混进右侧气泡会让人以为自己发过，所以单独
     // 渲染成一条系统提示。
     if (block.meta.isOrchestratorNote()) {
-        OrchestratorNote(block.text)
+        OrchestratorNote(block.id, block.text)
         return
     }
-    val preview = remember(block.text) { messagePreview(block.text) }
+    // spawn_peer 的 Parent 头：从正文里摘出来单独渲染，正文只留 remit。
+    val parentStamp = remember(block.text) { app.hapi.companion.feature.chat.parseParentStamp(block.text) }
+    val displayText = remember(block.text) { app.hapi.companion.feature.chat.stripParentStamp(block.text) }
+    val preview = remember(displayText) { messagePreview(displayText) }
     val inspection = LocalChatInspection.current
     val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
     val interactions = LocalChatInteractions.current
     val textScale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
 
-    val fullText = if (showFullTextEntry) preview.text else block.text
+    val fullText = if (showFullTextEntry) preview.text else displayText
     MessageFrame(
-        text = block.text,
+        text = displayText,
         isUser = true,
         createdAt = block.createdAt,
         modifier = modifier,
         probeId = block.id,
         onMore = onMore,
     ) {
+        parentStamp?.let { stamp ->
+            val open = app.hapi.companion.di.LocalSessionLinkOpener.current
+            ParentChip(
+                stamp = stamp,
+                onClick = open?.let { navigate -> { navigate(stamp.sessionId) } },
+            )
+        }
         // 附件放在文字**上方、横排**（2026-11-04）：原来一张图一行、竖着排，
         // 四张图就吃掉半屏。横排小图一行最多四张，多了换行。
         block.attachments?.takeIf { it.isNotEmpty() }?.let { attachments ->
@@ -112,13 +133,15 @@ fun UserTextBlockView(
         // 多段长消息的会话都会中招）。用户消息不走 markdown，按空行切段即可，
         // 与 Agent 正文的段落规则一致。整条复制仍走尾部的复制按钮。
         val collapseLong = LocalChatDisplay.current.collapseLongUserMessages
-        UserMessageBody(
-            paragraphs = splitParagraphs(fullText),
-            textScale = textScale,
-            collapse = collapseLong,
-            blockId = block.id,
-        )
-        if (showFullTextEntry && preview.end < block.text.length) {
+        if (displayText.isNotBlank()) {
+            UserMessageBody(
+                paragraphs = splitParagraphs(fullText),
+                textScale = textScale,
+                collapse = collapseLong,
+                blockId = block.id,
+            )
+        }
+        if (showFullTextEntry && preview.end < displayText.length) {
             TextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
                 Text(stringResource(R.string.chat_view_full_message))
             }
@@ -262,15 +285,30 @@ private fun AttachmentChip(attachment: ChatAttachment) {
     PlainSurface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(MaterialTheme.radii.small),
     ) {
-        Text(
-            text = "${if (attachment.mimeType.startsWith("image/")) "🖼" else "📎"} ${attachment.filename}",
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (attachment.mimeType.startsWith("image/")) {
+                    app.hapi.companion.feature.chat.composer.ImageGlyph
+                } else {
+                    app.hapi.companion.feature.chat.composer.AttachGlyph
+                },
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = attachment.filename,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -330,53 +368,200 @@ private fun kotlinx.serialization.json.JsonElement?.isOrchestratorNote(): Boolea
     return value.contentOrNull == "orchestrator"
 }
 
-/** 子会话发来的通知：整宽一张浅卡，不再伪装成用户气泡。 */
+/** 子会话通知：完成/结束可折叠，等待授权始终展开，未知格式保留原卡片。 */
 @Composable
-private fun OrchestratorNote(text: String) {
+private fun OrchestratorNote(noteId: String, text: String) {
+    val notice = remember(text) { parseOrchestratorNotice(text) }
+    if (notice.kind == OrchestratorNoticeKind.UNKNOWN ||
+        notice.kind == OrchestratorNoticeKind.WAITING_APPROVAL
+    ) {
+        OrchestratorFullNote(text)
+        return
+    }
+    var expanded by rememberSaveable(noteId) { mutableStateOf(false) }
+    val expandedLabel = stringResource(R.string.detail_section_expanded)
+    val collapsedLabel = stringResource(R.string.detail_section_collapsed)
+    val shortSummary = notice.summaryPreview ?: notice.firstLine
+    val openSettings = app.hapi.companion.di.LocalOrchestrationSettingsOpener.current
+
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(MaterialTheme.radii.block),
+        border = app.hapi.companion.ui.theme.hapiCardBorder(),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .clearAndSetSemantics {
+                        contentDescription = shortSummary
+                        role = Role.Button
+                        stateDescription = if (expanded) expandedLabel else collapsedLabel
+                        onClick {
+                            expanded = !expanded
+                            true
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = notice.firstLine,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!expanded) {
+                        notice.summaryPreview?.let { preview ->
+                            Text(
+                                text = preview,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.hapi.hint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Filled.KeyboardArrowUp
+                    } else {
+                        Icons.Filled.KeyboardArrowDown
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = Motion.bannerEnter,
+                exit = Motion.bannerExit,
+            ) {
+                OrchestratorNoticeBody(text = text, openSettings = openSettings)
+            }
+        }
+    }
+}
+
+/** 等待授权 / 未知格式保持整宽浅卡与全文，不套折叠样式。 */
+@Composable
+private fun OrchestratorFullNote(text: String) {
     val label = stringResource(R.string.chat_orchestrator_note)
-    Row(
+    val openSettings = app.hapi.companion.di.LocalOrchestrationSettingsOpener.current
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(MaterialTheme.radii.block),
+        border = app.hapi.companion.ui.theme.hapiCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "$label：$text" },
+            .padding(vertical = 6.dp),
     ) {
-        PlainSurface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(MaterialTheme.radii.block),
-            border = app.hapi.companion.ui.theme.hapiCardBorder(),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
                 )
-                // 父会话第一次收到子会话通知时，这里给一个直达「调度设置」的入口。
-                app.hapi.companion.di.LocalOrchestrationSettingsOpener.current?.let { open ->
-                    TextButton(
-                        onClick = open,
-                        modifier = Modifier.heightIn(min = 44.dp),
-                    ) {
-                        Text(stringResource(R.string.settings_orchestration_link))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            OrchestratorNoticeBody(text = text, openSettings = openSettings)
+        }
+    }
+}
+
+/** 原始通知全文 + 调度设置；正文保持普通段落语义，不再整墙 clearAndSetSemantics。 */
+@Composable
+private fun OrchestratorNoticeBody(text: String, openSettings: (() -> Unit)?) {
+    Column {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        openSettings?.let { open ->
+            TextButton(
+                onClick = open,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.settings_orchestration_link))
+            }
+        }
+    }
+}
+
+
+/**
+ * 「父会话」chip（2026-11-06）。spawn_peer 在子会话首条消息里写一段
+ * `## Parent` markdown；把它从正文摘出来做成可点的头，标题可改，跳转只认 UUID。
+ */
+@Composable
+private fun ParentChip(
+    stamp: app.hapi.companion.feature.chat.ParentStamp,
+    onClick: (() -> Unit)?,
+) {
+    val title = stamp.title.ifBlank { stamp.sessionId.take(8) }
+    val openLabel = stringResource(R.string.chat_parent_session)
+    Row(
+        modifier = Modifier
+            .padding(bottom = 8.dp)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .clearAndSetSemantics {
+                contentDescription = openLabel + " · " + title
+                if (onClick != null) {
+                    role = Role.Button
+                    onClick {
+                        onClick()
+                        true
                     }
                 }
             }
-        }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Info,
+            contentDescription = null,
+            tint = MaterialTheme.hapi.hint,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = openLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.hapi.hint,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -17,11 +18,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import app.hapi.companion.R
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -31,6 +34,21 @@ internal sealed interface FullTextActionResult {
     data object Copied : FullTextActionResult
     data object ExportRequired : FullTextActionResult
 }
+
+/**
+ * 复制/导出的可复用状态（2026-11-22，A7）：转录尾部的复制按钮和代码块头
+ * 共用同一套「剪贴板优先，超长/失败走导出」逻辑。
+ *
+ * [export] = 文本超长或剪贴板失败；[copied] = 刚复制成功（可短暂显示对勾）；
+ * [invoke] 就是按钮要执行的动作。
+ */
+internal class FullTextCopyState(
+    val export: Boolean,
+    val copied: Boolean,
+    val busy: Boolean,
+    val label: String,
+    val invoke: () -> Unit,
+)
 
 /** Binder carries only small text or a content URI, never a megabyte log. */
 internal fun copyOrExportText(context: Context, source: String): FullTextActionResult {
@@ -65,9 +83,12 @@ internal suspend fun exportFullText(context: Context, source: String) {
     context.startActivity(Intent.createChooser(send, null))
 }
 
-/** Binder carries only small text or a content URI, never a megabyte log. */
+/**
+ * 复制文本的状态机。[revertAfterMs] 非空时，复制成功后过这么久退回未复制态
+ * （网页/iOS 的瞬时对勾）；null 则一直保持「已复制」直到文本变化。
+ */
 @Composable
-internal fun FullTextAction(source: String, compact: Boolean = false) {
+internal fun rememberFullTextCopy(source: String, revertAfterMs: Long? = null): FullTextCopyState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var copyFailed by remember(source) { mutableStateOf(false) }
@@ -75,6 +96,12 @@ internal fun FullTextAction(source: String, compact: Boolean = false) {
     var copied by remember(source) { mutableStateOf(false) }
     var failed by remember(source) { mutableStateOf(false) }
     val export = source.length > CLIPBOARD_TEXT_LIMIT || copyFailed
+    if (revertAfterMs != null && copied) {
+        LaunchedEffect(Unit) {
+            delay(revertAfterMs)
+            copied = false
+        }
+    }
     val action: () -> Unit = {
         if (TapProbe.enabled) TapProbe.record("FIRE codecopy len=${source.length}")
         if (!export) {
@@ -97,21 +124,52 @@ internal fun FullTextAction(source: String, compact: Boolean = false) {
             }
         }
     }
-    val label = stringResource(when {
+    val label = stringResource(
+        when {
             failed -> R.string.chat_export_retry
             export -> R.string.chat_export_full_content
             copied -> R.string.chat_content_copied
             else -> R.string.chat_copy_full_content
-        })
+        },
+    )
+    return FullTextCopyState(export = export, copied = copied, busy = busy, label = label, invoke = action)
+}
+
+/** [rememberFullTextCopy] 的图标：复制 / 对勾 / 分享，复制成功时用主色。 */
+@Composable
+internal fun FullTextCopyIcon(
+    state: FullTextCopyState,
+    size: Dp,
+    contentDescription: String? = state.label,
+) {
+    val iconModifier = Modifier.size(size)
+    val tint = if (state.copied && !state.export) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    when {
+        state.export -> Icon(Icons.Default.Share, contentDescription, iconModifier, tint = tint)
+        state.copied -> Icon(Icons.Default.Check, contentDescription, iconModifier, tint = tint)
+        else -> Icon(painterResource(R.drawable.ic_content_copy), contentDescription, iconModifier, tint = tint)
+    }
+}
+
+/** Binder carries only small text or a content URI, never a megabyte log. */
+@Composable
+internal fun FullTextAction(source: String, compact: Boolean = false) {
+    val state = rememberFullTextCopy(source)
     if (compact) {
         // Compact artwork, not a smaller touch target. Keep all states the
         // same size so copying/exporting never changes the code header layout.
-        IconButton(enabled = !busy, onClick = action, modifier = Modifier.size(48.dp)) {
-            val iconModifier = Modifier.size(18.dp)
-            if (export || copied) Icon(if (export) Icons.Default.Share else Icons.Default.Check, label, iconModifier)
-            else Icon(painterResource(R.drawable.ic_content_copy), label, iconModifier)
+        IconButton(
+            enabled = !state.busy,
+            onClick = state.invoke,
+            modifier = Modifier.size(48.dp),
+        ) {
+            FullTextCopyIcon(state, 18.dp)
         }
     } else {
-        TextButton(enabled = !busy, onClick = action) { Text(label) }
+        TextButton(enabled = !state.busy, onClick = state.invoke) { Text(state.label) }
     }
 }

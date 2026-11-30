@@ -56,6 +56,22 @@ data class SessionPatch(
     val collaborationMode: String? = null,
     val copilotAgentMode: String? = null,
     val backgroundTaskCount: Int? = null,
+    val backgroundTasks: List<BackgroundTask>? = null,
+    /**
+     * tiann/hapi#1404: the list row's primary attached job; a null value
+     * clears it. Summary-only — the detail [Session] has no such field.
+     * 补丁带版本，乱序到达时由 [SummaryPatching] 按严格大于拦截。
+     */
+    val attachedJob: VersionedValue<AttachedJob>? = null,
+    /**
+     * Hub-derived open tool work (work-scoped liveness, tiann/hapi#2470).
+     * Flat boolean on the summary path; the detail [Session] carries it too.
+     */
+    val derivedToolWork: Boolean? = null,
+    /** 0.34+：内容版本与已读状态随 patch 一起推。 */
+    val contentRevision: Long? = null,
+    val readState: SessionReadState? = null,
+    val lastUserMessageAt: Long? = null,
     /** Bare refetch trigger for `GET /sessions/:id/scratchlist`; carries no data. */
     val scratchlistUpdatedAt: Long? = null,
 )
@@ -66,7 +82,8 @@ object SessionPatches {
         "metadata", "agentState", "todos", "teamState",
         "model", "modelReasoningEffort", "effort", "serviceTier",
         "permissionMode", "collaborationMode", "copilotAgentMode",
-        "backgroundTaskCount", "scratchlistUpdatedAt",
+        "backgroundTaskCount", "backgroundTasks", "derivedToolWork", "attachedJob", "scratchlistUpdatedAt",
+        "contentRevision", "readState", "lastUserMessageAt",
     )
 
     /**
@@ -134,6 +151,25 @@ object SessionPatches {
                     if (mode == "fleet") "interactive" else mode
                 },
                 backgroundTaskCount = obj["backgroundTaskCount"]?.let { it.intOrNull ?: return null },
+                backgroundTasks = obj["backgroundTasks"]?.let { raw ->
+                    if (raw !is JsonArray) return null
+                    raw.map { HapiJson.decodeFromJsonElement(BackgroundTask.serializer(), it) }
+                },
+                derivedToolWork = obj["derivedToolWork"]?.let { it.boolOrNull ?: return null },
+                attachedJob = obj["attachedJob"]?.let { wrapper ->
+                    versioned(wrapper) { value ->
+                        if (value is JsonNull) null
+                        else HapiJson.decodeFromJsonElement(AttachedJob.serializer(), value)
+                    } ?: return null
+                },
+                contentRevision = obj["contentRevision"]?.let { it.longOrNull ?: it.intOrNull?.toLong() },
+                readState = obj["readState"]?.let { element ->
+                    if (element is JsonNull) null
+                    else runCatching {
+                        HapiJson.decodeFromJsonElement(SessionReadState.serializer(), element)
+                    }.getOrNull()
+                },
+                lastUserMessageAt = obj["lastUserMessageAt"]?.let { it.longOrNull ?: it.intOrNull?.toLong() },
                 scratchlistUpdatedAt = obj["scratchlistUpdatedAt"]?.let { it.longOrNull ?: return null },
             )
         } catch (_: Exception) {

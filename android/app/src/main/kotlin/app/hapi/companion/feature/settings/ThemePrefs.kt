@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.IOException
+import app.hapi.companion.ui.theme.HapiPalette
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -30,9 +31,12 @@ enum class ThemeMode(val storageKey: String) {
     }
 }
 
-/** The persisted appearance choice: 明暗，默认跟随系统。 */
+/** The persisted appearance choice: 明暗 + 配色家族，默认跟随系统 + 石墨。 */
 data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.SYSTEM,
+    val palette: HapiPalette = HapiPalette.GRAPHITE,
+    /** 背景流动（灯位漂移）；关掉只剩呼吸。 */
+    val ambientMotion: Boolean = true,
 )
 
 /**
@@ -48,6 +52,8 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         .map { prefs ->
             ThemeSettings(
                 mode = ThemeMode.fromStorageKey(prefs[MODE_KEY]),
+                palette = HapiPalette.fromStorageKey(prefs[PALETTE_KEY]),
+                ambientMotion = prefs[AMBIENT_MOTION_KEY] ?: true,
             )
         }
         .distinctUntilChanged()
@@ -56,7 +62,19 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[MODE_KEY] = mode.storageKey }
     }
 
+    /** 配色家族；曜夜没有浅色版，明暗设置由 UI 忽略（2026-11-11）。 */
+    suspend fun setPalette(palette: HapiPalette) {
+        dataStore.edit { it[PALETTE_KEY] = palette.storageKey }
+    }
+
+    /** 背景流动开关（2026-11-11 晚）：关闭后灯只呼吸不漂移。 */
+    suspend fun setAmbientMotion(enabled: Boolean) {
+        dataStore.edit { it[AMBIENT_MOTION_KEY] = enabled }
+    }
+
     companion object {
         val MODE_KEY: Preferences.Key<String> = stringPreferencesKey("theme_mode")
+        val PALETTE_KEY: Preferences.Key<String> = stringPreferencesKey("theme_palette")
+        val AMBIENT_MOTION_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_ambient_motion")
     }
 }

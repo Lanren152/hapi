@@ -79,7 +79,7 @@ class SessionListArchivedTest {
         var clicked = false
         compose.setContent {
             HapiTheme {
-                ArchivedEntry(count = 3, showing = false, onClick = { clicked = true })
+                ArchivedPill(count = 3, showing = false, onClick = { clicked = true })
             }
         }
         val labels = InstrumentationRegistry.getInstrumentation().targetContext
@@ -91,7 +91,7 @@ class SessionListArchivedTest {
 
     @Test fun entrySwitchesToBackAffordanceWhileShowing() {
         compose.setContent {
-            HapiTheme { ArchivedEntry(count = 3, showing = true, onClick = {}) }
+            HapiTheme { ArchivedPill(count = 3, showing = true, onClick = {}) }
         }
         val labels = InstrumentationRegistry.getInstrumentation().targetContext
         compose.onNodeWithText(labels.getString(R.string.sessions_archived_back)).assertIsDisplayed()

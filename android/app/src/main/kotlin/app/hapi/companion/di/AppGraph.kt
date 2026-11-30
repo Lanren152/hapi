@@ -5,6 +5,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.hapi.companion.fcm.RegisterDeviceWorker
 import app.hapi.companion.feature.newsession.DataStoreNewSessionPrefs
 import app.hapi.companion.feature.newsession.NewSessionPrefs
+import app.hapi.companion.feature.files.MediaPrefetchWorker
+import app.hapi.companion.feature.files.syncAutoDownloadWork
 import app.hapi.companion.feature.pairing.PairingClient
 import app.hapi.companion.feature.pairing.PairingClientFactory
 import app.hapi.companion.feature.settings.AppLanguage
@@ -102,11 +104,21 @@ class AppGraph(context: Context) {
     /** Chat display choices (bubble color, session time groups); Settings writes them. */
     val chatDisplayPrefs: ChatDisplayPrefs = ChatDisplayPrefs(appContext.hapiDataStore)
 
+    /** 会话树展开/收起记忆（2026-11-11）；按 hub 隔离，冷启动不丢。 */
+    val sessionTreePrefs: app.hapi.companion.feature.sessions.SessionTreePrefs =
+        app.hapi.companion.feature.sessions.SessionTreePrefs(appContext.hapiDataStore)
+
+    /** 会话列表排序方式 + 活跃优先（2026-11-22）；按 hub 隔离，多 hub 不串。 */
+    fun sessionListOrderPrefs(hubKey: String): app.hapi.companion.feature.sessions.SessionListOrderPrefs =
+        app.hapi.companion.feature.sessions.SessionListOrderPrefs(appContext.hapiDataStore, hubKey)
+
     /** Language choice (B-M5a: applied via per-app locales; Settings writes it). */
     val languagePrefs: LanguagePrefs = LanguagePrefs(appContext.hapiDataStore)
 
     /** 通知开关与锁屏隐私（2026-11-03）；FCM 服务同步读缓存。 */
     val notificationPrefs: NotificationPrefs = NotificationPrefs(appContext.hapiDataStore)
+
+    /** 例程「完成后通知」本地开关（2026-11-24）。 */
 
     /**
      * Eagerly-cached language for non-composable surfaces (B-M5a): FCM
@@ -146,6 +158,18 @@ class AppGraph(context: Context) {
      * `HapiNavigation` consumes, clears, and opens the chat.
      */
     val pendingOpenSessionId = MutableStateFlow<String?>(null)
+
+    /**
+     * 日程通知点击（2026-11-24）：MainActivity 收到内部 intent 后投递，
+     * `HapiNavigation` 消费一次并打开日程页。时间戳用于连续两次点击。
+     */
+    val pendingOpenSchedule = MutableStateFlow<Long?>(null)
+
+    /** 日程/例程通知指向的具体例程 id（2026-11-24）；空则只打开列表。 */
+    val pendingOpenScheduleId = MutableStateFlow<String?>(null)
+
+    /** 失败通知的「诊断」动作（2026-11-24）：打开该例程详情并弹出会话选择器。 */
+    val pendingDiagnoseScheduleId = MutableStateFlow<String?>(null)
 
     /**
      * 「新对话」快捷方式（2026-11-03）：桌面长按图标或 `hapicompanion://new`
@@ -252,6 +276,18 @@ class AppGraph(context: Context) {
         // 这里常驻收集一份到同步缓存，推送到达时直接读。
         scope.launch {
             notificationPrefs.settings.collect { NotificationSettingsCache.current = it }
+        }
+        // 自动下载是独立功能：不跟通知总开关/前台状态绑定。关掉时取消所有
+        // 预取 work，并立即收掉当前 hub 已开始的流式下载。
+        scope.launch {
+            syncAutoDownloadWork(
+                settings = chatDisplayPrefs.settings,
+                schedule = { MediaPrefetchWorker.schedulePeriodic(appContext) },
+                cancel = {
+                    MediaPrefetchWorker.cancelAll(appContext)
+                    mutableActiveHubGraph.value?.downloadedMedia?.cancelAll()
+                },
+            )
         }
         scope.launch {
             hubRegistry.load()

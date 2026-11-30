@@ -45,6 +45,13 @@ object MessageWindowLogic {
         return MessagePosition(at = message.positionAt, seq = seq)
     }
 
+    /**
+     * 按 id 原地替换一行（A4，gap-recovery 的按 id 刷新）：重新推导 seq 边界，
+     * 和别的 messages 变更一样推进版本号。
+     */
+    fun mergeRefreshedRow(previous: MessageWindowState, row: WindowMessage): MessageWindowState =
+        previous.withMessages(MessageMerge.mergeMessages(previous.messages, listOf(row)))
+
     enum class PositionEnd { Oldest, Newest }
 
     /** 快照里最多留多少条消息（磁盘友好，超出部分下次翻历史再取）。 */
@@ -273,6 +280,7 @@ object MessageWindowLogic {
         page: MessagesPage,
         replaceServerRows: Boolean,
         requestBaseline: Map<String, WindowMessage>,
+        trimLimit: Int = VISIBLE_WINDOW_SIZE,
     ): MessageWindowState {
         val retainedResponseMessages = responseMessages.filter { shouldRetainWindowMessage(it) }
         val concurrentServerRows = previous.messages.filter { message ->
@@ -287,7 +295,7 @@ object MessageWindowLogic {
         }
         val authoritative = MessageMerge.mergeMessages(preserved, retainedResponseMessages)
         val incoming = MessageMerge.mergeMessages(authoritative, concurrentServerRows)
-        val (kept, dropped) = trimPreservingQueued(incoming, VISIBLE_WINDOW_SIZE, TrimMode.Append)
+        val (kept, dropped) = trimPreservingQueued(incoming, trimLimit, TrimMode.Append)
             .let { it.kept to it.dropped }
         val snapshotHead = pagePosition(page.snapshotHeadAt, page.snapshotHeadSeq)
             ?: derivePosition(responseMessages, PositionEnd.Newest)
@@ -297,7 +305,12 @@ object MessageWindowLogic {
         val oldest = when {
             dropped.isNotEmpty() -> derivePosition(kept, PositionEnd.Oldest)
             replaceServerRows -> responseOldest
-            else -> responseOldest ?: previous.oldestPosition
+            responseOldest == null -> previous.oldestPosition
+            previous.oldestPosition == null -> responseOldest
+            // Upsert 保留了比响应页更旧的行：older 游标要停在更旧的一侧，
+            // 不能跳到响应页自己的边界（A4）。
+            responseOldest <= previous.oldestPosition!! -> responseOldest
+            else -> previous.oldestPosition
         }
         return previous.withMessages(kept).copy(
             hasMore = page.hasMore || (!replaceServerRows && previous.hasMore) || dropped.isNotEmpty(),

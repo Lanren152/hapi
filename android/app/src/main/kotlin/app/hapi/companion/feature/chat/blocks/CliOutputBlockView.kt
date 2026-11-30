@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -15,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.feature.chat.splitParagraphs
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.HapiTypography
@@ -41,18 +43,22 @@ internal fun TerminalText(text: String, modifier: Modifier = Modifier, isError: 
             .fillMaxWidth()
             // 带形状的 background 代替 Modifier.clip：超高终端输出不留超大裁剪层，
             // 层内内容才点得到（见 PlainSurface 的说明）。
-            .background(colors.codeBackground, RoundedCornerShape(10.dp)),
+            .background(colors.codeBackground, RoundedCornerShape(MaterialTheme.radii.block)),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            paragraphs.forEach { paragraph ->
-                Text(
-                    text = paragraph,
-                    style = HapiTypography.code,
-                    color = if (isError) MaterialTheme.colorScheme.error else colors.inlineCodeForeground,
-                )
+        // A9（2026-11-22）：终端输出可选中复制。SelectionContainer 不合并后代语义，
+        // 每段仍是一个独立焦点（与 ChatTranscript 的自由复制同一结论）。
+        SelectionContainer {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                paragraphs.forEach { paragraph ->
+                    Text(
+                        text = paragraph,
+                        style = HapiTypography.code,
+                        color = if (isError) MaterialTheme.colorScheme.error else colors.inlineCodeForeground,
+                    )
+                }
             }
         }
     }

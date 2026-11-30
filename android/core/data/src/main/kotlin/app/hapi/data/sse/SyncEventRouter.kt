@@ -32,6 +32,12 @@ interface SyncTargets {
     fun onToast(event: SyncEvent.Toast)
 
     /**
+     * 日程事件（2026-11-24）：`schedule-updated` / `schedule-due` /
+     * `schedule-failed` / `schedule-digest`。列表刷新与本地通知都从这里分流。
+     */
+    fun onScheduleEvent(scope: SseSubscriptionKey, event: SyncEvent) {}
+
+    /**
      * The handshake verdict was `gap` (or absent — older hubs): the hub could
      * not prove continuity for [scope]'s filter set. Full refetch: session
      * list, open session detail, message tail sync, queued-state reconcile.
@@ -87,6 +93,14 @@ class SyncEventRouter(private val targets: SyncTargets) {
             -> targets.onMessageEvent(scope, event)
 
             is SyncEvent.MachineUpdated -> targets.onMachineEvent(scope, event)
+
+            is SyncEvent.ScheduleUpdated,
+            is SyncEvent.ScheduleDue,
+            is SyncEvent.ScheduleFailed,
+            is SyncEvent.ScheduleDigest,
+            is SyncEvent.ScheduleRunFinished,
+            is SyncEvent.ScheduleCommandUpdated,
+            -> targets.onScheduleEvent(scope, event)
 
             is SyncEvent.Toast -> targets.onToast(event)
 

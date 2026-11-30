@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Тексты общих UI-компонентов (ui/components). -->
+    <string name="components_search_placeholder">Поиск</string>
+    <string name="components_search_clear">Очистить поиск</string>
+    <string name="components_search_tasks_label">Поиск задач</string>
+    <string name="components_search_files_label">Поиск файлов</string>
+    <string name="components_search_sessions_label">Поиск сессий</string>
+    <string name="components_loading_connecting">Подключение к компьютеру</string>
+    <string name="components_loading_reading">Чтение списка</string>
+    <string name="components_loading_refreshing">Обновление списка</string>
+    <string name="components_loading_directory_slow">Читаю содержимое каталога…</string>
+    <string name="components_loading_search_slow">Сопоставляю файлы по одному…</string>
+    <string name="components_loading_file_slow">Читаю содержимое файла…</string>
+    <string name="components_loading_storage_slow">Считаю хранилище…</string>
+    <string name="components_loading_usage_slow">Суммирую использование…</string>
+    <string name="components_attachments_hint">Изображения, документы и другие файлы · до %1$s · перетаскивание на телефоне недоступно</string>
+</resources>

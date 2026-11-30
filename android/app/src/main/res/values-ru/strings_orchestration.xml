@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Переход из дочернего окна в прямое родительское окно. -->
+    <string name="chat_action_open_parent_window">Открыть родительское окно: %1$s</string>
+</resources>

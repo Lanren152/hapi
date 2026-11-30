@@ -20,8 +20,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 通知设置页（2026-11-03）：一级入口能进去，四个事件开关和两条锁屏隐私
- * 都在。
+ * 通知设置页（2026-11-03，2026-11-25 分类定稿）：一级入口能进去，六个
+ * 分类开关和两条锁屏隐私都在。
  *
  * 这条顺带钉住「入口真的接上了」——`SettingsPage` 枚举、一级入口行和页面
  * 分支是三处独立代码，少一处这一页就打不开。
@@ -72,7 +72,9 @@ class SettingsNotificationsPageTest {
             R.string.settings_notify_permission,
             R.string.settings_notify_input,
             R.string.settings_notify_ready,
-            R.string.settings_notify_tasks,
+            R.string.settings_notify_schedule,
+            R.string.settings_notify_schedule_failures,
+            R.string.settings_notify_schedule_digest,
             R.string.settings_notify_lock_privacy,
             R.string.settings_notify_reply_preview,
         ).forEach { id ->

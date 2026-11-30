@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 子窗口返回直接母窗口的入口。 -->
+    <string name="chat_action_open_parent_window">打开母窗口：%1$s</string>
+</resources>

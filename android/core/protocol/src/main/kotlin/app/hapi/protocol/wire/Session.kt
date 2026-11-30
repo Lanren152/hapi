@@ -45,6 +45,13 @@ data class Session(
     val thinkingAt: Long,
     val activeTurnStartedAt: Long? = null,
     val backgroundTaskCount: Int? = null,
+    /** Hub-derived open tool work (work-scoped liveness); false on old hubs. */
+    val derivedToolWork: Boolean = false,
+    /** Claude `system/background_tasks_changed` snapshot: id/type/description. */
+    val backgroundTasks: List<BackgroundTask>? = null,
+    val contentRevision: Long? = null,
+    val readState: SessionReadState? = null,
+    val lastUserMessageAt: Long? = null,
     val todos: List<TodoItem>? = null,
     val teamState: JsonElement? = null,
     val todosUpdatedAt: Long? = null,
@@ -56,6 +63,17 @@ data class Session(
     val permissionMode: String? = null,
     val collaborationMode: String? = null,
     val copilotAgentMode: String? = null,
+)
+
+/**
+ * One entry of Claude's `system/background_tasks_changed` snapshot
+ * (`BackgroundTaskSchema`, `shared/src/schemas.ts`).
+ */
+@Serializable
+data class BackgroundTask(
+    val id: String = "",
+    val type: String = "",
+    val description: String = "",
 )
 
 /**
