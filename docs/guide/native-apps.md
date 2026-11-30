@@ -6,8 +6,9 @@ history. The apps connect directly to that hub and share the same conversations
 as the [Web/PWA](./pwa.md).
 
 The native apps are paid downloads. The [Web/PWA](./pwa.md) is free, works in
-any phone browser and includes features the apps do not have yet; see
-[Features available through the web](#features-available-through-the-web).
+any phone browser and includes some features the apps do not have yet. The clients
+do not have full UI parity; current web/Android gaps are tracked in the
+[web/mobile parity audit](../web-mobile-parity-2026-11-30.md).
 
 ## Install
 
@@ -88,7 +89,7 @@ directory browsing and session creation.
 | Capability | Current native behavior |
 |---|---|
 | Chat and permissions | Streaming messages, history, tool inspection, approvals and question answering on both platforms. |
-| Composer | Text, photos/camera/files, drafts, queued-message actions, `/` command suggestions and steering when supported by the session. iOS also offers `@` session references, plus file references for Codex/Copilot (editable text, not inline chips). |
+| Composer | Text, photos/camera/files, drafts, queued-message actions, `/` command suggestions, `@` session references and steering when supported by the session. iOS additionally offers file references for Codex/Copilot (editable text, not inline chips). |
 | Android incoming shares | Share files, photos, text or links to HAPI, choose a session and confirm sending from its composer. The picker can switch paired hubs and explicitly restore stopped sessions. |
 | Session controls | Both support pin, rename, stopping a turn and sending to resume an inactive session. Active sessions can be archived; inactive sessions can be reopened explicitly or deleted. |
 | Files and Git | Open **Session files** from the chat menu to browse/search files, inspect Git status and read diffs. |
@@ -152,11 +153,14 @@ Use the web app for the remote terminal, Work Graph, realtime dictation and
 voice assistant, Markdown export, and the skills picker. These have no native
 UI. On iOS, the chat's … menu forks the current conversation, rewinds or forks
 at a user message with a native history point, and exports the session as
-JSON; Android has no fork, rewind or export UI. Session history actions also
-depend on the agent's capabilities.
-Both apps display existing scheduled messages. On iOS, the composer's clock
-schedules a text-only send up to 7 days ahead (relative presets or a specific
-time); Android has no form to create scheduled sends.
+JSON. Android supports forking from the current state or a user-message history
+point when the session capability is present; rewind and full-session JSON
+export remain without an Android UI. Session history actions also depend on
+the agent's capabilities.
+Both apps display existing scheduled messages and can create text-only
+scheduled sends. iOS schedules up to 7 days ahead (relative presets or a specific
+time); Android provides relative presets, tonight/tomorrow-morning shortcuts,
+and a custom date/time within the next three days.
 Android's full-text file export is a reader action,
 separate from exporting an entire session.
 

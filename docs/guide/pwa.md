@@ -1,10 +1,8 @@
 # Progressive Web App (PWA)
 
-HAPI's web interface is a fully-featured PWA that can be installed on your phone for a native app-like experience.
+HAPI's web interface is an installable PWA for core session monitoring and control.
 
-The web app and PWA are free and full-featured. This page
-covers browser installation. For the paid iOS and Android apps, see
-[Native apps (iOS / Android)](./native-apps.md).
+The web app and PWA are free. They cover core chat, session control, files, terminal, and voice. Native apps still provide platform-specific capabilities, and the current web/Android gaps are tracked in the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md). This page covers browser installation.
 
 ## What is PWA?
 
@@ -90,7 +88,7 @@ Companions that cannot use Web Share Target (for example a native app on a heads
 {hapiOrigin}/share#url=…&text=…&title=…
 ```
 
-- Fragment params: `url`, `text`, `title` (all optional; omit empty). Optional companion file hand-off: `fileUrl`, `fileName`, `fileType` — the page fetches `fileUrl` (CORS) into the same IndexedDB `files[]` as Web Share Target (capped at the same 50 MiB upload limit). The fragment is **not** sent on the HTTP request, so shared content does not appear in hub access logs.
+- Fragment params: `url`, `text`, `title` (all optional; omit empty). Optional companion file hand-off: `fileUrl`, `fileName`, `fileType` — the page fetches `fileUrl` (CORS) into the same IndexedDB `files[]` as Web Share Target (capped at the same 100 MiB default upload limit; Hub can override it with `HAPI_MAX_UPLOAD_BYTES`). The fragment is **not** sent on the HTTP request, so shared content does not appear in hub access logs.
 - When any are present and query `id` is absent, the web app synthesizes the same IndexedDB transfer used by the POST path, scrubs the fragment, then continues with the session picker / create-new flow (`?id=`).
 - When query `id` is present (Web Share Target redirect), that path wins; fragment content is ignored for ingest.
 - Deep links cannot embed binaries in the fragment; a companion may hand off one file with `fileUrl`. Use Web Share Target POST for direct or multi-file payloads.
@@ -120,6 +118,8 @@ HAPI supports push notifications to alert you when agents need attention.
 1. Open HAPI - a permission popup appears automatically
 2. Tap **Allow** to enable notifications
 3. If you missed the popup, go to system settings to grant permission
+
+Web Push uses the browser's notification permission. Per-category controls, reply preview, and a background-notification master switch currently exist only in the native app; see the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md#10-设置).
 
 ### Notification Types
 

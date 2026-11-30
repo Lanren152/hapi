@@ -4,6 +4,8 @@ Get notified when sessions need input, request permissions, fail, or complete �
 
 Web Push needs no provider configuration: [install the PWA](./pwa.md) and allow notifications. The channels below are optional.
 
+Web Push follows the browser's notification permission. Per-category controls, reply preview, and the background-notification master switch currently exist only in the native app; see the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md#10-设置).
+
 ## Native app notifications
 
 See [Native apps](./native-apps.md) for install, pairing and platform requirements.
