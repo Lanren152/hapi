@@ -7,6 +7,7 @@ import { UserBubbleContent, getUserBubbleClassName, shouldShowMessageStatus } fr
 import { CliOutputBlock } from '@/components/CliOutputBlock'
 import { getConversationMessageAnchorId } from '@/chat/outline'
 import { MessageActions } from '@/components/AssistantChat/messages/MessageActions'
+import { OrchestratorNotice } from '@/components/AssistantChat/messages/OrchestratorNotice'
 import { useTranslation } from '@/lib/use-translation'
 
 export function HappyUserMessage() {
@@ -124,31 +125,30 @@ export function HappyUserMessage() {
         >
             <span className="sr-only">{isOrchestratorNotice ? t('message.orchestratorNotice') : t('a11y.youSaid')}</span>
             {isOrchestratorNotice ? (
-                <span className="mb-1 mr-1 inline-flex items-center rounded-full bg-[var(--app-subtle-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--app-hint)]">
-                    {t('message.orchestratorNotice')}
-                </span>
-            ) : null}
-            <div className={getUserBubbleClassName(status, { system: isOrchestratorNotice })}>
-                <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                        {hasText ? <UserBubbleContent text={text} /> : null}
-                        {hasAttachments ? <MessageAttachments attachments={attachments} /> : null}
-                    </div>
-                    {showStatus && (
-                        <div className="happy-message-actions-first-line flex shrink-0 items-center gap-1">
-                            {showStatus ? <MessageStatusIndicator status={status} onRetry={onRetry} /> : null}
+                <OrchestratorNotice text={text} label={t('message.orchestratorNotice')} />
+            ) : (
+                <div className={getUserBubbleClassName(status)}>
+                    <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                            {hasText ? <UserBubbleContent text={text} /> : null}
+                            {hasAttachments ? <MessageAttachments attachments={attachments} /> : null}
                         </div>
-                    )}
+                        {showStatus && (
+                            <div className="happy-message-actions-first-line flex shrink-0 items-center gap-1">
+                                {showStatus ? <MessageStatusIndicator status={status} onRetry={onRetry} /> : null}
+                            </div>
+                        )}
+                    </div>
+                    {steered ? (
+                        <span
+                            title={t('queuedMessages.steeredBadgeTitle')}
+                            className="mt-1 inline-flex items-center gap-0.5 text-[10px] leading-none text-[var(--app-hint)]"
+                        >
+                            {t('queuedMessages.steeredBadge')}
+                        </span>
+                    ) : null}
                 </div>
-                {steered ? (
-                    <span
-                        title={t('queuedMessages.steeredBadgeTitle')}
-                        className="mt-1 inline-flex items-center gap-0.5 text-[10px] leading-none text-[var(--app-hint)]"
-                    >
-                        {t('queuedMessages.steeredBadge')}
-                    </span>
-                ) : null}
-            </div>
+            )}
             <MessageActions
                 align="end"
                 copyText={hasText ? text : undefined}

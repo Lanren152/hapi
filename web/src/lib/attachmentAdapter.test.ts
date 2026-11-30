@@ -26,6 +26,11 @@ describe('attachmentAdapter', () => {
         vi.unstubAllGlobals()
     })
 
+    it('uses a 100 MiB ordinary attachment ceiling', async () => {
+        const { MAX_UPLOAD_BYTES } = await import('./attachmentAdapter')
+        expect(MAX_UPLOAD_BYTES).toBe(100 * 1024 * 1024)
+    })
+
     it('uses the assistant-ui wildcard sentinel so all files reach the adapter', async () => {
         const { createAttachmentAdapter } = await import('./attachmentAdapter')
         const adapter = createAttachmentAdapter({} as never, 'session-1')

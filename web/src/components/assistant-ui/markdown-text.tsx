@@ -1,7 +1,7 @@
 import '@assistant-ui/react-markdown/styles/dot.css'
 
 import type { ComponentPropsWithoutRef, ComponentType, MouseEvent, ReactNode } from 'react'
-import { useState, useCallback, useEffect, useMemo, createContext, useContext } from 'react'
+import { useState, useCallback, useEffect, useMemo, createContext, useContext, isValidElement } from 'react'
 import {
     MarkdownTextPrimitive,
     unstable_memoizeMarkdownComponents as memoizeMarkdownComponents,
@@ -145,7 +145,7 @@ export const MARKDOWN_REHYPE_PLUGINS = [rehypeKatex] satisfies NonNullable<Markd
 export const MARKDOWN_CLASSNAME = 'aui-md happy-chat-text min-w-0 max-w-full break-words text-[var(--app-fg)]'
 export const MARKDOWN_COMPONENTS_BY_LANGUAGE = {
     mermaid: {
-        SyntaxHighlighter: MermaidDiagram,
+        SyntaxHighlighter: UrlAwareMermaidDiagram,
     },
 } satisfies NonNullable<MarkdownTextPrimitiveProps['componentsByLanguage']>
 
@@ -386,11 +386,41 @@ export function UriConfirmProvider({ children }: { children: ReactNode }) {
 
 // ── Components ───────────────────────────────────────────────────────────────
 
+function markdownNodeText(node: ReactNode): string {
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(markdownNodeText).join('')
+    if (isValidElement<{ children?: ReactNode }>(node)) {
+        return markdownNodeText(node.props.children)
+    }
+    return ''
+}
+
+/** Only a whole, single-line http(s) URL qualifies; mixed/multi-line code stays code. */
+function singleHttpUrl(value: string): string | null {
+    const trimmed = value.trim()
+    if (!/^https?:\/\//i.test(trimmed) || /\s/.test(trimmed)) return null
+    try {
+        const parsed = new URL(trimmed)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+        return trimmed
+    } catch {
+        return null
+    }
+}
+
+function UrlAwareMermaidDiagram(props: ComponentPropsWithoutRef<typeof MermaidDiagram>) {
+    const url = singleHttpUrl(props.code)
+    return url
+        ? <A href={url} className="break-all">{url}</A>
+        : <MermaidDiagram {...props} />
+}
+
 function CodeHeader(props: CodeHeaderProps) {
     const { t } = useTranslation()
     const { copied, copy } = useCopyToClipboard()
     const { codeWrap, setCodeWrap } = useCodeWrap()
     const language = props.language && props.language !== 'unknown' ? props.language : 'text'
+    if (singleHttpUrl(props.code)) return null
 
     return (
         <div data-hapi-code-header="true" className="aui-code-shell-header flex items-center justify-between gap-3 rounded-t-xl bg-[var(--app-code-header-bg)] pl-[22px] pr-[10px] py-2 text-[11px] uppercase tracking-[0.08em] text-[var(--app-code-header-fg)]">
@@ -436,6 +466,8 @@ function CodeHeader(props: CodeHeaderProps) {
 function Pre(props: ComponentPropsWithoutRef<'pre'>) {
     const { className, style, ...rest } = props
     const { codeWrap } = useCodeWrap()
+    const url = singleHttpUrl(markdownNodeText(props.children))
+    if (url) return <A href={url} className="break-all">{url}</A>
 
     return (
         <div className={cn(

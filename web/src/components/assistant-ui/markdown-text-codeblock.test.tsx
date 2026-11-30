@@ -1,8 +1,8 @@
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { I18nProvider } from '@/lib/i18n-context'
-import { defaultComponents } from '@/components/assistant-ui/markdown-text'
+import { defaultComponents, MARKDOWN_COMPONENTS_BY_LANGUAGE } from '@/components/assistant-ui/markdown-text'
 
 afterEach(() => cleanup())
 
@@ -14,7 +14,16 @@ afterEach(() => cleanup())
 // narrows the memoized components to `{ node? }` props, so cast to feed the
 // real runtime props the pipeline passes.
 const CodeHeader = defaultComponents.CodeHeader as ComponentType<{ language?: string; code: string }>
-const Pre = defaultComponents.pre as ComponentType<{ children: string }>
+const Pre = defaultComponents.pre as ComponentType<{ children: ReactNode }>
+
+function renderCodeBlock(code: string, language = 'text') {
+    return render(
+        <I18nProvider>
+            <CodeHeader language={language} code={code} />
+            <Pre>{code}</Pre>
+        </I18nProvider>
+    )
+}
 
 describe('markdown-text CodeHeader + Pre wrap toggle', () => {
     beforeEach(() => {
@@ -70,5 +79,58 @@ describe('markdown-text CodeHeader + Pre wrap toggle', () => {
 
         expect((container.querySelector('.aui-md-pre') as HTMLElement | null)?.style.whiteSpace).toBe('pre-wrap')
         expect(screen.getByRole('button', { pressed: true })).toBeInTheDocument()
+    })
+
+    it('renders a single http(s) URL block as a policy-backed link', () => {
+        const url = 'https://example.com/reports/daily?view=1'
+        const { container } = renderCodeBlock(`  ${url}\n`)
+
+        expect(container.querySelector('.aui-code-shell-header')).toBeNull()
+        expect(container.querySelector('.aui-md-pre')).toBeNull()
+        const link = screen.getByRole('link', { name: url })
+        expect(link).toHaveAttribute('href', url)
+        expect(link).toHaveClass('aui-md-a', 'text-[var(--app-link)]')
+    })
+
+    it('recognizes a URL split across syntax-highlight spans', () => {
+        const url = 'https://example.com/highlighted'
+        render(
+            <I18nProvider>
+                <CodeHeader language="text" code={url} />
+                <Pre><span><span>https://</span>example.com/highlighted</span></Pre>
+            </I18nProvider>
+        )
+
+        expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', url)
+        expect(document.querySelector('.aui-md-pre')).toBeNull()
+    })
+
+    it('also links a single URL in a mermaid-fenced block', () => {
+        const url = 'https://example.com/mermaid-url'
+        const Mermaid = MARKDOWN_COMPONENTS_BY_LANGUAGE.mermaid.SyntaxHighlighter as ComponentType<{ code: string }>
+        render(<I18nProvider><Mermaid code={url} /></I18nProvider>)
+
+        expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', url)
+    })
+
+    it('keeps ordinary code blocks as code cards', () => {
+        const { container } = renderCodeBlock('const answer = 42', 'typescript')
+
+        expect(screen.queryByRole('link')).toBeNull()
+        expect(container.querySelector('.aui-code-shell-header')).not.toBeNull()
+        expect(container.querySelector('.aui-md-pre')?.textContent).toBe('const answer = 42')
+    })
+
+    it('keeps multi-line and mixed-content blocks as code cards', () => {
+        const multi = 'https://example.com\nhttps://example.org'
+        const first = renderCodeBlock(multi)
+        expect(screen.queryByRole('link')).toBeNull()
+        expect(first.container.querySelector('.aui-md-pre')?.textContent).toBe(multi)
+        first.unmount()
+
+        const mixed = 'See https://example.com for details'
+        const second = renderCodeBlock(mixed)
+        expect(screen.queryByRole('link')).toBeNull()
+        expect(second.container.querySelector('.aui-md-pre')?.textContent).toBe(mixed)
     })
 })
