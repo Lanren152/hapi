@@ -5,7 +5,7 @@ React Mini App / PWA for monitoring and controlling hapi sessions.
 ## What it does
 
 - Session list with status, pending approvals, todos, and summaries.
-- Chat view with streaming updates and message sending.
+- Chat view with streaming message updates and message sending.
 - Permission approval and denial workflows.
 - Codex `request_user_input` choices honor `isOther`: **None of the above**
   focuses optional notes, supports empty notes, and preserves the canonical
@@ -16,6 +16,18 @@ React Mini App / PWA for monitoring and controlling hapi sessions.
 - File browser and git status/diff views.
 - PWA install prompt and offline banner.
 - Optional unread-session count on the Windows taskbar when installed as an Edge/Chrome PWA (toggleable in Display settings; off by default).
+
+## Capability gaps vs Android
+
+The web client covers core chat, session control, files, terminal, and voice, but it is **not at full feature parity** with the Android app. These gaps are tracked as unfinished work in the [web/mobile parity audit](../docs/web-mobile-parity-2026-11-30.md):
+
+- **P1 — large uploads:** the 100 MB ceiling is aligned, but the web still sends one base64 JSON body and has no streaming request or real byte progress.
+- **P1 — generated media:** no background prefetch, auto-download setting, or percentage progress; media is fetched when the card mounts.
+- **P1 — automation traceability:** the generic parent/child session tree exists, but there is no automation task page or `routineWorkspace` resolution.
+- **P1 — settings:** notification category/privacy/background controls and orchestration permission/dispatcher controls are missing.
+- **P2 — navigation/theme:** no direct "open parent window" action in a child chat, and no ambient-motion theme control.
+
+Do not describe these items as supported in docs or UI copy until the audit's acceptance criteria are met.
 
 ## Runtime behavior
 

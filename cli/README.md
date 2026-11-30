@@ -90,6 +90,28 @@ If steering fails after the message was accepted, the error includes its
 before retrying; do not automatically resend the prompt. Steering does not
 abort the current turn.
 
+### Child session usage
+
+All root sessions receive the HAPI child-session usage rules. Prefer reusing an
+existing child session in the same domain before creating a new one, and keep
+one window on one task. When 3-4 active child windows are already running,
+prefer reuse or waiting; that range is a default suggestion, not a hard cap.
+
+For cross-task context pollution, use `/compact` or `/compress` before
+continuing. Both keep a summary and the session identity, so the same child can
+return to its task without silently mixing unrelated work. Use `/clear` only
+for a true restart: it may create a new root session or change the parent/child
+relationship.
+
+Use `effort=max` for complex analysis, review, or root-cause diagnosis. Only one
+window may edit a shared file at a time. Serialize phone/UI work, Hub restarts,
+production DB changes, and signing-key work. Archive a child session when its
+task is done and reopen it by name when the same task returns.
+
+Proactive splitting is allowed only when dispatcher mode is on or the user
+explicitly asks for child sessions. Otherwise, keep the work in the current
+session.
+
 The picker lists agents alphabetically by command name. Use Up/Down and Enter
 to choose; Esc or Ctrl-C cancels. It appears on every bare invocation, even
 when only one agent is available. No default agent or selection is saved.
