@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 
+// The fixture does not exercise PWA behaviour. Blocking the dev service worker
+// keeps pageerror assertions scoped to the application under test.
+test.use({ serviceWorkers: 'block' })
+
 async function openConversation(page: Page) {
     await page.goto('/e2e-fixtures/image-preview-back-fixture.html')
     await page.getByRole('button', { name: 'Open conversation' }).click()

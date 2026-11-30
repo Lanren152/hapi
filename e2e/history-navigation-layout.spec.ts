@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 
 test.setTimeout(90000)
+// These fixtures do not need PWA behaviour. Blocking the dev service worker
+// keeps pageerror assertions scoped to the application under test.
+test.use({ serviceWorkers: 'block' })
 
 async function geometry(page: Page) {
     return page.evaluate(() => {
