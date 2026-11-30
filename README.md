@@ -154,6 +154,7 @@ notification setup and release signing are documented in
 - [Voice assistant](docs/guide/voice-assistant.md)
 - [Why HAPI](docs/guide/why-hapi.md)
 - [Self-hosted deployment](docs/guide/deployment.md)
+- [Connectivity troubleshooting](docs/guide/connectivity-troubleshooting.md)
 - [Web / Android parity audit](docs/web-mobile-parity-2026-11-30.md)
 - [FAQ](docs/guide/faq.md)
 

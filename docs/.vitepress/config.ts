@@ -24,6 +24,7 @@ export default defineConfig({
           { text: 'Quick Start', link: '/guide/quick-start' },
           { text: 'Installation', link: '/guide/installation' },
           { text: 'Native Apps', link: '/guide/native-apps' },
+          { text: 'Connectivity', link: '/guide/connectivity-troubleshooting' },
           { text: 'PWA', link: '/guide/pwa' }
         ]
       },
