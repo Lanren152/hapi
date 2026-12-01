@@ -166,6 +166,15 @@ export function richBlockSummary(block: RichBlock): string {
                 block.title,
                 ...block.items.map((item, index) => `${index + 1}. ${item.title}${item.url ? ` ${item.url}` : ''}`),
             ].filter((value): value is string => Boolean(value)).join('\n')
+        case 'source':
+            return [block.title, block.text, block.url]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
+        case 'footnotes':
+            return [
+                block.title,
+                ...block.items.map((item, index) => `${index + 1}. ${item.text}${item.url ? ` ${item.url}` : ''}`),
+            ].filter((value): value is string => Boolean(value)).join('\n')
         case 'gallery':
             return [block.title, ...block.items.map((item) => item.caption ?? item.alt ?? '')]
                 .filter((value): value is string => Boolean(value))

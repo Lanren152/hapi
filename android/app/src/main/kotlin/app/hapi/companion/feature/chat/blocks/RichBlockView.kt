@@ -21,8 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -129,6 +131,8 @@ private fun RichBlockView(
         is RichBlock.Callout -> RichCallout(block)
         is RichBlock.Actions -> RichActions(block, onAction)
         is RichBlock.Citations -> RichCitations(block)
+        is RichBlock.Source -> RichSource(block)
+        is RichBlock.Footnotes -> RichFootnotes(block)
         is RichBlock.Gallery -> RichGallery(block)
         is RichBlock.Tags -> RichTags(block)
         is RichBlock.Details -> RichDetails(block)
@@ -184,6 +188,28 @@ private fun RichMetric(block: RichBlock.Metric) {
 
 @Composable
 private fun RichTable(block: RichBlock.Table) {
+    var sortKey by rememberSaveable(block.title) { mutableStateOf<String?>(null) }
+    var sortAscending by rememberSaveable(block.title) { mutableStateOf(true) }
+    var query by rememberSaveable(block.title) { mutableStateOf("") }
+    val visibleRows = remember(block.rows, sortKey, sortAscending, query) {
+        var rows = block.rows
+        if (query.isNotBlank()) {
+            rows = rows.filter { row ->
+                block.columns.any { column ->
+                    row.cells[column.key].orEmpty().contains(query, ignoreCase = true)
+                }
+            }
+        }
+        val key = sortKey
+        if (key != null) {
+            rows = rows.sortedWith { left, right ->
+                val result = compareTableCells(left.cells[key], right.cells[key])
+                if (sortAscending) result else -result
+            }
+        }
+        rows
+    }
+
     RichCard {
         block.title?.let {
             Text(
@@ -195,6 +221,49 @@ private fun RichTable(block: RichBlock.Table) {
                     .padding(bottom = 6.dp)
                     .semantics { heading() },
             )
+        }
+        if (block.filterable) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.rich_table_filter)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+            )
+        }
+        if (block.sortable) {
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                block.columns.forEach { column ->
+                    val selected = sortKey == column.key
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            if (selected) {
+                                sortAscending = !sortAscending
+                            } else {
+                                sortKey = column.key
+                                sortAscending = true
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = column.label + if (selected) {
+                                    if (sortAscending) " ↑" else " ↓"
+                                } else {
+                                    ""
+                                },
+                            )
+                        },
+                    )
+                }
+            }
         }
         Column(Modifier.horizontalScroll(rememberScrollState())) {
             Row(
@@ -212,7 +281,15 @@ private fun RichTable(block: RichBlock.Table) {
                     )
                 }
             }
-            block.rows.forEachIndexed { index, row ->
+            if (visibleRows.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.rich_table_no_rows),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+            visibleRows.forEachIndexed { index, row ->
                 if (index > 0) {
                     HorizontalDivider(color = MaterialTheme.hapi.divider)
                 }
@@ -233,6 +310,18 @@ private fun RichTable(block: RichBlock.Table) {
                 }
             }
         }
+    }
+}
+
+private fun compareTableCells(left: String?, right: String?): Int {
+    val a = left.orEmpty()
+    val b = right.orEmpty()
+    val numberA = a.replace(",", "").toDoubleOrNull()
+    val numberB = b.replace(",", "").toDoubleOrNull()
+    return if (numberA != null && numberB != null) {
+        numberA.compareTo(numberB)
+    } else {
+        a.compareTo(b, ignoreCase = true)
     }
 }
 
@@ -713,6 +802,18 @@ private fun RichChart(block: RichBlock.Chart) {
                 }
             }
         }
+        if (block.annotations.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(color = MaterialTheme.hapi.divider)
+            block.annotations.forEach { annotation ->
+                Text(
+                    text = "${annotation.x} · ${annotation.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1009,6 +1110,73 @@ private fun RichCitations(block: RichBlock.Citations) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichSource(block: RichBlock.Source) {
+    val uriHandler = LocalUriHandler.current
+    RichCard {
+        block.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        Text(
+            text = block.text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (block.url != null) {
+                        Modifier.clickable { uriHandler.openUri(block.url) }
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+    }
+}
+
+@Composable
+private fun RichFootnotes(block: RichBlock.Footnotes) {
+    val uriHandler = LocalUriHandler.current
+    RichCard {
+        block.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .semantics { heading() },
+            )
+        }
+        block.items.forEachIndexed { index, item ->
+            Row(Modifier.padding(vertical = 2.dp)) {
+                Text(
+                    text = "[${index + 1}]",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier.width(28.dp),
+                )
+                Text(
+                    text = item.text,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = if (item.url != null) {
+                        Modifier.clickable { uriHandler.openUri(item.url) }
+                    } else {
+                        Modifier
+                    },
+                )
             }
         }
     }

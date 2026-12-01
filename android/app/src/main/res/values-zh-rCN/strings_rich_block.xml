@@ -12,4 +12,6 @@
     <string name="rich_chart_unit">单位：%1$s</string>
     <string name="rich_details_expand">展开</string>
     <string name="rich_details_collapse">收起</string>
+    <string name="rich_table_filter">筛选行</string>
+    <string name="rich_table_no_rows">没有匹配的行</string>
 </resources>

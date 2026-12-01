@@ -188,6 +188,40 @@ describe('RichBlockCard — additional display blocks', () => {
     })
 })
 
+describe('RichBlockCard — interactive table', () => {
+    it('filters rows and sorts by column', () => {
+        const { container } = renderCard('table-interactive.json')
+        const table = container.querySelector('[data-hapi-rich-block="table"]')
+        expect(table).not.toBeNull()
+
+        const filter = screen.getByLabelText('Filter rows')
+        fireEvent.change(filter, { target: { value: '2024' } })
+        expect(screen.queryByText('2023')).not.toBeInTheDocument()
+        expect(screen.getByText('2024')).toBeInTheDocument()
+
+        fireEvent.change(filter, { target: { value: '' } })
+        fireEvent.click(screen.getByRole('button', { name: /年份/ }))
+        fireEvent.click(screen.getByRole('button', { name: /年份/ }))
+        const firstRow = table!.querySelector('tbody tr')
+        expect(firstRow?.textContent).toContain('2025')
+    })
+})
+
+describe('RichBlockCard — source and footnotes', () => {
+    it('renders source notes and footnotes', () => {
+        const source = renderCard('source.json')
+        expect(source.container.querySelector('[data-hapi-rich-block="source"]')).not.toBeNull()
+        expect(screen.getByRole('link', { name: /数据来自/ })).toHaveAttribute(
+            'href',
+            'https://example.com/annual-report',
+        )
+
+        const footnotes = renderCard('footnotes.json')
+        expect(footnotes.container.querySelector('[data-hapi-rich-block="footnotes"]')).not.toBeNull()
+        expect(screen.getByText('营业收入为合并报表口径。')).toBeInTheDocument()
+    })
+})
+
 describe('RichBlockCard — chart', () => {
     it('renders an accessible chart with series and values', () => {
         const { container } = renderCard('chart.json')

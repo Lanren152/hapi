@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { RichBlock, RichBlockTone } from '@hapi/protocol'
 import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
 import { Button } from '@/components/ui/button'
@@ -95,31 +95,108 @@ const ALIGN_CLASS = {
     right: 'text-right',
 } as const
 
+function compareTableCells(left: unknown, right: unknown): number {
+    const a = left === null || left === undefined ? '' : String(left)
+    const b = right === null || right === undefined ? '' : String(right)
+    const numberA = Number(a.replaceAll(',', ''))
+    const numberB = Number(b.replaceAll(',', ''))
+    if (a !== '' && b !== '' && Number.isFinite(numberA) && Number.isFinite(numberB)) {
+        return numberA - numberB
+    }
+    return a.localeCompare(b, 'zh-CN')
+}
+
 function TableBlock({ block }: { block: Extract<RichBlock, { type: 'table' }> }) {
+    const { t } = useTranslation()
+    const [sortKey, setSortKey] = useState<string | null>(null)
+    const [sortAscending, setSortAscending] = useState(true)
+    const [query, setQuery] = useState('')
+    const visibleRows = useMemo(() => {
+        let rows = block.rows
+        if (query.trim()) {
+            const needle = query.trim().toLowerCase()
+            rows = rows.filter((row) =>
+                block.columns.some((column) => String(row[column.key] ?? '').toLowerCase().includes(needle)),
+            )
+        }
+        if (sortKey) {
+            rows = [...rows].sort((left, right) => {
+                const result = compareTableCells(left[sortKey], right[sortKey])
+                return sortAscending ? result : -result
+            })
+        }
+        return rows
+    }, [block.columns, block.rows, query, sortAscending, sortKey])
+
+    const toggleSort = (key: string) => {
+        if (sortKey === key) {
+            setSortAscending((value) => !value)
+        } else {
+            setSortKey(key)
+            setSortAscending(true)
+        }
+    }
+
     return (
-        <div className="aui-md-table-wrapper my-3 max-w-full overflow-x-auto rounded-xl bg-[var(--app-md-table-bg)]">
-            <table data-hapi-rich-block="table" className="w-full border-collapse text-sm">
+        <div
+            data-hapi-rich-block="table"
+            className="aui-md-table-wrapper my-3 max-w-full overflow-x-auto rounded-xl bg-[var(--app-md-table-bg)]"
+        >
+            {block.filterable ? (
+                <div className="px-3 pt-2">
+                    <input
+                        type="search"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder={t('richBlock.table.filter')}
+                        aria-label={t('richBlock.table.filter')}
+                        className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-1 text-xs text-[var(--app-fg)] outline-none focus:border-[var(--app-link)]"
+                    />
+                </div>
+            ) : null}
+            <table className="w-full border-collapse text-sm">
                 {block.title ? (
                     <caption className="px-3 pt-3 text-left text-xs text-[var(--app-hint)]">{block.title}</caption>
                 ) : null}
                 <thead className="bg-[var(--app-md-table-head-bg)]">
                     <tr>
-                        {block.columns.map((column) => (
-                            <th
-                                key={column.key}
-                                scope="col"
-                                className={cn(
-                                    'px-3 py-2 font-semibold text-[var(--app-fg)]',
-                                    ALIGN_CLASS[column.align ?? 'left'],
-                                )}
-                            >
-                                {column.label}
-                            </th>
-                        ))}
+                        {block.columns.map((column) => {
+                            const selected = sortKey === column.key
+                            return (
+                                <th
+                                    key={column.key}
+                                    scope="col"
+                                    aria-sort={selected ? (sortAscending ? 'ascending' : 'descending') : 'none'}
+                                    className={cn(
+                                        'px-3 py-2 font-semibold text-[var(--app-fg)]',
+                                        ALIGN_CLASS[column.align ?? 'left'],
+                                    )}
+                                >
+                                    {block.sortable ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleSort(column.key)}
+                                            className="inline-flex items-center gap-1 hover:underline"
+                                        >
+                                            {column.label}
+                                            {selected ? (sortAscending ? '↑' : '↓') : ''}
+                                        </button>
+                                    ) : (
+                                        column.label
+                                    )}
+                                </th>
+                            )
+                        })}
                     </tr>
                 </thead>
                 <tbody>
-                    {block.rows.map((row, rowIndex) => (
+                    {visibleRows.length === 0 ? (
+                        <tr>
+                            <td colSpan={block.columns.length} className="px-3 py-3 text-xs text-[var(--app-hint)]">
+                                {t('richBlock.table.noRows')}
+                            </td>
+                        </tr>
+                    ) : visibleRows.map((row, rowIndex) => (
                         <tr key={rowIndex} className="border-t border-[var(--app-divider)]">
                             {block.columns.map((column) => {
                                 const value = row[column.key]
@@ -402,6 +479,49 @@ function CitationsBlock({ block }: { block: Extract<RichBlock, { type: 'citation
                                 </p>
                             ) : null}
                         </div>
+                    </li>
+                ))}
+            </ol>
+        </section>
+    )
+}
+
+function SourceBlock({ block }: { block: Extract<RichBlock, { type: 'source' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="source"
+            className="my-2 min-w-0 text-[11px] leading-5 text-[var(--app-hint)]"
+        >
+            {block.title ? <span className="font-medium text-[var(--app-fg)]">{block.title}：</span> : null}
+            {block.url ? (
+                <a href={block.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
+                    {block.text}
+                </a>
+            ) : (
+                <span>{block.text}</span>
+            )}
+        </section>
+    )
+}
+
+function FootnotesBlock({ block }: { block: Extract<RichBlock, { type: 'footnotes' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="footnotes"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? <div className="mb-1 text-xs text-[var(--app-hint)]">{block.title}</div> : null}
+            <ol className="space-y-1">
+                {block.items.map((item, index) => (
+                    <li key={`${item.text}-${index}`} className="flex items-start gap-2 text-[11px] leading-5 text-[var(--app-hint)]">
+                        <span className="shrink-0">[{index + 1}]</span>
+                        {item.url ? (
+                            <a href={item.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
+                                {item.text}
+                            </a>
+                        ) : (
+                            <span>{item.text}</span>
+                        )}
                     </li>
                 ))}
             </ol>
@@ -926,6 +1046,17 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                     </div>
                 </>
             )}
+            {block.annotations && block.annotations.length > 0 ? (
+                <div className="mt-2 space-y-0.5 border-t border-[var(--app-divider)] pt-2">
+                    {block.annotations.map((annotation) => (
+                        <div key={`${annotation.x}-${annotation.label}`} className="text-[11px] text-[var(--app-hint)]">
+                            <span className="font-medium text-[var(--app-fg)]">{annotation.x}</span>
+                            {' · '}
+                            {annotation.label}
+                        </div>
+                    ))}
+                </div>
+            ) : null}
         </figure>
     )
 }
@@ -986,6 +1117,10 @@ export function RichBlockCard({ block }: { block: RichBlock }) {
             return <ActionsBlock block={block} />
         case 'citations':
             return <CitationsBlock block={block} />
+        case 'source':
+            return <SourceBlock block={block} />
+        case 'footnotes':
+            return <FootnotesBlock block={block} />
         case 'gallery':
             return <GalleryBlock block={block} />
         case 'tags':

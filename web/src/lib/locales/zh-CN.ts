@@ -627,6 +627,8 @@ export default {
   'file.page.download': '下载文件',
   'richBlock.artifact.label': '报告',
   'richBlock.artifact.open': '打开报告',
+  'richBlock.table.filter': '筛选行',
+  'richBlock.table.noRows': '没有匹配的行',
   'file.page.tab.diff': 'Diff',
   'file.page.tab.file': '文件',
   'file.page.tab.source': '源码',

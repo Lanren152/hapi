@@ -1,0 +1,1 @@
+{"v":1,"type":"table","title":"利润变化","sortable":true,"filterable":true,"columns":[{"key":"year","label":"年份"},{"key":"profit","label":"净利润","align":"right"},{"key":"yoy","label":"同比","align":"right"}],"rows":[{"year":"2023","profit":"120","yoy":"—"},{"year":"2024","profit":"160","yoy":"+33.3%"},{"year":"2025","profit":"210","yoy":"+31.3%"}]}

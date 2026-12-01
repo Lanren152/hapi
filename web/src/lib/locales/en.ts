@@ -629,6 +629,8 @@ export default {
   'file.page.download': 'Download file',
   'richBlock.artifact.label': 'Artifact',
   'richBlock.artifact.open': 'Open artifact',
+  'richBlock.table.filter': 'Filter rows',
+  'richBlock.table.noRows': 'No matching rows',
   'file.page.tab.diff': 'Diff',
   'file.page.tab.file': 'File',
   'file.page.tab.source': 'Source',

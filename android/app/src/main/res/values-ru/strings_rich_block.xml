@@ -12,4 +12,6 @@
     <string name="rich_chart_unit">Единица: %1$s</string>
     <string name="rich_details_expand">Развернуть</string>
     <string name="rich_details_collapse">Свернуть</string>
+    <string name="rich_table_filter">Фильтр строк</string>
+    <string name="rich_table_no_rows">Нет подходящих строк</string>
 </resources>

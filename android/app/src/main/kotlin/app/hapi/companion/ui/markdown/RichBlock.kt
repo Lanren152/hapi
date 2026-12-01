@@ -28,6 +28,7 @@ const val RICH_BLOCK_MAX_CITATIONS: Int = 8
 const val RICH_BLOCK_MAX_GALLERY_ITEMS: Int = 6
 const val RICH_BLOCK_MAX_TAGS: Int = 12
 const val RICH_BLOCK_MAX_COMPARISON_ROWS: Int = 8
+const val RICH_BLOCK_MAX_FOOTNOTES: Int = 8
 
 sealed interface RichBlock {
     val title: String?
@@ -43,6 +44,8 @@ sealed interface RichBlock {
         override val title: String?,
         val columns: List<RichBlockColumn>,
         val rows: List<RichBlockRow>,
+        val sortable: Boolean = false,
+        val filterable: Boolean = false,
     ) : RichBlock
 
     data class Callout(
@@ -105,6 +108,17 @@ sealed interface RichBlock {
         val items: List<RichBlockCitation>,
     ) : RichBlock
 
+    data class Source(
+        override val title: String?,
+        val text: String,
+        val url: String?,
+    ) : RichBlock
+
+    data class Footnotes(
+        override val title: String?,
+        val items: List<RichBlockFootnote>,
+    ) : RichBlock
+
     data class Gallery(
         override val title: String?,
         val items: List<RichBlockGalleryItem>,
@@ -164,6 +178,11 @@ data class RichBlockCitation(
     val title: String,
     val url: String?,
     val snippet: String?,
+)
+
+data class RichBlockFootnote(
+    val text: String,
+    val url: String?,
 )
 
 data class RichBlockGalleryItem(
@@ -384,6 +403,15 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
             append('\n')
         }
     }.trimEnd()
+    is RichBlock.Source -> listOfNotNull(block.title, block.text, block.url).joinToString("：")
+    is RichBlock.Footnotes -> buildString {
+        block.title?.let { append(it).append('\n') }
+        block.items.forEachIndexed { index, item ->
+            append(index + 1).append(". ").append(item.text)
+            item.url?.let { append(" ").append(it) }
+            append('\n')
+        }
+    }.trimEnd()
     is RichBlock.Gallery -> listOfNotNull(
         block.title,
         block.items.joinToString(" / ") { it.caption ?: it.alt.orEmpty() },
@@ -501,6 +529,8 @@ private fun parseObject(root: JsonObject): RichBlock {
         "callout" -> parseCallout(root)
         "actions" -> parseActions(root)
         "citations" -> parseCitations(root)
+        "source" -> parseSource(root)
+        "footnotes" -> parseFootnotes(root)
         "gallery" -> parseGallery(root)
         "tags" -> parseTags(root)
         "details" -> parseDetails(root)
@@ -623,6 +653,34 @@ private fun parseCitations(root: JsonObject): RichBlock.Citations {
     return RichBlock.Citations(title = root.optionalText("title"), items = items)
 }
 
+private fun parseSource(root: JsonObject): RichBlock.Source {
+    root.rejectUnknown(setOf("v", "type", "title", "text", "url"))
+    val url = root.optionalText("url", max = 2048)
+    if (url != null && !url.startsWith("https://")) fail("source url must be https")
+    return RichBlock.Source(
+        title = root.optionalText("title"),
+        text = root.requiredString("text", max = RICH_BLOCK_MAX_TEXT),
+        url = url,
+    )
+}
+
+private fun parseFootnotes(root: JsonObject): RichBlock.Footnotes {
+    root.rejectUnknown(setOf("v", "type", "title", "items"))
+    val elements = root["items"] as? JsonArray ?: fail("items must be an array")
+    if (elements.size !in 1..RICH_BLOCK_MAX_FOOTNOTES) fail("items out of range")
+    val items = elements.map { element ->
+        val item = element as? JsonObject ?: fail("footnote must be an object")
+        item.rejectUnknown(setOf("text", "url"))
+        val url = item.optionalText("url", max = 2048)
+        if (url != null && !url.startsWith("https://")) fail("footnote url must be https")
+        RichBlockFootnote(
+            text = item.requiredString("text", max = RICH_BLOCK_MAX_TEXT),
+            url = url,
+        )
+    }
+    return RichBlock.Footnotes(title = root.optionalText("title"), items = items)
+}
+
 private fun parseGallery(root: JsonObject): RichBlock.Gallery {
     root.rejectUnknown(setOf("v", "type", "title", "items"))
     val elements = root["items"] as? JsonArray ?: fail("items must be an array")
@@ -703,7 +761,7 @@ private val GALLERY_URL = Regex(
 )
 
 private fun parseTable(root: JsonObject): RichBlock.Table {
-    root.rejectUnknown(setOf("v", "type", "title", "columns", "rows"))
+    root.rejectUnknown(setOf("v", "type", "title", "columns", "rows", "sortable", "filterable"))
     val columnElements = root["columns"] as? JsonArray ?: fail("columns must be an array")
     if (columnElements.size !in 1..RICH_BLOCK_MAX_COLUMNS) fail("columns out of range")
     val columns = columnElements.map { element ->
@@ -727,7 +785,13 @@ private fun parseTable(root: JsonObject): RichBlock.Table {
         }
         RichBlockRow(cells)
     }
-    return RichBlock.Table(title = root.optionalText("title"), columns = columns, rows = rows)
+    return RichBlock.Table(
+        title = root.optionalText("title"),
+        columns = columns,
+        rows = rows,
+        sortable = root.optionalBoolean("sortable"),
+        filterable = root.optionalBoolean("filterable"),
+    )
 }
 
 private fun parseCallout(root: JsonObject): RichBlock.Callout {
@@ -917,6 +981,13 @@ private fun JsonObject.optionalNumber(key: String, min: Double, max: Double): Do
     val value = primitive.content.toDoubleOrNull() ?: fail("$key must be a number")
     if (value < min || value > max) fail("$key is out of range")
     return value
+}
+
+private fun JsonObject.optionalBoolean(key: String): Boolean {
+    val element = this[key] ?: return false
+    val primitive = element as? JsonPrimitive ?: fail("$key must be a boolean")
+    if (primitive.isString) fail("$key must be a boolean")
+    return primitive.content.toBooleanStrictOrNull() ?: fail("$key must be a boolean")
 }
 
 private fun JsonObject.optionalText(key: String, max: Int): String? {

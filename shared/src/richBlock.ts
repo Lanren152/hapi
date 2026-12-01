@@ -24,6 +24,7 @@ export const RICH_BLOCK_MAX_CITATIONS = 8
 export const RICH_BLOCK_MAX_GALLERY_ITEMS = 6
 export const RICH_BLOCK_MAX_TAGS = 12
 export const RICH_BLOCK_MAX_COMPARISON_ROWS = 8
+export const RICH_BLOCK_MAX_FOOTNOTES = 8
 
 export const RichBlockArtifactKindSchema = z.enum(['markdown', 'text', 'html'])
 export const RichBlockChartTypeSchema = z.enum([
@@ -127,7 +128,9 @@ const tableSchema = z.object({
             z.string(),
             z.union([z.string(), z.number(), z.boolean(), z.null()])
         )
-    ).max(RICH_BLOCK_MAX_ROWS)
+    ).max(RICH_BLOCK_MAX_ROWS),
+    sortable: z.boolean().optional(),
+    filterable: z.boolean().optional()
 }).strict().superRefine((value, ctx) => {
     const keys = new Set(value.columns.map((column) => column.key))
     for (let index = 0; index < value.rows.length; index += 1) {
@@ -175,6 +178,28 @@ const citationsSchema = z.object({
     ...base,
     type: z.literal('citations'),
     items: z.array(citationItemSchema).min(1).max(RICH_BLOCK_MAX_CITATIONS)
+}).strict()
+
+const sourceSchema = z.object({
+    ...base,
+    type: z.literal('source'),
+    text: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    url: z.string().trim().max(2048)
+        .refine((value) => value === '' || value.startsWith('https://'), 'source url must be https')
+        .optional()
+}).strict()
+
+const footnoteItemSchema = z.object({
+    text: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    url: z.string().trim().max(2048)
+        .refine((value) => value === '' || value.startsWith('https://'), 'footnote url must be https')
+        .optional()
+}).strict()
+
+const footnotesSchema = z.object({
+    ...base,
+    type: z.literal('footnotes'),
+    items: z.array(footnoteItemSchema).min(1).max(RICH_BLOCK_MAX_FOOTNOTES)
 }).strict()
 
 const galleryItemSchema = z.object({
@@ -341,6 +366,8 @@ export const RichBlockSchema = z.discriminatedUnion('type', [
     calloutSchema,
     actionsSchema,
     citationsSchema,
+    sourceSchema,
+    footnotesSchema,
     gallerySchema,
     tagsSchema,
     detailsSchema,

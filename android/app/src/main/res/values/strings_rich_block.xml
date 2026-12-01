@@ -12,4 +12,6 @@
     <string name="rich_chart_unit">Unit: %1$s</string>
     <string name="rich_details_expand">Expand</string>
     <string name="rich_details_collapse">Collapse</string>
+    <string name="rich_table_filter">Filter rows</string>
+    <string name="rich_table_no_rows">No matching rows</string>
 </resources>

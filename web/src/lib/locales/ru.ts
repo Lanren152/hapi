@@ -570,6 +570,8 @@ export default {
   'file.page.download': 'Скачать файл',
   'richBlock.artifact.label': 'Отчёт',
   'richBlock.artifact.open': 'Открыть отчёт',
+  'richBlock.table.filter': 'Фильтр строк',
+  'richBlock.table.noRows': 'Нет подходящих строк',
   'file.page.tab.diff': 'Изменения',
   'file.page.tab.file': 'Файл',
   'file.page.tab.source': 'Исходник',

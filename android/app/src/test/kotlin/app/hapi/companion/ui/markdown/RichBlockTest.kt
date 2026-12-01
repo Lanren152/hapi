@@ -153,6 +153,22 @@ class RichBlockTest {
         )
         assertEquals(2, comparison.columns.size)
         assertEquals(3, comparison.rows.size)
+
+        val table = assertIs<RichBlock.Table>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("table-interactive.json"))).block,
+        )
+        assertTrue(table.sortable)
+        assertTrue(table.filterable)
+
+        val source = assertIs<RichBlock.Source>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("source.json"))).block,
+        )
+        assertEquals("https://example.com/annual-report", source.url)
+
+        val footnotes = assertIs<RichBlock.Footnotes>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("footnotes.json"))).block,
+        )
+        assertEquals(2, footnotes.items.size)
     }
 
     @Test
