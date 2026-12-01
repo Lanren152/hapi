@@ -41,6 +41,18 @@ class HtmlSandboxTest {
     }
 
     @Test
+    fun `keeps sanitized styles declared in the head`() {
+        val out = sanitizeArtifactHtml(
+            """<html><head><style>.card { display: grid; color: #123; background: url(https://evil/a.png); }</style></head><body><div class="card">A</div></body></html>""",
+        )
+        assertTrue(out.contains(".card"))
+        assertTrue(out.contains("display: grid"))
+        assertTrue(out.contains("color: #123"))
+        assertFalse(out.contains("url("))
+        assertTrue(out.contains("""<div class="card">A</div>"""))
+    }
+
+    @Test
     fun `document carries a deny-by-default csp`() {
         val document = artifactHtmlDocument("<p>ok</p>", "#ffffff", "#111111")
         assertTrue(document.contains("default-src 'none'"))

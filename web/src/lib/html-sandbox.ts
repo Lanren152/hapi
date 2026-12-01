@@ -73,13 +73,18 @@ function sanitizeCssRules(css: string): string {
 }
 
 export function sanitizeArtifactHtml(html: string): string {
-    const body = BODY.exec(html)?.[1] ?? html
-    return body
+    // Report CSS commonly lives in <head>; collect it before body extraction or
+    // the whole visual layer disappears.
+    const styleBlocks = Array.from(html.matchAll(STYLE_BLOCK))
+        .map((match) => `<style>${sanitizeCssRules(match[1] ?? '')}</style>`)
+        .join('')
+    const withoutStyles = html.replace(STYLE_BLOCK, '')
+    const body = BODY.exec(withoutStyles)?.[1] ?? withoutStyles
+    return styleBlocks + body
         .replace(DANGEROUS_ELEMENTS, '')
         .replace(DANGEROUS_VOID_ELEMENTS, '')
         .replace(EVENT_ATTRIBUTE, '')
         .replace(URL_ATTRIBUTE, '')
-        .replace(STYLE_BLOCK, (_match, css: string) => `<style>${sanitizeCssRules(css)}</style>`)
         .replace(STYLE_ATTRIBUTE, (_match, _quoted: string, doubleQuoted: string, singleQuoted: string) => {
             const safe = sanitizeCssDeclarations(doubleQuoted || singleQuoted || '')
             return safe ? ` style="${safe}"` : ''

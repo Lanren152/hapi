@@ -77,19 +77,23 @@ private val SAFE_CSS_PROPERTIES = setOf(
 )
 
 internal fun sanitizeArtifactHtml(html: String): String {
-    var cleaned = DANGEROUS_ELEMENTS.replace(html, "")
+    // Report CSS commonly lives in <head>; collect it before body extraction or
+    // the whole visual layer disappears.
+    val styleBlocks = STYLE_BLOCK.findAll(html).joinToString("") { match ->
+        "<style>${sanitizeCssRules(match.groupValues[1])}</style>"
+    }
+    var cleaned = STYLE_BLOCK.replace(html, "")
+    cleaned = DANGEROUS_ELEMENTS.replace(cleaned, "")
     cleaned = DANGEROUS_VOID_ELEMENTS.replace(cleaned, "")
     cleaned = EVENT_ATTRIBUTE.replace(cleaned, "")
     cleaned = URL_ATTRIBUTE.replace(cleaned, "")
-    cleaned = STYLE_BLOCK.replace(cleaned) { match ->
-        "<style>${sanitizeCssRules(match.groupValues[1])}</style>"
-    }
     cleaned = STYLE_ATTRIBUTE.replace(cleaned) { match ->
         val value = match.groupValues[2].ifEmpty { match.groupValues[3] }
         val safe = sanitizeCssDeclarations(value)
         if (safe.isBlank()) "" else " style=\"$safe\""
     }
-    return BODY.find(cleaned)?.groupValues?.get(1) ?: cleaned
+    val body = BODY.find(cleaned)?.groupValues?.get(1) ?: cleaned
+    return styleBlocks + body
 }
 
 private fun sanitizeCssRules(css: String): String {

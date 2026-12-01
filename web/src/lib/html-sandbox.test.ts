@@ -26,6 +26,17 @@ describe('artifact HTML sandbox', () => {
         expect(out).toContain('font-weight: 600')
     })
 
+    it('keeps sanitized styles declared in the head', () => {
+        const out = sanitizeArtifactHtml(
+            '<html><head><style>.card { display: grid; color: #123; background: url(https://evil/a.png); }</style></head><body><div class="card">A</div></body></html>',
+        )
+        expect(out).toContain('.card')
+        expect(out).toContain('display: grid')
+        expect(out).toContain('color: #123')
+        expect(out).not.toContain('url(')
+        expect(out).toContain('<div class="card">A</div>')
+    })
+
     it('builds a deny-by-default document', () => {
         const document = artifactHtmlDocument('<p>ok</p>', {
             background: '#ffffff',
