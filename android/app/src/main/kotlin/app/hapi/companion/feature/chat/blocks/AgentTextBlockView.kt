@@ -45,10 +45,12 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.feature.chat.LocalChatInspection
+import app.hapi.companion.feature.chat.LocalChatInteractions
 import app.hapi.companion.feature.chat.MessageChrome
 import app.hapi.companion.feature.chat.MessageFrame
 import app.hapi.companion.feature.chat.messagePreview
 import app.hapi.companion.ui.markdown.Markdown
+import app.hapi.companion.ui.markdown.richBlockCopyText
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
@@ -68,11 +70,13 @@ fun AgentTextBlockView(
     showActions: Boolean = true,
 ) {
     val inspection = LocalChatInspection.current
+    val interactions = LocalChatInteractions.current
     val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
     val preview = remember(block.text) { messagePreview(block.text) }
     val fullText = if (showFullTextEntry) preview.text else block.text
+    val copyText = remember(block.text) { richBlockCopyText(block.text) }
     MessageFrame(
-        text = block.text,
+        text = copyText,
         isUser = false,
         createdAt = block.createdAt,
         modifier = modifier,
@@ -80,7 +84,11 @@ fun AgentTextBlockView(
         showActions = showActions,
         probeId = block.id,
     ) {
-        Markdown(text = fullText, modifier = Modifier.fillMaxWidth())
+        RichBlockMarkdown(
+            text = fullText,
+            onAction = interactions?.submitAction,
+            modifier = Modifier.fillMaxWidth(),
+        )
         if (showFullTextEntry && preview.end < block.text.length) {
             TextButton(
                 onClick = { inspection?.openMessage(block.id) },

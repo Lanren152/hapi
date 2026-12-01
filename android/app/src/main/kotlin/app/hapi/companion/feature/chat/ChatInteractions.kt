@@ -24,6 +24,8 @@ data class ChatInteractions(
     val continueCodexPlan: (planId: String) -> Unit = {},
     /** 长按用户消息 → 把原文填回输入框，方便改一改再发。 */
     val editInComposer: (text: String) -> Unit = {},
+    /** hapi-block actions：把按钮文案交给现有发送链路；null = 只读展示。 */
+    val submitAction: ((text: String) -> Unit)? = null,
 )
 
 /** Dynamic local: override churn invalidates readers only, not the whole tree. */

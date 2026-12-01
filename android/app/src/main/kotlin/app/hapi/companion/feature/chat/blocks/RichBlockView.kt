@@ -1,0 +1,362 @@
+package app.hapi.companion.feature.chat.blocks
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiPrimaryButton
+import app.hapi.companion.ui.components.HapiSecondaryButton
+import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.markdown.Markdown
+import app.hapi.companion.ui.markdown.RichBlock
+import app.hapi.companion.ui.markdown.RichBlockAction
+import app.hapi.companion.ui.markdown.RichBlockActionStyle
+import app.hapi.companion.ui.markdown.RichBlockAlign
+import app.hapi.companion.ui.markdown.RichBlockDocumentPart
+import app.hapi.companion.ui.markdown.RichBlockTone
+import app.hapi.companion.ui.markdown.splitRichBlockMarkdown
+import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.theme.spacing
+
+/**
+ * Render an assistant Markdown message, replacing valid `hapi-block` fences with
+ * native cards. Invalid, oversized, unknown or half-fenced blocks stay in the
+ * Markdown stream and therefore keep the existing CodeBlock fallback.
+ */
+@Composable
+fun RichBlockMarkdown(
+    text: String,
+    onAction: ((String) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val parts = remember(text) { splitRichBlockMarkdown(text) }
+    if (parts.size == 1 && parts[0] is RichBlockDocumentPart.Markdown) {
+        Markdown(text = text, modifier = modifier)
+        return
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        parts.forEach { part ->
+            when (part) {
+                is RichBlockDocumentPart.Markdown -> {
+                    if (part.text.isNotBlank()) {
+                        Markdown(text = part.text, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
+                is RichBlockDocumentPart.Rich -> RichBlockView(
+                    block = part.block,
+                    onAction = onAction,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichBlockView(block: RichBlock, onAction: ((String) -> Unit)?) {
+    when (block) {
+        is RichBlock.Metric -> RichMetric(block)
+        is RichBlock.Table -> RichTable(block)
+        is RichBlock.Callout -> RichCallout(block)
+        is RichBlock.Actions -> RichActions(block, onAction)
+    }
+}
+
+@Composable
+private fun RichMetric(block: RichBlock.Metric) {
+    RichCard {
+        if (block.title != null || block.tone != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                block.title?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.hapi.hint,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
+                    )
+                } ?: Spacer(Modifier.weight(1f))
+                block.tone?.takeIf { it != RichBlockTone.NEUTRAL }?.let { tone ->
+                    RichToneTag(tone)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = block.value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            block.delta?.let { delta ->
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = delta,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = block.tone?.let { richToneColor(it) }
+                        ?: MaterialTheme.hapi.hint,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichTable(block: RichBlock.Table) {
+    RichCard {
+        block.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .semantics { heading() },
+            )
+        }
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            Row(
+                modifier = Modifier
+                    .background(MaterialTheme.hapi.tableHeaderBackground)
+                    .clearAndSetSemantics {
+                        contentDescription = block.columns.joinToString("；") { it.label }
+                    },
+            ) {
+                block.columns.forEach { column ->
+                    RichTableCell(
+                        text = column.label,
+                        align = column.align,
+                        isHeader = true,
+                    )
+                }
+            }
+            block.rows.forEachIndexed { index, row ->
+                if (index > 0) {
+                    HorizontalDivider(color = MaterialTheme.hapi.divider)
+                }
+                Row(
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = block.columns.joinToString("；") { column ->
+                            "${column.label} ${row.cells[column.key].orEmpty()}"
+                        }
+                    },
+                ) {
+                    block.columns.forEach { column ->
+                        RichTableCell(
+                            text = row.cells[column.key].orEmpty(),
+                            align = column.align,
+                            isHeader = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichTableCell(
+    text: String,
+    align: RichBlockAlign,
+    isHeader: Boolean,
+) {
+    Text(
+        text = text,
+        style = if (isHeader) {
+            MaterialTheme.typography.labelMedium
+        } else {
+            MaterialTheme.typography.bodySmall
+        },
+        fontWeight = if (isHeader) FontWeight.SemiBold else null,
+        color = if (isHeader) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = when (align) {
+            RichBlockAlign.LEFT -> TextAlign.Start
+            RichBlockAlign.CENTER -> TextAlign.Center
+            RichBlockAlign.RIGHT -> TextAlign.End
+        },
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .width(112.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun RichCallout(block: RichBlock.Callout) {
+    val toneColor = richToneColor(block.tone)
+    RichCard(border = BorderStroke(0.5.dp, toneColor.copy(alpha = 0.55f))) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RichToneTag(block.tone)
+            block.title?.let {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = toneColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = block.body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun RichActions(block: RichBlock.Actions, onAction: ((String) -> Unit)?) {
+    RichCard {
+        block.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .semantics { heading() },
+            )
+        }
+        block.actions.forEachIndexed { index, action ->
+            if (index > 0) Spacer(Modifier.height(8.dp))
+            RichActionButton(action = action, onAction = onAction)
+        }
+    }
+}
+
+@Composable
+private fun RichActionButton(action: RichBlockAction, onAction: ((String) -> Unit)?) {
+    val enabled = onAction != null
+    val onClick: () -> Unit = {
+        if (onAction != null) onAction(action.message)
+    }
+    when (action.style) {
+        RichBlockActionStyle.PRIMARY -> HapiPrimaryButton(
+            text = action.label,
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        RichBlockActionStyle.DANGER -> HapiSecondaryButton(
+            text = action.label,
+            onClick = onClick,
+            enabled = enabled,
+            contentColor = MaterialTheme.hapiSemantic.danger,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        RichBlockActionStyle.DEFAULT -> HapiSecondaryButton(
+            text = action.label,
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun RichToneTag(tone: RichBlockTone) {
+    val color = richToneColor(tone)
+    Text(
+        text = stringResource(richToneLabelRes(tone)),
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        maxLines = 1,
+        modifier = Modifier
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .border(0.5.dp, color.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+    )
+}
+
+@Composable
+private fun RichCard(
+    border: BorderStroke = hapiCardBorder(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = border,
+        shape = RoundedCornerShape(MaterialTheme.radii.card),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun richToneColor(tone: RichBlockTone): Color = when (tone) {
+    RichBlockTone.NEUTRAL,
+    RichBlockTone.INFO,
+    -> MaterialTheme.colorScheme.onSurfaceVariant
+    RichBlockTone.POSITIVE,
+    RichBlockTone.SUCCESS,
+    -> MaterialTheme.hapiSemantic.success
+    RichBlockTone.NEGATIVE,
+    RichBlockTone.DANGER,
+    -> MaterialTheme.hapiSemantic.danger
+    RichBlockTone.WARNING -> MaterialTheme.hapiSemantic.attention
+}
+
+private fun richToneLabelRes(tone: RichBlockTone): Int = when (tone) {
+    RichBlockTone.NEUTRAL -> R.string.rich_block_tone_neutral
+    RichBlockTone.POSITIVE -> R.string.rich_block_tone_positive
+    RichBlockTone.NEGATIVE -> R.string.rich_block_tone_negative
+    RichBlockTone.INFO -> R.string.rich_block_tone_info
+    RichBlockTone.WARNING -> R.string.rich_block_tone_warning
+    RichBlockTone.DANGER -> R.string.rich_block_tone_danger
+    RichBlockTone.SUCCESS -> R.string.rich_block_tone_success
+}

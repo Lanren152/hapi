@@ -155,7 +155,13 @@ internal fun ChatHost(
         handledReset = reset
     }
     val interactions = remember(state.flavor, state.permissionOverrides, viewModel) {
-        ChatInteractions(state.flavor, state.permissionOverrides, viewModel::resolvePermission, viewModel::retryFailedMessage)
+        ChatInteractions(
+            state.flavor,
+            state.permissionOverrides,
+            viewModel::resolvePermission,
+            viewModel::retryFailedMessage,
+            submitAction = viewModel::sendAction,
+        )
     }
     val openFile: (String, Int?) -> Unit = { path, line -> pauseReading(); onOpenFile(path, line) }
     CompositionLocalProvider(

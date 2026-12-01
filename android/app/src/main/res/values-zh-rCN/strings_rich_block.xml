@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rich_block_tone_neutral">说明</string>
+    <string name="rich_block_tone_positive">正向</string>
+    <string name="rich_block_tone_negative">负向</string>
+    <string name="rich_block_tone_info">信息</string>
+    <string name="rich_block_tone_warning">注意</string>
+    <string name="rich_block_tone_danger">危险</string>
+    <string name="rich_block_tone_success">成功</string>
+</resources>

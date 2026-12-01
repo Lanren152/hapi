@@ -406,6 +406,7 @@ internal fun ChatScreen(
             implementCodexPlan = viewModel::implementCodexPlan,
             continueCodexPlan = viewModel::continueCodexPlan,
             editInComposer = viewModel::setComposerText,
+            submitAction = viewModel::sendAction,
         )
     }
     val chatDisplay = app.hapi.companion.di.LocalChatDisplay.current

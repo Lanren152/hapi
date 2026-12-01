@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rich_block_tone_neutral">Пояснение</string>
+    <string name="rich_block_tone_positive">Положительно</string>
+    <string name="rich_block_tone_negative">Отрицательно</string>
+    <string name="rich_block_tone_info">Информация</string>
+    <string name="rich_block_tone_warning">Внимание</string>
+    <string name="rich_block_tone_danger">Опасно</string>
+    <string name="rich_block_tone_success">Успешно</string>
+</resources>

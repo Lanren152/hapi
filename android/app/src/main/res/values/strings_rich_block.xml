@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rich_block_tone_neutral">Note</string>
+    <string name="rich_block_tone_positive">Positive</string>
+    <string name="rich_block_tone_negative">Negative</string>
+    <string name="rich_block_tone_info">Info</string>
+    <string name="rich_block_tone_warning">Warning</string>
+    <string name="rich_block_tone_danger">Danger</string>
+    <string name="rich_block_tone_success">Success</string>
+</resources>

@@ -617,6 +617,20 @@ class ChatViewModelInteractionTest {
     }
 
     @Test
+    fun `rich block action sends its message without touching the composer`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.viewModel.start()
+        harness.viewModel.setComposerText("draft stays")
+
+        harness.viewModel.sendAction("刷新最新数据")
+
+        val (_, request) = harness.api.sendCalls.first { it.isNotEmpty() }.single()
+        assertEquals("刷新最新数据", request.text)
+        assertEquals("queue", request.deliveryMode)
+        assertEquals("draft stays", harness.viewModel.composer.value.text)
+    }
+
+    @Test
     fun `send while thinking settles to queued and steer intent rides the wire`() = runTest {
         val harness = InteractionHarness(this, detail(thinking = true))
         harness.viewModel.start()

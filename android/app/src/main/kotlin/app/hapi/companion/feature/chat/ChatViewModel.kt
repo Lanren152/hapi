@@ -1535,6 +1535,30 @@ class ChatViewModel(
     }
 
     /**
+     * hapi-block action：把按钮携带的 message 直接交给现有发送链路。
+     * 不碰草稿、附件和输入框，避免点卡片按钮时吞掉用户正在写的内容。
+     */
+    fun sendAction(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || sendInFlight.value) return
+        sendInFlight.value = true
+        scope.launch {
+            try {
+                performSend(
+                    text = trimmed,
+                    localId = localIdGenerator(),
+                    createdAt = now(),
+                    deliveryMode = "queue",
+                    attachments = null,
+                    isRetry = false,
+                )
+            } finally {
+                sendInFlight.value = false
+            }
+        }
+    }
+
+    /**
      * 定时发送（2026-11-05）：把当前草稿安排在 [atMillis] 发出。
      * wire 约束：定时消息不能带附件、不能 steer；空文本直接忽略。
      */
