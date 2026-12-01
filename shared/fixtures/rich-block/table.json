@@ -1,0 +1,1 @@
+{"v":1,"type":"table","title":"利润变化","columns":[{"key":"year","label":"年份"},{"key":"profit","label":"净利润","align":"right"},{"key":"growth","label":"同比","align":"right"}],"rows":[{"year":"2023","profit":"120","growth":"—"},{"year":"2024","profit":"160","growth":"+33.3%"},{"year":"2025","profit":"210","growth":"+31.3%"}]}
