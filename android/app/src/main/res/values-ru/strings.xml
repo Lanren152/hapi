@@ -478,6 +478,10 @@
     <string name="tool_permission_request">Запрос разрешения</string>
     <string name="tool_permission_named">Разрешение: %1$s</string>
     <string name="tool_apply_changes">Применить изменения</string>
+    <string name="tool_file_change_added">Добавлен</string>
+    <string name="tool_file_change_updated">Изменён</string>
+    <string name="tool_file_change_deleted">Удалён</string>
+    <string name="tool_file_change_changed">Изменение</string>
     <string name="tool_diff">Диф</string>
     <string name="tool_task_log">Журнал %1$s</string>
     <string name="tool_inspecting_task_log">Просмотр журнала задачи</string>

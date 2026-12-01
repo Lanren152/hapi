@@ -2,6 +2,8 @@ package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,15 +15,19 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.terminalCommand
 import app.hapi.companion.ui.components.DiffView
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.getInputString
 import app.hapi.protocol.chat.getInputStringAny
@@ -128,8 +134,22 @@ private fun ToolInputSection(tool: ChatToolCall) {
         }
 
         name == "CodexPatch" -> {
-            val patch = toolSourceInput(input, listOf("patch", "input", "command"))
-            if (patch != null) ToolTextContent(code = patch, language = "diff") else GenericJsonInput(input)
+            val changes = (input as? JsonObject)?.get("changes") as? JsonObject
+            if (!changes.isNullOrEmpty()) {
+                changes.entries.forEach { (path, value) ->
+                    val kind = getInputStringAny(value, listOf("type", "kind")) ?: "update"
+                    val diff = getInputStringAny(value, listOf("unified_diff", "diff", "patch"))
+                    val files = diff?.takeIf { fitsToolPage(it) }?.let(::tryParseDiff)
+                    if (files != null) {
+                        files.forEach { DiffView(it) }
+                    } else {
+                        FileChangeRow(path = path, kind = kind)
+                    }
+                }
+            } else {
+                val patch = toolSourceInput(input, listOf("patch", "input", "command"))
+                if (patch != null) ToolTextContent(code = patch, language = "diff") else GenericJsonInput(input)
+            }
         }
 
         name == "Edit" -> {
@@ -372,6 +392,45 @@ internal fun languageForPath(path: String?): String? {
 }
 
 private fun JsonPrimitive.contentOrNullIfNotString(): String? = if (isString) content else null
+
+@Composable
+private fun FileChangeRow(path: String, kind: String) {
+    val normalized = kind.lowercase()
+    val label = when (normalized) {
+        "add", "added", "create", "created" -> stringResource(R.string.tool_file_change_added)
+        "delete", "deleted", "remove", "removed" -> stringResource(R.string.tool_file_change_deleted)
+        "update", "updated", "modify", "modified" -> stringResource(R.string.tool_file_change_updated)
+        else -> stringResource(R.string.tool_file_change_changed)
+    }
+    val color = when (normalized) {
+        "add", "added", "create", "created" -> MaterialTheme.hapiSemantic.success
+        "delete", "deleted", "remove", "removed" -> MaterialTheme.hapiSemantic.danger
+        else -> MaterialTheme.hapi.hint
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
+        )
+        Text(
+            text = path,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 8.dp),
+        )
+    }
+}
 
 /** `(glyph, text)` rows for TodoWrite `todos` / update_plan `plan` items. */
 private fun checklistItems(input: JsonElement?): List<Pair<String, String>> {

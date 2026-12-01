@@ -535,6 +535,10 @@
     <string name="tool_permission_request">Permission request</string>
     <string name="tool_permission_named">Permission: %1$s</string>
     <string name="tool_apply_changes">Apply changes</string>
+    <string name="tool_file_change_added">Added</string>
+    <string name="tool_file_change_updated">Updated</string>
+    <string name="tool_file_change_deleted">Deleted</string>
+    <string name="tool_file_change_changed">Changed</string>
     <string name="tool_diff">Diff</string>
     <string name="tool_task_log">%1$s log</string>
     <string name="tool_inspecting_task_log">Inspecting task log</string>
