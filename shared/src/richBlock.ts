@@ -59,7 +59,8 @@ const metricItemSchema = z.object({
     label: z.string().trim().min(1).max(120),
     value: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
     delta: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
-    tone: RichBlockToneSchema.optional()
+    tone: RichBlockToneSchema.optional(),
+    spark: z.array(z.number()).min(2).max(12).optional()
 }).strict()
 
 const metricsSchema = z.object({

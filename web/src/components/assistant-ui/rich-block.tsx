@@ -319,6 +319,25 @@ function MetricsBlock({ block }: { block: Extract<RichBlock, { type: 'metrics' }
                                 {item.delta}
                             </div>
                         ) : null}
+                        {item.spark && item.spark.length > 1 ? (
+                            <svg viewBox="0 0 100 24" aria-hidden="true" className="mt-1 h-6 w-full">
+                                <polyline
+                                    points={(() => {
+                                        const min = Math.min(...item.spark!)
+                                        const max = Math.max(...item.spark!)
+                                        const span = max - min || 1
+                                        return item.spark!.map((value, index) =>
+                                            `${(index / (item.spark!.length - 1)) * 100},${24 - ((value - min) / span) * 22}`,
+                                        ).join(' ')
+                                    })()}
+                                    fill="none"
+                                    stroke="#3b82f6"
+                                    strokeWidth={1.5}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                />
+                            </svg>
+                        ) : null}
                     </div>
                 ))}
             </div>

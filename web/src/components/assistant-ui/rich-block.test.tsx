@@ -142,6 +142,7 @@ describe('RichBlockCard — additional display blocks', () => {
         expect(container.querySelector('[data-hapi-rich-block="metrics"]')).not.toBeNull()
         expect(screen.getByText('营业收入')).toBeInTheDocument()
         expect(screen.getByText('12.8 亿')).toBeInTheDocument()
+        expect(container.querySelectorAll('[data-hapi-rich-block="metrics"] svg')).toHaveLength(2)
     })
 
     it('renders progress with steps', () => {

@@ -873,11 +873,47 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                                 maxLines = 1,
                             )
                         }
+                        item.spark?.let { spark ->
+                            MetricSparkline(
+                                values = spark,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(28.dp)
+                                    .padding(top = 2.dp),
+                            )
+                        }
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun MetricSparkline(values: List<Double>, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    val description = remember(values) {
+        "趋势 " + values.joinToString(" → ") { formatChartValue(it) }
+    }
+    Canvas(
+        modifier = modifier.clearAndSetSemantics { contentDescription = description },
+    ) {
+        if (values.size < 2) return@Canvas
+        val min = values.minOrNull() ?: 0.0
+        val max = values.maxOrNull() ?: 1.0
+        val span = (max - min).takeIf { it > 0.0 } ?: 1.0
+        val path = Path()
+        values.forEachIndexed { index, value ->
+            val x = size.width * index / (values.size - 1)
+            val y = (size.height - ((value - min) / span * size.height)).toFloat()
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+        )
     }
 }
 

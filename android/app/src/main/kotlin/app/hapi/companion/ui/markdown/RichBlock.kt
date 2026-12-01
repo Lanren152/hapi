@@ -146,6 +146,7 @@ data class RichBlockMetricItem(
     val value: String,
     val delta: String?,
     val tone: RichBlockTone?,
+    val spark: List<Double>?,
 )
 
 enum class RichBlockProgressStatus {
@@ -557,12 +558,20 @@ private fun parseMetrics(root: JsonObject): RichBlock.Metrics {
     if (elements.size !in 1..RICH_BLOCK_MAX_METRIC_ITEMS) fail("items out of range")
     val items = elements.map { element ->
         val item = element as? JsonObject ?: fail("metric item must be an object")
-        item.rejectUnknown(setOf("label", "value", "delta", "tone"))
+        item.rejectUnknown(setOf("label", "value", "delta", "tone", "spark"))
+        val sparkElements = (item["spark"] as? JsonArray)
+        if (sparkElements != null && sparkElements.size !in 2..12) fail("spark out of range")
+        val spark = sparkElements?.map { value ->
+            val primitive = value as? JsonPrimitive ?: fail("spark value must be a number")
+            if (primitive.isString) fail("spark value must be a number")
+            primitive.content.toDoubleOrNull() ?: fail("spark value must be a number")
+        }
         RichBlockMetricItem(
             label = item.requiredString("label", max = 120),
             value = item.requiredString("value", max = RICH_BLOCK_MAX_TEXT),
             delta = item.optionalText("delta"),
             tone = item.optionalTone("tone"),
+            spark = spark,
         )
     }
     return RichBlock.Metrics(title = root.optionalText("title"), items = items)

@@ -107,6 +107,7 @@ class RichBlockTest {
         )
         assertEquals(3, metrics.items.size)
         assertEquals("12.8 亿", metrics.items[0].value)
+        assertEquals(6, metrics.items[0].spark?.size)
 
         val progress = assertIs<RichBlock.Progress>(
             assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("progress.json"))).block,
