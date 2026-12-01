@@ -53,6 +53,17 @@ class HtmlSandboxTest {
     }
 
     @Test
+    fun `keeps inline data images but drops remote sources`() {
+        val pixel = "data:image/png;base64,iVBORw0KGgo="
+        val out = sanitizeArtifactHtml(
+            """<img src="$pixel"><img src="https://evil/a.png"><img src="data:image/svg+xml;base64,PHN2Zz4=">""",
+        )
+        assertTrue(out.contains("""src="$pixel""""))
+        assertFalse(out.contains("https://evil"))
+        assertFalse(out.contains("svg+xml"))
+    }
+
+    @Test
     fun `document carries a deny-by-default csp`() {
         val document = artifactHtmlDocument("<p>ok</p>", "#ffffff", "#111111")
         assertTrue(document.contains("default-src 'none'"))

@@ -44,6 +44,9 @@ private val CSS_IMPORT = Regex("(?is)@import[^;]*;?")
 private val UNSAFE_CSS_VALUE = Regex(
     "(?is)(url\\s*\\(|expression\\s*\\(|javascript\\s*:|vbscript\\s*:|@import|behavior\\s*:|-moz-binding|data\\s*:\\s*text/html)",
 )
+private val SAFE_DATA_IMAGE = Regex(
+    "(?is)^data:image/(png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\\s]+$",
+)
 
 private val SAFE_CSS_PROPERTIES = setOf(
     "align-content", "align-items", "align-self", "aspect-ratio",
@@ -86,7 +89,11 @@ internal fun sanitizeArtifactHtml(html: String): String {
     cleaned = DANGEROUS_ELEMENTS.replace(cleaned, "")
     cleaned = DANGEROUS_VOID_ELEMENTS.replace(cleaned, "")
     cleaned = EVENT_ATTRIBUTE.replace(cleaned, "")
-    cleaned = URL_ATTRIBUTE.replace(cleaned, "")
+    cleaned = URL_ATTRIBUTE.replace(cleaned) { match ->
+        val attribute = match.groupValues[1].lowercase()
+        val value = match.groupValues[2].trim().removeSurrounding("\"").removeSurrounding("'")
+        if (attribute == "src" && SAFE_DATA_IMAGE.matches(value)) " src=\"$value\"" else ""
+    }
     cleaned = STYLE_ATTRIBUTE.replace(cleaned) { match ->
         val value = match.groupValues[2].ifEmpty { match.groupValues[3] }
         val safe = sanitizeCssDeclarations(value)

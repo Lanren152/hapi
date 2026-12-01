@@ -37,6 +37,16 @@ describe('artifact HTML sandbox', () => {
         expect(out).toContain('<div class="card">A</div>')
     })
 
+    it('keeps inline data images but drops remote sources', () => {
+        const pixel = 'data:image/png;base64,iVBORw0KGgo='
+        const out = sanitizeArtifactHtml(
+            `<img src="${pixel}"><img src="https://evil/a.png"><img src="data:image/svg+xml;base64,PHN2Zz4=">`,
+        )
+        expect(out).toContain(`src="${pixel}"`)
+        expect(out).not.toContain('https://evil')
+        expect(out).not.toContain('svg+xml')
+    })
+
     it('builds a deny-by-default document', () => {
         const document = artifactHtmlDocument('<p>ok</p>', {
             background: '#ffffff',

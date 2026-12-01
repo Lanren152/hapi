@@ -17,6 +17,7 @@ const BODY = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i
 const CSS_RULE_BODY = /\{([^{}]*)\}/g
 const CSS_IMPORT = /@import[^;]*;?/gi
 const UNSAFE_CSS_VALUE = /url\s*\(|expression\s*\(|javascript\s*:|vbscript\s*:|@import|behavior\s*:|-moz-binding|data\s*:\s*text\/html/gi
+const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i
 
 const SAFE_CSS_PROPERTIES = new Set([
     'align-content', 'align-items', 'align-self', 'aspect-ratio',
@@ -84,7 +85,12 @@ export function sanitizeArtifactHtml(html: string): string {
         .replace(DANGEROUS_ELEMENTS, '')
         .replace(DANGEROUS_VOID_ELEMENTS, '')
         .replace(EVENT_ATTRIBUTE, '')
-        .replace(URL_ATTRIBUTE, '')
+        .replace(URL_ATTRIBUTE, (_match, attribute: string, quoted: string) => {
+            const value = quoted.replace(/^["']|["']$/g, '')
+            return attribute.toLowerCase() === 'src' && SAFE_DATA_IMAGE.test(value)
+                ? ` src="${value}"`
+                : ''
+        })
         .replace(STYLE_ATTRIBUTE, (_match, _quoted: string, doubleQuoted: string, singleQuoted: string) => {
             const safe = sanitizeCssDeclarations(doubleQuoted || singleQuoted || '')
             return safe ? ` style="${safe}"` : ''
