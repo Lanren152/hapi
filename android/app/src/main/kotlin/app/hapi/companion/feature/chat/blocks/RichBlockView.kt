@@ -1,10 +1,12 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -12,8 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +26,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -41,6 +50,8 @@ import app.hapi.companion.ui.markdown.RichBlock
 import app.hapi.companion.ui.markdown.RichBlockAction
 import app.hapi.companion.ui.markdown.RichBlockActionStyle
 import app.hapi.companion.ui.markdown.RichBlockAlign
+import app.hapi.companion.ui.markdown.RichBlockChartTone
+import app.hapi.companion.ui.markdown.RichBlockChartType
 import app.hapi.companion.ui.markdown.RichBlockDocumentPart
 import app.hapi.companion.ui.markdown.RichBlockTone
 import app.hapi.companion.ui.markdown.splitRichBlockMarkdown
@@ -49,6 +60,7 @@ import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
+import kotlin.math.abs
 
 /**
  * Render an assistant Markdown message, replacing valid `hapi-block` fences with
@@ -100,6 +112,7 @@ private fun RichBlockView(
         is RichBlock.Table -> RichTable(block)
         is RichBlock.Callout -> RichCallout(block)
         is RichBlock.Actions -> RichActions(block, onAction)
+        is RichBlock.Chart -> RichChart(block)
         is RichBlock.Artifact -> RichArtifact(block, onOpenArtifact)
     }
 }
@@ -228,6 +241,177 @@ private fun RichTableCell(
             .width(112.dp)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     )
+}
+
+@Composable
+private fun RichChart(block: RichBlock.Chart) {
+    val primary = MaterialTheme.colorScheme.primary
+    val danger = MaterialTheme.hapiSemantic.danger
+    val neutral = MaterialTheme.hapi.hint
+    val colors = block.series.map { series ->
+        when (series.tone) {
+            RichBlockChartTone.PRIMARY -> primary
+            RichBlockChartTone.DANGER -> danger
+            RichBlockChartTone.NEUTRAL -> neutral
+        }
+    }
+    val gridColor = MaterialTheme.hapi.divider
+    val values = block.data.flatMap { point -> point.values.values.filterNotNull() }
+    val maxValue = maxOf(0.0, values.maxOrNull() ?: 0.0)
+    val minValue = minOf(0.0, values.minOrNull() ?: 0.0)
+    val span = (maxValue - minValue).takeIf { it > 0.0 } ?: 1.0
+    val description = remember(block) { chartDescription(block) }
+
+    RichCard {
+        Text(
+            text = block.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(10.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .clearAndSetSemantics { contentDescription = description },
+        ) {
+            val left = 4.dp.toPx()
+            val right = 4.dp.toPx()
+            val top = 8.dp.toPx()
+            val bottom = 8.dp.toPx()
+            val plotWidth = (size.width - left - right).coerceAtLeast(1f)
+            val plotHeight = (size.height - top - bottom).coerceAtLeast(1f)
+            fun yFor(value: Double): Float =
+                top + ((maxValue - value) / span * plotHeight).toFloat()
+
+            repeat(4) { index ->
+                val y = top + plotHeight * index / 3f
+                drawLine(
+                    color = gridColor.copy(alpha = 0.55f),
+                    start = Offset(left, y),
+                    end = Offset(left + plotWidth, y),
+                    strokeWidth = 1f,
+                )
+            }
+
+            val zeroY = yFor(0.0).coerceIn(top, top + plotHeight)
+            drawLine(
+                color = gridColor,
+                start = Offset(left, zeroY),
+                end = Offset(left + plotWidth, zeroY),
+                strokeWidth = 1.5f,
+            )
+
+            val groupWidth = plotWidth / block.data.size
+            when (block.chartType) {
+                RichBlockChartType.BAR -> {
+                    val barWidth = (groupWidth * 0.68f / block.series.size).coerceAtLeast(2f)
+                    val totalWidth = barWidth * block.series.size
+                    block.data.forEachIndexed { index, point ->
+                        val center = left + groupWidth * (index + 0.5f)
+                        val start = center - totalWidth / 2f
+                        block.series.forEachIndexed { seriesIndex, series ->
+                            val value = point.values[series.key] ?: return@forEachIndexed
+                            val y = yFor(value)
+                            drawRect(
+                                color = colors[seriesIndex],
+                                topLeft = Offset(start + seriesIndex * barWidth, minOf(y, zeroY)),
+                                size = Size(
+                                    width = (barWidth * 0.82f).coerceAtLeast(1f),
+                                    height = abs(zeroY - y).coerceAtLeast(1f),
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                RichBlockChartType.LINE -> {
+                    block.series.forEachIndexed { seriesIndex, series ->
+                        val path = Path()
+                        var started = false
+                        block.data.forEachIndexed { index, point ->
+                            val value = point.values[series.key] ?: return@forEachIndexed
+                            val x = left + groupWidth * (index + 0.5f)
+                            val y = yFor(value)
+                            if (started) path.lineTo(x, y) else {
+                                path.moveTo(x, y)
+                                started = true
+                            }
+                        }
+                        if (started) {
+                            drawPath(
+                                path = path,
+                                color = colors[seriesIndex],
+                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                        }
+                        block.data.forEachIndexed { index, point ->
+                            val value = point.values[series.key] ?: return@forEachIndexed
+                            drawCircle(
+                                color = colors[seriesIndex],
+                                radius = 3.dp.toPx(),
+                                center = Offset(left + groupWidth * (index + 0.5f), yFor(value)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            block.data.forEach { point ->
+                Text(
+                    text = point.x,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            block.series.forEachIndexed { index, series ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .background(colors[index], CircleShape),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = series.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.hapi.hint,
+                    )
+                }
+            }
+        }
+        block.unit?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.rich_chart_unit, it),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+            )
+        }
+    }
+}
+
+private fun chartDescription(block: RichBlock.Chart): String = buildString {
+    append(block.title)
+    block.data.forEach { point ->
+        append("；").append(point.x)
+        block.series.forEach { series ->
+            point.values[series.key]?.let { value ->
+                append(' ').append(series.label).append(' ')
+                append(if (value % 1.0 == 0.0) value.toLong().toString() else "%.1f".format(value))
+                block.unit?.let { append(it) }
+            }
+        }
+    }
 }
 
 @Composable

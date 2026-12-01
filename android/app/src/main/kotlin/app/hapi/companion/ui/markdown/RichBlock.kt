@@ -19,6 +19,8 @@ const val RICH_BLOCK_MAX_COLUMNS: Int = 8
 const val RICH_BLOCK_MAX_ACTIONS: Int = 4
 const val RICH_BLOCK_MAX_ID: Int = 80
 const val RICH_BLOCK_MAX_PATH: Int = 1024
+const val RICH_BLOCK_MAX_CHART_POINTS: Int = 12
+const val RICH_BLOCK_MAX_CHART_SERIES: Int = 4
 
 sealed interface RichBlock {
     val title: String?
@@ -53,7 +55,38 @@ sealed interface RichBlock {
         val summary: String?,
         val path: String,
     ) : RichBlock
+
+    data class Chart(
+        override val title: String,
+        val chartType: RichBlockChartType,
+        val xKey: String,
+        val series: List<RichBlockChartSeries>,
+        val data: List<RichBlockChartPoint>,
+        val unit: String?,
+    ) : RichBlock
 }
+
+enum class RichBlockChartType {
+    BAR,
+    LINE,
+}
+
+enum class RichBlockChartTone {
+    PRIMARY,
+    DANGER,
+    NEUTRAL,
+}
+
+data class RichBlockChartSeries(
+    val key: String,
+    val label: String,
+    val tone: RichBlockChartTone = RichBlockChartTone.PRIMARY,
+)
+
+data class RichBlockChartPoint(
+    val x: String,
+    val values: Map<String, Double?>,
+)
 
 enum class RichBlockArtifactKind {
     MARKDOWN,
@@ -168,7 +201,22 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
         block.summary,
         block.path,
     ).joinToString(" · ")
+    is RichBlock.Chart -> buildString {
+        append(block.title)
+        block.data.forEach { point ->
+            append('\n').append(point.x)
+            block.series.forEach { series ->
+                point.values[series.key]?.let { value ->
+                    append(" · ").append(series.label).append(' ').append(formatChartNumber(value))
+                    block.unit?.let { append(it) }
+                }
+            }
+        }
+    }
 }
+
+private fun formatChartNumber(value: Double): String =
+    if (value % 1.0 == 0.0) value.toLong().toString() else "%.1f".format(value)
 
 fun splitRichBlockMarkdown(text: String): List<RichBlockDocumentPart> {
     val lines = text.split('\n')
@@ -261,6 +309,7 @@ private fun parseObject(root: JsonObject): RichBlock {
         "table" -> parseTable(root)
         "callout" -> parseCallout(root)
         "actions" -> parseActions(root)
+        "chart" -> parseChart(root)
         "artifact" -> parseArtifact(root)
         else -> fail("unknown type $type")
     }
@@ -330,6 +379,79 @@ private fun parseActions(root: JsonObject): RichBlock.Actions {
     return RichBlock.Actions(title = root.optionalText("title"), actions = actions)
 }
 
+private fun parseChart(root: JsonObject): RichBlock.Chart {
+    root.rejectUnknown(setOf("v", "type", "title", "chartType", "xKey", "series", "data", "unit"))
+    val chartType = when (root.requiredString("chartType", max = RICH_BLOCK_MAX_ID)) {
+        "bar" -> RichBlockChartType.BAR
+        "line" -> RichBlockChartType.LINE
+        else -> fail("chartType must be bar or line")
+    }
+    val xKey = root.requiredString("xKey", max = RICH_BLOCK_MAX_ID)
+    val seriesElements = root["series"] as? JsonArray ?: fail("series must be an array")
+    if (seriesElements.size !in 1..RICH_BLOCK_MAX_CHART_SERIES) fail("series out of range")
+    val series = seriesElements.map { element ->
+        val item = element as? JsonObject ?: fail("series item must be an object")
+        item.rejectUnknown(setOf("key", "label", "tone"))
+        RichBlockChartSeries(
+            key = item.requiredString("key", max = RICH_BLOCK_MAX_ID),
+            label = item.requiredString("label", max = RICH_BLOCK_MAX_TEXT),
+            tone = item.optionalChartTone("tone"),
+        )
+    }
+    val seriesKeys = series.map { it.key }
+    if (seriesKeys.toSet().size != seriesKeys.size) fail("series keys must be unique")
+    if (xKey in seriesKeys) fail("xKey must not be a series key")
+
+    val dataElements = root["data"] as? JsonArray ?: fail("data must be an array")
+    if (dataElements.size !in 1..RICH_BLOCK_MAX_CHART_POINTS) fail("data out of range")
+    val allowed = setOf(xKey) + seriesKeys
+    val data = dataElements.mapIndexed { index, element ->
+        val row = element as? JsonObject ?: fail("data $index must be an object")
+        val unknown = row.keys - allowed
+        if (unknown.isNotEmpty()) fail("data $index has undeclared key ${unknown.first()}")
+        val xElement = row[xKey] ?: fail("data $index is missing $xKey")
+        val x = xElement.chartXValue() ?: fail("data $index $xKey must be a string or number")
+        val values = series.associate { item ->
+            item.key to row[item.key].chartNumber(index, item.key)
+        }
+        RichBlockChartPoint(x = x, values = values)
+    }
+    val unit = root.optionalText("unit", max = 20)
+    return RichBlock.Chart(
+        title = root.requiredString("title", max = RICH_BLOCK_MAX_TEXT),
+        chartType = chartType,
+        xKey = xKey,
+        series = series,
+        data = data,
+        unit = unit,
+    )
+}
+
+private fun JsonElement.chartXValue(): String? = when (this) {
+    is JsonPrimitive -> if (isString) content.trim() else content
+    else -> null
+}?.takeIf { it.isNotEmpty() }
+
+private fun JsonElement?.chartNumber(rowIndex: Int, key: String): Double? = when (this) {
+    null, JsonNull -> null
+    is JsonPrimitive -> {
+        if (isString) fail("data $rowIndex $key must be numeric or null")
+        content.toDoubleOrNull() ?: fail("data $rowIndex $key must be numeric or null")
+    }
+    else -> fail("data $rowIndex $key must be numeric or null")
+}
+
+private fun JsonObject.optionalChartTone(key: String): RichBlockChartTone {
+    val element = this[key] ?: return RichBlockChartTone.PRIMARY
+    return when (element.stringValue() ?: fail("$key must be a string")) {
+        "primary" -> RichBlockChartTone.PRIMARY
+        "danger" -> RichBlockChartTone.DANGER
+        "neutral" -> RichBlockChartTone.NEUTRAL
+        else -> fail("$key must be primary, danger or neutral")
+    }
+}
+
+
 private fun parseArtifact(root: JsonObject): RichBlock.Artifact {
     root.rejectUnknown(setOf("v", "type", "title", "kind", "summary", "path"))
     val kind = when (root.requiredString("kind", max = RICH_BLOCK_MAX_ID)) {
@@ -362,11 +484,13 @@ private fun JsonObject.requiredString(key: String, max: Int): String {
     return trimmed
 }
 
-private fun JsonObject.optionalText(key: String): String? {
+private fun JsonObject.optionalText(key: String): String? = optionalText(key, RICH_BLOCK_MAX_TEXT)
+
+private fun JsonObject.optionalText(key: String, max: Int): String? {
     val element = this[key] ?: return null
     val value = element.stringValue() ?: fail("$key must be a string")
     val trimmed = value.trim()
-    if (trimmed.length > RICH_BLOCK_MAX_TEXT) fail("$key is too long")
+    if (trimmed.length > max) fail("$key is too long")
     return trimmed.takeIf { it.isNotEmpty() }
 }
 

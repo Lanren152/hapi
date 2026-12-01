@@ -9,4 +9,5 @@
     <string name="rich_block_tone_success">Success</string>
     <string name="rich_artifact_label">Artifact</string>
     <string name="rich_artifact_open">Open artifact</string>
+    <string name="rich_chart_unit">Unit: %1$s</string>
 </resources>

@@ -133,6 +133,20 @@ export function richBlockSummary(block: RichBlock): string {
             return [block.title, block.summary, block.path]
                 .filter((value): value is string => Boolean(value))
                 .join(' · ')
+        case 'chart':
+            return [
+                block.title,
+                ...block.data.map((point) => {
+                    const readings = block.series
+                        .map((series) => {
+                            const value = point[series.key]
+                            if (typeof value !== 'number') return null
+                            return `${series.label} ${cellText(value)}${block.unit ?? ''}`
+                        })
+                        .filter((value): value is string => Boolean(value))
+                    return `${cellText(point[block.xKey] as string | number | null | undefined)} ${readings.join('，')}`
+                }),
+            ].join('\n')
     }
 }
 

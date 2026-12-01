@@ -15,8 +15,12 @@ export const RICH_BLOCK_MAX_ROWS = 50
 export const RICH_BLOCK_MAX_COLUMNS = 8
 export const RICH_BLOCK_MAX_ACTIONS = 4
 export const RICH_BLOCK_MAX_PATH = 1024
+export const RICH_BLOCK_MAX_CHART_POINTS = 12
+export const RICH_BLOCK_MAX_CHART_SERIES = 4
 
 export const RichBlockArtifactKindSchema = z.enum(['markdown', 'text', 'html'])
+export const RichBlockChartTypeSchema = z.enum(['bar', 'line'])
+export const RichBlockChartToneSchema = z.enum(['primary', 'danger', 'neutral'])
 
 export const RichBlockToneSchema = z.enum([
     'neutral',
@@ -92,6 +96,67 @@ const actionsSchema = z.object({
     actions: z.array(actionSchema).min(1).max(RICH_BLOCK_MAX_ACTIONS)
 }).strict()
 
+const chartSeriesSchema = z.object({
+    key: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    tone: RichBlockChartToneSchema.optional()
+}).strict()
+
+const chartSchema = z.object({
+    ...base,
+    type: z.literal('chart'),
+    title: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    chartType: RichBlockChartTypeSchema,
+    xKey: z.string().trim().min(1).max(80),
+    series: z.array(chartSeriesSchema).min(1).max(RICH_BLOCK_MAX_CHART_SERIES),
+    data: z.array(
+        z.record(
+            z.string(),
+            z.union([z.string(), z.number(), z.null()])
+        )
+    ).min(1).max(RICH_BLOCK_MAX_CHART_POINTS),
+    unit: z.string().trim().max(20).optional()
+}).strict().superRefine((value, ctx) => {
+    const seriesKeys = new Set(value.series.map((series) => series.key))
+    if (seriesKeys.size !== value.series.length) {
+        ctx.addIssue({ code: 'custom', path: ['series'], message: 'series keys must be unique' })
+    }
+    if (seriesKeys.has(value.xKey)) {
+        ctx.addIssue({ code: 'custom', path: ['xKey'], message: 'xKey must not be a series key' })
+    }
+    const allowed = new Set([value.xKey, ...seriesKeys])
+    for (let index = 0; index < value.data.length; index += 1) {
+        const row = value.data[index]!
+        for (const key of Object.keys(row)) {
+            if (!allowed.has(key)) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['data', index, key],
+                    message: `row key "${key}" is not an xKey or declared series`
+                })
+            }
+        }
+        const x = row[value.xKey]
+        if (typeof x !== 'string' && typeof x !== 'number') {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['data', index, value.xKey],
+                message: `x value "${value.xKey}" must be a string or number`
+            })
+        }
+        for (const series of value.series) {
+            const point = row[series.key]
+            if (point !== undefined && point !== null && typeof point !== 'number') {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['data', index, series.key],
+                    message: `series "${series.key}" must be numeric or null`
+                })
+            }
+        }
+    }
+})
+
 const artifactSchema = z.object({
     ...base,
     type: z.literal('artifact'),
@@ -107,6 +172,7 @@ export const RichBlockSchema = z.discriminatedUnion('type', [
     tableSchema,
     calloutSchema,
     actionsSchema,
+    chartSchema,
     artifactSchema
 ])
 
@@ -114,6 +180,8 @@ export type RichBlock = z.infer<typeof RichBlockSchema>
 export type RichBlockType = RichBlock['type']
 export type RichBlockTone = z.infer<typeof RichBlockToneSchema>
 export type RichBlockArtifactKind = z.infer<typeof RichBlockArtifactKindSchema>
+export type RichBlockChartType = z.infer<typeof RichBlockChartTypeSchema>
+export type RichBlockChartTone = z.infer<typeof RichBlockChartToneSchema>
 
 export type RichBlockParseResult =
     | { ok: true; block: RichBlock; raw: string }

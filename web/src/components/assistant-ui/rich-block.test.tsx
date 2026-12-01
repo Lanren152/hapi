@@ -136,6 +136,20 @@ describe('RichBlockCard — actions', () => {
     })
 })
 
+describe('RichBlockCard — chart', () => {
+    it('renders an accessible chart with series and values', () => {
+        const { container } = renderCard('chart.json')
+
+        const chart = container.querySelector('[data-hapi-rich-block="chart"]')
+        expect(chart).not.toBeNull()
+        expect(chart!.querySelector('svg')).not.toBeNull()
+        expect(chart!.querySelectorAll('polyline')).toHaveLength(2)
+        expect(screen.getByText('净利润')).toBeInTheDocument()
+        expect(screen.getByText('扣非净利润')).toBeInTheDocument()
+        expect(chart!.querySelector('svg')?.getAttribute('aria-label')).toContain('2025 净利润 210百万')
+    })
+})
+
 describe('RichBlockCard — artifact', () => {
     it('is read-only without an artifact context', () => {
         renderCard('artifact.json')

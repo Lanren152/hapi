@@ -1,0 +1,1 @@
+{"v":1,"type":"chart","title":"利润变化","chartType":"line","xKey":"year","series":[{"key":"profit","label":"净利润","tone":"primary"},{"key":"adjusted","label":"扣非净利润","tone":"neutral"}],"data":[{"year":"2023","profit":120,"adjusted":110},{"year":"2024","profit":160,"adjusted":148},{"year":"2025","profit":210,"adjusted":190}],"unit":"百万"}

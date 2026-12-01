@@ -25,6 +25,7 @@ class RichBlockTest {
     private val calloutJson = fixture("callout.json")
     private val actionsJson = fixture("actions.json")
     private val artifactJson = fixture("artifact.json")
+    private val chartJson = fixture("chart.json")
 
     @Test
     fun `parses every v1 block type from fixtures`() {
@@ -63,6 +64,16 @@ class RichBlockTest {
         assertEquals(RichBlockArtifactKind.MARKDOWN, artifact.kind)
         assertEquals("reports/2026-Q3-review.md", artifact.path)
         assertTrue(artifact.summary.orEmpty().contains("营收"))
+
+        val chart = assertIs<RichBlock.Chart>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(chartJson)).block,
+        )
+        assertEquals(RichBlockChartType.LINE, chart.chartType)
+        assertEquals("year", chart.xKey)
+        assertEquals(2, chart.series.size)
+        assertEquals("百万", chart.unit)
+        assertEquals(210.0, chart.data[2].values["profit"])
+        assertEquals("2024", chart.data[1].x)
     }
 
     @Test
@@ -75,6 +86,9 @@ class RichBlockTest {
         )
         assertIs<RichBlockParseResult.Failure>(
             parseRichBlock(fixture("invalid-artifact-kind.json")),
+        )
+        assertIs<RichBlockParseResult.Failure>(
+            parseRichBlock(fixture("invalid-chart-value.json")),
         )
 
         val wrongVersion = """{"v":2,"type":"metric","value":"1"}"""

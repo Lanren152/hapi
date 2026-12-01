@@ -21,6 +21,7 @@ describe('splitRichBlockMarkdown', () => {
         ['table.json', 'table'],
         ['callout.json', 'callout'],
         ['actions.json', 'actions'],
+        ['chart.json', 'chart'],
         ['artifact.json', 'artifact'],
     ])('splits valid fixture %s into a rich part', (name, type) => {
         const markdown = `Intro\n\n${fence(readFixture(name))}\n\nOutro`
@@ -79,6 +80,12 @@ describe('richBlockSummary', () => {
             '利润率承压：营收增速高于利润增速，需要检查成本费用、毛利率和现金流。'
         )
         expect(richBlockSummary(parse(readFixture('actions.json')))).toBe('下一步：看详细分析 / 刷新数据')
+        expect(richBlockSummary(parse(readFixture('chart.json')))).toBe([
+            '利润变化',
+            '2023 净利润 120百万，扣非净利润 110百万',
+            '2024 净利润 160百万，扣非净利润 148百万',
+            '2025 净利润 210百万，扣非净利润 190百万',
+        ].join('\n'))
         expect(richBlockSummary(parse(readFixture('artifact.json')))).toBe(
             '季度复盘 · 营收、成本与现金流的季度汇总，附下季度行动项。 · reports/2026-Q3-review.md'
         )
