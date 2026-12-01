@@ -150,6 +150,9 @@ export const MetadataSchema = z.object({
     // sit quiet indefinitely (operator holding pens, sessions owning work the
     // hub cannot see). Never reconciled to 'idle' while true.
     idleReconcileExempt: z.boolean().optional(),
+    // Manual protection marker (2026-12-01). Archival cleanup and DELETE must
+    // skip the session until this is cleared; epoch ms is the toggle time.
+    protectedAt: z.number().int().positive().optional(),
     archivedBy: z.string().optional(),
     archiveReason: z.string().optional(),
     // Set only after a completed fresh-session clear. The source row remains

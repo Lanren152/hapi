@@ -328,6 +328,31 @@ export class SessionCache {
         this.refreshSession(sessionId)
     }
 
+    setSessionProtected(sessionId: string, protectedState: boolean): void {
+        const session = this.sessions.get(sessionId) ?? this.refreshSession(sessionId)
+        if (!session) throw new Error('Session not found')
+        if (!session.metadata) throw new Error('Session metadata is missing')
+        const nextMetadata = { ...session.metadata }
+        if (protectedState) {
+            nextMetadata.protectedAt = Date.now()
+        } else {
+            delete nextMetadata.protectedAt
+        }
+        const result = this.store.sessions.updateSessionMetadata(
+            sessionId,
+            nextMetadata,
+            session.metadataVersion,
+            session.namespace,
+            // Protection must not refresh recency: the cleanup age filter is
+            // based on actual activity, not on toggling the guard.
+            { touchUpdatedAt: false }
+        )
+        if (result.result !== 'success') {
+            throw new Error('Failed to update session protection')
+        }
+        this.refreshSession(sessionId)
+    }
+
     markSessionActive(sessionId: string, time: number = Date.now()): void {
         const t = clampAliveTime(time) ?? Date.now()
         const session = this.sessions.get(sessionId) ?? this.refreshSession(sessionId)
@@ -1612,6 +1637,10 @@ export class SessionCache {
         const session = this.sessions.get(sessionId)
         if (!session) {
             throw new Error('Session not found')
+        }
+
+        if (session.metadata?.protectedAt) {
+            throw new Error('Session is protected; unprotect it before deleting')
         }
 
         if (session.active) {

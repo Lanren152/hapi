@@ -271,6 +271,8 @@
     <string name="sessions_action_unpin">Unpin</string>
     <string name="sessions_action_pin_project">Pin to project</string>
     <string name="sessions_action_pin_global">Pin globally</string>
+    <string name="sessions_action_protect">Protect</string>
+    <string name="sessions_action_unprotect">Unprotect</string>
     <string name="sessions_action_rename">Rename</string>
     <string name="sessions_action_reopen">Reopen</string>
     <string name="sessions_archived_entry">Archived · %1$d</string>
@@ -285,6 +287,8 @@
     <string name="sessions_action_delete">Delete</string>
     <string name="sessions_action_quick_menu">Quick menu</string>
     <string name="sessions_error_pin">Pin failed</string>
+    <string name="sessions_error_protect">Protection update failed</string>
+    <string name="session_mark_protected">Protected</string>
     <string name="sessions_error_archive">Archive failed</string>
     <string name="sessions_error_rename">Rename failed</string>
     <string name="sessions_error_delete">Delete failed</string>
@@ -738,6 +742,8 @@
     <string name="sessions_filter_section">Filter</string>
     <string name="sessions_sort_section">Sort</string>
     <string name="sessions_filter_machines">Machines</string>
+    <string name="sessions_filter_agent">Agent</string>
+    <string name="sessions_filter_all_agents">All agents</string>
     <string name="sessions_view_sort">Sort by</string>
     <string name="sessions_view_sort_last_message">Last message</string>
     <string name="sessions_view_sort_created">Date created</string>
@@ -1134,7 +1140,7 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="sessions_cleanup_summary">%1$d archived</string>
     <string name="sessions_cleanup_open">Clean up</string>
     <string name="sessions_cleanup_title">Clean up archived sessions</string>
-    <string name="sessions_cleanup_subtitle">Only archived, inactive, childless sessions without a job or routine workspace. Deletion is permanent.</string>
+    <string name="sessions_cleanup_subtitle">Only archived, inactive, childless sessions without a job or routine workspace. Protected, pinned and marked sessions are skipped. Deletion is permanent.</string>
     <string name="sessions_cleanup_days">%1$d days inactive</string>
     <string name="sessions_cleanup_all">All archived</string>
     <string name="sessions_cleanup_select_all">Select all</string>

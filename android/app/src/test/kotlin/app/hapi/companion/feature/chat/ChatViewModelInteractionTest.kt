@@ -124,6 +124,7 @@ private class InteractionSessionStore : SessionDetailStore {
     override suspend fun fullResync() = record("fullResync")
     override fun applySessionEvent(scope: app.hapi.data.sse.SseSubscriptionKey, event: SyncEvent) = record("event")
     override suspend fun setPinMode(sessionId: String, mode: String) = record("pin")
+    override suspend fun setProtected(sessionId: String, protectedState: Boolean) = record("protect")
     override suspend fun archiveSession(sessionId: String) = record("archive")
 
     var renameFailure: Exception? = null

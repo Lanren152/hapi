@@ -113,6 +113,7 @@ internal fun SessionFilterSheet(
     onSelectStatus: (SessionListStatus) -> Unit,
     onSetUnreadOnly: (Boolean) -> Unit,
     onSelectMachine: (String?) -> Unit,
+    onSelectAgent: (String?) -> Unit,
     onSelectDateRange: (SessionDateRange?) -> Unit,
     onReset: () -> Unit,
     dismiss: () -> Unit,
@@ -170,6 +171,26 @@ internal fun SessionFilterSheet(
                                 count = filter.sessionCount,
                                 selected = filter.id == state.activeMachineFilter,
                             ) { close(); onSelectMachine(filter.id) }
+                        }
+                    }
+                }
+            }
+            if (state.agentFilters.size >= 2) {
+                item("agents") {
+                    val selected = state.agentFilters.firstOrNull { it.id == state.activeAgentFilter }
+                    DimensionRow(
+                        label = stringResource(R.string.sessions_filter_agent),
+                        value = selected?.label ?: stringResource(R.string.sessions_filter_all_agents),
+                        tag = "session-agent-filter",
+                    ) { close ->
+                        MenuChoice(stringResource(R.string.sessions_filter_all_agents), selected == null) {
+                            close(); onSelectAgent(null)
+                        }
+                        HorizontalDivider()
+                        state.agentFilters.forEach { agent ->
+                            MenuChoice("${agent.label} (${agent.count})", agent.id == state.activeAgentFilter) {
+                                close(); onSelectAgent(agent.id)
+                            }
                         }
                     }
                 }

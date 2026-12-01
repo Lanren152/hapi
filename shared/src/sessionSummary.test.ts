@@ -404,4 +404,14 @@ describe('summary derivation helpers', () => {
         expect(summary?.routineScheduleId).toBe('schedule-1')
         expect(toSessionSummaryMetadata({ path: '/p', host: 'h' })?.routineWorkspace).toBeUndefined()
     })
+
+    it('carries the manual protection marker into list summaries', () => {
+        const summary = toSessionSummaryMetadata({
+            path: '/p',
+            host: 'h',
+            protectedAt: 1_796_000_000_000
+        })
+        expect(summary?.protectedAt).toBe(1_796_000_000_000)
+        expect(toSessionSummaryMetadata({ path: '/p', host: 'h' })?.protectedAt).toBeUndefined()
+    })
 })

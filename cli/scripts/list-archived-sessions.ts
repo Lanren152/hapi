@@ -22,6 +22,7 @@ type RawSession = PeerSessionListEntry & {
     metadata?: PeerSessionListEntry['metadata'] & {
         routineWorkspace?: boolean
         routineScheduleId?: string | null
+        protectedAt?: number | null
     }
 }
 
@@ -73,12 +74,14 @@ const inventory = archived.map((session) => {
     const attachedJob = session.attachedJob != null
     const routine = session.metadata?.routineWorkspace === true || Boolean(session.metadata?.routineScheduleId)
     const pinned = session.pinned === true
+    const protectedState = Boolean(session.metadata?.protectedAt)
     const reasons: string[] = []
     if (session.active) reasons.push('仍在运行')
     if (children > 0) reasons.push(`有 ${children} 个子会话`)
     if (attachedJob) reasons.push('挂着 job')
     if (routine) reasons.push('例程工作窗口')
     if (pinned) reasons.push('已置顶')
+    if (protectedState) reasons.push('已保护')
     if (updatedAt > 0 && now - updatedAt < INACTIVE_MS) reasons.push(`${inactiveDays} 天内活动`)
     return {
         id: session.id,

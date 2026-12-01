@@ -58,6 +58,10 @@ private class FakeSessionStore : SessionListStore {
         if (mode == "global") throw RuntimeException("pin exploded")
     }
 
+    override suspend fun setProtected(sessionId: String, protectedState: Boolean) {
+        record("protect:$sessionId:$protectedState")
+    }
+
     override suspend fun archiveSession(sessionId: String) = record("archive:$sessionId")
 
     var renameFailure: Exception? = null
@@ -115,6 +119,8 @@ private fun summary(
     lifecycleState: String? = null,
     routineWorkspace: Boolean = false,
     routineScheduleId: String? = null,
+    protectedAt: Long? = null,
+    flavor: String = "claude",
 ): SessionSummary = SessionSummary(
     id = id,
     active = active,
@@ -126,12 +132,13 @@ private fun summary(
         path = path,
         machineId = machineId,
         summary = summaryText?.let { SummaryText(it) },
-        flavor = "claude",
+        flavor = flavor,
         worktree = worktree,
         parentSessionId = parentSessionId,
         lifecycleState = lifecycleState,
         routineWorkspace = routineWorkspace,
         routineScheduleId = routineScheduleId,
+        protectedAt = protectedAt,
     ),
     metadataVersion = 0,
     agentStateVersion = 0,
@@ -476,6 +483,48 @@ class SessionListViewModelTest {
 
         assertEquals(listOf("delete:child", "delete:parent"), sessions.calls.value)
         assertEquals(SessionListError.DeleteBatchFinished(2, 0, 0), seen)
+    }
+
+    @Test
+    fun `archived batch cleanup skips protected sessions`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(
+            summary("protected", lifecycleState = "archived", protectedAt = 123L),
+        )
+
+        var seen: SessionListError? = null
+        val collector = launch { seen = viewModel.errors.first() }
+        viewModel.deleteArchivedSessions(listOf("protected"))
+        collector.join()
+
+        assertFalse("delete:protected" in sessions.calls.value)
+        assertEquals(SessionListError.DeleteBatchFinished(0, 1, 0), seen)
+    }
+
+    @Test
+    fun `agent filter only leaves the selected flavor`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(
+            summary("claude", name = "Claude window", flavor = "claude"),
+            summary("codex", name = "Codex window", flavor = "codex"),
+        )
+
+        viewModel.setAgentFilter("codex")
+        val state = viewModel.uiState.first { it.activeAgentFilter == "codex" && it.rows.size == 1 }
+
+        assertEquals("codex", state.rows.single().id)
+        assertEquals(listOf("claude", "codex"), state.agentFilters.map { it.id }.sorted())
+    }
+
+    @Test
+    fun `protection action reaches the store`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(summary("s1"))
+
+        viewModel.setProtected("s1", true)
+        runCurrent()
+
+        assertTrue("protect:s1:true" in sessions.calls.value)
     }
 
     @Test

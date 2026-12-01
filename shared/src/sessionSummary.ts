@@ -78,6 +78,8 @@ export type SessionSummaryMetadata = {
     /** Hub-owned: auto-rebuilt agent routine work window. */
     routineWorkspace?: boolean
     routineScheduleId?: string
+    /** Manual protection marker; cleanup and DELETE skip it until cleared. */
+    protectedAt?: number
 }
 
 export type SessionSummary = {
@@ -265,7 +267,8 @@ export function toSessionSummaryMetadata(metadata: Metadata | null | undefined):
         hapiMcpUrl: metadata.hapiMcpUrl ?? undefined,
         parentSessionId: metadata.parentSessionId ?? undefined,
         routineWorkspace: metadata.routineWorkspace,
-        routineScheduleId: metadata.routineScheduleId
+        routineScheduleId: metadata.routineScheduleId,
+        protectedAt: metadata.protectedAt
     }
 }
 

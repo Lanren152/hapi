@@ -147,6 +147,7 @@ fun HomeScreen(
             onSelectStatus = viewModel::setStatusFilter,
             onSetUnreadOnly = viewModel::setUnreadOnly,
             onSelectMachine = viewModel::setMachineFilter,
+            onSelectAgent = viewModel::setAgentFilter,
             onSelectDateRange = viewModel::setDateRange,
             onReset = viewModel::clearFilters,
             dismiss = { showFilters = false },

@@ -278,6 +278,8 @@
     <string name="sessions_action_unpin">取消置顶</string>
     <string name="sessions_action_pin_project">项目置顶</string>
     <string name="sessions_action_pin_global">全局置顶</string>
+    <string name="sessions_action_protect">保护</string>
+    <string name="sessions_action_unprotect">取消保护</string>
     <string name="sessions_action_rename">重命名</string>
     <string name="sessions_action_reopen">重新打开</string>
     <string name="sessions_archived_entry">已归档 · %1$d 个</string>
@@ -292,6 +294,8 @@
     <string name="sessions_action_delete">删除</string>
     <string name="sessions_action_quick_menu">快捷菜单</string>
     <string name="sessions_error_pin">置顶操作失败</string>
+    <string name="sessions_error_protect">保护操作失败</string>
+    <string name="session_mark_protected">已保护</string>
     <string name="sessions_error_archive">归档失败</string>
     <string name="sessions_error_rename">重命名失败</string>
     <string name="sessions_error_delete">删除失败</string>
@@ -734,6 +738,8 @@
     <string name="sessions_filter_section">筛选</string>
     <string name="sessions_sort_section">排序</string>
     <string name="sessions_filter_machines">机器</string>
+    <string name="sessions_filter_agent">Agent</string>
+    <string name="sessions_filter_all_agents">全部 Agent</string>
     <string name="sessions_view_sort">排序方式</string>
     <string name="sessions_view_sort_last_message">最后消息时间</string>
     <string name="sessions_view_sort_created">创建时间</string>
@@ -1132,7 +1138,7 @@
     <string name="sessions_cleanup_summary">%1$d 个归档</string>
     <string name="sessions_cleanup_open">批量清理</string>
     <string name="sessions_cleanup_title">清理归档会话</string>
-    <string name="sessions_cleanup_subtitle">只删除已归档、未运行、无子会话、无 job、非例程工作窗口的会话。删除不可恢复。</string>
+    <string name="sessions_cleanup_subtitle">只删除已归档、未运行、无子会话、无 job、非例程工作窗口的会话。受保护、置顶、任务标记的会话会自动跳过。删除不可恢复。</string>
     <string name="sessions_cleanup_days">%1$d 天未活动</string>
     <string name="sessions_cleanup_all">全部归档</string>
     <string name="sessions_cleanup_select_all">全选</string>

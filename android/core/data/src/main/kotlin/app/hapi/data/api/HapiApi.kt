@@ -62,6 +62,7 @@ import app.hapi.protocol.wire.SessionJobsResponse
 import app.hapi.protocol.wire.SessionResponse
 import app.hapi.protocol.wire.SessionsResponse
 import app.hapi.protocol.wire.SetSessionPinRequest
+import app.hapi.protocol.wire.SetSessionProtectedRequest
 import app.hapi.protocol.wire.SkillsResponse
 import app.hapi.protocol.wire.SlashCommandsResponse
 import app.hapi.protocol.wire.SpawnResponse
@@ -570,6 +571,15 @@ class HapiApi internal constructor(
     /** `PUT /api/sessions/:id/pin` — mode `'none' | 'project' | 'global'`. */
     suspend fun setSessionPinMode(sessionId: String, mode: String) {
         request<Unit>("PUT", url("api", "sessions", sessionId, "pin").build(), SetSessionPinRequest(mode).toJsonBody())
+    }
+
+    /** `PUT /api/sessions/:id/protected` — manual delete/cleanup guard. */
+    suspend fun setSessionProtected(sessionId: String, protectedState: Boolean) {
+        request<Unit>(
+            "PUT",
+            url("api", "sessions", sessionId, "protected").build(),
+            SetSessionProtectedRequest(protectedState).toJsonBody(),
+        )
     }
 
     // --------------------------------------------------------- permissions --

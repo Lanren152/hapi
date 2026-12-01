@@ -55,6 +55,9 @@ interface SessionListStore {
     /** `PUT /sessions/:id/pin`, optimistic. [mode] is `none|project|global`. */
     suspend fun setPinMode(sessionId: String, mode: String)
 
+    /** `PUT /sessions/:id/protected`, optimistic metadata guard. */
+    suspend fun setProtected(sessionId: String, protectedState: Boolean)
+
     /** `POST /sessions/:id/archive`, optimistic removal. */
     suspend fun archiveSession(sessionId: String)
 
@@ -266,6 +269,35 @@ class SessionStore(
             // Roll forward to server truth instead of restoring a stale list
             // (SSE may have moved other rows since the optimistic write).
             scheduleRefresh()
+            throw error
+        }
+    }
+
+    override suspend fun setProtected(sessionId: String, protectedState: Boolean) {
+        val now = System.currentTimeMillis()
+        updateSummaries { list ->
+            val index = list.indexOfFirst { it.id == sessionId }
+            if (index < 0) return@updateSummaries list
+            val current = list[index]
+            val metadata = current.metadata ?: return@updateSummaries list
+            list.toMutableList().also {
+                it[index] = current.copy(metadata = metadata.copy(
+                    protectedAt = if (protectedState) now else null,
+                ))
+            }
+        }
+        updateDetailLocal(sessionId) { detail ->
+            detail.metadata?.let {
+                detail.copy(metadata = it.copy(protectedAt = if (protectedState) now else null))
+            } ?: detail
+        }
+        try {
+            api.setSessionProtected(sessionId, protectedState)
+        } catch (error: Exception) {
+            scheduleRefresh()
+            if (_details.value.containsKey(sessionId)) {
+                scope.launch { runCatching { loadSessionDetail(sessionId) } }
+            }
             throw error
         }
     }

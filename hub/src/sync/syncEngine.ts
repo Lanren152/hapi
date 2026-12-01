@@ -591,6 +591,10 @@ export class SyncEngine {
         this.sessionCache.setSessionPinMode(sessionId, mode)
     }
 
+    setSessionProtected(sessionId: string, protectedState: boolean): void {
+        this.sessionCache.setSessionProtected(sessionId, protectedState)
+    }
+
     getFutureScheduledMessageCounts(sessionIds: string[], now: number = Date.now()): Map<string, number> {
         return this.store.messages.countFutureScheduledBySessionIds(sessionIds, now)
     }

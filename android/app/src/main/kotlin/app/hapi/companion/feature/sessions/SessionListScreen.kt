@@ -194,6 +194,7 @@ import app.hapi.companion.feature.shared.InlineLoading
 import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.AgentFlavorIcon
+import app.hapi.protocol.catalog.Flavors
 import app.hapi.companion.ui.components.PillTabs
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
@@ -334,6 +335,7 @@ fun SessionListScreen(
                 else -> context.getString(
                     when (error) {
                         is SessionListError.PinFailed -> R.string.sessions_error_pin
+                        is SessionListError.ProtectFailed -> R.string.sessions_error_protect
                         is SessionListError.ArchiveFailed -> R.string.sessions_error_archive
                         is SessionListError.RenameFailed -> R.string.sessions_error_rename
                         is SessionListError.DeleteFailed -> R.string.sessions_error_delete
@@ -559,6 +561,8 @@ fun SessionListScreen(
         unpin = stringResource(R.string.sessions_action_unpin),
         pinProject = stringResource(R.string.sessions_action_pin_project),
         pinGlobal = stringResource(R.string.sessions_action_pin_global),
+        protect = stringResource(R.string.sessions_action_protect),
+        unprotect = stringResource(R.string.sessions_action_unprotect),
         rename = stringResource(R.string.sessions_action_rename),
         copyReference = stringResource(R.string.sessions_action_copy_reference),
         markUnread = stringResource(R.string.sessions_action_mark_unread),
@@ -591,6 +595,11 @@ fun SessionListScreen(
             }
             if (summary.globalPinned != true) {
                 add(PressMenuOption(pressLabels.pinGlobal) { viewModel.setPinMode(row.id, PinMode.Global) })
+            }
+            if (summary.metadata?.protectedAt != null) {
+                add(PressMenuOption(pressLabels.unprotect) { viewModel.setProtected(row.id, false) })
+            } else {
+                add(PressMenuOption(pressLabels.protect) { viewModel.setProtected(row.id, true) })
             }
             add(PressMenuOption(pressLabels.rename) { renameRow = row })
             add(PressMenuOption(pressLabels.copyReference) { copyRowReference(row) })
@@ -698,8 +707,9 @@ fun SessionListScreen(
             // 生效中的筛选收成一行 chip（2026-11-06）：原来机器、日期各占一行，
             // 每行再带一个「清除」，首屏被挤掉两行。chip 自带 ✕，一行就够。
             val activeMachine = state.machineFilters.find { it.id == state.activeMachineFilter }
+            val activeAgent = state.agentFilters.find { it.id == state.activeAgentFilter }
             AnimatedVisibility(
-                visible = activeMachine != null || state.dateRange != null ||
+                visible = activeMachine != null || activeAgent != null || state.dateRange != null ||
                     state.statusFilter != SessionListStatus.All || state.unreadOnly,
                 enter = Motion.bannerEnter,
                 exit = Motion.bannerExit,
@@ -716,6 +726,12 @@ fun SessionListScreen(
                         ActiveFilterChip(
                             label = stringResource(R.string.sessions_filter_summary, machineFilterLabel(filter)),
                             onClear = { viewModel.setMachineFilter(null) },
+                        )
+                    }
+                    activeAgent?.let { agent ->
+                        ActiveFilterChip(
+                            label = stringResource(R.string.sessions_filter_summary, agent.label),
+                            onClear = { viewModel.setAgentFilter(null) },
                         )
                     }
                     state.dateRange?.let { range ->
@@ -983,6 +999,10 @@ fun SessionListScreen(
                 viewModel.setPinMode(row.id, mode)
                 sheetRow = null
             },
+            onToggleProtected = { protectedState ->
+                viewModel.setProtected(row.id, protectedState)
+                sheetRow = null
+            },
             onArchive = {
                 sheetRow = null
                 // 有子会话时先问范围；没有子会话保持原来的一步归档。
@@ -1096,6 +1116,7 @@ fun SessionListScreen(
     if (cleanupOpen) {
         ArchivedCleanupSheet(
             allRows = state.rows,
+            taggedIds = sessionTags.keys,
             onDismiss = { cleanupOpen = false },
             onDelete = { ids ->
                 cleanupOpen = false
@@ -1606,6 +1627,7 @@ private fun ArchivedCleanupBar(
 @Composable
 private fun ArchivedCleanupSheet(
     allRows: List<SessionRowUi>,
+    taggedIds: Set<String>,
     onDismiss: () -> Unit,
     onDelete: (List<String>) -> Unit,
 ) {
@@ -1620,11 +1642,13 @@ private fun ArchivedCleanupSheet(
     val childrenByParent = remember(allRows) {
         allRows.groupBy { it.summary.metadata?.parentSessionId }
     }
-    val eligible = remember(archived, childrenByParent) {
+    val eligible = remember(archived, childrenByParent, taggedIds) {
         archived.filter { row ->
-            !row.summary.active &&
+            row.id !in taggedIds &&
+                !row.summary.active &&
                 childrenByParent[row.id].isNullOrEmpty() &&
                 row.summary.attachedJob == null &&
+                row.summary.metadata?.protectedAt == null &&
                 row.summary.metadata?.routineWorkspace != true &&
                 row.summary.metadata?.routineScheduleId == null
         }
@@ -2297,6 +2321,7 @@ internal fun SessionRow(
     val spoken = buildList {
         add(row.title)
         tagLabel?.let { add(it) }
+        if (summary.metadata?.protectedAt != null) add(stringResource(R.string.session_mark_protected))
         spokenStatus?.let { add(it) }
         jobSpoken?.let { add(it) }
         addAll(orchestrationParts)
@@ -2522,6 +2547,10 @@ internal fun SessionRow(
                         tagLabel?.let {
                             Spacer(Modifier.width(6.dp))
                             SessionTagPill(label = it)
+                        }
+                        if (summary.metadata?.protectedAt != null) {
+                            Spacer(Modifier.width(6.dp))
+                            SessionTagPill(label = stringResource(R.string.session_mark_protected))
                         }
                     }
                     if (orchestration.isNotEmpty()) {
@@ -2763,6 +2792,7 @@ internal fun sessionMetaParts(
     if (showSessionPath) {
         row.meta?.takeIf { it.isNotBlank() }?.let { add(it) }
     }
+    row.flavor?.takeIf { it.isNotBlank() }?.let { add(Flavors.label(it)) }
     machineLabel?.let { add(it) }
     if (!row.summary.active) add(offlineLabel)
 }
@@ -3235,6 +3265,8 @@ private data class PressMenuLabels(
     val unpin: String,
     val pinProject: String,
     val pinGlobal: String,
+    val protect: String,
+    val unprotect: String,
     val rename: String,
     val copyReference: String,
     val markUnread: String,
@@ -3506,6 +3538,7 @@ private fun SessionActionsSheet(
     row: SessionRowUi,
     onDismiss: () -> Unit,
     onSetPinMode: (PinMode) -> Unit,
+    onToggleProtected: (Boolean) -> Unit,
     onArchive: () -> Unit,
     onRename: () -> Unit,
     onReopen: () -> Unit,
@@ -3534,6 +3567,11 @@ private fun SessionActionsSheet(
         }
         if (summary.globalPinned != true) {
             SheetAction(stringResource(R.string.sessions_action_pin_global)) { onSetPinMode(PinMode.Global) }
+        }
+        if (summary.metadata?.protectedAt != null) {
+            SheetAction(stringResource(R.string.sessions_action_unprotect)) { onToggleProtected(false) }
+        } else {
+            SheetAction(stringResource(R.string.sessions_action_protect)) { onToggleProtected(true) }
         }
         SheetAction(stringResource(R.string.sessions_action_rename), onClick = onRename)
         SheetAction(stringResource(R.string.sessions_action_copy_reference), onClick = onCopyReference)

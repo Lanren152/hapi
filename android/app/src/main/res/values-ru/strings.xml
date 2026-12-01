@@ -226,12 +226,16 @@
     <string name="sessions_action_unpin">Открепить</string>
     <string name="sessions_action_pin_project">Закрепить за проектом</string>
     <string name="sessions_action_pin_global">Закрепить глобально</string>
+    <string name="sessions_action_protect">Защитить</string>
+    <string name="sessions_action_unprotect">Снять защиту</string>
     <string name="sessions_action_rename">Переименовать</string>
     <string name="sessions_action_reopen">Открыть заново</string>
     <string name="sessions_action_archive">Архивировать</string>
     <string name="sessions_action_delete">Удалить</string>
     <string name="sessions_action_quick_menu">Быстрое меню</string>
     <string name="sessions_error_pin">Не удалось закрепить</string>
+    <string name="sessions_error_protect">Не удалось изменить защиту</string>
+    <string name="session_mark_protected">Защищено</string>
     <string name="sessions_error_archive">Не удалось архивировать</string>
     <string name="sessions_error_rename">Не удалось переименовать</string>
     <string name="sessions_error_delete">Не удалось удалить</string>
@@ -654,6 +658,8 @@
     <string name="sessions_filter_section">Фильтр</string>
     <string name="sessions_sort_section">Сортировка</string>
     <string name="sessions_filter_machines">Машины</string>
+    <string name="sessions_filter_agent">Агент</string>
+    <string name="sessions_filter_all_agents">Все агенты</string>
     <string name="sessions_view_sort">Сортировать по</string>
     <string name="sessions_view_sort_last_message">Последнему сообщению</string>
     <string name="sessions_view_sort_created">Дате создания</string>
@@ -1131,7 +1137,7 @@
     <string name="sessions_cleanup_summary">Архивных: %1$d</string>
     <string name="sessions_cleanup_open">Очистка</string>
     <string name="sessions_cleanup_title">Очистка архивных сессий</string>
-    <string name="sessions_cleanup_subtitle">Удаляются только архивные, неактивные сессии без дочерних, job и окон рутин. Удаление необратимо.</string>
+    <string name="sessions_cleanup_subtitle">Удаляются только архивные, неактивные сессии без дочерних, job и окон рутин. Защищённые, закреплённые и помеченные сессии пропускаются. Удаление необратимо.</string>
     <string name="sessions_cleanup_days">%1$d дн. без активности</string>
     <string name="sessions_cleanup_all">Все архивные</string>
     <string name="sessions_cleanup_select_all">Выбрать все</string>

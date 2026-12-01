@@ -79,7 +79,8 @@ const HUB_OWNED_METADATA_KEYS = [
     'jobKeyRedirects',
     'promptTitle',
     'routineWorkspace',
-    'routineScheduleId'
+    'routineScheduleId',
+    'protectedAt'
 ] as const
 
 function preserveHubOwnedMetadata(incoming: unknown, current: unknown): unknown {

@@ -107,6 +107,12 @@ data class SetSessionPinRequest(
     val mode: String,
 )
 
+/** `PUT /api/sessions/:id/protected` (`SetSessionProtectedRequestSchema`). */
+@Serializable
+data class SetSessionProtectedRequest(
+    val protected: Boolean,
+)
+
 /** `POST /api/machines/:id/spawn` (`SpawnSessionRequestSchema`). */
 @Serializable
 data class SpawnSessionRequest(

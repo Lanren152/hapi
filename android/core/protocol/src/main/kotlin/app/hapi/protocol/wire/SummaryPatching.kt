@@ -151,6 +151,7 @@ object SummaryPatching {
             agentSessionId = summaryAgentSessionId(metadata),
             lifecycleState = metadata.lifecycleState,
             hapiMcpUrl = metadata.hapiMcpUrl,
+            protectedAt = metadata.protectedAt,
         )
     }
 

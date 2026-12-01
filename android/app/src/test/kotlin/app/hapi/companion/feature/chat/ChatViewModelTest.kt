@@ -123,6 +123,7 @@ private class FakeSessionStore : SessionDetailStore {
         record("event:${event::class.simpleName}")
 
     override suspend fun setPinMode(sessionId: String, mode: String) = record("pin")
+    override suspend fun setProtected(sessionId: String, protectedState: Boolean) = record("protect")
     override suspend fun archiveSession(sessionId: String) = record("archive")
     override suspend fun renameSession(sessionId: String, name: String) = record("rename")
     override suspend fun deleteSession(sessionId: String) = record("delete")

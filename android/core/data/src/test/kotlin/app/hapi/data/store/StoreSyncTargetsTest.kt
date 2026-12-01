@@ -44,6 +44,10 @@ class FakeSessionListStore : SessionListStore {
         calls += "pin:$sessionId:$mode"
     }
 
+    override suspend fun setProtected(sessionId: String, protectedState: Boolean) {
+        calls += "protect:$sessionId:$protectedState"
+    }
+
     override suspend fun archiveSession(sessionId: String) {
         calls += "archive:$sessionId"
     }

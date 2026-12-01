@@ -79,6 +79,8 @@ data class SessionSummaryMetadata(
     val routineWorkspace: Boolean = false,
     /** 创建这个例程工作窗口的日程 id；手动选择的会话没有这个键。 */
     val routineScheduleId: String? = null,
+    /** 手动保护（2026-12-01）；旧 Hub 不返回时为 null。 */
+    val protectedAt: Long? = null,
 )
 
 @Serializable

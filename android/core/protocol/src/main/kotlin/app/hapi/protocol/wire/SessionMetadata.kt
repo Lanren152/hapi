@@ -32,6 +32,8 @@ data class SessionMetadata(
     val routineWorkspace: Boolean = false,
     /** 创建这个例程工作窗口的日程 id。 */
     val routineScheduleId: String? = null,
+    /** 手动保护（2026-12-01）：清理和删除都必须先取消保护。 */
+    val protectedAt: Long? = null,
     val worktree: WorktreeMetadata? = null,
     val capabilities: SessionCapabilities? = null,
     /**

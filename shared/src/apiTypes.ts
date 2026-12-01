@@ -473,6 +473,13 @@ export const SetSessionPinnedRequestSchema = z.object({
 export type SetSessionPinnedRequest = z.infer<typeof SetSessionPinnedRequestSchema>
 export type SessionPinMode = SetSessionPinnedRequest['mode']
 
+/** Manual protection: cleanup and delete must skip the session until cleared. */
+export const SetSessionProtectedRequestSchema = z.object({
+    protected: z.boolean()
+})
+
+export type SetSessionProtectedRequest = z.infer<typeof SetSessionProtectedRequestSchema>
+
 /**
  * An empty string clears the custom name, so unlike session rename there is no
  * `min(1)`: the machine falls back to its hostname. The length ceiling is

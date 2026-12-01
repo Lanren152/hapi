@@ -12,6 +12,7 @@ import {
     isPermissionModeAllowedForFlavor,
     RenameSessionRequestSchema,
     SetSessionPinnedRequestSchema,
+    SetSessionProtectedRequestSchema,
     ResumeSessionRequestSchema,
     RewindConversationRequestSchema,
     SCRATCHLIST_MAX_ENTRIES,
@@ -1171,6 +1172,23 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
         return c.json({ ok: true })
     })
 
+    app.put('/sessions/:id/protected', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+
+        const sessionResult = requireSessionFromParam(c, engine)
+        if (sessionResult instanceof Response) return sessionResult
+
+        const body = await c.req.json().catch(() => null)
+        const parsed = SetSessionProtectedRequestSchema.safeParse(body)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body: protected must be a boolean' }, 400)
+        }
+
+        engine.setSessionProtected(sessionResult.sessionId, parsed.data.protected)
+        return c.json({ ok: true })
+    })
+
     app.delete('/sessions/:id', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {
@@ -1180,6 +1198,10 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
         const sessionResult = requireSessionFromParam(c, engine)
         if (sessionResult instanceof Response) {
             return sessionResult
+        }
+
+        if (sessionResult.session.metadata?.protectedAt) {
+            return c.json({ error: 'Session is protected; unprotect it before deleting.' }, 409)
         }
 
         if (sessionResult.session.active) {
@@ -1200,7 +1222,7 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Failed to delete session'
             // Map lifecycle conflicts to 409 (active race, or running attached job)
-            if (message.includes('active') || message.includes('attached job')) {
+            if (message.includes('active') || message.includes('attached job') || message.includes('protected')) {
                 return c.json({ error: message }, 409)
             }
             return c.json({ error: message }, 500)

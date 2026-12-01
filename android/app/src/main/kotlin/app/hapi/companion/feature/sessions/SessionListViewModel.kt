@@ -211,9 +211,10 @@ private data class ChromeState(
     val reconnecting: Boolean,
 )
 
-/** 列表过滤输入（机器 / 搜索 / Show / 仅未读），组合成一个 flow 免得 combine 参数超限。 */
+/** 列表过滤输入（机器 / Agent / 搜索 / Show / 仅未读），组合成一个 flow 免得 combine 参数超限。 */
 private data class ListInputs(
     val machineFilter: String?,
+    val agentFilter: String?,
     val query: String,
     val statusFilter: SessionListStatus,
     val unreadOnly: Boolean,
@@ -242,12 +243,23 @@ enum class SessionListStatus {
     }
 }
 
+/** Agent（flavor）筛选选项；id = 原始 flavor，null/空归到 `unknown`。 */
+data class AgentFilterUi(
+    val id: String,
+    val label: String,
+    val count: Int,
+)
+
 data class SessionListUiState(
     val rows: List<SessionRowUi>,
     /** Choices for the filter sheet, derived from all sessions. */
     val machineFilters: List<MachineFilterUi>,
     /** `null` = All. Always one of [machineFilters] ids (stale picks fall back). */
     val activeMachineFilter: String?,
+    /** Agent choices, derived from all sessions. */
+    val agentFilters: List<AgentFilterUi> = emptyList(),
+    /** `null` = All. */
+    val activeAgentFilter: String? = null,
     val isRefreshing: Boolean,
     /** True once either the snapshot or a refresh produced a list. */
     val hasLoaded: Boolean,
@@ -272,7 +284,7 @@ data class SessionListUiState(
 ) {
     val hasMachineFilters: Boolean get() = machineFilters.size >= 2
     val hasActiveFilters: Boolean
-        get() = activeMachineFilter != null || dateRange != null ||
+        get() = activeMachineFilter != null || activeAgentFilter != null || dateRange != null ||
             statusFilter != SessionListStatus.All || unreadOnly
 
     /** 过滤条件或非默认排序：顶栏筛选按钮的角标看这个。 */
@@ -326,6 +338,7 @@ class SessionListViewModel(
     private val refreshSchedules: (suspend () -> Unit)? = null,
 ) {
     private val machineFilter = MutableStateFlow<String?>(null)
+    private val agentFilter = MutableStateFlow<String?>(null)
     private val dateRange = MutableStateFlow<SessionDateRange?>(null)
     private val statusFilter = MutableStateFlow(SessionListStatus.All)
     private val unreadOnly = MutableStateFlow(false)
@@ -394,8 +407,8 @@ class SessionListViewModel(
         machineStore.machines,
         lastSeenStore.state,
         combine(
-            combine(machineFilter, searchQuery, statusFilter, unreadOnly) { filter, query, status, unread ->
-                ListInputs(filter, query, status, unread)
+            combine(machineFilter, agentFilter, searchQuery, statusFilter, unreadOnly) { filter, agent, query, status, unread ->
+                ListInputs(filter, agent, query, status, unread)
             },
             orderStore.order,
         ) { inputs, order -> inputs to order },
@@ -408,6 +421,7 @@ class SessionListViewModel(
             machines = machines,
             lastSeen = lastSeen,
             filter = filters.first.machineFilter,
+            agentFilter = filters.first.agentFilter,
             query = filters.first.query,
             statusFilter = filters.first.statusFilter,
             unreadOnly = filters.first.unreadOnly,
@@ -510,6 +524,11 @@ class SessionListViewModel(
     }
 
     /** Call when navigating into a session: stamps the last-seen watermark. */
+    /** Agent（flavor）筛选（null = 全部）。 */
+    fun setAgentFilter(agent: String?) {
+        agentFilter.value = agent
+    }
+
     /** 日期范围筛选（null = 不限）。 */
     fun setDateRange(range: SessionDateRange?) {
         dateRange.value = range
@@ -538,6 +557,7 @@ class SessionListViewModel(
     /** 重置筛选面板的条件；不动搜索词，也不动排序方式（上游口径）。 */
     fun clearFilters() {
         machineFilter.value = null
+        agentFilter.value = null
         dateRange.value = null
         statusFilter.value = SessionListStatus.All
         unreadOnly.value = false
@@ -705,6 +725,19 @@ class SessionListViewModel(
                 throw cancellation
             } catch (error: Exception) {
                 _errors.tryEmit(SessionListError.PinFailed(sessionId, error.message))
+            }
+        }
+    }
+
+    /** `PUT /sessions/:id/protected`；保护会话不会被清理或删除。 */
+    fun setProtected(sessionId: String, protectedState: Boolean) {
+        scope.launch {
+            try {
+                sessionStore.setProtected(sessionId, protectedState)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _errors.tryEmit(SessionListError.ProtectFailed(sessionId, error.message))
             }
         }
     }
@@ -883,7 +916,8 @@ class SessionListViewModel(
                 if (session == null ||
                     session.metadata?.lifecycleState != "archived" ||
                     session.active ||
-                    session.attachedJob != null
+                    session.attachedJob != null ||
+                    session.metadata?.protectedAt != null
                 ) {
                     skipped += 1
                     continue
@@ -971,6 +1005,7 @@ class SessionListViewModel(
         machines: List<Machine>,
         lastSeen: app.hapi.data.store.LastSeenState,
         filter: String?,
+        agentFilter: String?,
         query: String,
         statusFilter: SessionListStatus,
         unreadOnly: Boolean,
@@ -1076,8 +1111,23 @@ class SessionListViewModel(
             ranged.filter { (it.metadata?.machineId ?: UNKNOWN_MACHINE_ID) == activeFilter }
         }
 
+        fun agentId(summary: SessionSummary): String =
+            summary.metadata?.flavor?.trim()?.takeIf { it.isNotEmpty() } ?: "unknown"
+
+        // Agent 选项按日期/机器筛选后的集合算；计数不受当前 agent 选择影响。
+        val agentFilters = machineScoped
+            .groupBy(::agentId)
+            .map { (id, group) -> AgentFilterUi(id = id, label = Flavors.label(id), count = group.size) }
+            .sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
+        val activeAgent = agentFilter?.takeIf { selected -> agentFilters.any { it.id == selected } }
+        val agentScoped = if (activeAgent == null) {
+            machineScoped
+        } else {
+            machineScoped.filter { agentId(it) == activeAgent }
+        }
+
         // Show / 仅未读（2026-11-22）：临时透镜，在机器之后、父子嵌套之前。
-        val visible = machineScoped.filter { summary ->
+        val visible = agentScoped.filter { summary ->
             statusFilter.includes(summary) &&
                 (!unreadOnly || LastSeenStore.isUnread(summary, lastSeen))
         }
@@ -1145,6 +1195,8 @@ class SessionListViewModel(
             rows = orderedRows,
             machineFilters = filters,
             activeMachineFilter = activeFilter,
+            agentFilters = agentFilters,
+            activeAgentFilter = activeAgent,
             isRefreshing = isRefreshing,
             hasLoaded = hasLoaded,
             isOffline = isOffline,
@@ -1211,6 +1263,7 @@ sealed interface SessionListError {
     val message: String?
 
     data class PinFailed(override val sessionId: String, override val message: String?) : SessionListError
+    data class ProtectFailed(override val sessionId: String, override val message: String?) : SessionListError
     data class ArchiveFailed(override val sessionId: String, override val message: String?) : SessionListError
 
     /** 批量归档中途失败：已完成 [done]/[total]，卡在 [failedTitle]（2026-11-15）。 */
