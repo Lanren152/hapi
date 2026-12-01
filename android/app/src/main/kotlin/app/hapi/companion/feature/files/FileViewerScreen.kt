@@ -322,22 +322,33 @@ fun FileViewerScreen(
             PathRow(path = state.path)
             ModeToggleRow(state, viewModel)
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
-            ) {
-                // Diff/文件切换淡换（2026-11-11）：两种内容整块替换，硬切会闪。
-                Crossfade(
-                    targetState = state.mode,
-                    animationSpec = tween(Motion.Quick),
-                    label = "viewer-mode",
-                ) { mode ->
-                    when (mode) {
-                        ViewerMode.DIFF -> DiffContent(state, viewModel::refresh)
-                        ViewerMode.FILE -> FileContent(state, viewModel::refresh)
+            val htmlContent = (state.content as? FileContentUiState.Text)
+                ?.takeIf { it.isHtml }
+            if (state.mode == ViewerMode.FILE && htmlContent != null && state.htmlPreview) {
+                HtmlArtifactView(
+                    html = htmlContent.text,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = MaterialTheme.spacing.md),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
+                ) {
+                    // Diff/文件切换淡换（2026-11-11）：两种内容整块替换，硬切会闪。
+                    Crossfade(
+                        targetState = state.mode,
+                        animationSpec = tween(Motion.Quick),
+                        label = "viewer-mode",
+                    ) { mode ->
+                        when (mode) {
+                            ViewerMode.DIFF -> DiffContent(state, viewModel::refresh)
+                            ViewerMode.FILE -> FileContent(state, viewModel::refresh)
+                        }
                     }
                 }
             }
@@ -393,8 +404,10 @@ private fun PathRow(path: String) {
 @Composable
 private fun ModeToggleRow(state: FileViewerUiState, viewModel: FileViewerViewModel) {
     val hasDiff = state.diff is DiffUiState.Ready
-    val isMarkdownFile = (state.content as? FileContentUiState.Text)?.isMarkdown == true
-    if (!hasDiff && !isMarkdownFile && state.focusLine == null) return
+    val textContent = state.content as? FileContentUiState.Text
+    val isMarkdownFile = textContent?.isMarkdown == true
+    val isHtmlFile = textContent?.isHtml == true
+    if (!hasDiff && !isMarkdownFile && !isHtmlFile && state.focusLine == null) return
 
     Row(
         modifier = Modifier
@@ -416,6 +429,11 @@ private fun ModeToggleRow(state: FileViewerUiState, viewModel: FileViewerViewMod
             if (hasDiff) Text("·", color = MaterialTheme.hapi.hint)
             ModeChip(stringResource(R.string.files_viewer_source), !state.markdownPreview) { viewModel.setMarkdownPreview(false) }
             ModeChip(stringResource(R.string.files_viewer_preview), state.markdownPreview) { viewModel.setMarkdownPreview(true) }
+        }
+        if (isHtmlFile && state.mode == ViewerMode.FILE) {
+            if (hasDiff) Text("·", color = MaterialTheme.hapi.hint)
+            ModeChip(stringResource(R.string.files_viewer_source), !state.htmlPreview) { viewModel.setHtmlPreview(false) }
+            ModeChip(stringResource(R.string.files_viewer_preview), state.htmlPreview) { viewModel.setHtmlPreview(true) }
         }
         state.focusLine?.let { line ->
             Text(

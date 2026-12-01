@@ -60,6 +60,7 @@ fun RichBlockMarkdown(
     text: String,
     onAction: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    onOpenArtifact: ((String) -> Unit)? = null,
 ) {
     val parts = remember(text) { splitRichBlockMarkdown(text) }
     if (parts.size == 1 && parts[0] is RichBlockDocumentPart.Markdown) {
@@ -81,6 +82,7 @@ fun RichBlockMarkdown(
                 is RichBlockDocumentPart.Rich -> RichBlockView(
                     block = part.block,
                     onAction = onAction,
+                    onOpenArtifact = onOpenArtifact,
                 )
             }
         }
@@ -88,12 +90,17 @@ fun RichBlockMarkdown(
 }
 
 @Composable
-private fun RichBlockView(block: RichBlock, onAction: ((String) -> Unit)?) {
+private fun RichBlockView(
+    block: RichBlock,
+    onAction: ((String) -> Unit)?,
+    onOpenArtifact: ((String) -> Unit)?,
+) {
     when (block) {
         is RichBlock.Metric -> RichMetric(block)
         is RichBlock.Table -> RichTable(block)
         is RichBlock.Callout -> RichCallout(block)
         is RichBlock.Actions -> RichActions(block, onAction)
+        is RichBlock.Artifact -> RichArtifact(block, onOpenArtifact)
     }
 }
 
@@ -269,6 +276,53 @@ private fun RichActions(block: RichBlock.Actions, onAction: ((String) -> Unit)?)
         block.actions.forEachIndexed { index, action ->
             if (index > 0) Spacer(Modifier.height(8.dp))
             RichActionButton(action = action, onAction = onAction)
+        }
+    }
+}
+
+@Composable
+private fun RichArtifact(block: RichBlock.Artifact, onOpen: ((String) -> Unit)?) {
+    RichCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = block.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                block.summary?.let {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${block.kind.name.lowercase()} · ${block.path}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
+            Text(
+                text = stringResource(R.string.rich_artifact_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        if (onOpen != null) {
+            Spacer(Modifier.height(10.dp))
+            HapiSecondaryButton(
+                text = stringResource(R.string.rich_artifact_open),
+                onClick = { onOpen(block.path) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

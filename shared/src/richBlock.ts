@@ -14,6 +14,9 @@ export const RICH_BLOCK_MAX_TEXT = 500
 export const RICH_BLOCK_MAX_ROWS = 50
 export const RICH_BLOCK_MAX_COLUMNS = 8
 export const RICH_BLOCK_MAX_ACTIONS = 4
+export const RICH_BLOCK_MAX_PATH = 1024
+
+export const RichBlockArtifactKindSchema = z.enum(['markdown', 'text', 'html'])
 
 export const RichBlockToneSchema = z.enum([
     'neutral',
@@ -89,16 +92,28 @@ const actionsSchema = z.object({
     actions: z.array(actionSchema).min(1).max(RICH_BLOCK_MAX_ACTIONS)
 }).strict()
 
+const artifactSchema = z.object({
+    ...base,
+    type: z.literal('artifact'),
+    title: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    kind: RichBlockArtifactKindSchema,
+    summary: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    path: z.string().trim().min(1).max(RICH_BLOCK_MAX_PATH)
+        .refine((value) => !value.includes('\0'), 'path contains a NUL byte')
+}).strict()
+
 export const RichBlockSchema = z.discriminatedUnion('type', [
     metricSchema,
     tableSchema,
     calloutSchema,
-    actionsSchema
+    actionsSchema,
+    artifactSchema
 ])
 
 export type RichBlock = z.infer<typeof RichBlockSchema>
 export type RichBlockType = RichBlock['type']
 export type RichBlockTone = z.infer<typeof RichBlockToneSchema>
+export type RichBlockArtifactKind = z.infer<typeof RichBlockArtifactKindSchema>
 
 export type RichBlockParseResult =
     | { ok: true; block: RichBlock; raw: string }

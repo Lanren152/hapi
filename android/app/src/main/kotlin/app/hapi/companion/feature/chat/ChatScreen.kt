@@ -396,7 +396,7 @@ internal fun ChatScreen(
         if (granted) launchCamera() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    val interactions = remember(state.flavor, state.permissionOverrides, codexPlanActions, viewModel) {
+    val interactions = remember(state.flavor, state.permissionOverrides, codexPlanActions, viewModel, onOpenFile) {
         ChatInteractions(
             flavor = state.flavor,
             permissionOverrides = state.permissionOverrides,
@@ -407,6 +407,7 @@ internal fun ChatScreen(
             continueCodexPlan = viewModel::continueCodexPlan,
             editInComposer = viewModel::setComposerText,
             submitAction = viewModel::sendAction,
+            openArtifact = { path -> onOpenFile(path, null) },
         )
     }
     val chatDisplay = app.hapi.companion.di.LocalChatDisplay.current

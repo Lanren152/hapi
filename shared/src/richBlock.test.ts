@@ -10,7 +10,7 @@ const fixtures = join(import.meta.dir, '..', 'fixtures', 'rich-block')
 const read = (name: string) => readFileSync(join(fixtures, name), 'utf8')
 
 describe('parseRichBlock', () => {
-    it.each(['metric.json', 'table.json', 'callout.json', 'actions.json'])(
+    it.each(['metric.json', 'table.json', 'callout.json', 'actions.json', 'artifact.json'])(
         'accepts %s',
         (name) => {
             const parsed = parseRichBlock(read(name))
@@ -21,6 +21,10 @@ describe('parseRichBlock', () => {
 
     it('rejects an unknown type', () => {
         expect(parseRichBlock(read('invalid-unknown-type.json')).ok).toBe(false)
+    })
+
+    it('rejects an unknown artifact kind', () => {
+        expect(parseRichBlock(read('invalid-artifact-kind.json')).ok).toBe(false)
     })
 
     it('rejects extra HTML fields', () => {

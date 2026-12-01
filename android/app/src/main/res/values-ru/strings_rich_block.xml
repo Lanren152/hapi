@@ -7,4 +7,6 @@
     <string name="rich_block_tone_warning">Внимание</string>
     <string name="rich_block_tone_danger">Опасно</string>
     <string name="rich_block_tone_success">Успешно</string>
+    <string name="rich_artifact_label">Отчёт</string>
+    <string name="rich_artifact_open">Открыть отчёт</string>
 </resources>

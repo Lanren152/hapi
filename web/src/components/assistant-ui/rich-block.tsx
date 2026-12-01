@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { RichBlock, RichBlockTone } from '@hapi/protocol'
 import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 
 type RichBlockAction = Extract<RichBlock, { type: 'actions' }>['actions'][number]
@@ -200,6 +201,42 @@ function ActionsBlock({ block }: { block: Extract<RichBlock, { type: 'actions' }
     )
 }
 
+function ArtifactBlock({ block }: { block: Extract<RichBlock, { type: 'artifact' }> }) {
+    const ctx = useOptionalHappyChatContext()
+    const { t } = useTranslation()
+    const open = ctx?.onOpenArtifact
+    return (
+        <section
+            data-hapi-rich-block="artifact"
+            className="my-3 flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3 sm:flex-row sm:items-center"
+        >
+            <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--app-hint)]">
+                    {t('richBlock.artifact.label')}
+                </div>
+                <div className="mt-0.5 break-words text-sm font-semibold text-[var(--app-fg)]">{block.title}</div>
+                {block.summary ? (
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--app-hint)]">
+                        {block.summary}
+                    </p>
+                ) : null}
+                <div className="mt-1 truncate font-mono text-[11px] text-[var(--app-hint)]" title={block.path}>
+                    {block.kind} · {block.path}
+                </div>
+            </div>
+            <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!open}
+                onClick={() => open?.(block.path, block.kind)}
+            >
+                {t('richBlock.artifact.open')}
+            </Button>
+        </section>
+    )
+}
+
 export function RichBlockCard({ block }: { block: RichBlock }) {
     switch (block.type) {
         case 'metric':
@@ -210,5 +247,7 @@ export function RichBlockCard({ block }: { block: RichBlock }) {
             return <CalloutBlock block={block} />
         case 'actions':
             return <ActionsBlock block={block} />
+        case 'artifact':
+            return <ArtifactBlock block={block} />
     }
 }

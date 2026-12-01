@@ -26,6 +26,8 @@ data class ChatInteractions(
     val editInComposer: (text: String) -> Unit = {},
     /** hapi-block actions：把按钮文案交给现有发送链路；null = 只读展示。 */
     val submitAction: ((text: String) -> Unit)? = null,
+    /** hapi-block artifact：打开会话工作区内的报告文件；null = 只读展示。 */
+    val openArtifact: ((path: String) -> Unit)? = null,
 )
 
 /** Dynamic local: override churn invalidates readers only, not the whole tree. */

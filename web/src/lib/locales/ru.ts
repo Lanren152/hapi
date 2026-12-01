@@ -568,6 +568,8 @@ export default {
   'file.page.copyPath': 'Копировать путь',
   'file.page.copyContent': 'Копировать содержимое файла',
   'file.page.download': 'Скачать файл',
+  'richBlock.artifact.label': 'Отчёт',
+  'richBlock.artifact.open': 'Открыть отчёт',
   'file.page.tab.diff': 'Изменения',
   'file.page.tab.file': 'Файл',
   'file.page.tab.source': 'Исходник',

@@ -1254,6 +1254,7 @@ const sessionTerminalRoute = createRoute({
 type SessionFileSearch = {
     path: string
     staged?: boolean
+    mode?: 'diff' | 'file'
     tab?: 'changes' | 'directories'
     query?: string
     origin?: 'chat'
@@ -1280,10 +1281,14 @@ const sessionFileRoute = createRoute({
             ? search.query
             : undefined
         const origin = search.origin === 'chat' ? 'chat' : undefined
+        const mode = search.mode === 'file' ? 'file' : search.mode === 'diff' ? 'diff' : undefined
 
         const result: SessionFileSearch = { path }
         if (staged !== undefined) {
             result.staged = staged
+        }
+        if (mode !== undefined) {
+            result.mode = mode
         }
         if (tab !== undefined) {
             result.tab = tab

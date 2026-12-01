@@ -18,6 +18,7 @@ const val RICH_BLOCK_MAX_ROWS: Int = 50
 const val RICH_BLOCK_MAX_COLUMNS: Int = 8
 const val RICH_BLOCK_MAX_ACTIONS: Int = 4
 const val RICH_BLOCK_MAX_ID: Int = 80
+const val RICH_BLOCK_MAX_PATH: Int = 1024
 
 sealed interface RichBlock {
     val title: String?
@@ -45,6 +46,19 @@ sealed interface RichBlock {
         override val title: String?,
         val actions: List<RichBlockAction>,
     ) : RichBlock
+
+    data class Artifact(
+        override val title: String,
+        val kind: RichBlockArtifactKind,
+        val summary: String?,
+        val path: String,
+    ) : RichBlock
+}
+
+enum class RichBlockArtifactKind {
+    MARKDOWN,
+    TEXT,
+    HTML,
 }
 
 enum class RichBlockTone {
@@ -149,6 +163,11 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
         block.title,
         block.actions.joinToString(" / ") { it.label },
     ).joinToString("：")
+    is RichBlock.Artifact -> listOfNotNull(
+        block.title,
+        block.summary,
+        block.path,
+    ).joinToString(" · ")
 }
 
 fun splitRichBlockMarkdown(text: String): List<RichBlockDocumentPart> {
@@ -242,6 +261,7 @@ private fun parseObject(root: JsonObject): RichBlock {
         "table" -> parseTable(root)
         "callout" -> parseCallout(root)
         "actions" -> parseActions(root)
+        "artifact" -> parseArtifact(root)
         else -> fail("unknown type $type")
     }
 }
@@ -308,6 +328,24 @@ private fun parseActions(root: JsonObject): RichBlock.Actions {
         )
     }
     return RichBlock.Actions(title = root.optionalText("title"), actions = actions)
+}
+
+private fun parseArtifact(root: JsonObject): RichBlock.Artifact {
+    root.rejectUnknown(setOf("v", "type", "title", "kind", "summary", "path"))
+    val kind = when (root.requiredString("kind", max = RICH_BLOCK_MAX_ID)) {
+        "markdown" -> RichBlockArtifactKind.MARKDOWN
+        "text" -> RichBlockArtifactKind.TEXT
+        "html" -> RichBlockArtifactKind.HTML
+        else -> fail("kind must be markdown, text or html")
+    }
+    val path = root.requiredString("path", max = RICH_BLOCK_MAX_PATH)
+    if (path.contains('\u0000')) fail("path contains a NUL byte")
+    return RichBlock.Artifact(
+        title = root.requiredString("title", max = RICH_BLOCK_MAX_TEXT),
+        kind = kind,
+        summary = root.optionalText("summary"),
+        path = path,
+    )
 }
 
 private fun JsonObject.rejectUnknown(allowed: Set<String>) {

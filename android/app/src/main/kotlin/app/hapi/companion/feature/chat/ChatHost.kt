@@ -154,13 +154,14 @@ internal fun ChatHost(
         if (reset > handledReset) navigation.popBackStack("thread", false)
         handledReset = reset
     }
-    val interactions = remember(state.flavor, state.permissionOverrides, viewModel) {
+    val interactions = remember(state.flavor, state.permissionOverrides, viewModel, onOpenFile) {
         ChatInteractions(
             state.flavor,
             state.permissionOverrides,
             viewModel::resolvePermission,
             viewModel::retryFailedMessage,
             submitAction = viewModel::sendAction,
+            openArtifact = { path -> pauseReading(); onOpenFile(path, null) },
         )
     }
     val openFile: (String, Int?) -> Unit = { path, line -> pauseReading(); onOpenFile(path, line) }

@@ -937,6 +937,7 @@ export function HappyThread(props: {
     onRefresh: () => void
     onContinuePlan?: () => void
     onSendMessage?: (text: string) => void | Promise<unknown>
+    onOpenArtifact?: (path: string, kind: string) => void
     onRetryMessage?: (localId: string) => void
     historyActionPending?: boolean
     onForkConversation?: (messageLocalId?: string) => Promise<void>
@@ -2763,6 +2764,7 @@ export function HappyThread(props: {
                 ? props.session.agentState?.codexPlanProposalId : null,
             onContinuePlan: props.onContinuePlan,
             onSendMessage: props.onSendMessage,
+            onOpenArtifact: props.onOpenArtifact,
             onRetryMessage: props.onRetryMessage,
             historyActionPending: props.historyActionPending,
             allowInactiveFork: props.allowInactiveFork,

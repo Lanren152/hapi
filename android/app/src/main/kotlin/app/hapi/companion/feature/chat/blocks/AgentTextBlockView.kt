@@ -87,6 +87,7 @@ fun AgentTextBlockView(
         RichBlockMarkdown(
             text = fullText,
             onAction = interactions?.submitAction,
+            onOpenArtifact = interactions?.openArtifact,
             modifier = Modifier.fillMaxWidth(),
         )
         if (showFullTextEntry && preview.end < block.text.length) {

@@ -129,6 +129,10 @@ export function richBlockSummary(block: RichBlock): string {
             return [block.title, block.actions.map((action) => action.label).join(' / ')]
                 .filter((value): value is string => Boolean(value))
                 .join('：')
+        case 'artifact':
+            return [block.title, block.summary, block.path]
+                .filter((value): value is string => Boolean(value))
+                .join(' · ')
     }
 }
 

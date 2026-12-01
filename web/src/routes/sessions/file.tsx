@@ -24,6 +24,7 @@ import {
     type MarkdownPreviewMode,
 } from '@/lib/file-markdown-preview'
 import { downloadBase64File } from '@/lib/file-download'
+import { artifactHtmlDocument } from '@/lib/html-sandbox'
 import { useCodeWrap } from '@/hooks/useCodeWrap'
 import { useSession } from '@/hooks/queries/useSession'
 
@@ -213,6 +214,26 @@ function extractCommandError(result: GitCommandResponse | undefined): string | n
     return result.error ?? result.stderr ?? 'Failed to load diff'
 }
 
+function HtmlPreview(props: { content: string; fileName: string }) {
+    const srcDoc = useMemo(() => {
+        const style = getComputedStyle(document.documentElement)
+        return artifactHtmlDocument(props.content, {
+            background: style.getPropertyValue('--app-bg').trim() || '#ffffff',
+            foreground: style.getPropertyValue('--app-fg').trim() || '#111111',
+        })
+    }, [props.content])
+    return (
+        <iframe
+            data-testid="artifact-html-preview"
+            title={props.fileName}
+            sandbox=""
+            referrerPolicy="no-referrer"
+            srcDoc={srcDoc}
+            className="h-[70vh] min-h-[320px] w-full rounded-md border border-[var(--app-border)] bg-[var(--app-bg)]"
+        />
+    )
+}
+
 export default function FilePage() {
     const { api } = useAppContext()
     const { t, locale } = useTranslation()
@@ -233,6 +254,7 @@ export default function FilePage() {
     const fileName = filePath.split('/').pop() || filePath || t('file.page.fallbackName')
     const imageMimeType = useMemo(() => resolveImageMimeType(filePath), [filePath])
     const markdownFile = useMemo(() => isMarkdownFile(filePath), [filePath])
+    const htmlFile = useMemo(() => /\.(html?|htm)$/i.test(filePath), [filePath])
 
     const diffQuery = useQuery({
         queryKey: queryKeys.gitFileDiff(sessionId, filePath, staged),
@@ -275,6 +297,7 @@ export default function FilePage() {
 
     const language = useMemo(() => imageMimeType ? undefined : resolveLanguage(filePath), [filePath, imageMimeType])
     const [markdownMode, setMarkdownMode] = useState<MarkdownPreviewMode>(getInitialMarkdownPreviewMode)
+    const [htmlPreview, setHtmlPreview] = useState(true)
     const showMarkdownSource = !markdownFile || markdownMode === 'source'
     const highlighted = useShikiHighlighter(
         imageMimeType || (markdownFile && !showMarkdownSource) ? '' : decodedContent,
@@ -291,7 +314,7 @@ export default function FilePage() {
 
     const canDownload = fileContentResult?.success === true && Boolean(fileContentResult.content)
 
-    const [displayMode, setDisplayMode] = useState<'diff' | 'file'>('diff')
+    const [displayMode, setDisplayMode] = useState<'diff' | 'file'>(search.mode ?? 'diff')
     const { codeWrap, setCodeWrap } = useCodeWrap()
     const fileScrollRef = useRef<HTMLDivElement>(null)
     const restoredScrollKeyRef = useRef<string | null>(null)
@@ -440,7 +463,7 @@ export default function FilePage() {
                 </div>
             </div>
 
-            {diffContent || (markdownFile && displayMode === 'file') ? (
+            {diffContent || ((markdownFile || htmlFile) && displayMode === 'file') ? (
                 <div className="bg-[var(--app-bg)]">
                     <div className="mx-auto w-full max-w-content px-3 py-2 flex items-center gap-2 border-b border-[var(--app-divider)]">
                         {diffContent ? (
@@ -475,6 +498,25 @@ export default function FilePage() {
                                     type="button"
                                     onClick={() => setMarkdownPreviewMode('preview')}
                                     className={`rounded px-3 py-1 text-xs font-semibold ${!showMarkdownSource ? 'bg-[var(--app-button)] text-[var(--app-button-text)] opacity-80' : 'bg-[var(--app-subtle-bg)] text-[var(--app-hint)]'}`}
+                                >
+                                    {t('file.page.tab.preview')}
+                                </button>
+                            </>
+                        ) : null}
+                        {htmlFile && displayMode === 'file' ? (
+                            <>
+                                {diffContent ? <span className="mx-1 h-4 w-px bg-[var(--app-divider)]" aria-hidden="true" /> : null}
+                                <button
+                                    type="button"
+                                    onClick={() => setHtmlPreview(false)}
+                                    className={`rounded px-3 py-1 text-xs font-semibold ${!htmlPreview ? 'bg-[var(--app-button)] text-[var(--app-button-text)] opacity-80' : 'bg-[var(--app-subtle-bg)] text-[var(--app-hint)]'}`}
+                                >
+                                    {t('file.page.tab.source')}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setHtmlPreview(true)}
+                                    className={`rounded px-3 py-1 text-xs font-semibold ${htmlPreview ? 'bg-[var(--app-button)] text-[var(--app-button-text)] opacity-80' : 'bg-[var(--app-subtle-bg)] text-[var(--app-hint)]'}`}
                                 >
                                     {t('file.page.tab.preview')}
                                 </button>
@@ -522,7 +564,21 @@ export default function FilePage() {
                             </div>
                         ) : (
                             decodedContent ? (
-                                markdownFile && !showMarkdownSource ? (
+                                htmlFile && htmlPreview ? (
+                                    <>
+                                        {canCopyContent ? (
+                                            <div className="mb-3 overflow-hidden rounded-md">
+                                                <FileContentHeader
+                                                    label={t('file.page.tab.preview')}
+                                                    copied={contentCopied}
+                                                    copyLabel={t('file.page.copyContent')}
+                                                    onCopy={() => copyContent(decodedContent)}
+                                                />
+                                            </div>
+                                        ) : null}
+                                        <HtmlPreview content={decodedContent} fileName={fileName} />
+                                    </>
+                                ) : markdownFile && !showMarkdownSource ? (
                                     <div className="markdown-content">
                                         {canCopyContent ? (
                                             <div className="mb-3 overflow-hidden rounded-md">

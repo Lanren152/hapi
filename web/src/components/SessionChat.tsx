@@ -30,6 +30,7 @@ import { filterConciseChatBlocks } from '@/chat/conciseView'
 import { useUnseenBlockCount } from '@/hooks/useUnseenBlockCount'
 import { useCodexExplorationCollapse } from '@/hooks/useCodexExplorationCollapse'
 import { isQueuedForInvocation } from '@/lib/messages'
+import { encodeBase64 } from '@/lib/utils'
 import { sendVoiceMessage } from '@/lib/dictationSend'
 import { inactiveSessionCanResume } from '@/lib/sessionResume'
 import {
@@ -1862,6 +1863,15 @@ function SessionChatInner(props: SessionChatProps) {
         })
     }, [navigate, props.session.id])
 
+    const handleOpenArtifact = useCallback((path: string) => {
+        navigate({
+            to: '/sessions/$sessionId/file',
+            params: { sessionId: props.session.id },
+            search: { path: encodeBase64(path), mode: 'file' },
+            ...PRESERVE_SESSION_SIDEBAR_SCROLL,
+        })
+    }, [navigate, props.session.id])
+
     const handleToggleOutline = useCallback(() => {
         setOutlineOpen((open) => !open)
     }, [])
@@ -2140,6 +2150,7 @@ function SessionChatInner(props: SessionChatProps) {
                         onRetryMessage={props.onRetryMessage}
                         onContinuePlan={() => focusComposerRef.current?.()}
                         onSendMessage={props.onSend}
+                        onOpenArtifact={handleOpenArtifact}
                         historyActionPending={historyActionPending}
                         onForkConversation={controlledByUser && !sessionInactive ? undefined : onForkConversation}
                         onRewindConversation={controlledByUser ? undefined : onRewindConversation}

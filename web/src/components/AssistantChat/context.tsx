@@ -22,6 +22,8 @@ export type HappyChatContextValue = {
     onRetryMessage?: (localId: string) => void
     /** Send a preset user message (hapi-block actions) through the normal chat send path. */
     onSendMessage?: (text: string) => void | Promise<unknown>
+    /** Open a hapi-block artifact path in the session file viewer. */
+    onOpenArtifact?: (path: string, kind: string) => void
     historyActionPending?: boolean
     onForkConversation?: (messageLocalId?: string) => Promise<void>
     onRewindConversation?: (messageLocalId: string) => Promise<void>

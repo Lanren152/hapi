@@ -627,6 +627,8 @@ export default {
   'file.page.copyPath': 'Copy path',
   'file.page.copyContent': 'Copy file content',
   'file.page.download': 'Download file',
+  'richBlock.artifact.label': 'Artifact',
+  'richBlock.artifact.open': 'Open artifact',
   'file.page.tab.diff': 'Diff',
   'file.page.tab.file': 'File',
   'file.page.tab.source': 'Source',

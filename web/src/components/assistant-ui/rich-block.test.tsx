@@ -136,6 +136,25 @@ describe('RichBlockCard — actions', () => {
     })
 })
 
+describe('RichBlockCard — artifact', () => {
+    it('is read-only without an artifact context', () => {
+        renderCard('artifact.json')
+
+        expect(screen.getByText('季度复盘')).toBeInTheDocument()
+        expect(screen.getByTitle('reports/2026-Q3-review.md')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Open artifact' })).toBeDisabled()
+    })
+
+    it('opens the artifact path through the chat context', () => {
+        const onOpenArtifact = vi.fn()
+        renderCard('artifact.json', chatContext({ onOpenArtifact }))
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open artifact' }))
+
+        expect(onOpenArtifact).toHaveBeenCalledWith('reports/2026-Q3-review.md', 'markdown')
+    })
+})
+
 describe('MarkdownRenderer standalone — hapi-block fences', () => {
     const fence = (json: string) => `\`\`\`hapi-block\n${json}\n\`\`\``
 

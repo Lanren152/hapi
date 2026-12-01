@@ -625,6 +625,8 @@ export default {
   'file.page.copyPath': '复制路径',
   'file.page.copyContent': '复制文件内容',
   'file.page.download': '下载文件',
+  'richBlock.artifact.label': '报告',
+  'richBlock.artifact.open': '打开报告',
   'file.page.tab.diff': 'Diff',
   'file.page.tab.file': '文件',
   'file.page.tab.source': '源码',

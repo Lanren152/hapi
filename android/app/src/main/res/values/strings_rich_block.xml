@@ -7,4 +7,6 @@
     <string name="rich_block_tone_warning">Warning</string>
     <string name="rich_block_tone_danger">Danger</string>
     <string name="rich_block_tone_success">Success</string>
+    <string name="rich_artifact_label">Artifact</string>
+    <string name="rich_artifact_open">Open artifact</string>
 </resources>
