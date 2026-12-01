@@ -462,6 +462,40 @@ class SessionListViewModelTest {
     }
 
     @Test
+    fun `archived batch cleanup deletes deepest first and reports the count`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(
+            summary("parent", lifecycleState = "archived"),
+            summary("child", parentSessionId = "parent", lifecycleState = "archived"),
+        )
+
+        var seen: SessionListError? = null
+        val collector = launch { seen = viewModel.errors.first() }
+        viewModel.deleteArchivedSessions(listOf("parent", "child"))
+        collector.join()
+
+        assertEquals(listOf("delete:child", "delete:parent"), sessions.calls.value)
+        assertEquals(SessionListError.DeleteBatchFinished(2, 0, 0), seen)
+    }
+
+    @Test
+    fun `archived batch cleanup skips a parent whose child is not selected`() = runTest {
+        val (viewModel, sessions, _) = buildViewModel()
+        sessions.set(
+            summary("parent", lifecycleState = "archived"),
+            summary("child", parentSessionId = "parent"),
+        )
+
+        var seen: SessionListError? = null
+        val collector = launch { seen = viewModel.errors.first() }
+        viewModel.deleteArchivedSessions(listOf("parent"))
+        collector.join()
+
+        assertFalse("delete:parent" in sessions.calls.value)
+        assertEquals(SessionListError.DeleteBatchFinished(0, 1, 0), seen)
+    }
+
+    @Test
     fun `cascade delete failure total excludes archived descendants`() = runTest {
         val (viewModel, sessions, _) = buildViewModel()
         sessions.set(

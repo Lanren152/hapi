@@ -1131,6 +1131,22 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="sessions_scope_cascade_delete">Delete it together with %1$d sub-sessions</string>
     <string name="sessions_error_archive_cascade">Archive stopped: %1$d/%2$d done, failed at “%3$s”</string>
     <string name="sessions_error_delete_cascade">Delete stopped: %1$d/%2$d done, failed at “%3$s”</string>
+    <string name="sessions_cleanup_summary">%1$d archived</string>
+    <string name="sessions_cleanup_open">Clean up</string>
+    <string name="sessions_cleanup_title">Clean up archived sessions</string>
+    <string name="sessions_cleanup_subtitle">Only archived, inactive, childless sessions without a job or routine workspace. Deletion is permanent.</string>
+    <string name="sessions_cleanup_days">%1$d days inactive</string>
+    <string name="sessions_cleanup_all">All archived</string>
+    <string name="sessions_cleanup_select_all">Select all</string>
+    <string name="sessions_cleanup_selected">%1$d selected</string>
+    <string name="sessions_cleanup_empty">No archived sessions match</string>
+    <string name="sessions_cleanup_age">%1$d days ago</string>
+    <string name="sessions_cleanup_delete">Delete %1$d selected</string>
+    <string name="sessions_cleanup_confirm_title">Delete archived sessions?</string>
+    <string name="sessions_cleanup_confirm_message">This deletes %1$d sessions and their messages. It cannot be undone.</string>
+    <string name="sessions_cleanup_confirm_delete">Delete</string>
+    <string name="sessions_cleanup_cancel">Cancel</string>
+    <string name="sessions_cleanup_result">Deleted %1$d · skipped %2$d · failed %3$d</string>
     <!-- Default fallbacks for the en-rXC ModalBottomSheet accessibility overrides. -->
     <string name="close_sheet">Close sheet</string>
     <string name="m3c_bottom_sheet_drag_handle_description">Drag handle</string>

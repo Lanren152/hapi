@@ -850,6 +850,71 @@ class SessionListViewModel(
     }
 
     /**
+     * 归档批量清理（2026-12-01）：只删 archived 且 inactive 的行。
+     *
+     * 子会话先删、父会话后删；父会话如果还有未选中的子会话就跳过，避免留下
+     * 指向不存在父级的孤儿。单条失败不阻塞后续，最后统一报数。
+     */
+    fun deleteArchivedSessions(sessionIds: Collection<String>) {
+        val requested = sessionIds.toSet()
+        if (requested.isEmpty()) return
+        scope.launch {
+            val sessions = sessionStore.sessions.value
+            val byId = sessions.associateBy { it.id }
+            val remaining = sessions.mapTo(mutableSetOf()) { it.id }
+
+            fun depth(id: String): Int {
+                var current = byId[id]?.metadata?.parentSessionId
+                var depth = 0
+                val seen = mutableSetOf<String>()
+                while (current != null && seen.add(current) && depth < 32) {
+                    depth += 1
+                    current = byId[current]?.metadata?.parentSessionId
+                }
+                return depth
+            }
+
+            var deleted = 0
+            var skipped = 0
+            var failed = 0
+            var firstError: String? = null
+            for (id in requested.sortedByDescending(::depth)) {
+                val session = byId[id]
+                if (session == null ||
+                    session.metadata?.lifecycleState != "archived" ||
+                    session.active ||
+                    session.attachedJob != null
+                ) {
+                    skipped += 1
+                    continue
+                }
+                if (sessions.any { it.metadata?.parentSessionId == id && it.id in remaining }) {
+                    skipped += 1
+                    continue
+                }
+                try {
+                    sessionStore.deleteSession(id)
+                    remaining.remove(id)
+                    deleted += 1
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    failed += 1
+                    if (firstError == null) firstError = error.message
+                }
+            }
+            _errors.tryEmit(
+                SessionListError.DeleteBatchFinished(
+                    deleted = deleted,
+                    skipped = skipped,
+                    failed = failed,
+                    message = firstError,
+                ),
+            )
+        }
+    }
+
+    /**
      * `POST /sessions/:id/reopen` — success emits the (possibly superseding)
      * id on [reopened] so the screen navigates into it; 422 missing-metadata
      * and other failures surface on [errors] via [formatReopenError].
@@ -1171,6 +1236,16 @@ sealed interface SessionListError {
         val total: Int,
         override val message: String?,
     ) : SessionListError
+
+    /** 归档清理完成：逐条删，失败不阻塞，最后一次性报数。 */
+    data class DeleteBatchFinished(
+        val deleted: Int,
+        val skipped: Int,
+        val failed: Int,
+        override val message: String? = null,
+    ) : SessionListError {
+        override val sessionId: String get() = ""
+    }
 
     data class ReopenFailed(override val sessionId: String, override val message: String?) : SessionListError
 

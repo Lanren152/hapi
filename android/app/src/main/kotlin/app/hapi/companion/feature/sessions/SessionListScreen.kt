@@ -87,7 +87,13 @@ import app.hapi.companion.feature.home.RunnerSkewDialog
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.HapiSearchField
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
+import app.hapi.companion.ui.components.HapiModalBottomSheet
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -295,6 +301,8 @@ fun SessionListScreen(
     var deleteRow by remember { mutableStateOf<SessionRowUi?>(null) }
     /** 有子会话时，归档先弹范围选择（2026-11-15）。 */
     var archiveRow by remember { mutableStateOf<SessionRowUi?>(null) }
+    /** 归档批量清理面板（2026-12-01）。 */
+    var cleanupOpen by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(viewModel) {
         viewModel.start()
@@ -316,6 +324,12 @@ fun SessionListScreen(
                     error.done,
                     error.total,
                     error.failedTitle,
+                )
+                is SessionListError.DeleteBatchFinished -> context.getString(
+                    R.string.sessions_cleanup_result,
+                    error.deleted,
+                    error.skipped,
+                    error.failed,
                 )
                 else -> context.getString(
                     when (error) {
@@ -810,30 +824,37 @@ fun SessionListScreen(
                             onRetry = viewModel::refresh,
                         )
                     } else if (target == 1) {
-                        ArchivedGroupedRows(
-                            rows = rowsVisible,
-                            sessionTags = sessionTags,
-                            showSessionPath = chatDisplay.value.showSessionPath,
-                            pressedRowId = pressMenu?.rowId,
-                            expandedGroups = expandedArchiveGroups,
-                            onToggleGroup = { parentId ->
-                                expandedArchiveGroups = if (parentId in expandedArchiveGroups) {
-                                    expandedArchiveGroups - parentId
-                                } else {
-                                    expandedArchiveGroups + parentId
-                                }
-                            },
-                            onOpen = { sessionId ->
-                                viewModel.onSessionOpened(sessionId)
-                                onOpenSession(sessionId)
-                            },
-                            onLongPress = { sheetRow = it },
-                            onPressMenuStart = startPressMenu,
-                            onPressMenuMove = movePressMenu,
-                            onPressMenuEnd = endPressMenu,
-                            contentTopPadding = if (hasHeader) androidx.compose.ui.unit.Dp(0f) else topInset,
-                            onOpenOrchestrationSettings = onOpenOrchestrationSettings,
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            ArchivedCleanupBar(
+                                count = state.archivedTotalCount,
+                                onOpen = { cleanupOpen = true },
+                            )
+                            ArchivedGroupedRows(
+                                rows = rowsVisible,
+                                sessionTags = sessionTags,
+                                showSessionPath = chatDisplay.value.showSessionPath,
+                                pressedRowId = pressMenu?.rowId,
+                                expandedGroups = expandedArchiveGroups,
+                                onToggleGroup = { parentId ->
+                                    expandedArchiveGroups = if (parentId in expandedArchiveGroups) {
+                                        expandedArchiveGroups - parentId
+                                    } else {
+                                        expandedArchiveGroups + parentId
+                                    }
+                                },
+                                onOpen = { sessionId ->
+                                    viewModel.onSessionOpened(sessionId)
+                                    onOpenSession(sessionId)
+                                },
+                                onLongPress = { sheetRow = it },
+                                onPressMenuStart = startPressMenu,
+                                onPressMenuMove = movePressMenu,
+                                onPressMenuEnd = endPressMenu,
+                                contentTopPadding = if (hasHeader) androidx.compose.ui.unit.Dp(0f) else topInset,
+                                onOpenOrchestrationSettings = onOpenOrchestrationSettings,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     } else {
                         SessionRows(
                             rows = rowsVisible,
@@ -1069,6 +1090,17 @@ fun SessionListScreen(
                 archiveRow = null
             },
             onDismiss = { archiveRow = null },
+        )
+    }
+
+    if (cleanupOpen) {
+        ArchivedCleanupSheet(
+            allRows = state.rows,
+            onDismiss = { cleanupOpen = false },
+            onDelete = { ids ->
+                cleanupOpen = false
+                viewModel.deleteArchivedSessions(ids)
+            },
         )
     }
 }
@@ -1540,6 +1572,241 @@ private sealed interface ArchiveEntry {
  * 组头只负责收纳，子行仍是扁平行，不缩进、不画导轨。父会话自己也归档时，
  * 它会作为组内第一行出现，组头标题写「X 的子会话」，避免和父行同名。
  */
+/** 归档视图顶部的批量清理入口（2026-12-01）。 */
+@Composable
+private fun ArchivedCleanupBar(
+    count: Int,
+    onOpen: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = MaterialTheme.spacing.xxxl, end = MaterialTheme.spacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.sessions_cleanup_summary, count),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onOpen) {
+            Text(stringResource(R.string.sessions_cleanup_open))
+        }
+    }
+}
+
+/**
+ * 归档批量清理（2026-12-01）。
+ *
+ * 只列“可安全删除”的行：已归档、未运行、无子会话、无 attached job、非例程
+ * 工作窗口。默认 14 天未活动；父会话要等子会话先清掉才会重新进入候选。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArchivedCleanupSheet(
+    allRows: List<SessionRowUi>,
+    onDismiss: () -> Unit,
+    onDelete: (List<String>) -> Unit,
+) {
+    var inactiveDays by remember { mutableStateOf(14) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var confirm by remember { mutableStateOf(false) }
+    val now = remember { System.currentTimeMillis() }
+    val dayMs = 24L * 60 * 60 * 1000
+    val archived = remember(allRows) { allRows.filter { it.isArchived() } }
+    // row.childCount 只数“未归档”的子会话（首页树口径），不能拿来判断归档父行。
+    // 清理必须用全量会话重新算，否则会把还有归档子会话的父行当成叶子。
+    val childrenByParent = remember(allRows) {
+        allRows.groupBy { it.summary.metadata?.parentSessionId }
+    }
+    val eligible = remember(archived, childrenByParent) {
+        archived.filter { row ->
+            !row.summary.active &&
+                childrenByParent[row.id].isNullOrEmpty() &&
+                row.summary.attachedJob == null &&
+                row.summary.metadata?.routineWorkspace != true &&
+                row.summary.metadata?.routineScheduleId == null
+        }
+    }
+    val candidates = remember(eligible, inactiveDays) {
+        eligible
+            .filter { inactiveDays == 0 || now - it.summary.updatedAt >= inactiveDays * dayMs }
+            .sortedBy { it.summary.updatedAt }
+    }
+    LaunchedEffect(candidates) {
+        selected = selected.intersect(candidates.mapTo(mutableSetOf()) { it.id })
+    }
+    val allSelected = candidates.isNotEmpty() && candidates.all { it.id in selected }
+
+    HapiModalBottomSheet(
+        onDismissRequest = onDismiss,
+        opaque = true,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.88f)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sessions_cleanup_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                text = stringResource(R.string.sessions_cleanup_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(7, 14, 30, 0).forEach { days ->
+                    FilterChip(
+                        selected = inactiveDays == days,
+                        onClick = { inactiveDays = days },
+                        label = {
+                            Text(
+                                if (days == 0) {
+                                    stringResource(R.string.sessions_cleanup_all)
+                                } else {
+                                    stringResource(R.string.sessions_cleanup_days, days)
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = allSelected,
+                    onCheckedChange = { checked ->
+                        selected = if (checked) {
+                            candidates.mapTo(mutableSetOf()) { it.id }
+                        } else {
+                            emptySet()
+                        }
+                    },
+                )
+                Text(
+                    text = stringResource(R.string.sessions_cleanup_select_all),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.sessions_cleanup_selected, selected.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (candidates.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.sessions_cleanup_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f)) {
+                    items(candidates, key = { it.id }) { row ->
+                        val checked = row.id in selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selected = if (checked) selected - row.id else selected + row.id
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = null,
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 4.dp),
+                            ) {
+                                Text(
+                                    text = row.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val age = ((now - row.summary.updatedAt) / dayMs).toInt().coerceAtLeast(0)
+                                Text(
+                                    text = listOfNotNull(
+                                        stringResource(R.string.sessions_cleanup_age, age),
+                                        row.meta,
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = { confirm = true },
+                enabled = selected.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp),
+            ) {
+                Text(stringResource(R.string.sessions_cleanup_delete, selected.size))
+            }
+        }
+    }
+
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.sessions_cleanup_confirm_title)) },
+            text = { Text(stringResource(R.string.sessions_cleanup_confirm_message, selected.size)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirm = false
+                        onDelete(selected.toList())
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.sessions_cleanup_confirm_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) {
+                    Text(stringResource(R.string.sessions_cleanup_cancel))
+                }
+            },
+        )
+    }
+}
+
 @Composable
 private fun ArchivedGroupedRows(
     rows: List<SessionRowUi>,
@@ -1557,6 +1824,7 @@ private fun ArchivedGroupedRows(
     onPressMenuStart: ((SessionRowUi, Rect, Offset) -> Boolean)? = null,
     onPressMenuMove: ((Offset) -> Unit)? = null,
     onPressMenuEnd: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val blocks = remember(rows, expandedGroups) {
         val byParent = rows
@@ -1610,7 +1878,7 @@ private fun ArchivedGroupedRows(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         // 底部留出 FAB + 归档胶囊的高度，最后一行不被盖住（2026-11-11）。
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             top = contentTopPadding,
