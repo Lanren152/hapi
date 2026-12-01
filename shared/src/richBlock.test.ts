@@ -13,7 +13,7 @@ describe('parseRichBlock', () => {
     it.each([
         'metric.json', 'metrics.json', 'progress.json', 'timeline.json', 'ranking.json',
         'table.json', 'table-interactive.json', 'callout.json', 'actions.json', 'citations.json',
-        'source.json', 'footnotes.json', 'gallery.json',
+        'source.json', 'footnotes.json', 'qr.json', 'link.json', 'gallery.json',
         'tags.json', 'details.json', 'comparison.json', 'chart.json', 'chart-pie.json',
         'chart-gauge.json', 'chart-scatter.json', 'chart-heatmap.json', 'artifact.json'
     ])(

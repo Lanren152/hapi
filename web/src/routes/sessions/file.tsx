@@ -255,6 +255,7 @@ export default function FilePage() {
     const imageMimeType = useMemo(() => resolveImageMimeType(filePath), [filePath])
     const markdownFile = useMemo(() => isMarkdownFile(filePath), [filePath])
     const htmlFile = useMemo(() => /\.(html?|htm)$/i.test(filePath), [filePath])
+    const pdfFile = useMemo(() => /\.pdf$/i.test(filePath), [filePath])
 
     const diffQuery = useQuery({
         queryKey: queryKeys.gitFileDiff(sessionId, filePath, staged),
@@ -293,6 +294,9 @@ export default function FilePage() {
         : false
     const imagePreviewUrl = fileContentResult?.success && fileContentResult.content && imageMimeType
         ? `data:${imageMimeType};base64,${fileContentResult.content}`
+        : null
+    const pdfPreviewUrl = pdfFile && fileContentResult?.success && fileContentResult.content
+        ? `data:application/pdf;base64,${fileContentResult.content}`
         : null
 
     const language = useMemo(() => imageMimeType ? undefined : resolveLanguage(filePath), [filePath, imageMimeType])
@@ -557,6 +561,13 @@ export default function FilePage() {
                                 fileName={fileName}
                                 label={t('file.page.imagePreviewAlt', { name: fileName })}
                                 fileSize={fileContentResult?.size}
+                            />
+                        ) : pdfPreviewUrl ? (
+                            <iframe
+                                data-testid="pdf-preview"
+                                title={fileName}
+                                src={pdfPreviewUrl}
+                                className="h-[75vh] min-h-[420px] w-full rounded-md border border-[var(--app-border)] bg-white"
                             />
                         ) : binaryFile ? (
                             <div className="text-sm text-[var(--app-hint)]">

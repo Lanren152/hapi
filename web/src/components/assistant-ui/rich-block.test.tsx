@@ -221,6 +221,14 @@ describe('RichBlockCard — source and footnotes', () => {
         expect(footnotes.container.querySelector('[data-hapi-rich-block="footnotes"]')).not.toBeNull()
         expect(screen.getByText('营业收入为合并报表口径。')).toBeInTheDocument()
     })
+
+    it('renders a structured link card', () => {
+        const { container } = renderCard('link.json')
+        const link = container.querySelector('[data-hapi-rich-block="link"]')
+        expect(link).not.toBeNull()
+        expect(link).toHaveAttribute('href', 'https://example.com/annual-report')
+        expect(screen.getByText('公司 2025 年年度报告')).toBeInTheDocument()
+    })
 })
 
 describe('RichBlockCard — chart', () => {

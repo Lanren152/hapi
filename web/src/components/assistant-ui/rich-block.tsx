@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import QRCode from 'qrcode'
 import type { RichBlock, RichBlockTone } from '@hapi/protocol'
 import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
 import { Button } from '@/components/ui/button'
@@ -502,6 +503,57 @@ function CitationsBlock({ block }: { block: Extract<RichBlock, { type: 'citation
                 ))}
             </ol>
         </section>
+    )
+}
+
+function QrBlock({ block }: { block: Extract<RichBlock, { type: 'qr' }> }) {
+    const [dataUrl, setDataUrl] = useState<string | null>(null)
+    useEffect(() => {
+        let live = true
+        setDataUrl(null)
+        void QRCode.toDataURL(block.text, { width: 240, margin: 1 }).then((value) => {
+            if (live) setDataUrl(value)
+        }).catch(() => {
+            if (live) setDataUrl(null)
+        })
+        return () => {
+            live = false
+        }
+    }, [block.text])
+    return (
+        <section
+            data-hapi-rich-block="qr"
+            className="my-3 flex min-w-0 flex-col items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? <div className="mb-2 self-start text-xs text-[var(--app-hint)]">{block.title}</div> : null}
+            {dataUrl ? (
+                <img src={dataUrl} alt={block.label ?? block.text} className="h-48 w-48 rounded-md bg-white p-1" />
+            ) : (
+                <div className="flex h-48 w-48 items-center justify-center rounded-md bg-[var(--app-border)] text-xs text-[var(--app-hint)]">
+                    QR
+                </div>
+            )}
+            {block.label ? <div className="mt-2 text-center text-[11px] text-[var(--app-hint)]">{block.label}</div> : null}
+        </section>
+    )
+}
+
+function LinkBlock({ block }: { block: Extract<RichBlock, { type: 'link' }> }) {
+    return (
+        <a
+            data-hapi-rich-block="link"
+            href={block.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="my-3 block min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3 no-underline hover:border-[var(--app-link)]"
+        >
+            {block.site ? <div className="text-[11px] text-[var(--app-hint)]">{block.site}</div> : null}
+            <div className="mt-0.5 break-words text-sm font-semibold text-[#3b82f6]">{block.title}</div>
+            {block.description ? (
+                <p className="mt-1 break-words text-sm leading-6 text-[var(--app-hint)]">{block.description}</p>
+            ) : null}
+            <div className="mt-1 truncate font-mono text-[11px] text-[var(--app-hint)]">{block.url}</div>
+        </a>
     )
 }
 
@@ -1154,6 +1206,10 @@ export function RichBlockCard({ block }: { block: RichBlock }) {
             return <ActionsBlock block={block} />
         case 'citations':
             return <CitationsBlock block={block} />
+        case 'qr':
+            return <QrBlock block={block} />
+        case 'link':
+            return <LinkBlock block={block} />
         case 'source':
             return <SourceBlock block={block} />
         case 'footnotes':

@@ -324,7 +324,14 @@ fun FileViewerScreen(
 
             val htmlContent = (state.content as? FileContentUiState.Text)
                 ?.takeIf { it.isHtml }
-            if (state.mode == ViewerMode.FILE && htmlContent != null && state.htmlPreview) {
+            val pdfContent = state.content as? FileContentUiState.Pdf
+            if (state.mode == ViewerMode.FILE && pdfContent != null) {
+                PdfPreview(
+                    bytes = pdfContent.bytes,
+                    fileName = state.fileName,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (state.mode == ViewerMode.FILE && htmlContent != null && state.htmlPreview) {
                 HtmlArtifactView(
                     html = htmlContent.text,
                     modifier = Modifier
@@ -508,6 +515,11 @@ private fun FileContent(
         )
         FileContentUiState.Empty -> HintBlock(stringResource(R.string.files_viewer_empty))
         FileContentUiState.Binary -> HintBlock(stringResource(R.string.files_viewer_binary))
+        is FileContentUiState.Pdf -> PdfPreview(
+            bytes = content.bytes,
+            fileName = state.fileName,
+            modifier = Modifier.fillMaxWidth(),
+        )
         is FileContentUiState.Image -> ImageContent(content, state.fileName)
         is FileContentUiState.Text ->
             if (content.isMarkdown && state.markdownPreview) {

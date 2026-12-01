@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -75,6 +76,8 @@ import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import coil.compose.AsyncImage
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
 import kotlin.math.abs
 
 /**
@@ -132,6 +135,8 @@ private fun RichBlockView(
         is RichBlock.Callout -> RichCallout(block)
         is RichBlock.Actions -> RichActions(block, onAction)
         is RichBlock.Citations -> RichCitations(block)
+        is RichBlock.Qr -> RichQr(block)
+        is RichBlock.Link -> RichLink(block)
         is RichBlock.Source -> RichSource(block)
         is RichBlock.Footnotes -> RichFootnotes(block)
         is RichBlock.Gallery -> RichGallery(block)
@@ -1161,6 +1166,97 @@ private fun RichCitations(block: RichBlock.Citations) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RichQr(block: RichBlock.Qr) {
+    val bitmap = remember(block.text) {
+        runCatching {
+            BarcodeEncoder().encodeBitmap(block.text, BarcodeFormat.QR_CODE, 240, 240)
+        }.getOrNull()
+    }
+    RichCard {
+        block.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .semantics { heading() },
+            )
+        }
+        if (bitmap == null) {
+            Text(
+                text = block.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.hapi.hint,
+            )
+        } else {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = block.label ?: block.text,
+                modifier = Modifier
+                    .size(200.dp)
+                    .align(Alignment.CenterHorizontally),
+            )
+        }
+        block.label?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RichLink(block: RichBlock.Link) {
+    val uriHandler = LocalUriHandler.current
+    RichCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { uriHandler.openUri(block.url) },
+        ) {
+            block.site?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                )
+            }
+            Text(
+                text = block.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            block.description?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Text(
+                text = block.url,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }

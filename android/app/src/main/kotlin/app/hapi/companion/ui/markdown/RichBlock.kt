@@ -108,6 +108,19 @@ sealed interface RichBlock {
         val items: List<RichBlockCitation>,
     ) : RichBlock
 
+    data class Qr(
+        override val title: String?,
+        val text: String,
+        val label: String?,
+    ) : RichBlock
+
+    data class Link(
+        override val title: String,
+        val url: String,
+        val description: String?,
+        val site: String?,
+    ) : RichBlock
+
     data class Source(
         override val title: String?,
         val text: String,
@@ -405,6 +418,8 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
         }
     }.trimEnd()
     is RichBlock.Source -> listOfNotNull(block.title, block.text, block.url).joinToString("：")
+    is RichBlock.Qr -> listOfNotNull(block.title, block.label, block.text).joinToString("：")
+    is RichBlock.Link -> listOfNotNull(block.title, block.site, block.url).joinToString(" · ")
     is RichBlock.Footnotes -> buildString {
         block.title?.let { append(it).append('\n') }
         block.items.forEachIndexed { index, item ->
@@ -530,6 +545,8 @@ private fun parseObject(root: JsonObject): RichBlock {
         "callout" -> parseCallout(root)
         "actions" -> parseActions(root)
         "citations" -> parseCitations(root)
+        "qr" -> parseQr(root)
+        "link" -> parseLink(root)
         "source" -> parseSource(root)
         "footnotes" -> parseFootnotes(root)
         "gallery" -> parseGallery(root)
@@ -660,6 +677,27 @@ private fun parseCitations(root: JsonObject): RichBlock.Citations {
         )
     }
     return RichBlock.Citations(title = root.optionalText("title"), items = items)
+}
+
+private fun parseQr(root: JsonObject): RichBlock.Qr {
+    root.rejectUnknown(setOf("v", "type", "title", "text", "label"))
+    return RichBlock.Qr(
+        title = root.optionalText("title"),
+        text = root.requiredString("text", max = 2000),
+        label = root.optionalText("label", max = 200),
+    )
+}
+
+private fun parseLink(root: JsonObject): RichBlock.Link {
+    root.rejectUnknown(setOf("v", "type", "title", "url", "description", "site"))
+    val url = root.requiredString("url", max = 2048)
+    if (!url.startsWith("https://")) fail("link url must be https")
+    return RichBlock.Link(
+        title = root.requiredString("title", max = 200),
+        url = url,
+        description = root.optionalText("description"),
+        site = root.optionalText("site", max = 80),
+    )
 }
 
 private fun parseSource(root: JsonObject): RichBlock.Source {

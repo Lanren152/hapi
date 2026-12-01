@@ -166,6 +166,16 @@ class RichBlockTest {
         )
         assertEquals("https://example.com/annual-report", source.url)
 
+        val qr = assertIs<RichBlock.Qr>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("qr.json"))).block,
+        )
+        assertEquals("https://hapi.example.com/s/demo", qr.text)
+
+        val link = assertIs<RichBlock.Link>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("link.json"))).block,
+        )
+        assertEquals("https://example.com/annual-report", link.url)
+
         val footnotes = assertIs<RichBlock.Footnotes>(
             assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("footnotes.json"))).block,
         )

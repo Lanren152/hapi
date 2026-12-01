@@ -396,6 +396,16 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
 /** 整块只有一个 http(s) URL 时渲染链接卡；其余保持原代码块。 */
 @Composable
 private fun MarkdownCodeBlock(code: String, language: String?) {
+    when (language?.lowercase()) {
+        "math", "latex", "katex" -> {
+            MathMermaidView(code = code, kind = Kind.MATH)
+            return
+        }
+        "mermaid" -> {
+            MathMermaidView(code = code, kind = Kind.MERMAID)
+            return
+        }
+    }
     val url = remember(code) { singleUrlFromCodeBlock(code) }
     if (url == null) {
         CodeBlock(code = code, language = language)

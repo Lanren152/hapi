@@ -29,6 +29,8 @@ describe('splitRichBlockMarkdown', () => {
         ['citations.json', 'citations'],
         ['source.json', 'source'],
         ['footnotes.json', 'footnotes'],
+        ['qr.json', 'qr'],
+        ['link.json', 'link'],
         ['gallery.json', 'gallery'],
         ['tags.json', 'tags'],
         ['details.json', 'details'],

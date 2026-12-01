@@ -170,6 +170,14 @@ export function richBlockSummary(block: RichBlock): string {
             return [block.title, block.text, block.url]
                 .filter((value): value is string => Boolean(value))
                 .join('：')
+        case 'qr':
+            return [block.title, block.label, block.text]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
+        case 'link':
+            return [block.title, block.site, block.url]
+                .filter((value): value is string => Boolean(value))
+                .join(' · ')
         case 'footnotes':
             return [
                 block.title,

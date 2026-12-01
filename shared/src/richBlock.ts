@@ -181,8 +181,23 @@ const citationsSchema = z.object({
     items: z.array(citationItemSchema).min(1).max(RICH_BLOCK_MAX_CITATIONS)
 }).strict()
 
-const sourceSchema = z.object({
+const qrSchema = z.object({
     ...base,
+    type: z.literal('qr'),
+    text: z.string().trim().min(1).max(2000),
+    label: z.string().trim().max(200).optional()
+}).strict()
+
+const linkSchema = z.object({
+    ...base,
+    type: z.literal('link'),
+    url: z.string().trim().min(1).max(2048).refine((value) => value.startsWith('https://'), 'link url must be https'),
+    title: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    site: z.string().trim().max(80).optional()
+}).strict()
+
+const sourceSchema = z.object({    ...base,
     type: z.literal('source'),
     text: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
     url: z.string().trim().max(2048)
@@ -367,6 +382,8 @@ export const RichBlockSchema = z.discriminatedUnion('type', [
     calloutSchema,
     actionsSchema,
     citationsSchema,
+    qrSchema,
+    linkSchema,
     sourceSchema,
     footnotesSchema,
     gallerySchema,

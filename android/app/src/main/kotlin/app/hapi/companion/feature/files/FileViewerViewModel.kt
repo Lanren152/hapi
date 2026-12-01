@@ -55,6 +55,9 @@ sealed interface FileContentUiState {
 
     /** Raw image bytes for `BitmapFactory` (identity equality is fine here). */
     class Image(val bytes: ByteArray, val mimeType: String) : FileContentUiState
+
+    /** PDF bytes for the native `PdfRenderer` preview. */
+    class Pdf(val bytes: ByteArray) : FileContentUiState
 }
 
 data class FileViewerUiState(
@@ -233,6 +236,10 @@ class FileViewerViewModel(
             return DecodedContent(FileContentUiState.Image(bytes, mime), response.size, response.modified)
         }
 
+        if (isPdfFile(path)) {
+            return DecodedContent(FileContentUiState.Pdf(bytes), response.size, response.modified)
+        }
+
         val text = String(bytes, Charsets.UTF_8)
         if (isBinaryContent(text)) {
             return DecodedContent(FileContentUiState.Binary, response.size, response.modified)
@@ -309,6 +316,8 @@ class FileViewerViewModel(
             val ext = fileExtension(path)
             return ext == "html" || ext == "htm"
         }
+
+        fun isPdfFile(path: String): Boolean = fileExtension(path) == "pdf"
 
         /** Web `isBinaryContent`: NUL, or > 10% control chars (excluding \t \n \r). */
         fun isBinaryContent(content: String): Boolean {

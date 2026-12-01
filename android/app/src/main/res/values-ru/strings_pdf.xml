@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_pdf_loading">Загрузка PDF…</string>
+    <string name="files_pdf_failed">Не удалось показать PDF. Попробуйте скачать файл.</string>
+    <string name="files_pdf_title">%1$s · страниц: %2$d</string>
+    <string name="files_pdf_limited">Показаны первые %1$d страниц</string>
+</resources>
