@@ -133,6 +133,55 @@ export function richBlockSummary(block: RichBlock): string {
             return [block.title, block.summary, block.path]
                 .filter((value): value is string => Boolean(value))
                 .join(' · ')
+        case 'metrics':
+            return [
+                block.title,
+                ...block.items.map((item) =>
+                    [item.label, item.value, item.delta].filter((value): value is string => Boolean(value)).join(' · ')
+                ),
+            ].filter((value): value is string => Boolean(value)).join('\n')
+        case 'progress': {
+            const head = [block.title, block.percent !== undefined ? `${block.percent}%` : block.label, block.detail]
+                .filter((value): value is string => Boolean(value))
+                .join(' · ')
+            const steps = (block.steps ?? []).map((step) => `${step.status} ${step.label}`)
+            return [head, ...steps].filter(Boolean).join('\n')
+        }
+        case 'timeline':
+            return [
+                block.title,
+                ...block.items.map((item) =>
+                    [item.time, item.title, item.body].filter((value): value is string => Boolean(value)).join(' ')
+                ),
+            ].filter((value): value is string => Boolean(value)).join('\n')
+        case 'ranking':
+            return [
+                block.title,
+                ...block.items.map((item, index) =>
+                    `${index + 1}. ${item.label} ${item.value}${block.unit ?? ''}${item.delta ? `（${item.delta}）` : ''}`
+                ),
+            ].filter((value): value is string => Boolean(value)).join('\n')
+        case 'citations':
+            return [
+                block.title,
+                ...block.items.map((item, index) => `${index + 1}. ${item.title}${item.url ? ` ${item.url}` : ''}`),
+            ].filter((value): value is string => Boolean(value)).join('\n')
+        case 'gallery':
+            return [block.title, ...block.items.map((item) => item.caption ?? item.alt ?? '')]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
+        case 'tags':
+            return [block.title, block.items.map((item) => item.label).join(' / ')]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
+        case 'details':
+            return `${block.title}：${block.body}`
+        case 'comparison':
+            return [
+                block.title,
+                block.columns.join(' | '),
+                ...block.rows.map((row) => `${row.label} | ${row.values.join(' | ')}`),
+            ].filter((value): value is string => Boolean(value)).join('\n')
         case 'chart':
             return [
                 block.title,

@@ -10,7 +10,12 @@ const fixtures = join(import.meta.dir, '..', 'fixtures', 'rich-block')
 const read = (name: string) => readFileSync(join(fixtures, name), 'utf8')
 
 describe('parseRichBlock', () => {
-    it.each(['metric.json', 'table.json', 'callout.json', 'actions.json', 'chart.json', 'artifact.json'])(
+    it.each([
+        'metric.json', 'metrics.json', 'progress.json', 'timeline.json', 'ranking.json',
+        'table.json', 'callout.json', 'actions.json', 'citations.json', 'gallery.json',
+        'tags.json', 'details.json', 'comparison.json', 'chart.json', 'chart-pie.json',
+        'chart-gauge.json', 'chart-scatter.json', 'chart-heatmap.json', 'artifact.json'
+    ])(
         'accepts %s',
         (name) => {
             const parsed = parseRichBlock(read(name))

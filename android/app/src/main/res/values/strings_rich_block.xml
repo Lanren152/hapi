@@ -10,4 +10,6 @@
     <string name="rich_artifact_label">Artifact</string>
     <string name="rich_artifact_open">Open artifact</string>
     <string name="rich_chart_unit">Unit: %1$s</string>
+    <string name="rich_details_expand">Expand</string>
+    <string name="rich_details_collapse">Collapse</string>
 </resources>

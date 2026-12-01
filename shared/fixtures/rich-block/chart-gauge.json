@@ -1,0 +1,1 @@
+{"v":1,"type":"chart","title":"目标完成度","chartType":"gauge","xKey":"label","series":[{"key":"value","label":"完成度"}],"data":[{"label":"完成","value":68}],"unit":"%","min":0,"max":100}

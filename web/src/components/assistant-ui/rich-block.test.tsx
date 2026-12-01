@@ -136,6 +136,58 @@ describe('RichBlockCard — actions', () => {
     })
 })
 
+describe('RichBlockCard — additional display blocks', () => {
+    it('renders a metrics group', () => {
+        const { container } = renderCard('metrics.json')
+        expect(container.querySelector('[data-hapi-rich-block="metrics"]')).not.toBeNull()
+        expect(screen.getByText('营业收入')).toBeInTheDocument()
+        expect(screen.getByText('12.8 亿')).toBeInTheDocument()
+    })
+
+    it('renders progress with steps', () => {
+        const { container } = renderCard('progress.json')
+        const progress = container.querySelector('[data-hapi-rich-block="progress"]')
+        expect(progress).not.toBeNull()
+        expect(progress!.querySelector('[role="progressbar"]')).not.toBeNull()
+        expect(screen.getByText('打包')).toBeInTheDocument()
+    })
+
+    it('renders timeline, ranking and tags', () => {
+        const timeline = renderCard('timeline.json')
+        expect(timeline.container.querySelector('[data-hapi-rich-block="timeline"]')).not.toBeNull()
+        expect(screen.getByText('发现异常')).toBeInTheDocument()
+
+        const ranking = renderCard('ranking.json')
+        expect(ranking.container.querySelector('[data-hapi-rich-block="ranking"]')).not.toBeNull()
+        expect(screen.getByText('中际旭创')).toBeInTheDocument()
+
+        const tags = renderCard('tags.json')
+        expect(tags.container.querySelector('[data-hapi-rich-block="tags"]')).not.toBeNull()
+        expect(screen.getByText('高股息')).toBeInTheDocument()
+    })
+
+    it('renders citations, gallery, details and comparison', () => {
+        const citations = renderCard('citations.json')
+        expect(citations.container.querySelector('[data-hapi-rich-block="citations"]')).not.toBeNull()
+        expect(screen.getByRole('link', { name: '公司 2025 年年度报告' })).toHaveAttribute(
+            'href',
+            'https://example.com/annual-report',
+        )
+
+        const gallery = renderCard('gallery.json')
+        expect(gallery.container.querySelector('[data-hapi-rich-block="gallery"]')).not.toBeNull()
+        expect(gallery.container.querySelectorAll('img')).toHaveLength(2)
+
+        const details = renderCard('details.json')
+        expect(details.container.querySelector('[data-hapi-rich-block="details"]')).not.toBeNull()
+        expect(screen.getByText('计算口径')).toBeInTheDocument()
+
+        const comparison = renderCard('comparison.json')
+        expect(comparison.container.querySelector('[data-hapi-rich-block="comparison"]')).not.toBeNull()
+        expect(screen.getByText('方案 A')).toBeInTheDocument()
+    })
+})
+
 describe('RichBlockCard — chart', () => {
     it('renders an accessible chart with series and values', () => {
         const { container } = renderCard('chart.json')

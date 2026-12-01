@@ -21,6 +21,13 @@ const val RICH_BLOCK_MAX_ID: Int = 80
 const val RICH_BLOCK_MAX_PATH: Int = 1024
 const val RICH_BLOCK_MAX_CHART_POINTS: Int = 12
 const val RICH_BLOCK_MAX_CHART_SERIES: Int = 4
+const val RICH_BLOCK_MAX_METRIC_ITEMS: Int = 4
+const val RICH_BLOCK_MAX_TIMELINE_ITEMS: Int = 12
+const val RICH_BLOCK_MAX_RANKING_ITEMS: Int = 10
+const val RICH_BLOCK_MAX_CITATIONS: Int = 8
+const val RICH_BLOCK_MAX_GALLERY_ITEMS: Int = 6
+const val RICH_BLOCK_MAX_TAGS: Int = 12
+const val RICH_BLOCK_MAX_COMPARISON_ROWS: Int = 8
 
 sealed interface RichBlock {
     val title: String?
@@ -63,12 +70,128 @@ sealed interface RichBlock {
         val series: List<RichBlockChartSeries>,
         val data: List<RichBlockChartPoint>,
         val unit: String?,
+        val compact: Boolean,
+        val min: Double?,
+        val max: Double?,
+        val annotations: List<RichBlockChartAnnotation>,
+    ) : RichBlock
+
+    data class Metrics(
+        override val title: String?,
+        val items: List<RichBlockMetricItem>,
+    ) : RichBlock
+
+    data class Progress(
+        override val title: String?,
+        val percent: Double?,
+        val label: String?,
+        val detail: String?,
+        val steps: List<RichBlockProgressStep>,
+    ) : RichBlock
+
+    data class Timeline(
+        override val title: String?,
+        val items: List<RichBlockTimelineItem>,
+    ) : RichBlock
+
+    data class Ranking(
+        override val title: String?,
+        val items: List<RichBlockRankingItem>,
+        val unit: String?,
+    ) : RichBlock
+
+    data class Citations(
+        override val title: String?,
+        val items: List<RichBlockCitation>,
+    ) : RichBlock
+
+    data class Gallery(
+        override val title: String?,
+        val items: List<RichBlockGalleryItem>,
+    ) : RichBlock
+
+    data class Tags(
+        override val title: String?,
+        val items: List<RichBlockTagItem>,
+    ) : RichBlock
+
+    data class Details(
+        override val title: String,
+        val body: String,
+    ) : RichBlock
+
+    data class Comparison(
+        override val title: String?,
+        val columns: List<String>,
+        val rows: List<RichBlockComparisonRow>,
     ) : RichBlock
 }
+
+data class RichBlockMetricItem(
+    val label: String,
+    val value: String,
+    val delta: String?,
+    val tone: RichBlockTone?,
+)
+
+enum class RichBlockProgressStatus {
+    PENDING,
+    ACTIVE,
+    DONE,
+    ERROR,
+}
+
+data class RichBlockProgressStep(
+    val label: String,
+    val status: RichBlockProgressStatus,
+)
+
+data class RichBlockTimelineItem(
+    val time: String?,
+    val title: String,
+    val body: String?,
+    val tone: RichBlockTone?,
+)
+
+data class RichBlockRankingItem(
+    val label: String,
+    val value: String,
+    val delta: String?,
+    val tone: RichBlockTone?,
+)
+
+data class RichBlockCitation(
+    val title: String,
+    val url: String?,
+    val snippet: String?,
+)
+
+data class RichBlockGalleryItem(
+    val url: String,
+    val alt: String?,
+    val caption: String?,
+)
+
+data class RichBlockTagItem(
+    val label: String,
+    val tone: RichBlockTone?,
+)
+
+data class RichBlockComparisonRow(
+    val label: String,
+    val values: List<String>,
+)
 
 enum class RichBlockChartType {
     BAR,
     LINE,
+    PIE,
+    DONUT,
+    AREA,
+    STACKED_BAR,
+    SCATTER,
+    HEATMAP,
+    GAUGE,
 }
 
 enum class RichBlockChartTone {
@@ -86,6 +209,11 @@ data class RichBlockChartSeries(
 data class RichBlockChartPoint(
     val x: String,
     val values: Map<String, Double?>,
+)
+
+data class RichBlockChartAnnotation(
+    val x: String,
+    val label: String,
 )
 
 enum class RichBlockArtifactKind {
@@ -213,6 +341,65 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
             }
         }
     }
+    is RichBlock.Metrics -> buildString {
+        block.title?.let { append(it).append('\n') }
+        block.items.forEach { item ->
+            append(item.label).append("：").append(item.value)
+            item.delta?.let { append("（").append(it).append("）") }
+            append('\n')
+        }
+    }.trimEnd()
+    is RichBlock.Progress -> buildString {
+        block.title?.let { append(it).append("：") }
+        append(block.percent?.let { "$it%" } ?: block.label.orEmpty())
+        block.detail?.let { append(" · ").append(it) }
+        if (block.steps.isNotEmpty()) {
+            append('\n')
+            append(block.steps.joinToString("\n") { "${it.status.name.lowercase()} ${it.label}" })
+        }
+    }
+    is RichBlock.Timeline -> buildString {
+        block.title?.let { append(it).append('\n') }
+        block.items.forEach { item ->
+            item.time?.let { append(it).append(' ') }
+            append(item.title)
+            item.body?.let { append("：").append(it) }
+            append('\n')
+        }
+    }.trimEnd()
+    is RichBlock.Ranking -> buildString {
+        block.title?.let { append(it).append('\n') }
+        block.items.forEachIndexed { index, item ->
+            append(index + 1).append(". ").append(item.label).append(' ').append(item.value)
+            block.unit?.let { append(it) }
+            item.delta?.let { append("（").append(it).append("）") }
+            append('\n')
+        }
+    }.trimEnd()
+    is RichBlock.Citations -> buildString {
+        block.title?.let { append(it).append('\n') }
+        block.items.forEachIndexed { index, item ->
+            append(index + 1).append(". ").append(item.title)
+            item.url?.let { append(" ").append(it) }
+            append('\n')
+        }
+    }.trimEnd()
+    is RichBlock.Gallery -> listOfNotNull(
+        block.title,
+        block.items.joinToString(" / ") { it.caption ?: it.alt.orEmpty() },
+    ).joinToString("：")
+    is RichBlock.Tags -> listOfNotNull(
+        block.title,
+        block.items.joinToString(" / ") { it.label },
+    ).joinToString("：")
+    is RichBlock.Details -> listOf(block.title, block.body).joinToString("：")
+    is RichBlock.Comparison -> buildString {
+        block.title?.let { append(it).append('\n') }
+        append(block.columns.joinToString(" | "))
+        block.rows.forEach { row ->
+            append('\n').append(row.label).append(" | ").append(row.values.joinToString(" | "))
+        }
+    }
 }
 
 private fun formatChartNumber(value: Double): String =
@@ -306,9 +493,18 @@ private fun parseObject(root: JsonObject): RichBlock {
     val type = root.requiredString("type", max = RICH_BLOCK_MAX_ID)
     return when (type) {
         "metric" -> parseMetric(root)
+        "metrics" -> parseMetrics(root)
+        "progress" -> parseProgress(root)
+        "timeline" -> parseTimeline(root)
+        "ranking" -> parseRanking(root)
         "table" -> parseTable(root)
         "callout" -> parseCallout(root)
         "actions" -> parseActions(root)
+        "citations" -> parseCitations(root)
+        "gallery" -> parseGallery(root)
+        "tags" -> parseTags(root)
+        "details" -> parseDetails(root)
+        "comparison" -> parseComparison(root)
         "chart" -> parseChart(root)
         "artifact" -> parseArtifact(root)
         else -> fail("unknown type $type")
@@ -324,6 +520,187 @@ private fun parseMetric(root: JsonObject): RichBlock.Metric {
         tone = root.optionalTone("tone"),
     )
 }
+
+private fun parseMetrics(root: JsonObject): RichBlock.Metrics {
+    root.rejectUnknown(setOf("v", "type", "title", "items"))
+    val elements = root["items"] as? JsonArray ?: fail("items must be an array")
+    if (elements.size !in 1..RICH_BLOCK_MAX_METRIC_ITEMS) fail("items out of range")
+    val items = elements.map { element ->
+        val item = element as? JsonObject ?: fail("metric item must be an object")
+        item.rejectUnknown(setOf("label", "value", "delta", "tone"))
+        RichBlockMetricItem(
+            label = item.requiredString("label", max = 120),
+            value = item.requiredString("value", max = RICH_BLOCK_MAX_TEXT),
+            delta = item.optionalText("delta"),
+            tone = item.optionalTone("tone"),
+        )
+    }
+    return RichBlock.Metrics(title = root.optionalText("title"), items = items)
+}
+
+private fun parseProgress(root: JsonObject): RichBlock.Progress {
+    root.rejectUnknown(setOf("v", "type", "title", "percent", "label", "detail", "steps"))
+    val percent = root.optionalNumber("percent", 0.0, 100.0)
+    val stepElements = (root["steps"] as? JsonArray).orEmpty()
+    if (stepElements.size > 8) fail("steps out of range")
+    val steps = stepElements.map { element ->
+        val step = element as? JsonObject ?: fail("step must be an object")
+        step.rejectUnknown(setOf("label", "status"))
+        RichBlockProgressStep(
+            label = step.requiredString("label", max = 200),
+            status = when (step.requiredString("status", max = RICH_BLOCK_MAX_ID)) {
+                "pending" -> RichBlockProgressStatus.PENDING
+                "active" -> RichBlockProgressStatus.ACTIVE
+                "done" -> RichBlockProgressStatus.DONE
+                "error" -> RichBlockProgressStatus.ERROR
+                else -> fail("status must be pending, active, done or error")
+            },
+        )
+    }
+    if (percent == null && steps.isEmpty()) fail("progress needs percent or steps")
+    return RichBlock.Progress(
+        title = root.optionalText("title"),
+        percent = percent,
+        label = root.optionalText("label"),
+        detail = root.optionalText("detail"),
+        steps = steps,
+    )
+}
+
+private fun parseTimeline(root: JsonObject): RichBlock.Timeline {
+    root.rejectUnknown(setOf("v", "type", "title", "items"))
+    val elements = root["items"] as? JsonArray ?: fail("items must be an array")
+    if (elements.size !in 1..RICH_BLOCK_MAX_TIMELINE_ITEMS) fail("items out of range")
+    val items = elements.map { element ->
+        val item = element as? JsonObject ?: fail("timeline item must be an object")
+        item.rejectUnknown(setOf("time", "title", "body", "tone"))
+        RichBlockTimelineItem(
+            time = item.optionalText("time", max = 80),
+            title = item.requiredString("title", max = 200),
+            body = item.optionalText("body"),
+            tone = item.optionalTone("tone"),
+        )
+    }
+    return RichBlock.Timeline(title = root.optionalText("title"), items = items)
+}
+
+private fun parseRanking(root: JsonObject): RichBlock.Ranking {
+    root.rejectUnknown(setOf("v", "type", "title", "items", "unit"))
+    val elements = root["items"] as? JsonArray ?: fail("items must be an array")
+    if (elements.size !in 1..RICH_BLOCK_MAX_RANKING_ITEMS) fail("items out of range")
+    val items = elements.map { element ->
+        val item = element as? JsonObject ?: fail("ranking item must be an object")
+        item.rejectUnknown(setOf("label", "value", "delta", "tone"))
+        RichBlockRankingItem(
+            label = item.requiredString("label", max = 200),
+            value = item.requiredString("value", max = RICH_BLOCK_MAX_TEXT),
+            delta = item.optionalText("delta"),
+            tone = item.optionalTone("tone"),
+        )
+    }
+    return RichBlock.Ranking(
+        title = root.optionalText("title"),
+        items = items,
+        unit = root.optionalText("unit", max = 20),
+    )
+}
+
+private fun parseCitations(root: JsonObject): RichBlock.Citations {
+    root.rejectUnknown(setOf("v", "type", "title", "items"))
+    val elements = root["items"] as? JsonArray ?: fail("items must be an array")
+    if (elements.size !in 1..RICH_BLOCK_MAX_CITATIONS) fail("items out of range")
+    val items = elements.map { element ->
+        val item = element as? JsonObject ?: fail("citation must be an object")
+        item.rejectUnknown(setOf("title", "url", "snippet"))
+        val url = item.optionalText("url", max = 2048)
+        if (url != null && !url.startsWith("https://")) fail("citation url must be https")
+        RichBlockCitation(
+            title = item.requiredString("title", max = 200),
+            url = url,
+            snippet = item.optionalText("snippet"),
+        )
+    }
+    return RichBlock.Citations(title = root.optionalText("title"), items = items)
+}
+
+private fun parseGallery(root: JsonObject): RichBlock.Gallery {
+    root.rejectUnknown(setOf("v", "type", "title", "items"))
+    val elements = root["items"] as? JsonArray ?: fail("items must be an array")
+    if (elements.size !in 1..RICH_BLOCK_MAX_GALLERY_ITEMS) fail("items out of range")
+    val items = elements.map { element ->
+        val item = element as? JsonObject ?: fail("gallery item must be an object")
+        item.rejectUnknown(setOf("url", "alt", "caption"))
+        val url = item.requiredString("url", max = 2048)
+        if (!GALLERY_URL.matches(url)) fail("gallery image must be https or a bitmap data URL")
+        RichBlockGalleryItem(
+            url = url,
+            alt = item.optionalText("alt", max = 200),
+            caption = item.optionalText("caption"),
+        )
+    }
+    return RichBlock.Gallery(title = root.optionalText("title"), items = items)
+}
+
+private fun parseTags(root: JsonObject): RichBlock.Tags {
+    root.rejectUnknown(setOf("v", "type", "title", "items"))
+    val elements = root["items"] as? JsonArray ?: fail("items must be an array")
+    if (elements.size !in 1..RICH_BLOCK_MAX_TAGS) fail("items out of range")
+    val items = elements.map { element ->
+        val item = element as? JsonObject ?: fail("tag must be an object")
+        item.rejectUnknown(setOf("label", "tone"))
+        RichBlockTagItem(
+            label = item.requiredString("label", max = 40),
+            tone = item.optionalTone("tone"),
+        )
+    }
+    return RichBlock.Tags(title = root.optionalText("title"), items = items)
+}
+
+private fun parseDetails(root: JsonObject): RichBlock.Details {
+    root.rejectUnknown(setOf("v", "type", "title", "body"))
+    return RichBlock.Details(
+        title = root.requiredString("title", max = 200),
+        body = root.requiredString("body", max = 2000),
+    )
+}
+
+private fun parseComparison(root: JsonObject): RichBlock.Comparison {
+    root.rejectUnknown(setOf("v", "type", "title", "columns", "rows"))
+    val columnElements = root["columns"] as? JsonArray ?: fail("columns must be an array")
+    if (columnElements.size !in 2..3) fail("columns out of range")
+    val columns = columnElements.map { element ->
+        val value = (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+            ?: fail("column must be a string")
+        if (value.isEmpty() || value.length > 80) fail("column is invalid")
+        value
+    }
+    val rowElements = root["rows"] as? JsonArray ?: fail("rows must be an array")
+    if (rowElements.size !in 1..RICH_BLOCK_MAX_COMPARISON_ROWS) fail("rows out of range")
+    val rows = rowElements.map { element ->
+        val row = element as? JsonObject ?: fail("comparison row must be an object")
+        row.rejectUnknown(setOf("label", "values"))
+        val valueElements = row["values"] as? JsonArray ?: fail("row values must be an array")
+        if (valueElements.size != columns.size) fail("row values must match column count")
+        RichBlockComparisonRow(
+            label = row.requiredString("label", max = 200),
+            values = valueElements.map { value ->
+                val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                    ?: fail("comparison value must be a string")
+                if (text.length > RICH_BLOCK_MAX_TEXT) fail("comparison value is too long")
+                text
+            },
+        )
+    }
+    return RichBlock.Comparison(
+        title = root.optionalText("title"),
+        columns = columns,
+        rows = rows,
+    )
+}
+
+private val GALLERY_URL = Regex(
+    "(?is)^(https://.+|data:image/(png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\\s]+)$",
+)
 
 private fun parseTable(root: JsonObject): RichBlock.Table {
     root.rejectUnknown(setOf("v", "type", "title", "columns", "rows"))
@@ -380,11 +757,23 @@ private fun parseActions(root: JsonObject): RichBlock.Actions {
 }
 
 private fun parseChart(root: JsonObject): RichBlock.Chart {
-    root.rejectUnknown(setOf("v", "type", "title", "chartType", "xKey", "series", "data", "unit"))
+    root.rejectUnknown(
+        setOf(
+            "v", "type", "title", "chartType", "xKey", "series", "data", "unit",
+            "compact", "min", "max", "annotations",
+        ),
+    )
     val chartType = when (root.requiredString("chartType", max = RICH_BLOCK_MAX_ID)) {
         "bar" -> RichBlockChartType.BAR
         "line" -> RichBlockChartType.LINE
-        else -> fail("chartType must be bar or line")
+        "pie" -> RichBlockChartType.PIE
+        "donut" -> RichBlockChartType.DONUT
+        "area" -> RichBlockChartType.AREA
+        "stackedBar" -> RichBlockChartType.STACKED_BAR
+        "scatter" -> RichBlockChartType.SCATTER
+        "heatmap" -> RichBlockChartType.HEATMAP
+        "gauge" -> RichBlockChartType.GAUGE
+        else -> fail("chartType is not supported")
     }
     val xKey = root.requiredString("xKey", max = RICH_BLOCK_MAX_ID)
     val seriesElements = root["series"] as? JsonArray ?: fail("series must be an array")
@@ -401,6 +790,12 @@ private fun parseChart(root: JsonObject): RichBlock.Chart {
     val seriesKeys = series.map { it.key }
     if (seriesKeys.toSet().size != seriesKeys.size) fail("series keys must be unique")
     if (xKey in seriesKeys) fail("xKey must not be a series key")
+    if ((chartType == RichBlockChartType.PIE || chartType == RichBlockChartType.DONUT) && series.size != 1) {
+        fail("pie and donut need exactly one series")
+    }
+    val needsNonNegative = chartType == RichBlockChartType.PIE ||
+        chartType == RichBlockChartType.DONUT ||
+        chartType == RichBlockChartType.STACKED_BAR
 
     val dataElements = root["data"] as? JsonArray ?: fail("data must be an array")
     if (dataElements.size !in 1..RICH_BLOCK_MAX_CHART_POINTS) fail("data out of range")
@@ -411,12 +806,37 @@ private fun parseChart(root: JsonObject): RichBlock.Chart {
         if (unknown.isNotEmpty()) fail("data $index has undeclared key ${unknown.first()}")
         val xElement = row[xKey] ?: fail("data $index is missing $xKey")
         val x = xElement.chartXValue() ?: fail("data $index $xKey must be a string or number")
+        if (chartType == RichBlockChartType.SCATTER) {
+            val primitive = xElement as? JsonPrimitive
+            if (primitive == null || primitive.isString) fail("scatter x values must be numeric")
+        }
         val values = series.associate { item ->
             item.key to row[item.key].chartNumber(index, item.key)
+        }
+        if (needsNonNegative && values.values.any { it != null && it < 0 }) {
+            fail("$chartType chart values must be non-negative")
         }
         RichBlockChartPoint(x = x, values = values)
     }
     val unit = root.optionalText("unit", max = 20)
+    val compact = (root["compact"] as? JsonPrimitive)
+        ?.takeIf { !it.isString }
+        ?.content
+        ?.toBooleanStrictOrNull()
+        ?: false
+    val min = root.optionalNumber("min", -1e12, 1e12)
+    val max = root.optionalNumber("max", -1e12, 1e12)
+    if (min != null && max != null && min >= max) fail("min must be less than max")
+    val annotationElements = (root["annotations"] as? JsonArray).orEmpty()
+    if (annotationElements.size > 6) fail("annotations out of range")
+    val annotations = annotationElements.map { element ->
+        val item = element as? JsonObject ?: fail("annotation must be an object")
+        item.rejectUnknown(setOf("x", "label"))
+        RichBlockChartAnnotation(
+            x = item.requiredString("x", max = 80),
+            label = item.requiredString("label", max = 120),
+        )
+    }
     return RichBlock.Chart(
         title = root.requiredString("title", max = RICH_BLOCK_MAX_TEXT),
         chartType = chartType,
@@ -424,6 +844,10 @@ private fun parseChart(root: JsonObject): RichBlock.Chart {
         series = series,
         data = data,
         unit = unit,
+        compact = compact,
+        min = min,
+        max = max,
+        annotations = annotations,
     )
 }
 
@@ -485,6 +909,15 @@ private fun JsonObject.requiredString(key: String, max: Int): String {
 }
 
 private fun JsonObject.optionalText(key: String): String? = optionalText(key, RICH_BLOCK_MAX_TEXT)
+
+private fun JsonObject.optionalNumber(key: String, min: Double, max: Double): Double? {
+    val element = this[key] ?: return null
+    val primitive = element as? JsonPrimitive ?: fail("$key must be a number")
+    if (primitive.isString) fail("$key must be a number")
+    val value = primitive.content.toDoubleOrNull() ?: fail("$key must be a number")
+    if (value < min || value > max) fail("$key is out of range")
+    return value
+}
 
 private fun JsonObject.optionalText(key: String, max: Int): String? {
     val element = this[key] ?: return null

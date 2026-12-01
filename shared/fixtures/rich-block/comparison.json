@@ -1,0 +1,1 @@
+{"v":1,"type":"comparison","title":"两种方案","columns":["方案 A","方案 B"],"rows":[{"label":"上线时间","values":["6 周","4 周"]},{"label":"维护成本","values":["高","低"]},{"label":"风险","values":["可控","需要灰度"]}]}

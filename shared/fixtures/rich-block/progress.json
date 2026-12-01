@@ -1,0 +1,1 @@
+{"v":1,"type":"progress","title":"构建进度","percent":68,"label":"正在打包 APK","detail":"3 / 5 步","steps":[{"label":"编译","status":"done"},{"label":"测试","status":"done"},{"label":"打包","status":"active"},{"label":"安装","status":"pending"}]}

@@ -17,9 +17,18 @@ export const RICH_BLOCK_MAX_ACTIONS = 4
 export const RICH_BLOCK_MAX_PATH = 1024
 export const RICH_BLOCK_MAX_CHART_POINTS = 12
 export const RICH_BLOCK_MAX_CHART_SERIES = 4
+export const RICH_BLOCK_MAX_METRIC_ITEMS = 4
+export const RICH_BLOCK_MAX_TIMELINE_ITEMS = 12
+export const RICH_BLOCK_MAX_RANKING_ITEMS = 10
+export const RICH_BLOCK_MAX_CITATIONS = 8
+export const RICH_BLOCK_MAX_GALLERY_ITEMS = 6
+export const RICH_BLOCK_MAX_TAGS = 12
+export const RICH_BLOCK_MAX_COMPARISON_ROWS = 8
 
 export const RichBlockArtifactKindSchema = z.enum(['markdown', 'text', 'html'])
-export const RichBlockChartTypeSchema = z.enum(['bar', 'line'])
+export const RichBlockChartTypeSchema = z.enum([
+    'bar', 'line', 'pie', 'donut', 'area', 'stackedBar', 'scatter', 'heatmap', 'gauge'
+])
 export const RichBlockChartToneSchema = z.enum(['primary', 'danger', 'neutral'])
 
 export const RichBlockToneSchema = z.enum([
@@ -43,6 +52,64 @@ const metricSchema = z.object({
     value: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
     delta: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
     tone: RichBlockToneSchema.optional()
+}).strict()
+
+const metricItemSchema = z.object({
+    label: z.string().trim().min(1).max(120),
+    value: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    delta: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    tone: RichBlockToneSchema.optional()
+}).strict()
+
+const metricsSchema = z.object({
+    ...base,
+    type: z.literal('metrics'),
+    items: z.array(metricItemSchema).min(1).max(RICH_BLOCK_MAX_METRIC_ITEMS)
+}).strict()
+
+const progressStepSchema = z.object({
+    label: z.string().trim().min(1).max(200),
+    status: z.enum(['pending', 'active', 'done', 'error'])
+}).strict()
+
+const progressSchema = z.object({
+    ...base,
+    type: z.literal('progress'),
+    percent: z.number().min(0).max(100).optional(),
+    label: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    detail: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    steps: z.array(progressStepSchema).max(8).optional()
+}).strict().superRefine((value, ctx) => {
+    if (value.percent === undefined && (!value.steps || value.steps.length === 0)) {
+        ctx.addIssue({ code: 'custom', path: ['percent'], message: 'progress needs percent or steps' })
+    }
+})
+
+const timelineItemSchema = z.object({
+    time: z.string().trim().max(80).optional(),
+    title: z.string().trim().min(1).max(200),
+    body: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    tone: RichBlockToneSchema.optional()
+}).strict()
+
+const timelineSchema = z.object({
+    ...base,
+    type: z.literal('timeline'),
+    items: z.array(timelineItemSchema).min(1).max(RICH_BLOCK_MAX_TIMELINE_ITEMS)
+}).strict()
+
+const rankingItemSchema = z.object({
+    label: z.string().trim().min(1).max(200),
+    value: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    delta: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    tone: RichBlockToneSchema.optional()
+}).strict()
+
+const rankingSchema = z.object({
+    ...base,
+    type: z.literal('ranking'),
+    items: z.array(rankingItemSchema).min(1).max(RICH_BLOCK_MAX_RANKING_ITEMS),
+    unit: z.string().trim().max(20).optional()
 }).strict()
 
 const tableColumnSchema = z.object({
@@ -96,6 +163,76 @@ const actionsSchema = z.object({
     actions: z.array(actionSchema).min(1).max(RICH_BLOCK_MAX_ACTIONS)
 }).strict()
 
+const citationItemSchema = z.object({
+    title: z.string().trim().min(1).max(200),
+    url: z.string().trim().max(2048)
+        .refine((value) => value === '' || value.startsWith('https://'), 'citation url must be https')
+        .optional(),
+    snippet: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional()
+}).strict()
+
+const citationsSchema = z.object({
+    ...base,
+    type: z.literal('citations'),
+    items: z.array(citationItemSchema).min(1).max(RICH_BLOCK_MAX_CITATIONS)
+}).strict()
+
+const galleryItemSchema = z.object({
+    url: z.string().trim().min(1).max(2048)
+        .refine(
+            (value) => value.startsWith('https://') || /^data:image\/(png|jpe?g|gif|webp|avif);base64,/i.test(value),
+            'gallery image must be https or a bitmap data URL'
+        ),
+    alt: z.string().trim().max(200).optional(),
+    caption: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional()
+}).strict()
+
+const gallerySchema = z.object({
+    ...base,
+    type: z.literal('gallery'),
+    items: z.array(galleryItemSchema).min(1).max(RICH_BLOCK_MAX_GALLERY_ITEMS)
+}).strict()
+
+const tagItemSchema = z.object({
+    label: z.string().trim().min(1).max(40),
+    tone: RichBlockToneSchema.optional()
+}).strict()
+
+const tagsSchema = z.object({
+    ...base,
+    type: z.literal('tags'),
+    items: z.array(tagItemSchema).min(1).max(RICH_BLOCK_MAX_TAGS)
+}).strict()
+
+const detailsSchema = z.object({
+    ...base,
+    type: z.literal('details'),
+    title: z.string().trim().min(1).max(200),
+    body: z.string().trim().min(1).max(2000)
+}).strict()
+
+const comparisonRowSchema = z.object({
+    label: z.string().trim().min(1).max(200),
+    values: z.array(z.string().trim().max(RICH_BLOCK_MAX_TEXT)).min(2).max(3)
+}).strict()
+
+const comparisonSchema = z.object({
+    ...base,
+    type: z.literal('comparison'),
+    columns: z.array(z.string().trim().min(1).max(80)).min(2).max(3),
+    rows: z.array(comparisonRowSchema).min(1).max(RICH_BLOCK_MAX_COMPARISON_ROWS)
+}).strict().superRefine((value, ctx) => {
+    for (let index = 0; index < value.rows.length; index += 1) {
+        if (value.rows[index]!.values.length !== value.columns.length) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['rows', index, 'values'],
+                message: 'row values must match column count'
+            })
+        }
+    }
+})
+
 const chartSeriesSchema = z.object({
     key: z.string().trim().min(1).max(80),
     label: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
@@ -115,7 +252,14 @@ const chartSchema = z.object({
             z.union([z.string(), z.number(), z.null()])
         )
     ).min(1).max(RICH_BLOCK_MAX_CHART_POINTS),
-    unit: z.string().trim().max(20).optional()
+    unit: z.string().trim().max(20).optional(),
+    compact: z.boolean().optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    annotations: z.array(z.object({
+        x: z.string().trim().min(1).max(80),
+        label: z.string().trim().min(1).max(120)
+    }).strict()).max(6).optional()
 }).strict().superRefine((value, ctx) => {
     const seriesKeys = new Set(value.series.map((series) => series.key))
     if (seriesKeys.size !== value.series.length) {
@@ -124,6 +268,12 @@ const chartSchema = z.object({
     if (seriesKeys.has(value.xKey)) {
         ctx.addIssue({ code: 'custom', path: ['xKey'], message: 'xKey must not be a series key' })
     }
+    if ((value.chartType === 'pie' || value.chartType === 'donut') && value.series.length !== 1) {
+        ctx.addIssue({ code: 'custom', path: ['series'], message: 'pie and donut need exactly one series' })
+    }
+    const needsNonNegative = value.chartType === 'pie'
+        || value.chartType === 'donut'
+        || value.chartType === 'stackedBar'
     const allowed = new Set([value.xKey, ...seriesKeys])
     for (let index = 0; index < value.data.length; index += 1) {
         const row = value.data[index]!
@@ -144,6 +294,13 @@ const chartSchema = z.object({
                 message: `x value "${value.xKey}" must be a string or number`
             })
         }
+        if (value.chartType === 'scatter' && typeof x !== 'number') {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['data', index, value.xKey],
+                message: 'scatter x values must be numeric'
+            })
+        }
         for (const series of value.series) {
             const point = row[series.key]
             if (point !== undefined && point !== null && typeof point !== 'number') {
@@ -151,6 +308,13 @@ const chartSchema = z.object({
                     code: 'custom',
                     path: ['data', index, series.key],
                     message: `series "${series.key}" must be numeric or null`
+                })
+            }
+            if (needsNonNegative && typeof point === 'number' && point < 0) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['data', index, series.key],
+                    message: `${value.chartType} chart values must be non-negative`
                 })
             }
         }
@@ -169,9 +333,18 @@ const artifactSchema = z.object({
 
 export const RichBlockSchema = z.discriminatedUnion('type', [
     metricSchema,
+    metricsSchema,
+    progressSchema,
+    timelineSchema,
+    rankingSchema,
     tableSchema,
     calloutSchema,
     actionsSchema,
+    citationsSchema,
+    gallerySchema,
+    tagsSchema,
+    detailsSchema,
+    comparisonSchema,
     chartSchema,
     artifactSchema
 ])

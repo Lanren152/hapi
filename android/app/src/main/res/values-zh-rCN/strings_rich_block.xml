@@ -10,4 +10,6 @@
     <string name="rich_artifact_label">报告</string>
     <string name="rich_artifact_open">打开报告</string>
     <string name="rich_chart_unit">单位：%1$s</string>
+    <string name="rich_details_expand">展开</string>
+    <string name="rich_details_collapse">收起</string>
 </resources>

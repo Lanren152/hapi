@@ -1,0 +1,1 @@
+{"v":1,"type":"chart","title":"活跃时段","chartType":"heatmap","xKey":"day","series":[{"key":"morning","label":"上午"},{"key":"evening","label":"晚上"}],"data":[{"day":"一","morning":3,"evening":5},{"day":"二","morning":4,"evening":6},{"day":"三","morning":2,"evening":7}]}

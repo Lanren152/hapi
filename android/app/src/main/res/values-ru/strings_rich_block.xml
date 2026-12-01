@@ -10,4 +10,6 @@
     <string name="rich_artifact_label">Отчёт</string>
     <string name="rich_artifact_open">Открыть отчёт</string>
     <string name="rich_chart_unit">Единица: %1$s</string>
+    <string name="rich_details_expand">Развернуть</string>
+    <string name="rich_details_collapse">Свернуть</string>
 </resources>

@@ -1,0 +1,1 @@
+{"v":1,"type":"chart","title":"收入构成","chartType":"pie","xKey":"segment","series":[{"key":"revenue","label":"营收"}],"data":[{"segment":"产品","revenue":620},{"segment":"服务","revenue":240},{"segment":"其他","revenue":140}],"unit":"万"}

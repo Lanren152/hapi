@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { RichBlock, RichBlockTone } from '@hapi/protocol'
 import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
 import { Button } from '@/components/ui/button'
+import { ImagePreview } from '@/components/ImagePreview'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 
@@ -33,6 +34,27 @@ const TONE_BORDER: Record<RichBlockTone, string> = {
     danger: 'border-l-[color:var(--app-badge-error-text)]',
     warning: 'border-l-[color:var(--app-badge-warning-text)]',
     info: 'border-l-[color:var(--app-link)]',
+}
+
+/** Direction accents for new blocks: blue/red/ink only, no green or amber. */
+const DIRECTION_TEXT: Record<RichBlockTone, string> = {
+    neutral: 'text-[var(--app-hint)]',
+    positive: 'text-[#3b82f6]',
+    success: 'text-[#3b82f6]',
+    negative: 'text-[var(--app-badge-error-text)]',
+    danger: 'text-[var(--app-badge-error-text)]',
+    warning: 'text-[var(--app-hint)]',
+    info: 'text-[#3b82f6]',
+}
+
+const DIRECTION_DOT: Record<RichBlockTone, string> = {
+    neutral: 'bg-[var(--app-hint)]',
+    positive: 'bg-[#3b82f6]',
+    success: 'bg-[#3b82f6]',
+    negative: 'bg-[var(--app-badge-error-text)]',
+    danger: 'bg-[var(--app-badge-error-text)]',
+    warning: 'bg-[var(--app-hint)]',
+    info: 'bg-[#3b82f6]',
 }
 
 const METRIC_DELTA_TEXT: Record<RichBlockTone, string> = {
@@ -201,6 +223,308 @@ function ActionsBlock({ block }: { block: Extract<RichBlock, { type: 'actions' }
     )
 }
 
+function MetricsBlock({ block }: { block: Extract<RichBlock, { type: 'metrics' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="metrics"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? (
+                <div className="mb-2 text-xs text-[var(--app-hint)]">{block.title}</div>
+            ) : null}
+            <div className="grid grid-cols-2 gap-3">
+                {block.items.map((item, index) => (
+                    <div key={`${item.label}-${index}`} className="min-w-0">
+                        <div className="truncate text-[11px] text-[var(--app-hint)]">{item.label}</div>
+                        <div className="truncate text-lg font-semibold text-[var(--app-fg)]">{item.value}</div>
+                        {item.delta ? (
+                            <div className={cn('truncate text-[11px]', DIRECTION_TEXT[item.tone ?? 'neutral'])}>
+                                {item.delta}
+                            </div>
+                        ) : null}
+                    </div>
+                ))}
+            </div>
+        </section>
+    )
+}
+
+const PROGRESS_STATUS_CLASS = {
+    pending: 'text-[var(--app-hint)]',
+    active: 'text-[#3b82f6]',
+    done: 'text-[#3b82f6]',
+    error: 'text-[var(--app-badge-error-text)]',
+} as const
+
+const PROGRESS_STATUS_GLYPH = {
+    pending: '○',
+    active: '◐',
+    done: '✓',
+    error: '!',
+} as const
+
+function ProgressBlock({ block }: { block: Extract<RichBlock, { type: 'progress' }> }) {
+    const percent = block.percent
+    return (
+        <section
+            data-hapi-rich-block="progress"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? <div className="text-xs text-[var(--app-hint)]">{block.title}</div> : null}
+            {percent !== undefined ? (
+                <>
+                    <div className="mt-1 flex items-center justify-between gap-3">
+                        <span className="min-w-0 truncate text-sm text-[var(--app-fg)]">{block.label ?? ''}</span>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-[#3b82f6]">
+                            {Number.isInteger(percent) ? percent : percent.toFixed(1)}%
+                        </span>
+                    </div>
+                    <div
+                        className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--app-border)]"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={percent}
+                        aria-label={block.title ?? block.label ?? 'Progress'}
+                    >
+                        <div className="h-full rounded-full bg-[#3b82f6]" style={{ width: `${percent}%` }} />
+                    </div>
+                </>
+            ) : null}
+            {block.detail ? <div className="mt-1.5 text-[11px] text-[var(--app-hint)]">{block.detail}</div> : null}
+            {block.steps && block.steps.length > 0 ? (
+                <ul className="mt-2 space-y-1">
+                    {block.steps.map((step, index) => (
+                        <li key={`${step.label}-${index}`} className="flex items-start gap-2 text-sm">
+                            <span className={cn('w-4 shrink-0 text-center text-xs', PROGRESS_STATUS_CLASS[step.status])}>
+                                {PROGRESS_STATUS_GLYPH[step.status]}
+                            </span>
+                            <span className={step.status === 'pending' ? 'text-[var(--app-hint)]' : 'text-[var(--app-fg)]'}>
+                                {step.label}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            ) : null}
+        </section>
+    )
+}
+
+function TimelineBlock({ block }: { block: Extract<RichBlock, { type: 'timeline' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="timeline"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? <div className="mb-2 text-xs text-[var(--app-hint)]">{block.title}</div> : null}
+            <ol className="space-y-3">
+                {block.items.map((item, index) => (
+                    <li key={`${item.title}-${index}`} className="flex items-start gap-3">
+                        <span className="w-12 shrink-0 pt-0.5 text-right text-[11px] tabular-nums text-[var(--app-hint)]">
+                            {item.time ?? ''}
+                        </span>
+                        <span
+                            aria-hidden="true"
+                            className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', DIRECTION_DOT[item.tone ?? 'neutral'])}
+                        />
+                        <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-[var(--app-fg)]">{item.title}</div>
+                            {item.body ? (
+                                <div className="text-sm leading-6 text-[var(--app-hint)]">{item.body}</div>
+                            ) : null}
+                        </div>
+                    </li>
+                ))}
+            </ol>
+        </section>
+    )
+}
+
+function RankingBlock({ block }: { block: Extract<RichBlock, { type: 'ranking' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="ranking"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? <div className="mb-1 text-xs text-[var(--app-hint)]">{block.title}</div> : null}
+            <ol>
+                {block.items.map((item, index) => (
+                    <li
+                        key={`${item.label}-${index}`}
+                        className="flex items-center gap-3 border-t border-[var(--app-divider)] py-2 first:border-t-0"
+                    >
+                        <span className="w-5 shrink-0 text-center text-xs tabular-nums text-[var(--app-hint)]">
+                            {index + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm text-[var(--app-fg)]">{item.label}</div>
+                            {item.delta ? (
+                                <div className={cn('text-[11px]', DIRECTION_TEXT[item.tone ?? 'neutral'])}>{item.delta}</div>
+                            ) : null}
+                        </div>
+                        <span className={cn('shrink-0 text-sm font-semibold tabular-nums', DIRECTION_TEXT[item.tone ?? 'neutral'])}>
+                            {item.value}{block.unit ?? ''}
+                        </span>
+                    </li>
+                ))}
+            </ol>
+        </section>
+    )
+}
+
+function CitationsBlock({ block }: { block: Extract<RichBlock, { type: 'citations' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="citations"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? <div className="mb-1 text-xs text-[var(--app-hint)]">{block.title}</div> : null}
+            <ol className="space-y-2">
+                {block.items.map((item, index) => (
+                    <li key={`${item.title}-${index}`} className="flex items-start gap-2 text-sm">
+                        <span className="shrink-0 text-[11px] text-[var(--app-hint)]">[{index + 1}]</span>
+                        <div className="min-w-0">
+                            {item.url ? (
+                                <a
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="break-words font-medium text-[#3b82f6] underline-offset-2 hover:underline"
+                                >
+                                    {item.title}
+                                </a>
+                            ) : (
+                                <span className="break-words font-medium text-[var(--app-fg)]">{item.title}</span>
+                            )}
+                            {item.snippet ? (
+                                <p className="mt-0.5 break-words text-[11px] leading-5 text-[var(--app-hint)]">
+                                    {item.snippet}
+                                </p>
+                            ) : null}
+                        </div>
+                    </li>
+                ))}
+            </ol>
+        </section>
+    )
+}
+
+function GalleryBlock({ block }: { block: Extract<RichBlock, { type: 'gallery' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="gallery"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? <div className="mb-2 text-xs text-[var(--app-hint)]">{block.title}</div> : null}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {block.items.map((item, index) => (
+                    <figure key={`${item.url}-${index}`} className="min-w-0">
+                        <ImagePreview
+                            src={item.url}
+                            fileName={item.alt ?? item.caption ?? `image-${index + 1}`}
+                            label={item.alt ?? item.caption ?? `image-${index + 1}`}
+                            galleryId="hapi-rich-gallery"
+                            buttonClassName="block w-full cursor-zoom-in overflow-hidden rounded-lg"
+                            imageClassName="h-24 w-full object-cover"
+                        />
+                        {item.caption ? (
+                            <figcaption className="mt-1 line-clamp-2 text-[11px] leading-4 text-[var(--app-hint)]">
+                                {item.caption}
+                            </figcaption>
+                        ) : null}
+                    </figure>
+                ))}
+            </div>
+        </section>
+    )
+}
+
+function TagsBlock({ block }: { block: Extract<RichBlock, { type: 'tags' }> }) {
+    return (
+        <section
+            data-hapi-rich-block="tags"
+            aria-label={block.title}
+            className="my-3 flex min-w-0 flex-wrap items-center gap-2"
+        >
+            {block.title ? <span className="text-xs text-[var(--app-hint)]">{block.title}</span> : null}
+            {block.items.map((item, index) => (
+                <span
+                    key={`${item.label}-${index}`}
+                    className={cn(
+                        'rounded-full border border-[var(--app-border)] px-2.5 py-0.5 text-xs',
+                        DIRECTION_TEXT[item.tone ?? 'neutral'],
+                    )}
+                >
+                    {item.label}
+                </span>
+            ))}
+        </section>
+    )
+}
+
+function DetailsBlock({ block }: { block: Extract<RichBlock, { type: 'details' }> }) {
+    return (
+        <details
+            data-hapi-rich-block="details"
+            className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            <summary className="cursor-pointer text-sm font-semibold text-[var(--app-fg)]">{block.title}</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--app-hint)]">{block.body}</p>
+        </details>
+    )
+}
+
+function ComparisonBlock({ block }: { block: Extract<RichBlock, { type: 'comparison' }> }) {
+    return (
+        <div
+            data-hapi-rich-block="comparison"
+            className="my-3 max-w-full overflow-x-auto rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)]"
+        >
+            <table className="w-full border-collapse text-sm">
+                {block.title ? (
+                    <caption className="px-3 pt-3 text-left text-xs text-[var(--app-hint)]">{block.title}</caption>
+                ) : null}
+                <thead>
+                    <tr>
+                        <th className="px-3 py-2 text-left text-xs text-[var(--app-hint)]" />
+                        {block.columns.map((column) => (
+                            <th key={column} className="px-3 py-2 text-center text-xs font-semibold text-[var(--app-fg)]">
+                                {column}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {block.rows.map((row, index) => (
+                        <tr key={`${row.label}-${index}`} className="border-t border-[var(--app-divider)]">
+                            <th scope="row" className="px-3 py-2 text-left text-xs font-normal text-[var(--app-hint)]">
+                                {row.label}
+                            </th>
+                            {row.values.map((value, valueIndex) => (
+                                <td key={`${value}-${valueIndex}`} className="px-3 py-2 text-center text-[var(--app-fg)]">
+                                    {value}
+                                </td>
+                            ))}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    )
+}
+
+
+const CHART_PALETTE = [
+    '#3b82f6',
+    '#dc2626',
+    '#667085',
+    '#93c5fd',
+    '#fca5a5',
+    '#344054',
+    '#bfdbfe',
+    '#fecaca',
+]
+
 function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> }) {
     const width = 340
     const height = 150
@@ -242,6 +566,210 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
         }),
     ].join('；')
 
+    if (block.chartType === 'gauge') {
+        const value = block.data.flatMap((point) => block.series.map((series) => point[series.key]))
+            .find((item): item is number => typeof item === 'number') ?? 0
+        const min = block.min ?? 0
+        const max = block.max ?? 100
+        const range = max - min || 1
+        const fraction = Math.min(1, Math.max(0, (value - min) / range))
+        const radius = 55
+        const circumference = 2 * Math.PI * radius
+        return (
+            <figure
+                data-hapi-rich-block="chart"
+                className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+            >
+                <figcaption className="text-sm font-semibold text-[var(--app-fg)]">{block.title}</figcaption>
+                <svg viewBox="0 0 340 160" role="img" aria-label={chartDescription} className="mt-2 block w-full">
+                    <circle
+                        cx={170}
+                        cy={80}
+                        r={radius}
+                        fill="none"
+                        stroke="var(--app-border)"
+                        strokeWidth={14}
+                        strokeLinecap="round"
+                        strokeDasharray={`${circumference * 0.75} ${circumference}`}
+                        transform="rotate(135 170 80)"
+                    />
+                    <circle
+                        cx={170}
+                        cy={80}
+                        r={radius}
+                        fill="none"
+                        stroke="#3b82f6"
+                        strokeWidth={14}
+                        strokeLinecap="round"
+                        strokeDasharray={`${circumference * 0.75 * fraction} ${circumference}`}
+                        transform="rotate(135 170 80)"
+                    />
+                    <text x={170} y={82} textAnchor="middle" fill="var(--app-fg)" fontSize={26} fontWeight={700}>
+                        {value}{block.unit ?? ''}
+                    </text>
+                    <text x={170} y={104} textAnchor="middle" fill="var(--app-hint)" fontSize={11}>
+                        {block.series[0]?.label ?? ''}
+                    </text>
+                </svg>
+            </figure>
+        )
+    }
+
+    if (block.chartType === 'heatmap') {
+        const allValues = block.data.flatMap((point) =>
+            block.series.map((series) => point[series.key]).filter((value): value is number => typeof value === 'number'),
+        )
+        const maxValue = Math.max(...allValues, 1)
+        return (
+            <section
+                data-hapi-rich-block="chart"
+                className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+            >
+                <div className="text-sm font-semibold text-[var(--app-fg)]">{block.title}</div>
+                <div className="mt-2 space-y-1">
+                    {block.series.map((series) => (
+                        <div key={series.key} className="flex items-center gap-1">
+                            <span className="w-16 shrink-0 truncate text-[10px] text-[var(--app-hint)]">{series.label}</span>
+                            {block.data.map((point, index) => {
+                                const value = point[series.key]
+                                const alpha = typeof value === 'number' ? 0.08 + 0.82 * Math.min(1, Math.max(0, value / maxValue)) : 0.04
+                                return (
+                                    <div
+                                        key={`${series.key}-${index}`}
+                                        className="flex h-8 min-w-0 flex-1 items-center justify-center rounded text-[10px]"
+                                        style={{ backgroundColor: `rgba(59,130,246,${alpha})` }}
+                                    >
+                                        <span className={alpha > 0.55 ? 'text-white' : 'text-[var(--app-fg)]'}>
+                                            {typeof value === 'number' ? value : '—'}
+                                        </span>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    ))}
+                    <div className="flex gap-1 pl-[68px]">
+                        {block.data.map((point, index) => (
+                            <span key={index} className="min-w-0 flex-1 truncate text-center text-[10px] text-[var(--app-hint)]">
+                                {String(point[block.xKey])}
+                            </span>
+                        ))}
+                    </div>
+                </div>
+            </section>
+        )
+    }
+
+    if (block.chartType === 'scatter') {
+        const xs = block.data.map((point) => Number(point[block.xKey])).filter(Number.isFinite)
+        const ys = block.data.flatMap((point) =>
+            block.series.map((series) => point[series.key]).filter((value): value is number => typeof value === 'number'),
+        )
+        const minX = Math.min(...xs, 0)
+        const maxX = Math.max(...xs, 1)
+        const minY = Math.min(...ys, 0)
+        const maxY = Math.max(...ys, 1)
+        const xSpan = maxX - minX || 1
+        const ySpan = maxY - minY || 1
+        const plot = { left: 12, right: 8, top: 10, bottom: 10, width: 320, height: 140 }
+        return (
+            <figure
+                data-hapi-rich-block="chart"
+                className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+            >
+                <figcaption className="text-sm font-semibold text-[var(--app-fg)]">{block.title}</figcaption>
+                <svg viewBox="0 0 340 160" role="img" aria-label={chartDescription} className="mt-2 block w-full">
+                    <line x1={plot.left} y1={plot.top + plot.height} x2={plot.left + plot.width} y2={plot.top + plot.height} stroke="var(--app-divider)" />
+                    <line x1={plot.left} y1={plot.top} x2={plot.left} y2={plot.top + plot.height} stroke="var(--app-divider)" />
+                    {block.series.map((series, seriesIndex) =>
+                        block.data.map((point, index) => {
+                            const x = Number(point[block.xKey])
+                            const y = point[series.key]
+                            if (!Number.isFinite(x) || typeof y !== 'number') return null
+                            const cx = plot.left + ((x - minX) / xSpan) * plot.width
+                            const cy = plot.top + ((maxY - y) / ySpan) * plot.height
+                            return (
+                                <circle
+                                    key={`${series.key}-${index}`}
+                                    cx={cx}
+                                    cy={cy}
+                                    r={4.5}
+                                    fill={CHART_PALETTE[seriesIndex % CHART_PALETTE.length]}
+                                    opacity={0.85}
+                                />
+                            )
+                        })
+                    )}
+                </svg>
+                <div className="mt-1 flex flex-wrap gap-3">
+                    {block.series.map((series, index) => (
+                        <span key={series.key} className="inline-flex items-center gap-1 text-[11px] text-[var(--app-hint)]">
+                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: CHART_PALETTE[index % CHART_PALETTE.length] }} />
+                            {series.label}
+                        </span>
+                    ))}
+                </div>
+            </figure>
+        )
+    }
+
+    if (block.chartType === 'pie' || block.chartType === 'donut') {
+        const series = block.series[0]
+        const slices = block.data.map((point, index) => {
+            const raw = series ? point[series.key] : null
+            return {
+                label: String(point[block.xKey]),
+                value: typeof raw === 'number' ? raw : 0,
+                color: CHART_PALETTE[index % CHART_PALETTE.length],
+            }
+        })
+        const total = slices.reduce((sum, slice) => sum + slice.value, 0)
+        let cursor = 0
+        const stops = slices.map((slice) => {
+            const start = total > 0 ? (cursor / total) * 360 : 0
+            cursor += slice.value
+            const end = total > 0 ? (cursor / total) * 360 : 0
+            return `${slice.color} ${start}deg ${end}deg`
+        })
+        return (
+            <figure
+                data-hapi-rich-block="chart"
+                className="my-3 min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+            >
+                <figcaption className="text-sm font-semibold text-[var(--app-fg)]">{block.title}</figcaption>
+                <div className="mt-3 flex flex-col items-center gap-3 sm:flex-row">
+                    <div
+                        role="img"
+                        aria-label={chartDescription}
+                        className="relative h-36 w-36 shrink-0 rounded-full"
+                        style={{ background: `conic-gradient(${stops.join(', ') || '#e5e7eb 0deg 360deg'})` }}
+                    >
+                        {block.chartType === 'donut' ? (
+                            <div className="absolute inset-8 rounded-full bg-[var(--app-subtle-bg)]" />
+                        ) : null}
+                    </div>
+                    <ul className="min-w-0 flex-1 space-y-1">
+                        {slices.map((slice) => (
+                            <li key={slice.label} className="flex items-center gap-2 text-xs">
+                                <span
+                                    aria-hidden="true"
+                                    className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: slice.color }}
+                                />
+                                <span className="min-w-0 flex-1 truncate text-[var(--app-fg)]">{slice.label}</span>
+                                <span className="shrink-0 tabular-nums text-[var(--app-hint)]">
+                                    {slice.value}{block.unit ?? ''}
+                                    {total > 0 ? ` · ${((slice.value / total) * 100).toFixed(1)}%` : ''}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            </figure>
+        )
+    }
+
+    const compact = block.compact === true
+
     return (
         <figure
             data-hapi-rich-block="chart"
@@ -252,7 +780,7 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                 viewBox={`0 0 ${width} ${height}`}
                 role="img"
                 aria-label={chartDescription}
-                className="mt-2 block w-full"
+                className={compact ? 'mt-1 h-16 w-full' : 'mt-2 block w-full'}
             >
                 <title>{block.title}</title>
                 {[0, 1, 2, 3].map((index) => {
@@ -279,7 +807,30 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                     strokeWidth={0.8}
                     opacity={0.7}
                 />
-                {block.chartType === 'bar' ? (
+                {block.chartType === 'stackedBar' ? (
+                    block.data.map((point, index) => {
+                        const barWidth = Math.max(2, groupWidth * 0.56)
+                        const start = left + groupWidth * (index + 0.5) - barWidth / 2
+                        let cursor = 0
+                        return block.series.map((series) => {
+                            const value = point[series.key]
+                            if (typeof value !== 'number' || value === 0) return null
+                            const from = yFor(cursor)
+                            cursor += value
+                            const to = yFor(cursor)
+                            return (
+                                <rect
+                                    key={`stack-${index}-${series.key}`}
+                                    x={start}
+                                    y={Math.min(from, to)}
+                                    width={barWidth}
+                                    height={Math.max(1, Math.abs(to - from))}
+                                    fill={colors[series.tone ?? 'primary']}
+                                />
+                            )
+                        })
+                    })
+                ) : block.chartType === 'bar' ? (
                     block.data.flatMap((point, index) => {
                         const barWidth = Math.max(2, (groupWidth * 0.68) / block.series.length)
                         const totalWidth = barWidth * block.series.length
@@ -312,6 +863,13 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                             .filter((value): value is string => Boolean(value))
                         return (
                             <g key={`line-${series.key}`}>
+                                {block.chartType === 'area' && points.length > 0 ? (
+                                    <polygon
+                                        points={`${points} ${points[points.length - 1]!.split(',')[0]},${zeroY} ${points[0]!.split(',')[0]},${zeroY}`}
+                                        fill={colors[series.tone ?? 'primary']}
+                                        opacity={0.16}
+                                    />
+                                ) : null}
                                 <polyline
                                     points={points.join(' ')}
                                     fill="none"
@@ -338,32 +896,36 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                     })
                 )}
             </svg>
-            <div className="mt-1 flex w-full">
-                {block.data.map((point, index) => (
-                    <div
-                        key={`x-${index}`}
-                        className="min-w-0 flex-1 truncate text-center text-[10px] leading-4 text-[var(--app-hint)]"
-                        title={String(point[block.xKey])}
-                    >
-                        {String(point[block.xKey])}
+            {compact ? null : (
+                <>
+                    <div className="mt-1 flex w-full">
+                        {block.data.map((point, index) => (
+                            <div
+                                key={`x-${index}`}
+                                className="min-w-0 flex-1 truncate text-center text-[10px] leading-4 text-[var(--app-hint)]"
+                                title={String(point[block.xKey])}
+                            >
+                                {String(point[block.xKey])}
+                            </div>
+                        ))}
                     </div>
-                ))}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                {block.series.map((series) => (
-                    <span key={series.key} className="inline-flex items-center gap-1 text-[11px] text-[var(--app-hint)]">
-                        <span
-                            aria-hidden="true"
-                            className="inline-block h-2 w-2 rounded-full"
-                            style={{ backgroundColor: colors[series.tone ?? 'primary'] }}
-                        />
-                        {series.label}
-                    </span>
-                ))}
-                {block.unit ? (
-                    <span className="text-[11px] text-[var(--app-hint)]">{block.unit}</span>
-                ) : null}
-            </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {block.series.map((series) => (
+                            <span key={series.key} className="inline-flex items-center gap-1 text-[11px] text-[var(--app-hint)]">
+                                <span
+                                    aria-hidden="true"
+                                    className="inline-block h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: colors[series.tone ?? 'primary'] }}
+                                />
+                                {series.label}
+                            </span>
+                        ))}
+                        {block.unit ? (
+                            <span className="text-[11px] text-[var(--app-hint)]">{block.unit}</span>
+                        ) : null}
+                    </div>
+                </>
+            )}
         </figure>
     )
 }
@@ -408,12 +970,30 @@ export function RichBlockCard({ block }: { block: RichBlock }) {
     switch (block.type) {
         case 'metric':
             return <MetricBlock block={block} />
+        case 'metrics':
+            return <MetricsBlock block={block} />
+        case 'progress':
+            return <ProgressBlock block={block} />
+        case 'timeline':
+            return <TimelineBlock block={block} />
+        case 'ranking':
+            return <RankingBlock block={block} />
         case 'table':
             return <TableBlock block={block} />
         case 'callout':
             return <CalloutBlock block={block} />
         case 'actions':
             return <ActionsBlock block={block} />
+        case 'citations':
+            return <CitationsBlock block={block} />
+        case 'gallery':
+            return <GalleryBlock block={block} />
+        case 'tags':
+            return <TagsBlock block={block} />
+        case 'details':
+            return <DetailsBlock block={block} />
+        case 'comparison':
+            return <ComparisonBlock block={block} />
         case 'chart':
             return <ChartBlock block={block} />
         case 'artifact':

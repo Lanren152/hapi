@@ -18,10 +18,23 @@ function fence(json: string, info = 'hapi-block'): string {
 describe('splitRichBlockMarkdown', () => {
     it.each([
         ['metric.json', 'metric'],
+        ['metrics.json', 'metrics'],
+        ['progress.json', 'progress'],
+        ['timeline.json', 'timeline'],
+        ['ranking.json', 'ranking'],
         ['table.json', 'table'],
         ['callout.json', 'callout'],
         ['actions.json', 'actions'],
+        ['citations.json', 'citations'],
+        ['gallery.json', 'gallery'],
+        ['tags.json', 'tags'],
+        ['details.json', 'details'],
+        ['comparison.json', 'comparison'],
         ['chart.json', 'chart'],
+        ['chart-pie.json', 'chart'],
+        ['chart-gauge.json', 'chart'],
+        ['chart-scatter.json', 'chart'],
+        ['chart-heatmap.json', 'chart'],
         ['artifact.json', 'artifact'],
     ])('splits valid fixture %s into a rich part', (name, type) => {
         const markdown = `Intro\n\n${fence(readFixture(name))}\n\nOutro`
@@ -89,6 +102,31 @@ describe('richBlockSummary', () => {
         expect(richBlockSummary(parse(readFixture('artifact.json')))).toBe(
             '季度复盘 · 营收、成本与现金流的季度汇总，附下季度行动项。 · reports/2026-Q3-review.md'
         )
+        expect(richBlockSummary(parse(readFixture('metrics.json')))).toBe([
+            '关键指标',
+            '营业收入 · 12.8 亿 · +18.6%',
+            '归母净利润 · 2.16 亿 · +12.3%',
+            '经营现金流 · 1.94 亿 · +7.2%',
+        ].join('\n'))
+        expect(richBlockSummary(parse(readFixture('progress.json')))).toBe([
+            '构建进度 · 68% · 3 / 5 步',
+            'done 编译',
+            'done 测试',
+            'active 打包',
+            'pending 安装',
+        ].join('\n'))
+        expect(richBlockSummary(parse(readFixture('timeline.json')))).toBe([
+            '今天的处理',
+            '09:12 发现异常 Hub 健康检查超时。',
+            '09:18 重启服务 Hub 恢复，端口 3006 正常。',
+            '09:26 复核 17 个会话仍然在线。',
+        ].join('\n'))
+        expect(richBlockSummary(parse(readFixture('ranking.json')))).toBe([
+            '本周涨幅',
+            '1. 中际旭创 12.4%（+2.1）',
+            '2. 沪电股份 9.8%（+1.2）',
+            '3. 某银行 -2.6%（-0.8）',
+        ].join('\n'))
         expect(richBlockSummary(parse(readFixture('table.json')))).toBe([
             '利润变化',
             '年份 | 净利润 | 同比',

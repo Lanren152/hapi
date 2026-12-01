@@ -1,0 +1,1 @@
+{"v":1,"type":"chart","title":"样本分布","chartType":"scatter","xKey":"x","series":[{"key":"y","label":"样本","tone":"primary"}],"data":[{"x":1,"y":2},{"x":2,"y":5},{"x":3,"y":4},{"x":4,"y":8},{"x":5,"y":7}]}

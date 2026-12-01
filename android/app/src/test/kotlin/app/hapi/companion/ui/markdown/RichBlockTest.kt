@@ -74,6 +74,96 @@ class RichBlockTest {
         assertEquals("百万", chart.unit)
         assertEquals(210.0, chart.data[2].values["profit"])
         assertEquals("2024", chart.data[1].x)
+
+        val pie = assertIs<RichBlock.Chart>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("chart-pie.json"))).block,
+        )
+        assertEquals(RichBlockChartType.PIE, pie.chartType)
+        assertEquals(3, pie.data.size)
+        assertEquals(620.0, pie.data[0].values["revenue"])
+
+        val gauge = assertIs<RichBlock.Chart>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("chart-gauge.json"))).block,
+        )
+        assertEquals(RichBlockChartType.GAUGE, gauge.chartType)
+        assertEquals(100.0, gauge.max)
+
+        val scatter = assertIs<RichBlock.Chart>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("chart-scatter.json"))).block,
+        )
+        assertEquals(RichBlockChartType.SCATTER, scatter.chartType)
+
+        val heatmap = assertIs<RichBlock.Chart>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("chart-heatmap.json"))).block,
+        )
+        assertEquals(RichBlockChartType.HEATMAP, heatmap.chartType)
+        assertEquals(2, heatmap.series.size)
+    }
+
+    @Test
+    fun `parses additional display fixtures`() {
+        val metrics = assertIs<RichBlock.Metrics>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("metrics.json"))).block,
+        )
+        assertEquals(3, metrics.items.size)
+        assertEquals("12.8 亿", metrics.items[0].value)
+
+        val progress = assertIs<RichBlock.Progress>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("progress.json"))).block,
+        )
+        assertEquals(68.0, progress.percent)
+        assertEquals(4, progress.steps.size)
+        assertEquals(RichBlockProgressStatus.ACTIVE, progress.steps[2].status)
+
+        val timeline = assertIs<RichBlock.Timeline>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("timeline.json"))).block,
+        )
+        assertEquals(3, timeline.items.size)
+        assertEquals("09:18", timeline.items[1].time)
+
+        val ranking = assertIs<RichBlock.Ranking>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("ranking.json"))).block,
+        )
+        assertEquals("%", ranking.unit)
+        assertEquals("中际旭创", ranking.items[0].label)
+
+        val citations = assertIs<RichBlock.Citations>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("citations.json"))).block,
+        )
+        assertEquals(2, citations.items.size)
+        assertEquals("https://example.com/annual-report", citations.items[0].url)
+
+        val gallery = assertIs<RichBlock.Gallery>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("gallery.json"))).block,
+        )
+        assertEquals(2, gallery.items.size)
+
+        val tags = assertIs<RichBlock.Tags>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("tags.json"))).block,
+        )
+        assertEquals(3, tags.items.size)
+
+        val details = assertIs<RichBlock.Details>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("details.json"))).block,
+        )
+        assertEquals("计算口径", details.title)
+
+        val comparison = assertIs<RichBlock.Comparison>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("comparison.json"))).block,
+        )
+        assertEquals(2, comparison.columns.size)
+        assertEquals(3, comparison.rows.size)
+    }
+
+    @Test
+    fun `rejects invalid new blocks`() {
+        val httpCitation =
+            """{"v":1,"type":"citations","items":[{"title":"x","url":"http://example.com"}]}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(httpCitation))
+
+        val badComparison =
+            """{"v":1,"type":"comparison","columns":["A","B"],"rows":[{"label":"x","values":["one"]}]}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(badComparison))
     }
 
     @Test
