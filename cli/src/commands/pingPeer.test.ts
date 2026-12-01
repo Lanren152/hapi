@@ -28,6 +28,24 @@ describe('parsePingPeerArgs', () => {
         })
     })
 
+    it('parses --handoff-file and --summary', () => {
+        expect(parsePingPeerArgs([
+            'abc',
+            '--handoff-file',
+            'D:/handoff.md',
+            '--summary',
+            '公式已修正，等复核'
+        ])).toEqual({
+            help: false,
+            list: false,
+            all: false,
+            wake: false,
+            sessionIdPrefix: 'abc',
+            handoffFile: 'D:/handoff.md',
+            summary: '公式已修正，等复核'
+        })
+    })
+
     it('parses --list and --help', () => {
         expect(parsePingPeerArgs(['--list'])).toEqual({ help: false, list: true, all: false, wake: false })
         expect(parsePingPeerArgs(['--list', '--all']).all).toBe(true)
@@ -91,7 +109,7 @@ describe('handlePingPeerCommand receipts', () => {
         }))
         expect(log).toHaveBeenCalledTimes(1)
         expect(log).toHaveBeenCalledWith(expect.stringContaining(delivery === 'accepted'
-            ? 'OK - accepted for peer-id localId=ping-peer-test — delivery shows in the recipient chat when its runtime consumes it'
-            : `OK - ${delivery} to peer-id localId=ping-peer-test`))
+            ? 'OK - accepted for Peer (peer-id) localId=ping-peer-test — delivery shows in the recipient chat when its runtime consumes it'
+            : `OK - ${delivery} to Peer (peer-id) localId=ping-peer-test`))
     })
 })

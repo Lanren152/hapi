@@ -678,6 +678,8 @@
     <string name="sessions_children_expand">Развернуть дочерние сессии</string>
     <string name="sessions_children_folded_results">Скрыто результатов: %1$d</string>
     <string name="chat_orchestrator_note">Уведомление дочерней сессии</string>
+    <string name="chat_peer_message_from">От %1$s</string>
+    <string name="chat_peer_open">Открыть исходную сессию</string>
     <string name="settings_orchestration_permission">Права дочерних сессий</string>
     <string name="settings_orchestration_permission_description">Разрешить (по умолчанию): дочерние меняют файлы и запускают команды без запросов. Как у главной: спрашивают там же, где главная.</string>
     <string name="settings_orchestration_allow">Разрешить</string>

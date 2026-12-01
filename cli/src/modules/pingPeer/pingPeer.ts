@@ -16,7 +16,9 @@ import {
     getPermissionModesForFlavor,
     isObject,
     isSteeringSupportedForSession,
+    PEER_HANDOFF_SUMMARY_LIMIT,
     type MessageDeliveryMode,
+    type PeerMessageSender,
 } from '@hapi/protocol'
 import { normalizeSessionIdPrefix } from '@hapi/protocol/sessionCitation'
 import { configuration } from '@/configuration'
@@ -24,6 +26,7 @@ import { isPeerToolsDisabled } from '@/modules/common/peerTools'
 import { getAuthToken } from '@/api/auth'
 import { buildHubRequestHeaders } from '@/api/hubExtraHeaders'
 import { PeerDeliveryModeSchema, type PeerDeliveryMode } from './deliveryMode'
+import { preparePeerHandoff, type PeerHandoffInput } from './peerHandoff'
 
 export type PingPeerErrorCode =
     | 'bad_args'
@@ -89,7 +92,11 @@ export type PingPeerOptions = {
     sessionIdPrefix?: string
     /** When set, skip list+prefix resolve and load this session directly. */
     sessionId?: string
-    message: string
+    message?: string
+    /** Long handoff stored as a shared document; mutually exclusive with message. */
+    handoff?: PeerHandoffInput
+    /** Sender identity override; defaults to HAPI_SESSION_ID + its hub metadata. */
+    sender?: PeerMessageSender
     deliveryMode?: PeerDeliveryMode
     /**
      * Resume an inactive target before sending. Default false: inactive
@@ -123,6 +130,8 @@ export type PingPeerResult = {
      * HTTP success below means hub-accepted, which may race that ACK.
      */
     localId: string
+    /** Absolute path of the shared handoff document, when one was written. */
+    handoffPath?: string
 }
 
 /**
@@ -337,6 +346,39 @@ export async function getSession(
     return response.data.session as PingPeerSessionSummary
 }
 
+/**
+ * Resolve the caller's own session identity for the recipient card.
+ *
+ * HAPI_SESSION_ID is the durable identity. Name, machine and workspace are
+ * display snapshots; clients prefer the current session title by UUID.
+ * A failed lookup must not block the message: the id alone still yields a
+ * usable card.
+ */
+async function resolvePeerSender(
+    apiUrl: string,
+    jwt: string,
+    http: AxiosInstance,
+    override?: PeerMessageSender
+): Promise<PeerMessageSender | undefined> {
+    if (override) return override
+    const sessionId = process.env.HAPI_SESSION_ID?.trim()
+    if (!sessionId) return undefined
+    try {
+        const own = await getSession(apiUrl, jwt, sessionId, http)
+        const name = own.metadata?.name?.trim().slice(0, 255)
+        const machineId = own.metadata?.machineId?.trim().slice(0, 200)
+        const workspace = own.metadata?.path?.trim().slice(0, 2000)
+        return {
+            sessionId: sessionId.slice(0, 200),
+            ...(name ? { name } : {}),
+            ...(machineId ? { machineId } : {}),
+            ...(workspace ? { workspace } : {})
+        }
+    } catch {
+        return { sessionId }
+    }
+}
+
 async function resumeSession(
     apiUrl: string,
     jwt: string,
@@ -434,13 +476,14 @@ export async function sendMessage(
     message: string,
     localId: string,
     http: AxiosInstance,
-    deliveryMode: MessageDeliveryMode
+    deliveryMode: MessageDeliveryMode,
+    peer?: PeerMessageSender
 ): Promise<PingPeerResult['delivery']> {
     // The existing queued-message steer action accepts localId as well as id.
     // Both modes retain the peer identity so only runtime ACKs prove delivery.
     const response = await http.post(
         `${apiUrl}/api/sessions/${encodeURIComponent(sessionId)}/messages`,
-        { text: message, localId },
+        { text: message, localId, ...(peer ? { peer } : {}) },
         {
             headers: authHeaders(jwt),
             timeout: 30_000,
@@ -677,11 +720,30 @@ export async function pingPeer(options: PingPeerOptions): Promise<PingPeerResult
     const knownSessionId = (options.sessionId ?? '').trim()
     const prefix = knownSessionId ? '' : normalizeSessionIdPrefix(options.sessionIdPrefix ?? '')
     const message = options.message ?? ''
+    const handoff = options.handoff
     if (!knownSessionId && !prefix) {
         throw new PingPeerError('bad_args', 'session id prefix is required')
     }
-    if (!message) {
-        throw new PingPeerError('bad_args', 'message is required')
+    if (handoff && message.trim()) {
+        throw new PingPeerError('bad_args', 'message and handoff are mutually exclusive')
+    }
+    if (!message.trim() && !handoff) {
+        throw new PingPeerError('bad_args', 'message or handoff is required')
+    }
+    if (handoff) {
+        if (!handoff.filePath.trim()) {
+            throw new PingPeerError('bad_args', 'handoff.filePath is required')
+        }
+        const summary = handoff.summary.trim()
+        if (!summary) {
+            throw new PingPeerError('bad_args', 'handoff.summary is required')
+        }
+        if (summary.length > PEER_HANDOFF_SUMMARY_LIMIT) {
+            throw new PingPeerError(
+                'bad_args',
+                `handoff.summary must be at most ${PEER_HANDOFF_SUMMARY_LIMIT} characters`
+            )
+        }
     }
     const parsedDeliveryMode = PeerDeliveryModeSchema.safeParse(options.deliveryMode ?? 'auto')
     if (!parsedDeliveryMode.success) {
@@ -707,6 +769,7 @@ export async function pingPeer(options: PingPeerOptions): Promise<PingPeerResult
         : resolveSessionByPrefix(await listSessions(apiUrl, jwt, http), prefix)
     const name = resolvePeerSessionLabel(matched)
     onProgress?.(`resolved ${matched.id}  active=${matched.active}  name="${name}"`)
+    const sender = await resolvePeerSender(apiUrl, jwt, http, options.sender)
 
     let resumed = false
     const ensureActive = async (progressMessage: string): Promise<PingPeerSessionSummary> => {
@@ -767,16 +830,36 @@ export async function pingPeer(options: PingPeerOptions): Promise<PingPeerResult
         throw new PingPeerError('bad_args', steeringError)
     }
 
-    onProgress?.(`sending message (${message.length} chars, ${deliveryMode}${requestedDeliveryMode === 'auto' ? ' via auto' : ''})...`)
+    let outboundMessage = message
+    let handoffPath: string | undefined
+    if (handoff) {
+        try {
+            const prepared = await preparePeerHandoff(
+                handoff,
+                sender?.sessionId ?? 'unknown',
+                matched.id,
+                now()
+            )
+            outboundMessage = prepared.message
+            handoffPath = prepared.path
+            onProgress?.(`handoff written (${prepared.bytes} bytes) -> ${prepared.path}`)
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error)
+            throw new PingPeerError('bad_args', `failed to write handoff: ${detail}`)
+        }
+    }
+
+    onProgress?.(`sending message (${outboundMessage.length} chars, ${deliveryMode}${requestedDeliveryMode === 'auto' ? ' via auto' : ''})...`)
     const localId = createPeerMessageLocalId()
-    const delivery = await sendMessage(apiUrl, jwt, matched.id, message, localId, http, deliveryMode)
+    const delivery = await sendMessage(apiUrl, jwt, matched.id, outboundMessage, localId, http, deliveryMode, sender)
 
     return {
         sessionId: matched.id,
         name,
         resumed,
         localId,
-        delivery
+        delivery,
+        ...(handoffPath ? { handoffPath } : {})
     }
 }
 

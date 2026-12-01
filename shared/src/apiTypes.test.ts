@@ -123,6 +123,33 @@ describe('MessagesQuerySchema', () => {
     })
 })
 
+describe('SendMessageRequestSchema peer', () => {
+    it('accepts a structured peer sender and keeps it optional', () => {
+        expect(SendMessageRequestSchema.parse({
+            text: 'handoff',
+            peer: {
+                sessionId: 'peer-session',
+                name: '例程管家',
+                machineId: 'machine-1',
+                workspace: 'D:/rain/龙虾'
+            }
+        }).peer).toEqual({
+            sessionId: 'peer-session',
+            name: '例程管家',
+            machineId: 'machine-1',
+            workspace: 'D:/rain/龙虾'
+        })
+        expect(SendMessageRequestSchema.parse({ text: 'plain' }).peer).toBeUndefined()
+    })
+
+    it('rejects a peer without a session id', () => {
+        expect(SendMessageRequestSchema.safeParse({
+            text: 'handoff',
+            peer: { name: '例程管家' }
+        }).success).toBe(false)
+    })
+})
+
 describe('SendMessageRequestSchema deliveryMode', () => {
     it('accepts queue and steer delivery modes while leaving the field optional', () => {
         expect(SendMessageRequestSchema.parse({ text: 'queue' }).deliveryMode).toBeUndefined()

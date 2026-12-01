@@ -171,6 +171,7 @@ internal fun ChatScreen(
     val codexPlanActions by viewModel.codexPlanActions.collectAsState()
     val queuedRows by viewModel.queuedRows.collectAsState()
     val queuedOpInFlight by viewModel.queuedOpInFlight.collectAsState()
+    val sessionNames by viewModel.sessionNames.collectAsState()
     val configState by viewModel.config.collectAsState()
     val toolbarHeight = maxOf(64.dp, with(LocalDensity.current) { 24.sp.toDp() + 16.sp.toDp() } + 16.dp)
 
@@ -547,6 +548,7 @@ internal fun ChatScreen(
             LocalChatInteractions provides interactions,
             app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,
             app.hapi.companion.di.LocalSessionLinkOpener provides onOpenSession,
+            app.hapi.companion.di.LocalSessionNameResolver provides { id -> sessionNames[id] },
         ) {
             // Repair follows every content revision, including streaming updates that
             // keep the block count and history page unchanged.

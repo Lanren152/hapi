@@ -1011,6 +1011,8 @@
     <string name="sessions_children_expand">展开子会话</string>
     <string name="sessions_children_folded_results">%1$d 个结果已折叠</string>
     <string name="chat_orchestrator_note">子会话通知</string>
+    <string name="chat_peer_message_from">来自 %1$s</string>
+    <string name="chat_peer_open">打开来源会话</string>
     <string name="settings_orchestration_permission">子会话权限</string>
     <string name="settings_orchestration_permission_description">允许（默认）：子会话可以改文件、跑命令，不弹授权；跟随主会话：主会话弹，它也弹。</string>
     <string name="settings_orchestration_allow">允许</string>

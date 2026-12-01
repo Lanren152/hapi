@@ -52,7 +52,10 @@ import app.hapi.companion.di.LocalMessageTextScale
 import app.hapi.companion.feature.chat.LocalChatInteractions
 import app.hapi.companion.feature.chat.LocalChatInspection
 import app.hapi.companion.feature.chat.MessageFrame
+import app.hapi.companion.feature.chat.PeerStamp
+import app.hapi.companion.feature.chat.parsePeerStamp
 import app.hapi.companion.feature.chat.messagePreview
+import app.hapi.companion.feature.chat.rememberMessageTimestamp
 import app.hapi.companion.feature.chat.splitParagraphs
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.HapiTypography
@@ -89,6 +92,12 @@ fun UserTextBlockView(
     // 渲染成一条系统提示。
     if (block.meta.isOrchestratorNote()) {
         OrchestratorNote(block.id, block.text)
+        return
+    }
+    // 同级窗口发来的消息（2026-12-01）：别混进“我说的话”的右侧气泡。
+    val peerStamp = remember(block.meta) { parsePeerStamp(block.meta) }
+    if (peerStamp != null) {
+        PeerMessageCard(block = block, peer = peerStamp)
         return
     }
     // spawn_peer 的 Parent 头：从正文里摘出来单独渲染，正文只留 remit。
@@ -366,6 +375,131 @@ private fun kotlinx.serialization.json.JsonElement?.isOrchestratorNote(): Boolea
     val obj = this as? kotlinx.serialization.json.JsonObject ?: return false
     val value = obj["sentFrom"] as? kotlinx.serialization.json.JsonPrimitive ?: return false
     return value.contentOrNull == "orchestrator"
+}
+
+/**
+ * 同级窗口消息卡（2026-12-01）。
+ *
+ * 左边是来源窗口标签，点标签回到发送方会话；正文仍按段落保留读屏焦点。
+ * 卡片只画一层浅底，不再套右侧用户气泡，避免“像是我自己发的”。
+ */
+@Composable
+private fun PeerMessageCard(
+    block: UserTextBlock,
+    peer: PeerStamp,
+) {
+    val open = app.hapi.companion.di.LocalSessionLinkOpener.current
+    val nameResolver = app.hapi.companion.di.LocalSessionNameResolver.current
+    val displayName = nameResolver?.invoke(peer.sessionId)?.takeIf { it.isNotBlank() }
+        ?: peer.displayName
+    val openLabel = stringResource(R.string.chat_peer_open)
+    val fromLabel = stringResource(R.string.chat_peer_message_from, displayName)
+    val timestamp = rememberMessageTimestamp(block.createdAt)
+    val preview = remember(block.text) { messagePreview(block.text) }
+    val inspection = LocalChatInspection.current
+    val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
+    val textScale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
+    val fullText = if (showFullTextEntry) preview.text else block.text
+    val collapseLong = LocalChatDisplay.current.collapseLongUserMessages
+    val headerSemantics = if (open == null) {
+        Modifier
+    } else {
+        Modifier.clearAndSetSemantics {
+            contentDescription = listOfNotNull(
+                openLabel,
+                displayName,
+                peer.contextLabel,
+            ).joinToString(" · ")
+            role = Role.Button
+            onClick {
+                open(peer.sessionId)
+                true
+            }
+        }
+    }
+
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(MaterialTheme.radii.block),
+        border = app.hapi.companion.ui.theme.hapiCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (open != null) {
+                            Modifier.clickable(role = Role.Button) { open(peer.sessionId) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(headerSemantics)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.hapi.hint,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = fromLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    peer.contextLabel?.let { context ->
+                        Text(
+                            text = context,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text(
+                    text = timestamp,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                )
+            }
+            Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                block.attachments?.takeIf { it.isNotEmpty() }?.let { attachments ->
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        maxItemsInEachRow = 4,
+                    ) {
+                        attachments.forEach { AttachmentView(it) }
+                    }
+                }
+                if (block.text.isNotBlank()) {
+                    UserMessageBody(
+                        paragraphs = splitParagraphs(fullText),
+                        textScale = textScale,
+                        collapse = collapseLong,
+                        blockId = block.id,
+                    )
+                }
+                if (showFullTextEntry && preview.end < block.text.length) {
+                    TextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
+                        Text(stringResource(R.string.chat_view_full_message))
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 子会话通知：完成/结束可折叠，等待授权始终展开，未知格式保留原卡片。 */

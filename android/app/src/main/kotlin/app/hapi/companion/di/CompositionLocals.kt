@@ -54,3 +54,9 @@ val LocalOrchestrationSettingsOpener = staticCompositionLocalOf<(() -> Unit)?> {
  * 不再弹外链确认。null = 当前场景没有导航能力（预览、独立页面）。
  */
 val LocalSessionLinkOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/**
+ * 跨窗口卡片的当前会话标题（2026-12-01）。发送时存的是名字快照；
+ * 这里按 UUID 取会话列表里的最新标题，列表没有该会话时退回快照。
+ */
+val LocalSessionNameResolver = staticCompositionLocalOf<((String) -> String?)?> { null }

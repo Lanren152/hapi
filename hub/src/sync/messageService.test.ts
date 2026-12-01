@@ -1076,6 +1076,46 @@ describe('MessageService.sendMessage with scheduledAt', () => {
         } as unknown as Server
     }
 
+    it('stores a peer sender under meta.peer', async () => {
+        const store = makeStore()
+        const session = makeSession(store, 'peer-sender')
+        const publisher = makePublisher()
+        const io = {
+            of: () => ({
+                to: () => ({
+                    emit: () => {},
+                    timeout: () => ({ emit: () => {} })
+                }),
+                adapter: { rooms: { get: () => undefined } }
+            })
+        } as unknown as Server
+        const service = new MessageService(store, io, publisher as any)
+
+        await service.sendMessage(session.id, {
+            text: 'handoff',
+            localId: 'ping-peer-test',
+            peer: {
+                sessionId: 'sender-session',
+                name: '例程管家',
+                machineId: 'machine-1',
+                workspace: 'D:/rain/龙虾'
+            }
+        })
+
+        const rows = store.messages.getMessages(session.id)
+        expect(rows).toHaveLength(1)
+        expect((rows[0]!.content as any).meta).toEqual({
+            sentFrom: 'peer',
+            deliveryMode: 'queue',
+            peer: {
+                sessionId: 'sender-session',
+                name: '例程管家',
+                machineId: 'machine-1',
+                workspace: 'D:/rain/龙虾'
+            }
+        })
+    })
+
     it('future scheduledAt: stores message with scheduledAt, does NOT emit to /cli', async () => {
         const store = makeStore()
         const session = makeSession(store, 'sched-future')

@@ -30,7 +30,7 @@ import {
   SESSION_ID_PREFIX_PARAM_DESCRIPTION,
   SPAWN_PEER_TOOL_DESCRIPTION,
 } from '@hapi/protocol/sessionCitation';
-import { SESSION_NAME_MAX_LENGTH } from '@hapi/protocol';
+import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH } from '@hapi/protocol';
 import { CREATABLE_AGENT_FLAVORS } from '@hapi/protocol/modes';
 ;
 import { isPeerToolsDisabled, PEER_TOOL_NAMES } from '@/modules/common/peerTools';
@@ -233,10 +233,20 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
 
     const pingPeerInputSchema: z.ZodTypeAny = z.object({
       sessionIdPrefix: z.string().trim().min(1).describe(SESSION_ID_PREFIX_PARAM_DESCRIPTION),
-      message: z.string().min(1).describe('Message text to deliver to the target session'),
+      message: z.string().min(1).optional().describe('Short message text to deliver to the target session'),
+      handoffFile: z.string().trim().min(1).optional()
+        .describe('Absolute path of a Markdown handoff document; requires summary and is mutually exclusive with message.'),
+      summary: z.string().trim().min(1).max(PEER_HANDOFF_SUMMARY_LIMIT).optional()
+        .describe('Short summary sent with handoffFile. Required when handoffFile is set.'),
       deliveryMode: PeerDeliveryModeSchema.optional().describe(PEER_DELIVERY_MODE_DESCRIPTION),
       wake: z.boolean().optional().describe(PEER_WAKE_PARAM_DESCRIPTION),
-    });
+    }).refine(
+      (data) => Boolean(data.message) !== Boolean(data.handoffFile),
+      { message: 'provide exactly one of message or handoffFile', path: ['message'] }
+    ).refine(
+      (data) => !data.handoffFile || Boolean(data.summary),
+      { message: 'summary is required with handoffFile', path: ['summary'] }
+    );
 
     if (toolNames.has(SESSION_JOB_TOOL_NAME)) {
       server.registerTool<any, any>(

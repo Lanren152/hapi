@@ -11,6 +11,20 @@ import {
     type PingPeerSessionSummary
 } from './pingPeer'
 
+// The real agent shell exports HAPI_SESSION_ID; tests must not inherit it or
+// every ping would grow a sender card from the developer's own session.
+const originalSessionId = process.env.HAPI_SESSION_ID
+beforeEach(() => {
+    delete process.env.HAPI_SESSION_ID
+})
+afterEach(() => {
+    if (originalSessionId === undefined) {
+        delete process.env.HAPI_SESSION_ID
+    } else {
+        process.env.HAPI_SESSION_ID = originalSessionId
+    }
+})
+
 type MockResponse = {
     status: number
     data: unknown

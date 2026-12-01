@@ -9,6 +9,8 @@
  * `/sessions/<id>` is a HAPI hub path - not a local filesystem path.
  */
 
+import { PEER_HANDOFF_INLINE_LIMIT } from './peerHandoff'
+
 /** Appended to Copy-reference clipboard text so cold pastes steer agents. */
 export const SESSION_REFERENCE_STEER_SUFFIX =
     ' HAPI hub peer - call inspect_peer with that session id; do not Grep/Glob/Read /sessions/ as a local file.'
@@ -61,6 +63,17 @@ export const PEER_CONTACT_RULE =
     '(e.g. same machine and resource, same checkout). ' +
     'Do not wake inactive peers for FYI, status, or done notes.'
 
+/**
+ * Keep the injected context short. Long reference material becomes a file;
+ * the message carries only a summary and an absolute path.
+ */
+export const PEER_HANDOFF_RULE =
+    `Keep a peer message under ${PEER_HANDOFF_INLINE_LIMIT} Chinese characters. ` +
+    'For longer reference material, write a small Markdown handoff file and send only a short summary plus handoffFile; ' +
+    'do not paste the full document into the message. ' +
+    'A short instruction the peer must follow immediately can stay inline even when it is longer; ' +
+    'the test is whether the peer needs the whole text, not the character count alone.'
+
 /** Zod `.describe` for ping_peer `wake`. */
 export const PEER_WAKE_PARAM_DESCRIPTION =
     'Resume the target if it is inactive. Default false: an inactive target is refused and no message is sent. ' +
@@ -98,6 +111,7 @@ export const PING_PEER_TOOL_DESCRIPTION =
     'Prefer this (or `hapi ping-peer`) over reinventing JWT+curl. Targets another session - not the current chat. ' +
     PEER_IDENTITY_UUID_RULE + ' ' +
     PEER_CONTACT_RULE + ' ' +
+    PEER_HANDOFF_RULE + ' ' +
     `Select deliveryMode: ${PEER_DELIVERY_MODE_DESCRIPTION}`
 
 /** Zod `.describe` for sessionIdPrefix on inspect_peer / ping_peer. */
@@ -231,6 +245,7 @@ export function buildSessionCitationSteerInstruction(tools: SessionCitationSteer
         `Call "${tools.inspectTool}" with sessionIdPrefix=<id> to read metadata and recent messages; ` +
         `call "${tools.pingTool}" with sessionIdPrefix=<id> and a message to nudge or hand off. ` +
         `${PEER_CONTACT_RULE} ` +
+        `${PEER_HANDOFF_RULE} ` +
         `An inactive peer is refused unless you pass wake=true; set it only when the user asked or the handed-off work requires that peer to act. ` +
         `Select deliveryMode: ${PEER_DELIVERY_MODE_DESCRIPTION} ` +
         `Prefer these over JWT+curl. Shell fallbacks: hapi inspect-peer <id> / hapi ping-peer <id> <message> --delivery-mode auto [--wake].`

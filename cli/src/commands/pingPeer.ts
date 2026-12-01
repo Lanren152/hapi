@@ -21,6 +21,8 @@ type ParsedPingPeerArgs = {
     sessionIdPrefix?: string
     message?: string
     messageFile?: string
+    handoffFile?: string
+    summary?: string
     waitActiveSecs?: number
     deliveryMode?: PeerDeliveryMode
 }
@@ -35,12 +37,16 @@ ${chalk.bold('Usage:')}
   hapi ping-peer <session-id-prefix> <message-text> --wake   # resume if inactive
   hapi ping-peer <session-id-prefix> --message-file <path>
   hapi ping-peer <session-id-prefix> --message-file -   # read message from stdin
+  hapi ping-peer <session-id-prefix> --handoff-file <path> --summary "short summary"
   hapi ping-peer --list [--all]   # active sessions; --all includes inactive
 
 ${chalk.bold('Notes:')}
   Do not reinvent JWT + curl for peer handoffs. Prefer this command or MCP ping_peer / list_peers.
   Resolves by id prefix (8 chars OK). Same hub token/namespace as this CLI.
   Message only peers tied to your task; never broadcast to the --list output.
+  Keep a peer message under 800 Chinese characters. For longer reference
+  material, write a Markdown file and send it with --handoff-file plus a short
+  --summary; the recipient gets the summary and an absolute path.
   Inactive targets are refused (exit 5) unless --wake, which resumes them via
   POST /api/sessions/:id/resume first. Wake only when the peer must act, not for FYI.
   Delivery defaults to auto: steer a steerable active Codex turn, otherwise queue.
@@ -116,6 +122,38 @@ export function parsePingPeerArgs(args: string[]): ParsedPingPeerArgs {
                 throw new PingPeerError('bad_args', '--message-file requires a path (or - for stdin)')
             }
             result.messageFile = value
+            continue
+        }
+        if (arg === '--handoff-file') {
+            const value = args[++i]
+            if (!value) {
+                throw new PingPeerError('bad_args', '--handoff-file requires a path')
+            }
+            result.handoffFile = value
+            continue
+        }
+        if (arg.startsWith('--handoff-file=')) {
+            const value = arg.slice('--handoff-file='.length)
+            if (!value) {
+                throw new PingPeerError('bad_args', '--handoff-file requires a path')
+            }
+            result.handoffFile = value
+            continue
+        }
+        if (arg === '--summary') {
+            const value = args[++i]
+            if (!value) {
+                throw new PingPeerError('bad_args', '--summary requires text')
+            }
+            result.summary = value
+            continue
+        }
+        if (arg.startsWith('--summary=')) {
+            const value = arg.slice('--summary='.length)
+            if (!value) {
+                throw new PingPeerError('bad_args', '--summary requires text')
+            }
+            result.summary = value
             continue
         }
         if (arg === '--wait') {
@@ -215,27 +253,45 @@ export async function handlePingPeerCommand(args: string[]): Promise<void> {
         throw new PingPeerError('bad_args', 'missing session id; usage: hapi ping-peer <session-id> <message>')
     }
 
-    const message = await readMessage(parsed)
-    if (!message) {
-        throw new PingPeerError(
-            'bad_args',
-            'missing message; provide as arg, --message-file PATH, or --message-file -'
-        )
+    let message = ''
+    let handoff: { filePath: string; summary: string } | undefined
+    if (parsed.handoffFile) {
+        if (parsed.message !== undefined || parsed.messageFile !== undefined) {
+            throw new PingPeerError('bad_args', 'provide --handoff-file or a message, not both')
+        }
+        if (!parsed.summary?.trim()) {
+            throw new PingPeerError('bad_args', '--handoff-file requires --summary')
+        }
+        handoff = { filePath: parsed.handoffFile, summary: parsed.summary }
+    } else {
+        message = await readMessage(parsed)
+        if (!message) {
+            throw new PingPeerError(
+                'bad_args',
+                'missing message; provide as arg, --message-file PATH, or --message-file -'
+            )
+        }
     }
 
     const result = await pingPeer({
         sessionIdPrefix: parsed.sessionIdPrefix,
-        message,
+        ...(handoff ? { handoff } : { message }),
         deliveryMode: parsed.deliveryMode,
         wake: parsed.wake,
         waitActiveSecs: parsed.waitActiveSecs ?? envWaitActiveSecs(),
         onProgress: (line) => console.log(`hapi ping-peer: ${line}`)
     })
 
+    const target = result.name && result.name !== result.sessionId
+        ? `${result.name} (${result.sessionId})`
+        : result.sessionId
     const receipt = result.delivery === 'accepted'
-        ? `accepted for ${result.sessionId} localId=${result.localId} — delivery shows in the recipient chat when its runtime consumes it`
-        : `${result.delivery} to ${result.sessionId} localId=${result.localId}`
+        ? `accepted for ${target} localId=${result.localId} — delivery shows in the recipient chat when its runtime consumes it`
+        : `${result.delivery} to ${target} localId=${result.localId}`
     console.log(chalk.green(`hapi ping-peer: OK - ${receipt}`))
+    if (result.handoffPath) {
+        console.log(chalk.green(`hapi ping-peer: handoff ${result.handoffPath}`))
+    }
 }
 
 export const pingPeerCommand: CommandDefinition = {

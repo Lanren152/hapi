@@ -22,7 +22,7 @@ import {
 import type { InlineMediaSource } from "@/modules/common/inlineMediaSource";
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from "@/modules/common/displayImagePrompt";
 import { resolveSkill } from "@/modules/common/skills";
-import { SESSION_NAME_MAX_LENGTH, toSessionSummaryMetadata } from '@hapi/protocol'
+import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, toSessionSummaryMetadata } from '@hapi/protocol'
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import {
     INSPECT_PEER_TOOL_DESCRIPTION,
@@ -189,10 +189,23 @@ function createHapiMcpServer(
 
     const pingPeerInputSchema: z.ZodTypeAny = z.object({
         sessionIdPrefix: z.string().trim().min(1).describe(SESSION_ID_PREFIX_PARAM_DESCRIPTION),
-        message: z.string().min(1).describe('Message text to deliver to the target session'),
+        message: z.string().min(1).optional().describe('Short message text to deliver to the target session'),
+        handoffFile: z.string().trim().min(1).optional()
+            .describe(
+                'Absolute path of a Markdown handoff document. Use for long reference material instead of pasting it into message; '
+                + 'requires summary and is mutually exclusive with message.'
+            ),
+        summary: z.string().trim().min(1).max(PEER_HANDOFF_SUMMARY_LIMIT).optional()
+            .describe('Short summary sent with handoffFile. Required when handoffFile is set.'),
         deliveryMode: PeerDeliveryModeSchema.optional().describe(PEER_DELIVERY_MODE_DESCRIPTION),
         wake: z.boolean().optional().describe(PEER_WAKE_PARAM_DESCRIPTION),
-    });
+    }).refine(
+        (data) => Boolean(data.message) !== Boolean(data.handoffFile),
+        { message: 'provide exactly one of message or handoffFile', path: ['message'] }
+    ).refine(
+        (data) => !data.handoffFile || Boolean(data.summary),
+        { message: 'summary is required with handoffFile', path: ['summary'] }
+    );
 
     const spawnPeerInputSchema: z.ZodTypeAny = z.object({
         directory: z.string().trim().min(1)
@@ -457,12 +470,21 @@ function createHapiMcpServer(
             description: PING_PEER_TOOL_DESCRIPTION,
             title: 'Ping Peer Session',
             inputSchema: pingPeerInputSchema,
-        }, async (args: { sessionIdPrefix: string; message: string; deliveryMode?: PeerDeliveryMode; wake?: boolean }) => {
+        }, async (args: {
+            sessionIdPrefix: string;
+            message?: string;
+            handoffFile?: string;
+            summary?: string;
+            deliveryMode?: PeerDeliveryMode;
+            wake?: boolean;
+        }) => {
             logger.debug('[hapiMCP] ping_peer:', args.sessionIdPrefix);
             try {
                 const result = await pingPeer({
                     sessionIdPrefix: args.sessionIdPrefix,
-                    message: args.message,
+                    ...(args.handoffFile
+                        ? { handoff: { filePath: args.handoffFile, summary: args.summary ?? '' } }
+                        : { message: args.message ?? '' }),
                     deliveryMode: args.deliveryMode,
                     wake: args.wake === true,
                 });
@@ -470,9 +492,10 @@ function createHapiMcpServer(
                     content: [
                         {
                             type: 'text' as const,
-                            text: result.delivery === 'accepted'
+                            text: (result.delivery === 'accepted'
                                 ? `Accepted for ${result.sessionId}${result.resumed ? ' (resumed)' : ''} (${result.name}) localId=${result.localId} — delivery shows in the recipient chat when its runtime consumes it`
-                                : `${result.delivery} to ${result.sessionId}${result.resumed ? ' (resumed)' : ''} (${result.name}) localId=${result.localId}`,
+                                : `${result.delivery} to ${result.sessionId}${result.resumed ? ' (resumed)' : ''} (${result.name}) localId=${result.localId}`)
+                                + (result.handoffPath ? `\nHandoff: ${result.handoffPath}` : ''),
                         },
                     ],
                     isError: false,

@@ -654,12 +654,29 @@ export type MessagesQuery = z.infer<typeof MessagesQuerySchema>
 export const MessageDeliveryModeSchema = z.enum(['queue', 'steer'])
 export type MessageDeliveryMode = z.infer<typeof MessageDeliveryModeSchema>
 
+/**
+ * Structured identity for a message sent by another HAPI session.
+ *
+ * The hub stores this under `content.meta.peer`. Clients render it as a
+ * sender card; old clients ignore it. `sessionId` is identity, while `name`
+ * is only a snapshot and may be replaced by the current session title.
+ */
+export const PeerMessageSenderSchema = z.object({
+    sessionId: z.string().trim().min(1).max(200),
+    name: z.string().trim().min(1).max(SESSION_NAME_MAX_LENGTH).optional(),
+    machineId: z.string().trim().min(1).max(200).optional(),
+    workspace: z.string().trim().min(1).max(2000).optional()
+})
+
+export type PeerMessageSender = z.infer<typeof PeerMessageSenderSchema>
+
 export const SendMessageRequestSchema = z.object({
     text: z.string(),
     localId: z.string().min(1).optional(),
     attachments: z.array(AttachmentMetadataSchema).optional(),
     scheduledAt: z.number().int().positive().nullable().optional(),
-    deliveryMode: MessageDeliveryModeSchema.optional()
+    deliveryMode: MessageDeliveryModeSchema.optional(),
+    peer: PeerMessageSenderSchema.optional()
 }).refine(
     (data) => data.scheduledAt == null || typeof data.localId === 'string',
     { message: 'scheduledAt requires localId', path: ['localId'] }

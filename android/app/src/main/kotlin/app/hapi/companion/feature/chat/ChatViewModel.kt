@@ -839,6 +839,23 @@ class ChatViewModel(
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /**
+     * UUID → current session title for cross-session cards. The message carries
+     * a send-time name snapshot; this map lets a renamed sender update without
+     * rewriting stored messages.
+     */
+    val sessionNames: StateFlow<Map<String, String>> = sessionStore.sessions
+        .map { sessions ->
+            sessions.associate { summary ->
+                val metadata = summary.metadata
+                val title = metadata?.name?.takeIf { it.isNotEmpty() }
+                    ?: metadata?.summary?.text?.takeIf { it.isNotEmpty() }
+                    ?: summary.id.take(8)
+                summary.id to title
+            }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    /**
      * Entry count for the top-bar scratchlist badge (B-M4d); stays 0 without
      * a wired store. The store refetches on [start] (open) and on the
      * `scratchlistUpdatedAt` SSE trigger.

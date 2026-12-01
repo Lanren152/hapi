@@ -16,6 +16,7 @@ import type {
     MessageContextResponse,
     MessageDeliveryMode,
     MessagesResponse,
+    PeerMessageSender,
     QueuedStateResponse
 } from '@hapi/protocol/apiTypes'
 import type { Server } from 'socket.io'
@@ -917,7 +918,8 @@ export class MessageService {
             text: string
             localId?: string | null
             attachments?: AttachmentMetadata[]
-            sentFrom?: 'telegram-bot' | 'webapp' | 'orchestrator'
+            sentFrom?: 'telegram-bot' | 'webapp' | 'orchestrator' | 'peer'
+            peer?: PeerMessageSender
             scheduledAt?: number | null
             deliveryMode?: MessageDeliveryMode
         }
@@ -934,7 +936,7 @@ export class MessageService {
             throw new Error('sendMessage: scheduled messages with attachments are not supported')
         }
 
-        const sentFrom = payload.sentFrom ?? 'webapp'
+        const sentFrom = payload.sentFrom ?? (payload.peer ? 'peer' : 'webapp')
         const deliveryMode = getNormalizedDeliveryMode(
             this.store.sessions.getSession(sessionId)?.metadata,
             payload.deliveryMode,
@@ -950,7 +952,8 @@ export class MessageService {
             },
             meta: {
                 sentFrom,
-                deliveryMode
+                deliveryMode,
+                ...(payload.peer ? { peer: payload.peer } : {})
             }
         }
 
