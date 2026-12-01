@@ -42,6 +42,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -59,6 +60,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
 
@@ -68,6 +70,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -87,6 +90,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: true,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -110,6 +114,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: {
                 agent: 'cursor',
                 permissionMode: 'yolo',
@@ -152,6 +157,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: {
                 agent: 'codex',
                 permissionMode: 'default',
@@ -212,6 +218,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: true,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
 
@@ -237,6 +244,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'inherit',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
 
@@ -246,6 +254,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'inherit',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -264,6 +273,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: true,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
 
@@ -273,6 +283,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: false,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: true,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })
@@ -287,6 +298,7 @@ describe('GET/PUT /api/hub-settings', () => {
             sessionSummaryInChat: true,
             orchestrationPermissionMode: 'allow',
             orchestrationDispatcherMode: false,
+            richBlocks: true,
             peerSpawnDefaults: stockPeerSpawnDefaults
         })
     })

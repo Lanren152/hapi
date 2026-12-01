@@ -21,6 +21,7 @@ function toHubSettings(settings: Settings): HubSettingsResponse {
         orchestrationPermissionMode: settings.orchestrationPermissionMode === 'inherit' ? 'inherit' : 'allow',
         // Dispatch mode is opt-in; it only affects sessions started afterwards.
         orchestrationDispatcherMode: settings.orchestrationDispatcherMode === true,
+        richBlocks: settings.richBlocks !== false,
         peerSpawnDefaults: mergePeerSpawnDefaults(settings.peerSpawnDefaults)
     }
 }
@@ -58,6 +59,9 @@ export function createHubSettingsRoutes(dataDir: string): Hono<WebAppEnv> {
             }
             if (parsed.data.orchestrationDispatcherMode !== undefined) {
                 settings.orchestrationDispatcherMode = parsed.data.orchestrationDispatcherMode
+            }
+            if (parsed.data.richBlocks !== undefined) {
+                settings.richBlocks = parsed.data.richBlocks
             }
             if (parsed.data.peerSpawnDefaults !== undefined) {
                 settings.peerSpawnDefaults = applyPeerSpawnDefaultsPatch(

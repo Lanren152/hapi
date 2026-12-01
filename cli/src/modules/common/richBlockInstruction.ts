@@ -17,6 +17,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     If unsure about fields or limits, use ordinary Markdown instead of guessing.
 `)
 
-export function withRichBlockInstruction(prompt: string): string {
+export function withRichBlockInstruction(prompt: string, env: NodeJS.ProcessEnv = process.env): string {
+    if (env.HAPI_RICH_BLOCKS === '0') return prompt
     return `${prompt}\n\n${RICH_BLOCK_INSTRUCTION}`
 }

@@ -1303,6 +1303,9 @@ private class SettingsViewModelHolder(graph: AppGraph, hubGraph: HubGraph) : Vie
         putDispatcherMode = { enabled ->
             runCatching { hubGraph.session.api.updateOrchestrationDispatcherMode(enabled) }.getOrNull()
         },
+        putRichBlocks = { enabled ->
+            runCatching { hubGraph.session.api.updateRichBlocks(enabled) }.getOrNull()
+        },
         sessions = hubGraph.sessionStore.sessions,
         newSessionPrefs = graph.newSessionPrefs,
     )

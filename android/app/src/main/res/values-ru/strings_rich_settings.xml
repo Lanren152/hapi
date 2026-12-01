@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_rich_blocks">Структурированный вывод</string>
+    <string name="settings_rich_blocks_description">Разрешить новым сессиям использовать таблицы, графики, карточки и отчёты, когда это улучшает чтение. Применяется к сессиям, запущенным после изменения.</string>
+</resources>

@@ -18,6 +18,7 @@ import {
 
 export type OrchestrationHubSettings = {
     dispatcherMode: boolean
+    richBlocks: boolean
 }
 
 export type ReadOrchestrationHubSettingsOptions = {
@@ -43,6 +44,7 @@ export async function readOrchestrationHubSettings(
         throw new Error(`Failed to read hub settings (HTTP ${response.status})`)
     }
     return {
-        dispatcherMode: response.data?.orchestrationDispatcherMode === true
+        dispatcherMode: response.data?.orchestrationDispatcherMode === true,
+        richBlocks: response.data?.richBlocks !== false
     }
 }

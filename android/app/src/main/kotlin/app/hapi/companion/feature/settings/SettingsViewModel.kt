@@ -56,6 +56,7 @@ class SettingsViewModel(
     private val fetchHubSettings: (suspend () -> HubSettingsResponse?)? = null,
     private val putOrchestrationMode: (suspend (String) -> HubSettingsResponse?)? = null,
     private val putDispatcherMode: (suspend (Boolean) -> HubSettingsResponse?)? = null,
+    private val putRichBlocks: (suspend (Boolean) -> HubSettingsResponse?)? = null,
     /** 会话列表数据源，用来数「当前有几个子会话在跑」；测试可不传。 */
     sessions: kotlinx.coroutines.flow.StateFlow<List<SessionSummary>>? = null,
     /** 新建会话的本地默认值（2026-11-05）；测试可不传。 */
@@ -85,6 +86,10 @@ class SettingsViewModel(
     /** 调度模式（2026-11-05）；null = 当前 hub 不支持/没读到。 */
     private val mutableDispatcherMode = MutableStateFlow<Boolean?>(null)
     val orchestrationDispatcherMode: StateFlow<Boolean?> = mutableDispatcherMode.asStateFlow()
+
+    /** 富表达输出（2026-12-02）；null = 当前 hub 不支持/没读到。 */
+    private val mutableRichBlocks = MutableStateFlow<Boolean?>(null)
+    val richBlocks: StateFlow<Boolean?> = mutableRichBlocks.asStateFlow()
 
     /** 正在跑的子会话数量（active/thinking 且带 parentSessionId）。 */
     val runningChildCount: StateFlow<Int> = (sessions ?: MutableStateFlow(emptyList()))
@@ -135,6 +140,7 @@ class SettingsViewModel(
                 val settings = fetch()
                 mutableOrchestrationMode.value = settings?.orchestrationPermissionMode
                 mutableDispatcherMode.value = settings?.orchestrationDispatcherMode
+                mutableRichBlocks.value = settings?.richBlocks
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -149,6 +155,20 @@ class SettingsViewModel(
             try {
                 val updated = put(enabled)
                 mutableDispatcherMode.value = updated?.orchestrationDispatcherMode ?: enabled
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 写失败保持原值。
+            }
+        }
+    }
+
+    fun setRichBlocks(enabled: Boolean) {
+        val put = putRichBlocks ?: return
+        scope.launch {
+            try {
+                val updated = put(enabled)
+                mutableRichBlocks.value = updated?.richBlocks ?: enabled
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

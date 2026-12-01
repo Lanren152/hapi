@@ -87,6 +87,7 @@ android/app/google-services.json
 # Local tool downloads and workspace helpers
 /.workbuddy/
 /cli/dist-new/
+/.tools/
 
 # Local UI/device audit artifacts
 /android/audit-*/

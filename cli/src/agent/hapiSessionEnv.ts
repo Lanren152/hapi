@@ -8,6 +8,9 @@ import { HAPI_DISPATCHER_MODE_ENV, HAPI_PARENT_SESSION_ID_ENV } from '@hapi/prot
  */
 export const HAPI_SESSION_ID_ENV = 'HAPI_SESSION_ID';
 
+/** `0` disables hapi-block prompt/tool for this session; absent or `1` keeps it on. */
+export const HAPI_RICH_BLOCKS_ENV = 'HAPI_RICH_BLOCKS';
+
 /**
  * Publish the hub session id into `process.env` so every downstream agent spawn
  * inherits it. HAPI runs one hub session per CLI process (the runner forks a
@@ -39,6 +42,8 @@ export type HapiSessionEnvOptions = {
      * untouched; false clears it.
      */
     dispatcherMode?: boolean
+    /** When false, export HAPI_RICH_BLOCKS=0 for the session process. */
+    richBlocks?: boolean
 }
 
 export function exportHapiSessionEnv(sessionId: string, options: HapiSessionEnvOptions = {}): void {
@@ -60,6 +65,9 @@ export function exportHapiSessionEnv(sessionId: string, options: HapiSessionEnvO
         } else {
             delete process.env[HAPI_DISPATCHER_MODE_ENV];
         }
+    }
+    if (options.richBlocks !== undefined) {
+        process.env[HAPI_RICH_BLOCKS_ENV] = options.richBlocks ? '1' : '0';
     }
 }
 

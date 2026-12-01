@@ -389,6 +389,11 @@ data class HubSettingsResponse(
      * 已打开的会话不受影响；子会话永远不进入调度模式。
      */
     val orchestrationDispatcherMode: Boolean = false,
+    /**
+     * 富表达输出：新会话是否注入 hapi-block 规则并开放 render_block。
+     * 默认 true；老 hub 没有该字段时也按 true。
+     */
+    val richBlocks: Boolean = true,
 )
 
 /** 会话内容搜索的命中（0.34+）：消息 id + 角色 + 序号 + 片段。 */

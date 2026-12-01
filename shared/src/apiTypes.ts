@@ -94,6 +94,12 @@ export const HubSettingsResponseSchema = z.object({
      * Applies to sessions started after the change. Default false.
      */
     orchestrationDispatcherMode: z.boolean(),
+    /**
+     * When true, new agent sessions may use hapi-block structured output and
+     * the render_block MCP tool. Default true; applies to sessions started
+     * after the change.
+     */
+    richBlocks: z.boolean().optional(),
     peerSpawnDefaults: ResolvedPeerSpawnDefaultsSchema
 })
 
@@ -105,6 +111,7 @@ export const UpdateHubSettingsRequestSchema = z
         sessionSummaryInChat: z.boolean().optional(),
         orchestrationPermissionMode: OrchestrationPermissionPolicySchema.optional(),
         orchestrationDispatcherMode: z.boolean().optional(),
+        richBlocks: z.boolean().optional(),
         peerSpawnDefaults: PeerSpawnDefaultsSchema.optional()
     })
     .refine(
@@ -112,6 +119,7 @@ export const UpdateHubSettingsRequestSchema = z
             || data.sessionSummaryInChat !== undefined
             || data.orchestrationPermissionMode !== undefined
             || data.orchestrationDispatcherMode !== undefined
+            || data.richBlocks !== undefined
             || data.peerSpawnDefaults !== undefined,
         { message: 'At least one hub setting field is required' }
     )

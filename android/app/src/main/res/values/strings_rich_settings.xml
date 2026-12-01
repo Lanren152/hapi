@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_rich_blocks">Structured output</string>
+    <string name="settings_rich_blocks_description">Let new agent sessions choose tables, charts, cards, and reports when they improve reading. Applies to sessions started after the change.</string>
+</resources>

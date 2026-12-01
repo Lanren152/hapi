@@ -248,16 +248,17 @@ async function reportSessionStarted(sessionId: string, metadata: Metadata): Prom
  */
 async function resolveOrchestrationEnv(
     parentSessionId: string | null | undefined
-): Promise<{ parentSessionId?: string; dispatcherMode: boolean }> {
+): Promise<{ parentSessionId?: string; dispatcherMode: boolean; richBlocks: boolean }> {
     const parent = parentSessionId?.trim() || undefined
-    if (parent) {
-        return { parentSessionId: parent, dispatcherMode: false }
-    }
     try {
         const settings = await readOrchestrationHubSettings()
-        return { dispatcherMode: settings.dispatcherMode }
+        return {
+            parentSessionId: parent,
+            dispatcherMode: parent ? false : settings.dispatcherMode,
+            richBlocks: settings.richBlocks,
+        }
     } catch {
-        return { dispatcherMode: false }
+        return { parentSessionId: parent, dispatcherMode: false, richBlocks: true }
     }
 }
 
@@ -400,7 +401,8 @@ export async function bootstrapLazySession(options: SessionBootstrapOptions): Pr
                 const parent = (snapshot.metadata ?? metadata).parentSessionId
                 exportHapiSessionEnv(materialized.id, {
                     parentSessionId: parent ?? null,
-                    dispatcherMode: parent ? false : lazyOrchestration.dispatcherMode
+                    dispatcherMode: parent ? false : lazyOrchestration.dispatcherMode,
+                    richBlocks: lazyOrchestration.richBlocks
                 })
             }
             void reportSessionStarted(materialized.id, snapshot.metadata ?? metadata)

@@ -87,6 +87,24 @@ export default function SettingsGeneralPage() {
             </SettingsSection>
             {isOwner ? (
                 <SettingsSection
+                    title={t('settings.general.richBlocks.title')}
+                    description={t('settings.general.richBlocks.description')}
+                >
+                    {hubSettingsQuery.data ? (
+                        <SettingsSwitch
+                            label={t('settings.general.richBlocks.label')}
+                            description={t('settings.general.richBlocks.desc')}
+                            checked={hubSettingsQuery.data.richBlocks ?? true}
+                            onChange={(checked) => {
+                                if (hubSettingsMutation.isPending) return
+                                hubSettingsMutation.mutate({ richBlocks: checked })
+                            }}
+                        />
+                    ) : null}
+                </SettingsSection>
+            ) : null}
+            {isOwner ? (
+                <SettingsSection
                     title={t('settings.general.sessionSummary.title')}
                     description={t('settings.general.sessionSummary.description')}
                 >

@@ -163,6 +163,7 @@ function createHapiMcpServer(
         name: "HAPI MCP",
         version: "1.0.0",
     });
+    const richBlocksEnabled = process.env.HAPI_RICH_BLOCKS !== '0';
 
     const changeTitleInputSchema: z.ZodTypeAny = z.object({
         title: z.string().describe('The new title for the chat session'),
@@ -445,7 +446,7 @@ function createHapiMcpServer(
         }
     });
 
-    mcp.registerTool<any, any>('render_block', {
+    if (richBlocksEnabled) mcp.registerTool<any, any>('render_block', {
         description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Use only when a structured block improves scanning; call this instead of writing the raw hapi-block fence yourself. Invalid blocks are rejected.',
         title: 'Render Structured Block',
         inputSchema: renderBlockInputSchema,
@@ -897,12 +898,13 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
     }));
 
     const peerToolsDisabled = isPeerToolsDisabled();
+    const richBlocksEnabled = process.env.HAPI_RICH_BLOCKS !== '0';
     const toolNames = [
         ...(enableChangeTitle ? ['change_title'] : []),
         'display_image',
         'display_video',
         'display_media',
-        'render_block',
+        ...(richBlocksEnabled ? ['render_block'] : []),
         SESSION_JOB_TOOL_NAME,
         SCHEDULE_TOOL_NAME,
         ...(peerToolsDisabled ? [] : (['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'] as const)),

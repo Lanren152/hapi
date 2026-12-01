@@ -61,6 +61,11 @@ export interface Settings {
      */
     orchestrationDispatcherMode?: boolean
     /**
+     * When false, new sessions do not receive the hapi-block authoring prompt
+     * and do not register the render_block tool. Default true.
+     */
+    richBlocks?: boolean
+    /**
      * Hub-side provider API keys / endpoints managed from Settings.
      * Env vars still win when set at process start (ops override).
      */

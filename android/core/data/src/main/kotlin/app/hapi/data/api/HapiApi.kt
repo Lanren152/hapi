@@ -926,6 +926,13 @@ class HapiApi internal constructor(
             jsonBody(buildJsonObject { put("orchestrationDispatcherMode", enabled) }),
         )
 
+    suspend fun updateRichBlocks(enabled: Boolean): HubSettingsResponse =
+        request(
+            "PUT",
+            url("api", "hub-settings").build(),
+            jsonBody(buildJsonObject { put("richBlocks", enabled) }),
+        )
+
     // ---------------------------------------------------- usage & storage --
     // Owner-only dashboards: both 403 unless the JWT namespace is `default`
     // (`docs/api/client-contract/rest.md#usage--storage-owner-only`).

@@ -21,7 +21,7 @@ describe('readOrchestrationHubSettings', () => {
         await expect(readOrchestrationHubSettings({
             accessToken: 'tok',
             http: http as unknown as AxiosInstance
-        })).resolves.toEqual({ dispatcherMode: true })
+        })).resolves.toEqual({ dispatcherMode: true, richBlocks: true })
     })
 
     it('treats missing or non-boolean values as off', async () => {
@@ -29,13 +29,13 @@ describe('readOrchestrationHubSettings', () => {
         await expect(readOrchestrationHubSettings({
             accessToken: 'tok',
             http: missing as unknown as AxiosInstance
-        })).resolves.toEqual({ dispatcherMode: false })
+        })).resolves.toEqual({ dispatcherMode: false, richBlocks: true })
 
         const bogus = createHttpMock({ orchestrationDispatcherMode: 'yes' })
         await expect(readOrchestrationHubSettings({
             accessToken: 'tok',
             http: bogus as unknown as AxiosInstance
-        })).resolves.toEqual({ dispatcherMode: false })
+        })).resolves.toEqual({ dispatcherMode: false, richBlocks: true })
     })
 
     it('throws on a non-2xx response so bootstrap can fall back to off', async () => {
