@@ -189,8 +189,8 @@ function createHapiMcpServer(
     });
 
     const renderBlockInputSchema: z.ZodTypeAny = z.object({
-        block: z.record(z.string(), z.unknown()).describe(
-            'One hapi-block/v1 object, including v and type. The server validates it before rendering.',
+        block: z.string().min(1).describe(
+            'One hapi-block/v1 object serialized as JSON. The server validates it before rendering.',
         ),
     });
 
@@ -450,8 +450,8 @@ function createHapiMcpServer(
         description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Use only when a structured block improves scanning; call this instead of writing the raw hapi-block fence yourself. Invalid blocks are rejected.',
         title: 'Render Structured Block',
         inputSchema: renderBlockInputSchema,
-    }, async (args: { block: Record<string, unknown> }) => {
-        const parsed = parseRichBlock(JSON.stringify(args.block));
+    }, async (args: { block: string }) => {
+        const parsed = parseRichBlock(args.block);
         if (!parsed.ok) {
             return {
                 content: [{
