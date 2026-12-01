@@ -946,6 +946,24 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                     strokeWidth={0.8}
                     opacity={0.7}
                 />
+                {block.annotations?.map((annotation) => {
+                    const index = block.data.findIndex((point) => String(point[block.xKey]) === annotation.x)
+                    if (index < 0) return null
+                    const x = left + (plotWidth / block.data.length) * (index + 0.5)
+                    return (
+                        <line
+                            key={`annotation-${annotation.x}-${annotation.label}`}
+                            x1={x}
+                            y1={top}
+                            x2={x}
+                            y2={top + plotHeight}
+                            stroke="#dc2626"
+                            strokeWidth={1}
+                            strokeDasharray="3 3"
+                            opacity={0.55}
+                        />
+                    )
+                })}
                 {block.chartType === 'stackedBar' ? (
                     block.data.map((point, index) => {
                         const barWidth = Math.max(2, groupWidth * 0.56)

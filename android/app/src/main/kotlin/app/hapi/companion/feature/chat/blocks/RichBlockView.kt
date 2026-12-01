@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -496,6 +497,19 @@ private fun RichChart(block: RichBlock.Chart) {
             }
 
             val groupWidth = plotWidth / block.data.size
+            block.annotations.forEach { annotation ->
+                val index = block.data.indexOfFirst { it.x == annotation.x }
+                if (index >= 0) {
+                    val x = left + groupWidth * (index + 0.5f)
+                    drawLine(
+                        color = danger.copy(alpha = 0.55f),
+                        start = Offset(x, top),
+                        end = Offset(x, top + plotHeight),
+                        strokeWidth = 1.5f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                    )
+                }
+            }
             when (block.chartType) {
                 RichBlockChartType.BAR -> {
                     val barWidth = (groupWidth * 0.68f / block.series.size).coerceAtLeast(2f)
