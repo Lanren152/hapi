@@ -116,6 +116,7 @@ describe('startHappyServer skill_lookup', () => {
             'display_image',
             'display_video',
             'display_media',
+            'render_block',
             'session_job',
             'schedule',
             'ping_peer',
@@ -312,11 +313,12 @@ describe('startHappyServer skill_lookup', () => {
         await mcp.connect(new StreamableHTTPClientTransport(new URL(server.url)))
         const tools = await mcp.listTools()
 
-        expect(server.toolNames).toEqual(['display_image', 'display_video', 'display_media', 'session_job', 'schedule', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'])
+        expect(server.toolNames).toEqual(['display_image', 'display_video', 'display_media', 'render_block', 'session_job', 'schedule', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'])
         expect(tools.tools.map((tool) => tool.name)).toEqual([
             'display_image',
             'display_video',
             'display_media',
+            'render_block',
             'session_job',
             'schedule',
             'ping_peer',
@@ -498,6 +500,7 @@ describe('toClaudeAllowedHapiMcpTools', () => {
             'display_image',
             'display_video',
             'display_media',
+            'render_block',
             'list_peers',
             'ping_peer',
             'inspect_peer',
@@ -509,6 +512,7 @@ describe('toClaudeAllowedHapiMcpTools', () => {
         ])).toEqual([
             'mcp__hapi__change_title',
             'mcp__hapi__display_image',
+            'mcp__hapi__render_block',
             'mcp__hapi__list_peers',
             'mcp__hapi__session_job',
             'mcp__hapi__schedule',
@@ -598,13 +602,13 @@ describe('startHappyServer peer tools kill switch', () => {
     it('omits peer tools from registration and toolNames when HAPI_DISABLE_PEER_TOOLS is set', async () => {
         process.env.HAPI_DISABLE_PEER_TOOLS = '1'
         const { toolNames } = await startServer()
-        expect(toolNames).toEqual(['change_title', 'display_image', 'display_video', 'display_media', 'session_job', 'schedule'])
+        expect(toolNames).toEqual(['change_title', 'display_image', 'display_video', 'display_media', 'render_block', 'session_job', 'schedule'])
         const tools = await client!.listTools()
         const names = tools.tools.map((tool) => tool.name)
         expect(names).not.toContain('list_peers')
         expect(names).not.toContain('ping_peer')
         expect(names).not.toContain('inspect_peer')
         expect(names).not.toContain('spawn_peer')
-        expect(names).toEqual(expect.arrayContaining(['display_image', 'display_video', 'display_media', 'session_job', 'schedule']))
+        expect(names).toEqual(expect.arrayContaining(['display_image', 'display_video', 'display_media', 'render_block', 'session_job', 'schedule']))
     })
 })

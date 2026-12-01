@@ -13,6 +13,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     table may add "sortable": true or "filterable": true. chart data must be numeric arrays; chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays.
     artifact must reference a file that really exists in the session workspace; kind is markdown, text, or html. Write the file first, then emit the block.
     Math uses a \`\`\`math or \`\`\`latex fence. Diagrams use a \`\`\`mermaid fence.
+    If a render_block tool is available, call it with one block object instead of writing the raw hapi-block fence. After it succeeds, do not repeat the same JSON in your final prose.
     If unsure about fields or limits, use ordinary Markdown instead of guessing.
 `)
 

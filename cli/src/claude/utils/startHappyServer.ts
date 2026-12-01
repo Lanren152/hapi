@@ -22,7 +22,7 @@ import {
 import type { InlineMediaSource } from "@/modules/common/inlineMediaSource";
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from "@/modules/common/displayImagePrompt";
 import { resolveSkill } from "@/modules/common/skills";
-import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, toSessionSummaryMetadata } from '@hapi/protocol'
+import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, parseRichBlock, toSessionSummaryMetadata } from '@hapi/protocol'
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import {
     INSPECT_PEER_TOOL_DESCRIPTION,
@@ -185,6 +185,12 @@ function createHapiMcpServer(
     const displayMediaInputSchema: z.ZodTypeAny = z.object({
         path: z.string().describe('Local filesystem path of the media or file to send to the user'),
         title: z.string().trim().min(1).max(255).optional().describe('Optional display title or filename'),
+    });
+
+    const renderBlockInputSchema: z.ZodTypeAny = z.object({
+        block: z.record(z.string(), z.unknown()).describe(
+            'One hapi-block/v1 object, including v and type. The server validates it before rendering.',
+        ),
     });
 
     const pingPeerInputSchema: z.ZodTypeAny = z.object({
@@ -437,6 +443,33 @@ function createHapiMcpServer(
                 isError: true,
             };
         }
+    });
+
+    mcp.registerTool<any, any>('render_block', {
+        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Use only when a structured block improves scanning; call this instead of writing the raw hapi-block fence yourself. Invalid blocks are rejected.',
+        title: 'Render Structured Block',
+        inputSchema: renderBlockInputSchema,
+    }, async (args: { block: Record<string, unknown> }) => {
+        const parsed = parseRichBlock(JSON.stringify(args.block));
+        if (!parsed.ok) {
+            return {
+                content: [{
+                    type: 'text' as const,
+                    text: `Rejected hapi-block: ${parsed.error}. Use ordinary Markdown or fix the fields.`,
+                }],
+                isError: true,
+            };
+        }
+        const fence = '```hapi-block\n' + JSON.stringify(parsed.block) + '\n```';
+        client.sendAgentMessage({
+            type: 'message',
+            message: fence,
+            id: randomUUID(),
+        });
+        return {
+            content: [{ type: 'text' as const, text: 'Rendered structured block.' }],
+            isError: false,
+        };
     });
 
     mcp.registerTool<any, any>(SESSION_JOB_TOOL_NAME, {
@@ -869,6 +902,7 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
         'display_image',
         'display_video',
         'display_media',
+        'render_block',
         SESSION_JOB_TOOL_NAME,
         SCHEDULE_TOOL_NAME,
         ...(peerToolsDisabled ? [] : (['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'] as const)),
