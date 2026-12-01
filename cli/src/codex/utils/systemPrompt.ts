@@ -13,6 +13,7 @@ import { isPeerToolsDisabled } from '@/modules/common/peerTools';
 import { withSessionJobInstruction } from '@/modules/common/sessionJobInstruction';
 import { withScheduleInstruction } from '@/modules/common/scheduleInstruction';
 import { withSessionSummaryInstruction } from '@/modules/common/sessionSummaryInstruction';
+import { withRichBlockInstruction } from '@/modules/common/richBlockInstruction';
 
 /**
  * Title instruction for Codex to call the hapi MCP tool.
@@ -44,7 +45,7 @@ export const TITLE_INSTRUCTION = trimIdent(`
 export function getCodexSystemPrompt(env: NodeJS.ProcessEnv = process.env): string {
     const orchestration = buildOrchestrationSteerInstruction(env)
     const prompt = orchestration ? `${TITLE_INSTRUCTION}\n\n${orchestration}` : TITLE_INSTRUCTION
-    return withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env)
+    return withRichBlockInstruction(withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env))
 }
 
 /** Alias kept for existing call sites / tests that expect a string constant name. */

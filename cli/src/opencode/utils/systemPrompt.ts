@@ -19,6 +19,7 @@ import { SKILL_LOOKUP_INSTRUCTION } from '@/modules/common/skillLookupInstructio
 import { withSessionJobInstruction } from '@/modules/common/sessionJobInstruction';
 import { withScheduleInstruction } from '@/modules/common/scheduleInstruction';
 import { withSessionSummaryInstruction } from '@/modules/common/sessionSummaryInstruction';
+import { withRichBlockInstruction } from '@/modules/common/richBlockInstruction';
 
 /**
  * Title and display_image / display_video / display_media instructions for OpenCode to call the hapi MCP tools.
@@ -38,7 +39,7 @@ export const TITLE_INSTRUCTION = trimIdent(`
 export function getTitleInstruction(env: NodeJS.ProcessEnv = process.env): string {
     const orchestration = buildOrchestrationSteerInstruction(env)
     const prompt = orchestration ? `${TITLE_INSTRUCTION}\n\n${orchestration}` : TITLE_INSTRUCTION
-    return withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env)
+    return withRichBlockInstruction(withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env))
 }
 
 /**
@@ -64,7 +65,7 @@ export function getOpencodeNativeToolInstruction(env: NodeJS.ProcessEnv = proces
     const prompt = orchestration
         ? `${OPENCODE_NATIVE_TOOL_INSTRUCTION}\n\n${orchestration}`
         : OPENCODE_NATIVE_TOOL_INSTRUCTION
-    return withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env)
+    return withRichBlockInstruction(withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)), env))
 }
 
 /**
