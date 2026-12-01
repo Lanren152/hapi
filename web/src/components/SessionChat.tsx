@@ -2116,6 +2116,12 @@ function SessionChatInner(props: SessionChatProps) {
                         )}
                         <div className={(terminalVisible && canViewAgentTerminal) ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
 
+                    {/*
+                     * onSendMessage is the programmatic send path for hapi-block
+                     * actions: call the chat send directly, like the voice tool
+                     * bridge, so composer scheduling and scratchlist state stay
+                     * untouched.
+                     */}
                     <HappyThread
                         // Key with prefix: different components under the same session
                         // (thread, scratchlist, composer) must have distinct keys to avoid
@@ -2133,6 +2139,7 @@ function SessionChatInner(props: SessionChatProps) {
                         onRefresh={props.onRefresh}
                         onRetryMessage={props.onRetryMessage}
                         onContinuePlan={() => focusComposerRef.current?.()}
+                        onSendMessage={props.onSend}
                         historyActionPending={historyActionPending}
                         onForkConversation={controlledByUser && !sessionInactive ? undefined : onForkConversation}
                         onRewindConversation={controlledByUser ? undefined : onRewindConversation}

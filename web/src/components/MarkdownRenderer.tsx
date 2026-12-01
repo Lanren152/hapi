@@ -18,7 +18,9 @@ import {
     type MarkdownFileSearch,
 } from '@/components/assistant-ui/markdown-text'
 import { SyntaxHighlighter } from '@/components/assistant-ui/shiki-highlighter'
+import { RichBlockCard } from '@/components/assistant-ui/rich-block'
 import type { CodeHeaderProps, SyntaxHighlighterProps } from '@assistant-ui/react-markdown'
+import { parseRichBlock } from '@hapi/protocol'
 import { cn } from '@/lib/utils'
 
 interface MarkdownRendererProps {
@@ -48,8 +50,13 @@ function StandalonePre(props: ComponentPropsWithoutRef<'pre'>) {
     }
 
     const className = String(child.props.className ?? '')
-    const language = /language-(\w+)/.exec(className)?.[1] ?? 'unknown'
+    // `[^\s]+`, not `\w+`: fence info strings may contain hyphens (`hapi-block`).
+    const language = /language-([^\s]+)/.exec(className)?.[1] ?? 'unknown'
     const code = String(child.props.children ?? '').replace(/\n$/, '')
+    if (language === 'hapi-block') {
+        const parsed = parseRichBlock(code)
+        if (parsed.ok) return <RichBlockCard block={parsed.block} />
+    }
     const Highlighter: ComponentType<SyntaxHighlighterProps> =
         MARKDOWN_COMPONENTS_BY_LANGUAGE[language as keyof typeof MARKDOWN_COMPONENTS_BY_LANGUAGE]?.SyntaxHighlighter
         ?? SyntaxHighlighter

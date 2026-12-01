@@ -1,0 +1,107 @@
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { RICH_BLOCK_MAX_BYTES } from '@hapi/protocol'
+import {
+    richBlockCopyText,
+    richBlockSummary,
+    splitRichBlockMarkdown,
+} from '@/lib/rich-block'
+
+const fixturesDir = resolve(process.cwd(), '../shared/fixtures/rich-block')
+const readFixture = (name: string) => readFileSync(join(fixturesDir, name), 'utf8').trim()
+
+function fence(json: string, info = 'hapi-block'): string {
+    return `\`\`\`${info}\n${json}\n\`\`\``
+}
+
+describe('splitRichBlockMarkdown', () => {
+    it.each([
+        ['metric.json', 'metric'],
+        ['table.json', 'table'],
+        ['callout.json', 'callout'],
+        ['actions.json', 'actions'],
+    ])('splits valid fixture %s into a rich part', (name, type) => {
+        const markdown = `Intro\n\n${fence(readFixture(name))}\n\nOutro`
+        const parts = splitRichBlockMarkdown(markdown)
+
+        expect(parts.map((part) => part.kind)).toEqual(['markdown', 'rich', 'markdown'])
+        const rich = parts[1]
+        expect(rich?.kind).toBe('rich')
+        if (rich?.kind === 'rich') expect(rich.block.type).toBe(type)
+        expect(parts[0]?.kind === 'markdown' && parts[0].text).toBe('Intro\n\n')
+        expect(parts[2]?.kind === 'markdown' && parts[2].text).toBe('\nOutro')
+    })
+
+    it('leaves unknown-type and extra-field fixtures as Markdown', () => {
+        for (const name of ['invalid-unknown-type.json', 'invalid-extra-field.json']) {
+            const markdown = fence(readFixture(name))
+            const parts = splitRichBlockMarkdown(markdown)
+            expect(parts).toEqual([{ kind: 'markdown', text: markdown }])
+        }
+    })
+
+    it('leaves invalid JSON, unmetered fences and oversized blocks as Markdown', () => {
+        const invalidJson = fence('{"v":1,"type":"metric"')
+        expect(splitRichBlockMarkdown(invalidJson)).toEqual([{ kind: 'markdown', text: invalidJson }])
+
+        const oversized = fence(JSON.stringify({
+            v: 1,
+            type: 'callout',
+            tone: 'info',
+            body: 'x'.repeat(RICH_BLOCK_MAX_BYTES),
+        }))
+        expect(splitRichBlockMarkdown(oversized)).toEqual([{ kind: 'markdown', text: oversized }])
+    })
+
+    it('leaves a half-written fence (streaming) as Markdown', () => {
+        const half = '```hapi-block\n{"v":1,"type":"metric","value":"12"'
+        expect(splitRichBlockMarkdown(half)).toEqual([{ kind: 'markdown', text: half }])
+    })
+
+    it('does not interpret a hapi-block line nested in an ordinary code fence', () => {
+        const nested = '```ts\n```hapi-block\n{"v":1,"type":"metric","value":"1"}\n```\n```'
+        expect(splitRichBlockMarkdown(nested)).toEqual([{ kind: 'markdown', text: nested }])
+    })
+
+    it('accepts tilde fences and case-insensitive info strings', () => {
+        const markdown = `~~~HAPI-BLOCK\n${readFixture('metric.json')}\n~~~`
+        const parts = splitRichBlockMarkdown(markdown)
+        expect(parts.map((part) => part.kind)).toEqual(['rich'])
+    })
+})
+
+describe('richBlockSummary', () => {
+    it('summarizes each block type for copy', () => {
+        expect(richBlockSummary(parse(readFixture('metric.json')))).toBe('营业收入 · 12.8 亿 · +18.6%')
+        expect(richBlockSummary(parse(readFixture('callout.json')))).toBe(
+            '利润率承压：营收增速高于利润增速，需要检查成本费用、毛利率和现金流。'
+        )
+        expect(richBlockSummary(parse(readFixture('actions.json')))).toBe('下一步：看详细分析 / 刷新数据')
+        expect(richBlockSummary(parse(readFixture('table.json')))).toBe([
+            '利润变化',
+            '年份 | 净利润 | 同比',
+            '2023 | 120 | —',
+            '2024 | 160 | +33.3%',
+            '2025 | 210 | +31.3%',
+        ].join('\n'))
+    })
+})
+
+describe('richBlockCopyText', () => {
+    it('replaces a valid fence with a readable summary and keeps surrounding prose', () => {
+        const markdown = `营收数据如下。\n\n${fence(readFixture('metric.json'))}\n\n以上。`
+        expect(richBlockCopyText(markdown)).toBe('营收数据如下。\n\n营业收入 · 12.8 亿 · +18.6%\n\n以上。')
+    })
+
+    it('keeps invalid fences verbatim', () => {
+        const markdown = fence(readFixture('invalid-unknown-type.json'))
+        expect(richBlockCopyText(markdown)).toBe(markdown)
+    })
+})
+
+function parse(json: string) {
+    const part = splitRichBlockMarkdown(fence(json))[0]
+    if (part?.kind !== 'rich') throw new Error('fixture did not parse')
+    return part.block
+}

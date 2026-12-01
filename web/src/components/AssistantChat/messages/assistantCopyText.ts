@@ -1,5 +1,6 @@
 import type { ThreadAssistantMessagePart } from '@assistant-ui/react'
 import { stripNotifySummaryFooter } from '@hapi/protocol/messages'
+import { richBlockCopyText } from '@/lib/rich-block'
 
 export function getAssistantCopyText(
     parts: readonly ThreadAssistantMessagePart[],
@@ -9,7 +10,9 @@ export function getAssistantCopyText(
     return parts
         .filter((part) => part.type === 'text')
         .map((part) => {
-            const trimmed = part.text.trim()
+            // Valid hapi-block fences become readable summaries; invalid or
+            // half-open fences stay as their original Markdown code block.
+            const trimmed = richBlockCopyText(part.text).trim()
             return strip ? stripNotifySummaryFooter(trimmed) : trimmed
         })
         .filter((text) => text.length > 0)

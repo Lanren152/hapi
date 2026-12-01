@@ -7,7 +7,9 @@ import {
     unstable_memoizeMarkdownComponents as memoizeMarkdownComponents,
     useIsMarkdownCodeBlock,
     type CodeHeaderProps,
+    type SyntaxHighlighterProps,
 } from '@assistant-ui/react-markdown'
+import { parseRichBlock } from '@hapi/protocol'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import remarkMath from 'remark-math'
@@ -21,6 +23,7 @@ import remarkStripCjkAutolink from '@/lib/remark-strip-cjk-autolink'
 import remarkNonHttpsAutolink from '@/lib/remark-non-https-autolink'
 import { cn, encodeBase64 } from '@/lib/utils'
 import { SyntaxHighlighter } from '@/components/assistant-ui/shiki-highlighter'
+import { RichBlockCard } from '@/components/assistant-ui/rich-block'
 import { MermaidDiagram } from '@/components/assistant-ui/mermaid-diagram'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { useCodeWrap } from '@/hooks/useCodeWrap'
@@ -146,6 +149,10 @@ export const MARKDOWN_CLASSNAME = 'aui-md happy-chat-text min-w-0 max-w-full bre
 export const MARKDOWN_COMPONENTS_BY_LANGUAGE = {
     mermaid: {
         SyntaxHighlighter: UrlAwareMermaidDiagram,
+    },
+    'hapi-block': {
+        CodeHeader: HapiBlockCodeHeader,
+        SyntaxHighlighter: HapiBlockSyntaxHighlighter,
     },
 } satisfies NonNullable<MarkdownTextPrimitiveProps['componentsByLanguage']>
 
@@ -413,6 +420,23 @@ function UrlAwareMermaidDiagram(props: ComponentPropsWithoutRef<typeof MermaidDi
     return url
         ? <A href={url} className="break-all">{url}</A>
         : <MermaidDiagram {...props} />
+}
+
+/**
+ * `hapi-block` fences render as rich cards only when the shared schema in
+ * `@hapi/protocol` accepts the payload. Invalid, oversized, unknown-type and
+ * half-written (streaming) fences fall through to the ordinary code block:
+ * both the header and the body override delegate to the default components.
+ */
+function HapiBlockCodeHeader(props: CodeHeaderProps) {
+    return parseRichBlock(props.code).ok ? null : <CodeHeader {...props} />
+}
+
+function HapiBlockSyntaxHighlighter(props: SyntaxHighlighterProps) {
+    const parsed = useMemo(() => parseRichBlock(props.code), [props.code])
+    return parsed.ok
+        ? <RichBlockCard block={parsed.block} />
+        : <SyntaxHighlighter {...props} />
 }
 
 function CodeHeader(props: CodeHeaderProps) {

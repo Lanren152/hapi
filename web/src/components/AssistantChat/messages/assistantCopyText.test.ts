@@ -23,6 +23,23 @@ describe('getAssistantCopyText', () => {
         expect(getAssistantCopyText(parts)).toBe('')
     })
 
+    it('replaces valid hapi-block fences with a readable summary', () => {
+        const block = '{"v":1,"type":"metric","title":"营业收入","value":"12.8 亿","delta":"+18.6%"}'
+        const parts = [
+            { type: 'text', text: `营收数据如下。\n\n\`\`\`hapi-block\n${block}\n\`\`\`` }
+        ] satisfies ThreadAssistantMessagePart[]
+
+        expect(getAssistantCopyText(parts)).toBe('营收数据如下。\n\n营业收入 · 12.8 亿 · +18.6%')
+        expect(getAssistantCopyText(parts)).not.toContain('"v":1')
+    })
+
+    it('keeps unknown hapi-block fences as raw Markdown for copy', () => {
+        const text = '```hapi-block\n{"v":1,"type":"chart"}\n```'
+        const parts = [{ type: 'text', text }] satisfies ThreadAssistantMessagePart[]
+
+        expect(getAssistantCopyText(parts)).toBe(text)
+    })
+
     it('strips trailing AGENT_NOTIFY_SUMMARY when stripNotifySummary is on', () => {
         const parts = [
             {

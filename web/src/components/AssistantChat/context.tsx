@@ -20,6 +20,8 @@ export type HappyChatContextValue = {
     onContinuePlan?: (planId: string) => void
     continuedPlanIds?: ReadonlySet<string>
     onRetryMessage?: (localId: string) => void
+    /** Send a preset user message (hapi-block actions) through the normal chat send path. */
+    onSendMessage?: (text: string) => void | Promise<unknown>
     historyActionPending?: boolean
     onForkConversation?: (messageLocalId?: string) => Promise<void>
     onRewindConversation?: (messageLocalId: string) => Promise<void>

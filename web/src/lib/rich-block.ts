@@ -1,0 +1,143 @@
+import { parseRichBlock, type RichBlock } from '@hapi/protocol'
+
+/**
+ * hapi-block/v1 Markdown helpers shared by chat copy and tests.
+ *
+ * The wire contract lives in `shared/src/richBlock.ts`. This module adds the
+ * document-level splitter: a fenced `hapi-block` section is replaced with a
+ * readable summary for copy/share, while invalid, oversized, unknown or
+ * half-open fences stay in the Markdown stream so the existing renderer keeps
+ * showing them as ordinary code blocks.
+ */
+
+export type RichBlockMarkdownPart =
+    | { kind: 'markdown'; text: string }
+    | { kind: 'rich'; block: RichBlock; raw: string; trailingNewline: boolean }
+
+type Fence = { char: string; length: number; hapiBlock: boolean }
+
+const OPENING_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
+
+function stripCarriageReturn(line: string): string {
+    return line.endsWith('\r') ? line.slice(0, -1) : line
+}
+
+function openingFence(line: string): Fence | null {
+    const match = OPENING_FENCE.exec(stripCarriageReturn(line))
+    if (!match) return null
+    const run = match[1]!
+    const info = match[2]!.trim()
+    return {
+        char: run[0]!,
+        length: run.length,
+        hapiBlock: info.toLowerCase() === 'hapi-block',
+    }
+}
+
+function isClosingFence(line: string, opening: Fence): boolean {
+    const match = CLOSING_FENCE.exec(stripCarriageReturn(line))
+    if (!match) return false
+    const run = match[1]!
+    return run[0] === opening.char && run.length >= opening.length
+}
+
+/** Split assistant Markdown into ordinary sections and valid rich sections. */
+export function splitRichBlockMarkdown(text: string): RichBlockMarkdownPart[] {
+    const lines = text.split('\n')
+    const parts: RichBlockMarkdownPart[] = []
+    let markdown = ''
+    let index = 0
+
+    const flushMarkdown = () => {
+        if (!markdown) return
+        parts.push({ kind: 'markdown', text: markdown })
+        markdown = ''
+    }
+
+    while (index < lines.length) {
+        const line = lines[index]!
+        const opening = openingFence(line)
+        if (opening) {
+            let closing = index + 1
+            while (closing < lines.length && !isClosingFence(lines[closing]!, opening)) closing += 1
+            if (closing < lines.length) {
+                const rawFence = lines.slice(index, closing + 1).join('\n')
+                if (opening.hapiBlock) {
+                    const body = lines.slice(index + 1, closing).join('\n')
+                    const parsed = parseRichBlock(body)
+                    if (parsed.ok) {
+                        flushMarkdown()
+                        parts.push({
+                            kind: 'rich',
+                            block: parsed.block,
+                            raw: rawFence,
+                            // The closing fence's own newline belongs to the
+                            // fence; keep it so copy does not glue the summary
+                            // to the next non-empty line.
+                            trailingNewline: closing < lines.length - 1,
+                        })
+                        index = closing + 1
+                        continue
+                    }
+                }
+                // Ordinary fences, and invalid/oversized hapi-block fences, stay
+                // Markdown: the renderer shows them as ordinary code blocks.
+                // Consuming the whole fence also prevents a nested hapi-block
+                // line inside a normal code sample from being interpreted.
+                markdown += rawFence
+                if (closing < lines.length - 1) markdown += '\n'
+                index = closing + 1
+                continue
+            }
+        }
+        markdown += line
+        if (index < lines.length - 1) markdown += '\n'
+        index += 1
+    }
+
+    flushMarkdown()
+    return parts.length > 0 ? parts : [{ kind: 'markdown', text }]
+}
+
+function cellText(value: string | number | boolean | null | undefined): string {
+    if (value === null || value === undefined) return ''
+    return String(value)
+}
+
+/** One-line (or short multi-line) human summary for copy/share. */
+export function richBlockSummary(block: RichBlock): string {
+    switch (block.type) {
+        case 'metric':
+            return [block.title, block.value, block.delta]
+                .filter((value): value is string => Boolean(value))
+                .join(' · ')
+        case 'table': {
+            const lines: string[] = []
+            if (block.title) lines.push(block.title)
+            lines.push(block.columns.map((column) => column.label).join(' | '))
+            for (const row of block.rows) {
+                lines.push(block.columns.map((column) => cellText(row[column.key])).join(' | '))
+            }
+            return lines.join('\n')
+        }
+        case 'callout':
+            return [block.title, block.body]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
+        case 'actions':
+            return [block.title, block.actions.map((action) => action.label).join(' / ')]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
+    }
+}
+
+/** Replace valid hapi-block fences with summaries; leave everything else intact. */
+export function richBlockCopyText(text: string): string {
+    return splitRichBlockMarkdown(text)
+        .map((part) => part.kind === 'rich'
+            ? richBlockSummary(part.block) + (part.trailingNewline ? '\n' : '')
+            : part.text)
+        .join('')
+        .trimEnd()
+}

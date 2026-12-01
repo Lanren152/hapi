@@ -1,0 +1,227 @@
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { ComponentType } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { parseRichBlock, type RichBlock } from '@hapi/protocol'
+import { RichBlockCard } from '@/components/assistant-ui/rich-block'
+import { MARKDOWN_COMPONENTS_BY_LANGUAGE } from '@/components/assistant-ui/markdown-text'
+import { MarkdownRenderer } from '@/components/MarkdownRenderer'
+import { HappyChatProvider, type HappyChatContextValue } from '@/components/AssistantChat/context'
+import { I18nProvider } from '@/lib/i18n-context'
+import type { ApiClient } from '@/api/client'
+
+const fixturesDir = resolve(process.cwd(), '../shared/fixtures/rich-block')
+const readFixture = (name: string) => readFileSync(join(fixturesDir, name), 'utf8').trim()
+
+function parseFixture(name: string): RichBlock {
+    const parsed = parseRichBlock(readFixture(name))
+    if (!parsed.ok) throw new Error(`fixture ${name} did not parse: ${parsed.error}`)
+    return parsed.block
+}
+
+function chatContext(overrides: Partial<HappyChatContextValue> = {}): HappyChatContextValue {
+    return {
+        api: {} as ApiClient,
+        sessionId: 'session-1',
+        metadata: null,
+        terminalToolDisplayMode: 'compact',
+        disabled: false,
+        showSessionSummaryInChat: false,
+        onRefresh: () => {},
+        hasMoreMessages: false,
+        isSyncingTail: false,
+        isLoadingMoreMessages: false,
+        loadOlderMessagesPreservingScroll: async () => 'loaded',
+        ...overrides,
+    }
+}
+
+function renderCard(name: string, chat?: HappyChatContextValue) {
+    const card = (
+        <I18nProvider>
+            <RichBlockCard block={parseFixture(name)} />
+        </I18nProvider>
+    )
+    return render(chat ? <HappyChatProvider value={chat}>{card}</HappyChatProvider> : card)
+}
+
+function renderMarkdown(content: string) {
+    return render(
+        <I18nProvider>
+            <MarkdownRenderer standalone content={content} />
+        </I18nProvider>
+    )
+}
+
+describe('RichBlockCard — metric', () => {
+    it('renders title, value and delta', () => {
+        const { container } = renderCard('metric.json')
+
+        expect(container.querySelector('[data-hapi-rich-block="metric"]')).not.toBeNull()
+        expect(screen.getByText('营业收入')).toBeInTheDocument()
+        expect(screen.getByText('12.8 亿')).toBeInTheDocument()
+        expect(screen.getByText('+18.6%')).toBeInTheDocument()
+    })
+})
+
+describe('RichBlockCard — table', () => {
+    it('renders declared columns, rows and alignment', () => {
+        const { container } = renderCard('table.json')
+        const table = container.querySelector('[data-hapi-rich-block="table"]')
+
+        expect(table).not.toBeNull()
+        expect(Array.from(table!.querySelectorAll('th')).map((cell) => cell.textContent)).toEqual([
+            '年份',
+            '净利润',
+            '同比',
+        ])
+        expect(Array.from(table!.querySelectorAll('tbody tr')).map((row) =>
+            Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent)
+        )).toEqual([
+            ['2023', '120', '—'],
+            ['2024', '160', '+33.3%'],
+            ['2025', '210', '+31.3%'],
+        ])
+        expect(table!.querySelectorAll('th')[1]).toHaveClass('text-right')
+    })
+})
+
+describe('RichBlockCard — callout', () => {
+    it('renders title and body as text, never HTML', () => {
+        const parsed = parseRichBlock(JSON.stringify({
+            v: 1,
+            type: 'callout',
+            tone: 'danger',
+            title: '注意',
+            body: '<img src=x onerror="alert(1)"> 不要执行',
+        }))
+        if (!parsed.ok) throw new Error(parsed.error)
+        const { container } = render(
+            <I18nProvider>
+                <RichBlockCard block={parsed.block} />
+            </I18nProvider>
+        )
+
+        expect(container.querySelector('img')).toBeNull()
+        expect(screen.getByText('<img src=x onerror="alert(1)"> 不要执行')).toBeInTheDocument()
+    })
+})
+
+describe('RichBlockCard — actions', () => {
+    it('is read-only without a send context', () => {
+        renderCard('actions.json')
+
+        for (const button of screen.getAllByRole('button')) {
+            expect(button).toBeDisabled()
+        }
+    })
+
+    it('sends the preset message through the chat context', async () => {
+        const onSendMessage = vi.fn()
+        renderCard('actions.json', chatContext({ onSendMessage }))
+
+        fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
+
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledWith('刷新最新数据'))
+        expect(onSendMessage).toHaveBeenCalledTimes(1)
+    })
+
+    it('disables actions while the session is inactive', () => {
+        renderCard('actions.json', chatContext({ disabled: true, onSendMessage: vi.fn() }))
+
+        for (const button of screen.getAllByRole('button')) {
+            expect(button).toBeDisabled()
+        }
+    })
+})
+
+describe('MarkdownRenderer standalone — hapi-block fences', () => {
+    const fence = (json: string) => `\`\`\`hapi-block\n${json}\n\`\`\``
+
+    it('renders a valid fence as a rich card without the code header', () => {
+        const { container } = renderMarkdown(`营收：\n\n${fence(readFixture('metric.json'))}`)
+
+        expect(container.querySelector('[data-hapi-rich-block="metric"]')).not.toBeNull()
+        expect(container.querySelector('.aui-code-shell-header')).toBeNull()
+        expect(container.querySelector('[data-hapi-code-body]')).toBeNull()
+    })
+
+    it('falls back to the ordinary code block for invalid JSON', () => {
+        const { container } = renderMarkdown(fence('{"v":1,"type":"metric"'))
+
+        expect(container.querySelector('[data-hapi-rich-block]')).toBeNull()
+        expect(container.querySelector('.aui-code-shell-header')).not.toBeNull()
+        expect(container.querySelector('[data-hapi-code-body]')).not.toBeNull()
+    })
+
+    it('falls back for unknown types and extra fields', () => {
+        for (const name of ['invalid-unknown-type.json', 'invalid-extra-field.json']) {
+            const { container, unmount } = renderMarkdown(fence(readFixture(name)))
+            expect(container.querySelector('[data-hapi-rich-block]')).toBeNull()
+            expect(container.querySelector('[data-hapi-code-body]')).not.toBeNull()
+            unmount()
+        }
+    })
+
+    it('falls back while a fence is still half-written', () => {
+        const { container } = renderMarkdown('```hapi-block\n{"v":1,"type":"metric","value":"12"')
+
+        expect(container.querySelector('[data-hapi-rich-block]')).toBeNull()
+        expect(container.querySelector('[data-hapi-code-body]')).not.toBeNull()
+    })
+
+    it('falls back for oversized blocks', () => {
+        const { container } = renderMarkdown(fence(JSON.stringify({
+            v: 1,
+            type: 'callout',
+            tone: 'info',
+            body: 'x'.repeat(20 * 1024),
+        })))
+
+        expect(container.querySelector('[data-hapi-rich-block]')).toBeNull()
+        expect(container.querySelector('[data-hapi-code-body]')).not.toBeNull()
+    })
+})
+
+describe('MARKDOWN_COMPONENTS_BY_LANGUAGE hapi-block overrides', () => {
+    type FenceProps = { language: string; code: string }
+    const HapiBlock = MARKDOWN_COMPONENTS_BY_LANGUAGE['hapi-block']
+    const Header = HapiBlock.CodeHeader as ComponentType<FenceProps>
+    const Body = HapiBlock.SyntaxHighlighter as ComponentType<FenceProps>
+
+    it('suppresses the code header only for valid blocks', () => {
+        const valid = render(
+            <I18nProvider>
+                <Header language="hapi-block" code={readFixture('metric.json')} />
+            </I18nProvider>
+        )
+        expect(valid.container.querySelector('.aui-code-shell-header')).toBeNull()
+        valid.unmount()
+
+        const invalid = render(
+            <I18nProvider>
+                <Header language="hapi-block" code={'{'} />
+            </I18nProvider>
+        )
+        expect(invalid.container.querySelector('.aui-code-shell-header')).not.toBeNull()
+    })
+
+    it('renders valid blocks as cards and invalid blocks as code', () => {
+        const valid = render(
+            <I18nProvider>
+                <Body language="hapi-block" code={readFixture('callout.json')} />
+            </I18nProvider>
+        )
+        expect(valid.container.querySelector('[data-hapi-rich-block="callout"]')).not.toBeNull()
+        valid.unmount()
+
+        const invalid = render(
+            <I18nProvider>
+                <Body language="hapi-block" code={'{'} />
+            </I18nProvider>
+        )
+        expect(invalid.container.querySelector('[data-hapi-rich-block]')).toBeNull()
+        expect(invalid.container.querySelector('[data-hapi-code-body]')).not.toBeNull()
+    })
+})
