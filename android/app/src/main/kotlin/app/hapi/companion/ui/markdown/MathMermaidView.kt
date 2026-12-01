@@ -19,8 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.hapi.companion.R
 import java.io.ByteArrayInputStream
 
 /**
@@ -40,6 +42,9 @@ fun MathMermaidView(
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val foreground = MaterialTheme.colorScheme.onSurface
+    val a11yLabel = stringResource(
+        if (kind == Kind.MATH) R.string.rich_math_label else R.string.rich_mermaid_label,
+    )
     val html = remember(code, kind, dark, foreground) {
         buildMathMermaidHtml(
             code = code,
@@ -67,6 +72,8 @@ fun MathMermaidView(
             settings.builtInZoomControls = false
             settings.displayZoomControls = false
             settings.setSupportZoom(false)
+            importantForAccessibility = WebView.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "$a11yLabel：$code"
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,

@@ -14,4 +14,6 @@
     <string name="rich_details_collapse">Свернуть</string>
     <string name="rich_table_filter">Фильтр строк</string>
     <string name="rich_table_no_rows">Нет подходящих строк</string>
+    <string name="rich_math_label">Формула</string>
+    <string name="rich_mermaid_label">Диаграмма</string>
 </resources>

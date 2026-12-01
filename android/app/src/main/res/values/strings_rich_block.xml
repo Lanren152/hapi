@@ -14,4 +14,6 @@
     <string name="rich_details_collapse">Collapse</string>
     <string name="rich_table_filter">Filter rows</string>
     <string name="rich_table_no_rows">No matching rows</string>
+    <string name="rich_math_label">Formula</string>
+    <string name="rich_mermaid_label">Diagram</string>
 </resources>

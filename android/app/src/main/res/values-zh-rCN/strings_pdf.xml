@@ -3,5 +3,6 @@
     <string name="files_pdf_loading">正在加载 PDF…</string>
     <string name="files_pdf_failed">PDF 预览失败，请尝试下载。</string>
     <string name="files_pdf_title">%1$s · %2$d 页</string>
+    <string name="files_pdf_page">第 %1$d 页，共 %2$d 页</string>
     <string name="files_pdf_limited">仅预览前 %1$d 页</string>
 </resources>

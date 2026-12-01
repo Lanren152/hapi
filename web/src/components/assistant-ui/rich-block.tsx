@@ -40,22 +40,22 @@ const TONE_BORDER: Record<RichBlockTone, string> = {
 /** Direction accents for new blocks: blue/red/ink only, no green or amber. */
 const DIRECTION_TEXT: Record<RichBlockTone, string> = {
     neutral: 'text-[var(--app-hint)]',
-    positive: 'text-[#3b82f6]',
-    success: 'text-[#3b82f6]',
+    positive: 'text-[var(--app-chart-primary)]',
+    success: 'text-[var(--app-chart-primary)]',
     negative: 'text-[var(--app-badge-error-text)]',
     danger: 'text-[var(--app-badge-error-text)]',
     warning: 'text-[var(--app-hint)]',
-    info: 'text-[#3b82f6]',
+    info: 'text-[var(--app-chart-primary)]',
 }
 
 const DIRECTION_DOT: Record<RichBlockTone, string> = {
     neutral: 'bg-[var(--app-hint)]',
-    positive: 'bg-[#3b82f6]',
-    success: 'bg-[#3b82f6]',
+    positive: 'bg-[var(--app-chart-primary)]',
+    success: 'bg-[var(--app-chart-primary)]',
     negative: 'bg-[var(--app-badge-error-text)]',
     danger: 'bg-[var(--app-badge-error-text)]',
     warning: 'bg-[var(--app-hint)]',
-    info: 'bg-[#3b82f6]',
+    info: 'bg-[var(--app-chart-primary)]',
 }
 
 const METRIC_DELTA_TEXT: Record<RichBlockTone, string> = {
@@ -332,7 +332,7 @@ function MetricsBlock({ block }: { block: Extract<RichBlock, { type: 'metrics' }
                                         ).join(' ')
                                     })()}
                                     fill="none"
-                                    stroke="#3b82f6"
+                                    stroke="var(--app-chart-primary)"
                                     strokeWidth={1.5}
                                     strokeLinecap="round"
                                     strokeLinejoin="round"
@@ -348,8 +348,8 @@ function MetricsBlock({ block }: { block: Extract<RichBlock, { type: 'metrics' }
 
 const PROGRESS_STATUS_CLASS = {
     pending: 'text-[var(--app-hint)]',
-    active: 'text-[#3b82f6]',
-    done: 'text-[#3b82f6]',
+    active: 'text-[var(--app-badge-success-text)]',
+    done: 'text-[var(--app-badge-success-text)]',
     error: 'text-[var(--app-badge-error-text)]',
 } as const
 
@@ -372,7 +372,7 @@ function ProgressBlock({ block }: { block: Extract<RichBlock, { type: 'progress'
                 <>
                     <div className="mt-1 flex items-center justify-between gap-3">
                         <span className="min-w-0 truncate text-sm text-[var(--app-fg)]">{block.label ?? ''}</span>
-                        <span className="shrink-0 text-sm font-semibold tabular-nums text-[#3b82f6]">
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--app-badge-success-text)]">
                             {Number.isInteger(percent) ? percent : percent.toFixed(1)}%
                         </span>
                     </div>
@@ -384,7 +384,7 @@ function ProgressBlock({ block }: { block: Extract<RichBlock, { type: 'progress'
                         aria-valuenow={percent}
                         aria-label={block.title ?? block.label ?? 'Progress'}
                     >
-                        <div className="h-full rounded-full bg-[#3b82f6]" style={{ width: `${percent}%` }} />
+                        <div className="h-full rounded-full bg-[var(--app-badge-success-text)]" style={{ width: `${percent}%` }} />
                     </div>
                 </>
             ) : null}
@@ -486,7 +486,7 @@ function CitationsBlock({ block }: { block: Extract<RichBlock, { type: 'citation
                                     href={item.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="break-words font-medium text-[#3b82f6] underline-offset-2 hover:underline"
+                                    className="break-words font-medium text-[var(--app-link)] underline-offset-2 hover:underline"
                                 >
                                     {item.title}
                                 </a>
@@ -548,7 +548,7 @@ function LinkBlock({ block }: { block: Extract<RichBlock, { type: 'link' }> }) {
             className="my-3 block min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3 no-underline hover:border-[var(--app-link)]"
         >
             {block.site ? <div className="text-[11px] text-[var(--app-hint)]">{block.site}</div> : null}
-            <div className="mt-0.5 break-words text-sm font-semibold text-[#3b82f6]">{block.title}</div>
+            <div className="mt-0.5 break-words text-sm font-semibold text-[var(--app-link)]">{block.title}</div>
             {block.description ? (
                 <p className="mt-1 break-words text-sm leading-6 text-[var(--app-hint)]">{block.description}</p>
             ) : null}
@@ -706,14 +706,14 @@ function ComparisonBlock({ block }: { block: Extract<RichBlock, { type: 'compari
 
 
 const CHART_PALETTE = [
-    '#3b82f6',
-    '#dc2626',
-    '#667085',
-    '#93c5fd',
-    '#fca5a5',
-    '#344054',
-    '#bfdbfe',
-    '#fecaca',
+    'var(--app-chart-primary)',
+    'var(--app-badge-error-text)',
+    'var(--app-hint)',
+    'color-mix(in srgb, var(--app-chart-primary) 55%, var(--app-bg))',
+    'color-mix(in srgb, var(--app-badge-error-text) 55%, var(--app-bg))',
+    'color-mix(in srgb, var(--app-hint) 55%, var(--app-bg))',
+    'color-mix(in srgb, var(--app-chart-primary) 32%, var(--app-bg))',
+    'color-mix(in srgb, var(--app-badge-error-text) 32%, var(--app-bg))',
 ]
 
 function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> }) {
@@ -738,9 +738,9 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
     const zeroY = Math.min(top + plotHeight, Math.max(top, yFor(0)))
     const groupWidth = plotWidth / block.data.length
     const colors: Record<string, string> = {
-        primary: '#3b82f6',
-        danger: 'var(--app-badge-error-text, #dc2626)',
-        neutral: 'var(--app-hint, #667085)',
+        primary: 'var(--app-chart-primary)',
+        danger: 'var(--app-badge-error-text)',
+        neutral: 'var(--app-hint)',
     }
     const chartDescription = [
         block.title,
@@ -789,7 +789,7 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                         cy={80}
                         r={radius}
                         fill="none"
-                        stroke="#3b82f6"
+                        stroke="var(--app-chart-primary)"
                         strokeWidth={14}
                         strokeLinecap="round"
                         strokeDasharray={`${circumference * 0.75 * fraction} ${circumference}`}
@@ -932,7 +932,7 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                         role="img"
                         aria-label={chartDescription}
                         className="relative h-36 w-36 shrink-0 rounded-full"
-                        style={{ background: `conic-gradient(${stops.join(', ') || '#e5e7eb 0deg 360deg'})` }}
+                        style={{ background: `conic-gradient(${stops.join(', ') || 'var(--app-border) 0deg 360deg'})` }}
                     >
                         {block.chartType === 'donut' ? (
                             <div className="absolute inset-8 rounded-full bg-[var(--app-subtle-bg)]" />
@@ -983,7 +983,7 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                             y1={y}
                             x2={left + plotWidth}
                             y2={y}
-                            stroke="var(--app-divider, #d0d5dd)"
+                            stroke="var(--app-divider)"
                             strokeWidth={0.6}
                             opacity={0.7}
                         />
@@ -1009,7 +1009,7 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
                             y1={top}
                             x2={x}
                             y2={top + plotHeight}
-                            stroke="#dc2626"
+                            stroke="var(--app-badge-error-text)"
                             strokeWidth={1}
                             strokeDasharray="3 3"
                             opacity={0.55}

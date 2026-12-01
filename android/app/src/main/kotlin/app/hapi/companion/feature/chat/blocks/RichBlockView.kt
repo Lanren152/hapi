@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -150,7 +151,7 @@ private fun RichBlockView(
 
 @Composable
 private fun RichMetric(block: RichBlock.Metric) {
-    RichCard {
+    RichCard(mergeSemantics = true) {
         if (block.title != null || block.tone != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 block.title?.let {
@@ -361,7 +362,7 @@ private fun RichTableCell(
 
 @Composable
 private fun RichChart(block: RichBlock.Chart) {
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = MaterialTheme.hapi.link
     val danger = MaterialTheme.hapiSemantic.danger
     val neutral = MaterialTheme.hapi.hint
     val colors = block.series.map { series ->
@@ -852,7 +853,7 @@ private fun chartDescription(block: RichBlock.Chart): String = buildString {
 
 @Composable
 private fun RichMetrics(block: RichBlock.Metrics) {
-    RichCard {
+    RichCard(mergeSemantics = true) {
         block.title?.let {
             Text(
                 text = it,
@@ -888,7 +889,7 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                             Text(
                                 text = it,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = item.tone?.let { tone -> richToneColor(tone) } ?: MaterialTheme.hapi.hint,
+                                color = item.tone?.let { tone -> directionColor(tone) } ?: MaterialTheme.hapi.hint,
                                 maxLines = 1,
                             )
                         }
@@ -911,7 +912,7 @@ private fun RichMetrics(block: RichBlock.Metrics) {
 
 @Composable
 private fun MetricSparkline(values: List<Double>, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary
+    val color = MaterialTheme.hapi.link
     val description = remember(values) {
         "趋势 " + values.joinToString(" → ") { formatChartValue(it) }
     }
@@ -938,7 +939,7 @@ private fun MetricSparkline(values: List<Double>, modifier: Modifier = Modifier)
 
 @Composable
 private fun RichProgress(block: RichBlock.Progress) {
-    RichCard {
+    RichCard(mergeSemantics = true) {
         block.title?.let {
             Text(
                 text = it,
@@ -1012,7 +1013,7 @@ private fun RichProgress(block: RichBlock.Progress) {
 
 @Composable
 private fun RichTimeline(block: RichBlock.Timeline) {
-    RichCard {
+    RichCard(mergeSemantics = true) {
         block.title?.let {
             Text(
                 text = it,
@@ -1038,7 +1039,7 @@ private fun RichTimeline(block: RichBlock.Timeline) {
                         .padding(top = 5.dp)
                         .size(8.dp)
                         .background(
-                            item.tone?.let { tone -> richToneColor(tone) } ?: MaterialTheme.hapi.hint,
+                            item.tone?.let { tone -> directionColor(tone) } ?: MaterialTheme.hapi.hint,
                             CircleShape,
                         ),
                 )
@@ -1064,7 +1065,7 @@ private fun RichTimeline(block: RichBlock.Timeline) {
 
 @Composable
 private fun RichRanking(block: RichBlock.Ranking) {
-    RichCard {
+    RichCard(mergeSemantics = true) {
         block.title?.let {
             Text(
                 text = it,
@@ -1102,7 +1103,7 @@ private fun RichRanking(block: RichBlock.Ranking) {
                         Text(
                             text = it,
                             style = MaterialTheme.typography.labelSmall,
-                            color = item.tone?.let { tone -> richToneColor(tone) } ?: MaterialTheme.hapi.hint,
+                            color = item.tone?.let { tone -> directionColor(tone) } ?: MaterialTheme.hapi.hint,
                         )
                     }
                 }
@@ -1110,7 +1111,7 @@ private fun RichRanking(block: RichBlock.Ranking) {
                     text = item.value + block.unit.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = item.tone?.let { tone -> richToneColor(tone) } ?: MaterialTheme.colorScheme.onSurface,
+                    color = item.tone?.let { tone -> directionColor(tone) } ?: MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -1147,12 +1148,12 @@ private fun RichCitations(block: RichBlock.Citations) {
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (item.url != null) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.hapi.link
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
                         modifier = if (item.url != null) {
-                            Modifier.clickable { uriHandler.openUri(item.url) }
+                            Modifier.clickable(role = Role.Button) { uriHandler.openUri(item.url) }
                         } else {
                             Modifier
                         },
@@ -1177,7 +1178,7 @@ private fun RichQr(block: RichBlock.Qr) {
             BarcodeEncoder().encodeBitmap(block.text, BarcodeFormat.QR_CODE, 240, 240)
         }.getOrNull()
     }
-    RichCard {
+    RichCard(mergeSemantics = true) {
         block.title?.let {
             Text(
                 text = it,
@@ -1221,11 +1222,11 @@ private fun RichQr(block: RichBlock.Qr) {
 @Composable
 private fun RichLink(block: RichBlock.Link) {
     val uriHandler = LocalUriHandler.current
-    RichCard {
+    RichCard(mergeSemantics = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { uriHandler.openUri(block.url) },
+                .clickable(role = Role.Button) { uriHandler.openUri(block.url) },
         ) {
             block.site?.let {
                 Text(
@@ -1238,7 +1239,7 @@ private fun RichLink(block: RichBlock.Link) {
                 text = block.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.hapi.link,
                 modifier = Modifier.padding(top = 2.dp),
             )
             block.description?.let {
@@ -1281,7 +1282,7 @@ private fun RichSource(block: RichBlock.Source) {
                 .fillMaxWidth()
                 .then(
                     if (block.url != null) {
-                        Modifier.clickable { uriHandler.openUri(block.url) }
+                        Modifier.clickable(role = Role.Button) { uriHandler.openUri(block.url) }
                     } else {
                         Modifier
                     },
@@ -1318,7 +1319,7 @@ private fun RichFootnotes(block: RichBlock.Footnotes) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = if (item.url != null) {
-                        Modifier.clickable { uriHandler.openUri(item.url) }
+                        Modifier.clickable(role = Role.Button) { uriHandler.openUri(item.url) }
                     } else {
                         Modifier
                     },
@@ -1351,7 +1352,11 @@ private fun RichGallery(block: RichBlock.Gallery) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             block.items.forEachIndexed { index, item ->
-                Column(Modifier.width(160.dp)) {
+                Column(
+                    Modifier
+                        .width(160.dp)
+                        .semantics(mergeDescendants = true) {},
+                ) {
                     if (loader == null) {
                         Text(
                             text = item.alt ?: item.caption ?: "image",
@@ -1368,7 +1373,7 @@ private fun RichGallery(block: RichBlock.Gallery) {
                                 .fillMaxWidth()
                                 .height(100.dp)
                                 .clip(RoundedCornerShape(MaterialTheme.radii.block))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     startIndex = index
                                     viewerOpen = true
                                 },
@@ -1419,11 +1424,15 @@ private fun RichTags(block: RichBlock.Tags) {
             )
         }
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .clearAndSetSemantics {
+                    contentDescription = block.items.joinToString("，") { it.label }
+                },
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             block.items.forEach { item ->
-                val color = item.tone?.let { tone -> richToneColor(tone) } ?: MaterialTheme.hapi.hint
+                val color = item.tone?.let { tone -> directionColor(tone) } ?: MaterialTheme.hapi.hint
                 Text(
                     text = item.label,
                     style = MaterialTheme.typography.labelSmall,
@@ -1445,7 +1454,8 @@ private fun RichDetails(block: RichBlock.Details) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = !expanded },
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1477,7 +1487,7 @@ private fun RichDetails(block: RichBlock.Details) {
 
 @Composable
 private fun RichComparison(block: RichBlock.Comparison) {
-    RichCard {
+    RichCard(mergeSemantics = true) {
         block.title?.let {
             Text(
                 text = it,
@@ -1604,7 +1614,11 @@ private fun RichActions(block: RichBlock.Actions, onAction: ((String) -> Unit)?)
 private fun RichArtifact(block: RichBlock.Artifact, onOpen: ((String) -> Unit)?) {
     RichCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants = true) {},
+            ) {
                 Text(
                     text = block.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -1695,6 +1709,7 @@ private fun RichToneTag(tone: RichBlockTone) {
 
 @Composable
 private fun RichCard(
+    mergeSemantics: Boolean = false,
     border: BorderStroke = hapiCardBorder(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -1705,10 +1720,28 @@ private fun RichCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .padding(14.dp)
+                .then(
+                    if (mergeSemantics) Modifier.semantics(mergeDescendants = true) {} else Modifier,
+                ),
             content = content,
         )
     }
+}
+
+@Composable
+private fun directionColor(tone: RichBlockTone): Color = when (tone) {
+    RichBlockTone.POSITIVE,
+    RichBlockTone.SUCCESS,
+    RichBlockTone.INFO,
+    -> MaterialTheme.hapi.link
+    RichBlockTone.NEGATIVE,
+    RichBlockTone.DANGER,
+    -> MaterialTheme.hapiSemantic.danger
+    RichBlockTone.WARNING,
+    RichBlockTone.NEUTRAL,
+    -> MaterialTheme.hapi.hint
 }
 
 @Composable

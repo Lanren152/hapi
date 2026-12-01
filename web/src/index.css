@@ -7,6 +7,7 @@
     --app-fg: var(--tg-theme-text-color, #111827);
     --app-hint: var(--tg-theme-hint-color, #6b7280);
     --app-link: var(--tg-theme-link-color, #111827);
+    --app-chart-primary: #1d4ed8;
     --app-button: var(--tg-theme-button-color, #111827);
     --app-button-text: var(--tg-theme-button-text-color, #ffffff);
     --app-banner-bg: var(--tg-theme-button-color, #111827);
@@ -93,6 +94,7 @@
     --app-fg: var(--tg-theme-text-color, #ffffff);
     --app-hint: var(--tg-theme-hint-color, #8e8e93);
     --app-link: var(--tg-theme-link-color, #ffffff);
+    --app-chart-primary: #93bdf5;
     --app-button: var(--tg-theme-button-color, #ffffff);
     --app-button-text: var(--tg-theme-button-text-color, #111827);
     --app-banner-bg: var(--tg-theme-button-color, #3A3A3C);
@@ -177,6 +179,7 @@
     --app-fg: #f5f5f7;
     --app-hint: #8e8e93;
     --app-link: #4ea1ff;
+    --app-chart-primary: #4ea1ff;
     --app-button: #4ea1ff;
     --app-button-text: #000000;
     --app-banner-bg: #1a1a1c;
