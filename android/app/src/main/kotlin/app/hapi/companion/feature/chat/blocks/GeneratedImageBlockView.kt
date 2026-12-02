@@ -203,11 +203,11 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
 
 /** 加载中：转圈 + 文案——别让人对着空白猜「是不是没发出来」。 */
 @Composable
-internal fun ImageLoadingPlaceholder() {
+internal fun ImageLoadingPlaceholder(height: androidx.compose.ui.unit.Dp = 160.dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(160.dp)
+            .height(height)
             .clip(RoundedCornerShape(MaterialTheme.radii.block))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
@@ -225,11 +225,11 @@ internal fun ImageLoadingPlaceholder() {
 }
 
 @Composable
-private fun ImageLoadFailedPlaceholder() {
+internal fun ImageLoadFailedPlaceholder(height: androidx.compose.ui.unit.Dp = 120.dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(120.dp)
+            .height(height)
             .clip(RoundedCornerShape(MaterialTheme.radii.block))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,

@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -158,6 +159,13 @@ private object NoOpMarkdownLinkHandler : MarkdownLinkHandler {
 }
 
 val LocalMarkdownLinkHandler = staticCompositionLocalOf<MarkdownLinkHandler> { NoOpMarkdownLinkHandler }
+
+/**
+ * 分片渲染路径上的 hapi-block 渲染器。转录区把长回复拆成顶层块、每片走
+ * [MarkdownPiece]，这条路径不经过 RichBlockMarkdown；由 chat 层注入渲染器，
+ * 让分片里的 hapi-block fence 也能变成原生卡片。
+ */
+val LocalRichBlockRenderer = compositionLocalOf<(@Composable (RichBlock, String) -> Unit)?> { null }
 
 // ── Entry point ──────────────────────────────────────────────────────────────
 
@@ -378,10 +386,21 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
         is BlockQuote -> MarkdownBlockQuote(node, parsed)
         is BulletList -> MarkdownList(node, ordered = false, parsed = parsed)
         is OrderedList -> MarkdownList(node, ordered = true, parsed = parsed)
-        is FencedCodeBlock -> MarkdownCodeBlock(
-            code = node.literal.orEmpty().trimEnd('\n'),
-            language = node.info?.trim()?.takeWhile { !it.isWhitespace() }?.ifEmpty { null },
-        )
+        is FencedCodeBlock -> {
+            val code = node.literal.orEmpty().trimEnd('\n')
+            val language = node.info?.trim()?.takeWhile { !it.isWhitespace() }?.ifEmpty { null }
+            val rich = remember(code, language) {
+                if (language.equals("hapi-block", ignoreCase = true)) parseRichBlock(code) else null
+            }
+            val prose = remember(code, language) { proseFenceGroups(code, language) }
+            val richRenderer = LocalRichBlockRenderer.current
+            when {
+                rich is RichBlockParseResult.Success && richRenderer != null ->
+                    richRenderer(rich.block, code)
+                prose != null -> ProseFenceGroups(prose)
+                else -> MarkdownCodeBlock(code = code, language = language)
+            }
+        }
         is IndentedCodeBlock -> MarkdownCodeBlock(
             code = node.literal.orEmpty().trimEnd('\n'),
             language = null,
@@ -390,6 +409,97 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
         is ThematicBreak -> HorizontalDivider(color = MaterialTheme.hapi.divider)
         is HtmlBlock -> HtmlBlockFallback(node.literal.orEmpty())
         else -> if (node.firstChild != null) MarkdownBlockChildren(node, parsed)
+    }
+}
+
+// ── Prose fences ─────────────────────────────────────────────────────────────
+
+/**
+ * 一段「伪代码块」：无语言标记、纯中文、无代码符号，但被 agent 包进了
+ * ```text。典型形态是「模块名 + 缩进职责」，三块分工那种。
+ *
+ * 判定用结构特征，不用关键词。只有同时满足下面几条才拆：
+ * - 语言标记为空或 text/plain/txt；
+ * - 2–24 个非空行，每行不超过 80 字；
+ * - 不含代码符号（分号、花括号、箭头、shell 提示符、常见关键字）；
+ * - 过半非空行含中文；
+ * - 按空行能分成 1–8 组，且至少有一组带子行或组数 ≥ 2。
+ *
+ * 返回 null 时保持原代码块。真正的代码、日志、英文输出都不会命中。
+ */
+internal data class ProseFenceGroup(val title: String, val lines: List<String>)
+
+private val PROSE_FENCE_LANGUAGES = setOf("", "text", "txt", "plain", "plaintext")
+private val PROSE_FENCE_CODE_SIGNAL = Regex(
+    """[;{}]|=>|->|::|\$\s|^#!|^\s*(function|class|const|let|var|def|import|return|if|for|while)\b""",
+    RegexOption.MULTILINE,
+)
+private val PROSE_FENCE_CJK = Regex("""[一-鿿]""")
+
+internal fun proseFenceGroups(code: String, language: String?): List<ProseFenceGroup>? {
+    val lang = language?.trim()?.lowercase().orEmpty()
+    if (lang !in PROSE_FENCE_LANGUAGES) return null
+    val lines = code.lines()
+    val nonEmpty = lines.filter { it.isNotBlank() }
+    if (nonEmpty.size !in 2..24) return null
+    if (nonEmpty.any { it.length > 80 }) return null
+    if (PROSE_FENCE_CODE_SIGNAL.containsMatchIn(code)) return null
+    val cjkLines = nonEmpty.count { PROSE_FENCE_CJK.containsMatchIn(it) }
+    if (cjkLines * 2 < nonEmpty.size) return null
+
+    val groups = mutableListOf<ProseFenceGroup>()
+    var current = mutableListOf<String>()
+    fun flush() {
+        if (current.isEmpty()) return
+        groups += ProseFenceGroup(
+            title = current.first().trim(),
+            lines = current.drop(1).map { it.trim() }.filter { it.isNotEmpty() },
+        )
+        current = mutableListOf()
+    }
+    for (line in lines) {
+        if (line.isBlank()) flush() else current += line
+    }
+    flush()
+    if (groups.isEmpty() || groups.size > 8) return null
+    if (groups.size == 1 && groups.first().lines.isEmpty()) return null
+    return groups
+}
+
+/**
+ * 伪代码块降级后的卡片组：每块一张低对比卡，标题一行、说明几行。
+ * 视觉语言跟 callout 一致，但不套等宽字体，也不留代码块底色。
+ */
+@Composable
+private fun ProseFenceGroups(groups: List<ProseFenceGroup>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        groups.forEach { group ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 带形状的 background 代替 Modifier.clip：不留超大裁剪层，
+                    // 卡内文字仍然点得到（与 blockquote/table 同一处理）。
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerLow,
+                        RoundedCornerShape(MaterialTheme.radii.block),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = group.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                group.lines.forEach { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.hapi.hint,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -661,24 +771,29 @@ private fun MarkdownTable(table: TableBlock) {
     val density = LocalDensity.current
     val baseCellStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp)
     val cellPadding = with(density) { 20.dp.roundToPx() }
-    val cellCap = with(density) { 320.dp.roundToPx() }
-    val minCell = with(density) { 48.dp.roundToPx() }
-    val columnWidths = remember(rows, baseCellStyle, cellCap) {
+    val cellCap = with(density) { 480.dp.roundToPx() }
+    val minCell = with(density) { 72.dp.roundToPx() }
+    val naturalWidths = remember(rows, baseCellStyle) {
         naturalTableWidths(rows, columnCount, measurer, baseCellStyle, cellPadding, cellCap, minCell)
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        // 宽表恢复「自然列宽 + 内部横向拖动」（2026-10-08 曹大人定稿）：之前为了
-        // 读屏把列压进屏幕宽度，内容一多表格就被拉得极长、操作效率很差；他实测
-        // 横向拖动下读屏操作无缝。窄表仍然不留任何滚动容器（无谓的滚动会截断
-        // 触摸探索的悬停命中）。想看细节时走「表格预览」全屏页。
-        val available = constraints.maxWidth
-        val needsScroll = available != Constraints.Infinity && columnWidths.sum() > available
+        // 列宽按内容自然宽度：总宽小于屏幕时按比例放大占满，超出屏幕时保持自然宽度横向滑动。
+        val available = if (constraints.maxWidth == Constraints.Infinity) 0 else constraints.maxWidth
+        val totalNatural = naturalWidths.sum()
+        val columnWidths = if (available > 0 && totalNatural in 1 until available) {
+            IntArray(columnCount) { index ->
+                maxOf(minCell, naturalWidths[index] * available / totalNatural)
+            }
+        } else {
+            IntArray(columnCount) { index -> maxOf(minCell, naturalWidths[index]) }
+        }
+        val needsScroll = available > 0 && columnWidths.sum() > available
         val scrollState = rememberScrollState()
         var previewOpen by rememberSaveable { mutableStateOf(false) }
 
         Column {
-            if (needsScroll && display.tablePreview) {
+            if (display.tablePreview && columnCount > 1) {
                 TextButton(
                     onClick = { previewOpen = true },
                     modifier = Modifier.testTag("table-preview-open"),
@@ -686,14 +801,31 @@ private fun MarkdownTable(table: TableBlock) {
                     Text(stringResource(R.string.table_preview_open))
                 }
             }
-            Box(
-                modifier = Modifier
-                    // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
-                    // 表格文字与链接才点得到（见 PlainSurface 的说明）。
-                    .background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))
-                    .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
+            val readingMode = LocalChatDisplay.current.readingMode
+            PlainSurface(
+                color = if (readingMode) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                },
+                shape = RoundedCornerShape(MaterialTheme.radii.card),
+                border = if (readingMode) {
+                    androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                } else {
+                    androidx.compose.foundation.BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+                },
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                TableGrid(rows, columnCount, columnWidths, colors)
+                Box(
+                    modifier = Modifier
+                        .padding(14.dp)
+                        // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
+                        // 表格文字与链接才点得到（见 PlainSurface 的说明）。
+                        .background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))
+                        .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
+                ) {
+                    TableGrid(rows, columnCount, columnWidths, colors)
+                }
             }
         }
         if (previewOpen) TablePreviewDialog(table, onDismiss = { previewOpen = false })

@@ -38,6 +38,7 @@ import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.components.HapiStatusPill
 import app.hapi.companion.ui.components.HapiTone
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
@@ -61,8 +62,10 @@ fun CodexReviewBlockView(block: CodexReviewBlock, modifier: Modifier = Modifier)
 
     PlainSurface(
         shape = RoundedCornerShape(MaterialTheme.radii.block),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        // 与工具卡同一容器语言：低对比底 + 标准边框。
+        border = hapiCardBorder(),
         modifier = modifier.fillMaxWidth().animateContentSize(
             animationSpec = app.hapi.companion.ui.theme.Motion.spec(
                 app.hapi.companion.ui.theme.Motion.Short,

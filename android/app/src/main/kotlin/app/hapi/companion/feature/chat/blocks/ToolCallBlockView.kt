@@ -138,8 +138,13 @@ fun ToolCallBlockView(
                 val interactions = LocalChatInteractions.current
                 if (permission.status == "pending" && interactions != null) {
                     PlainSurface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        shape = RoundedCornerShape(MaterialTheme.radii.block),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            0.5.dp,
+                            MaterialTheme.hapiSemantic.attention.copy(alpha = 0.55f),
+                        ),
                     ) {
                         Column {
                             Text(

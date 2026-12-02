@@ -100,6 +100,8 @@ import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
+import app.hapi.companion.ui.markdown.LocalRichBlockRenderer
+import app.hapi.companion.feature.chat.blocks.RichBlockView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -548,6 +550,13 @@ internal fun ChatScreen(
                 onOpenSession = onOpenSession,
             ),
             LocalChatInteractions provides interactions,
+            LocalRichBlockRenderer provides { block, _ ->
+                RichBlockView(
+                    block = block,
+                    onAction = interactions?.submitAction,
+                    onOpenArtifact = interactions?.openArtifact,
+                )
+            },
             app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,
             app.hapi.companion.di.LocalSessionLinkOpener provides onOpenSession,
             app.hapi.companion.di.LocalSessionNameResolver provides { id -> sessionNames[id] },

@@ -728,3 +728,56 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 - 2026-11-23 夜间轮（上游采纳 A1/A2/A4/A5/A6/A7/A8/A9/A10/A11/A12/A13/A14 + 服务端 B2/B3/B4）：`compileDebugKotlin` / `compileDebugUnitTestKotlin` 通过，`assembleDebug` 出 `0.30.7-local.171`。备用机（kjey9tbedaqgyl6d）真机验证：排序与筛选面板（显示/仅未读/排序方式/活跃优先、过滤 chip、状态点）正常；空输入条收拢/聚焦展开正常；Markdown 内联图片好图出图、坏图回退 alt、点击开查看器；配置写入保护窗实测「高」不再回弹（服务端 effort=high 保持超过 8 分钟）。未验证：TalkBack 全量走查、ru/en 界面目检、A9 终端选中手势、A4 断线恢复的真实网络中断演练、呼吸动画真机功耗。服务端改动仅落源码，生产 hub/runner 未重建未重启。
 - 2026-11-23 上午（长任务 A3 的 P1+P2）：hub 升级到 schema 34（新增 `session_jobs` 表），1GB 库上迁移耗时数分钟，期间 hub 短暂不可用，HAPI Guard 自动兜底后稳定；安卓 `0.30.7-local.172` 真机验证 PUT/PATCH/DELETE 实时刷新、行内进度条与百分比正确、读屏一句话完整。已知问题：进度行数字被省略号截断，已在 173 修复（label 省略、数字不截断）。P3 已上线：`hapi job` 命令、自动心跳 supervisor、MCP `session_job`、agent 提示词；真机验证 CLI set/update 实时刷新。P4 唤醒引擎已上线：schema 升到 35（幂等补 wake 三列），上线前用生产快照做过 34→35 升级演练（87 会话完好、列补齐），真机验证唤醒一次且重复完成不重发。停机切换均先做数据库快照（D:/rain/dev/hapi-backup/db-20261123-1018、db-20261123-1145）。
 - 2026-11-23 中午（173 读屏与多语言巡检，174 修复）：备用机全屏巡检发现并修复——底部归档胶囊 37dp 且被导航区裁切、FAB 可点区被裁到 41dp（补 navigationBars inset，胶囊补到 48dp）；上下文按钮 46dp、composer 收起态 31dp、强度档位 41dp 统一到 48dp；工具行 ›、composer ⋯、过程折叠箭头、有序列表序号改为装饰语义，折叠行补状态；`sessions_age_days` 改 plurals 修「1 days ago」；读屏句子分隔符按 locale；values-ru 全量补齐（string/plural 缺口归零）。uiautomator 实测：胶囊 48dp、FAB 56dp 完整、选项行 48dp、聊天可点控件 48dp。已知假阳性：clickable 父节点空 desc、文字在子节点，TalkBack 会合并朗读，不修。
+
+## 11. 结构化内容与图片：统一呈现契约（2026-12-02）
+
+同一类内容只允许一种外观和一套交互。数据来源不同（上传 / URL / 本地生成）可以保留，外观必须一致。
+
+### 11.1 表格
+
+两种来源，同一外观：
+
+| 项 | 契约 |
+|---|---|
+| 容器 | `surfaceContainerLow` + `hapiCardBorder()` + `radii.card`，内边距 14dp |
+| 表头 | `tableHeaderBackground`，`labelMedium`，半粗 |
+| 数据行 | `tableBackground`，`bodySmall`，`onSurfaceVariant` |
+| 列宽 | table block 固定 112dp；Markdown 表格按内容自适应 |
+| 溢出 | 横向拖动；宽表提供全屏预览入口 |
+| 读屏 | 每格独立焦点，念「列名：值」；表头念列名 |
+| 差异 | 排序、筛选只属于 table block，不改变外观 |
+
+### 11.2 图片
+
+四种来源，统一呈现层：
+
+| 项 | 契约 |
+|---|---|
+| 圆角 | `radii.block` |
+| 缩放 | 单图 `ContentScale.Fit`，最大高 360dp；横滑缩略图 `Crop`，高 100dp |
+| 占位 | 加载中 `ImageLoadingPlaceholder`，失败 `ImageLoadFailedPlaceholder`，高度跟随容器 |
+| 点击 | 可预览的图都能点开 `ImageGalleryDialog`（翻页、缩放、长按保存） |
+| 文案 | `contentDescription` 用 alt 或 caption；无则用文件名 |
+| 差异 | `display_image` 上传 hub、可保存分享；`gallery` 走 URL、可能离线；`qr` 本地生成、不可保存。差异只在能力，不在外观 |
+
+### 11.3 卡片
+
+- 容器统一 `RichCard`：`surfaceContainerLow` + `hapiCardBorder()` + `radii.card` + 14dp 内边距。
+- 标题 `labelMedium` + `heading()`；正文 `bodySmall` / `bodyMedium`。
+- 信息卡（metric/metrics/progress/timeline/ranking/comparison/qr）不合并语义，标题、值、条目各自成焦点。
+- 操作卡（link/artifact/gallery item/details 标题）合并成一个按钮，整卡可点。
+
+### 11.4 失败态
+
+- 图片加载失败：统一占位 + `image_load_failed` 文案，不显示空白。例外：Markdown 段落内联图失败回退 alt 链接（占位块会打断段落阅读）。
+- 表格无数据：`rich_table_no_rows`。
+- hapi-block 解析失败：退回普通代码块，不吞内容。
+
+### 11.5 按钮与决策卡
+
+- 聊天内所有按钮只用 `HapiPrimaryButton` / `HapiSecondaryButton`。Material3 的 `Button` / `OutlinedButton` 不允许出现在聊天卡片里。
+- 成对决策（允许 / 拒绝、实现 / 继续）横排，两个各占一半；三个及以上选项竖排，每个占满宽度。
+- 待处理卡（权限、计划审批）：`surfaceContainerHigh` + `radii.block` + 0.5dp `hapiSemantic.attention` 边框。形状语言与 `RichCard` 一致，用边框表达「等你处理」。
+- 工具卡容器：`surfaceContainerLow` + `hapiCardBorder()` + `radii.block`。
+- 信息卡容器：`surfaceContainerLow` + `hapiCardBorder()` + `radii.card`。
+- 嵌套卡片最多两层；内层用 `radii.small`，不再叠加边框。

@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiPrimaryButton
+import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.feature.chat.ChatInteractions
 
 /** Client actions, not permissions. Folding the document never discards operation state. */
@@ -39,22 +41,20 @@ internal fun CodexPlanActionsView(planId: String, interactions: ChatInteractions
             )
         }
         if (state.available || state.pending) {
-            // Stacked, untruncated labels work on narrow phones and large fonts.
-            Button(
-                onClick = { interactions.implementCodexPlan(planId) }, enabled = state.canAct,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("plan-implement-$planId"),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.pending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.chat_plan_implement))
-                }
-            }
-            OutlinedButton(
-                onClick = { interactions.continueCodexPlan(planId) }, enabled = state.canAct,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("plan-continue-$planId"),
-            ) {
-                Text(stringResource(R.string.chat_plan_continue))
-            }
+            // 与权限卡、actions block 共用同一套按钮组件。
+            HapiPrimaryButton(
+                text = stringResource(R.string.chat_plan_implement),
+                onClick = { interactions.implementCodexPlan(planId) },
+                enabled = state.canAct,
+                loading = state.pending,
+                modifier = Modifier.fillMaxWidth().testTag("plan-implement-$planId"),
+            )
+            HapiSecondaryButton(
+                text = stringResource(R.string.chat_plan_continue),
+                onClick = { interactions.continueCodexPlan(planId) },
+                enabled = state.canAct,
+                modifier = Modifier.fillMaxWidth().testTag("plan-continue-$planId"),
+            )
         }
     }
 }

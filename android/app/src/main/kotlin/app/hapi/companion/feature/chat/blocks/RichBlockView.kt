@@ -6,26 +6,37 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,12 +62,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.components.PlainSurface
@@ -76,7 +95,7 @@ import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import kotlin.math.abs
@@ -120,8 +139,23 @@ fun RichBlockMarkdown(
     }
 }
 
+// 数据可视化专用分类色板：按明度阶梯排序，第一条最深，后续依次变浅。
+// 不放主题 token，因为细线需要固定的灰度差；显式 tone 仍走语义色。
+private val ChartPaletteLight = listOf(
+    Color(0xFF8C3B2E),
+    Color(0xFF4F7DAE),
+    Color(0xFFA8843F),
+    Color(0xFF7D7D7D),
+)
+private val ChartPaletteDark = listOf(
+    Color(0xFFF0A090),
+    Color(0xFFA8C6E8),
+    Color(0xFFE0C27A),
+    Color(0xFFC0C0C0),
+)
+
 @Composable
-private fun RichBlockView(
+internal fun RichBlockView(
     block: RichBlock,
     onAction: ((String) -> Unit)?,
     onOpenArtifact: ((String) -> Unit)?,
@@ -151,7 +185,7 @@ private fun RichBlockView(
 
 @Composable
 private fun RichMetric(block: RichBlock.Metric) {
-    RichCard(mergeSemantics = true) {
+    RichCard {
         if (block.title != null || block.tone != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 block.title?.let {
@@ -198,6 +232,7 @@ private fun RichTable(block: RichBlock.Table) {
     var sortKey by rememberSaveable(block.title) { mutableStateOf<String?>(null) }
     var sortAscending by rememberSaveable(block.title) { mutableStateOf(true) }
     var query by rememberSaveable(block.title) { mutableStateOf("") }
+    var previewOpen by rememberSaveable(block.title) { mutableStateOf(false) }
     val visibleRows = remember(block.rows, sortKey, sortAscending, query) {
         var rows = block.rows
         if (query.isNotBlank()) {
@@ -228,6 +263,16 @@ private fun RichTable(block: RichBlock.Table) {
                     .padding(bottom = 6.dp)
                     .semantics { heading() },
             )
+        }
+        if (block.columns.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = { previewOpen = true }) {
+                    Text(stringResource(R.string.table_preview_open))
+                }
+            }
         }
         if (block.filterable) {
             OutlinedTextField(
@@ -272,52 +317,158 @@ private fun RichTable(block: RichBlock.Table) {
                 }
             }
         }
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
-            Row(
-                modifier = Modifier
-                    .background(MaterialTheme.hapi.tableHeaderBackground)
-                    .clearAndSetSemantics {
-                        contentDescription = block.columns.joinToString("；") { it.label }
-                    },
+        val measurer = rememberTextMeasurer()
+        val cellPaddingPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+        val bodyStyle = MaterialTheme.typography.bodySmall
+        // 每列按最长内容量自然宽度，不被屏幕宽度压缩。
+        val naturalWidths = remember(block, visibleRows, bodyStyle) {
+            block.columns.map { column ->
+                val texts = ArrayList<String>(visibleRows.size + 1)
+                texts.add(column.label)
+                visibleRows.forEach { texts.add(it.cells[column.key].orEmpty()) }
+                val widest = texts.maxOfOrNull { text ->
+                    measurer.measure(
+                        text = AnnotatedString(text),
+                        style = bodyStyle,
+                        softWrap = false,
+                    ).size.width
+                } ?: 0
+                widest + cellPaddingPx
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            val minCell = with(density) { 72.dp.roundToPx() }
+            val available = if (constraints.maxWidth == Constraints.Infinity) 0 else constraints.maxWidth
+            val totalNatural = naturalWidths.sum()
+            val widthsPx = if (available > 0 && totalNatural in 1 until available) {
+                // 总宽小于屏幕：按自然宽度比例放大，占满但不留白。
+                IntArray(naturalWidths.size) { index ->
+                    maxOf(minCell, naturalWidths[index] * available / totalNatural)
+                }
+            } else {
+                // 总宽超出屏幕：保持自然宽度，横向滚动，不硬折行。
+                IntArray(naturalWidths.size) { index -> maxOf(minCell, naturalWidths[index]) }
+            }
+            val needsScroll = available > 0 && widthsPx.sum() > available
+            Column(
+                Modifier.then(
+                    if (needsScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+                ),
             ) {
-                block.columns.forEach { column ->
-                    RichTableCell(
-                        text = column.label,
-                        align = column.align,
-                        isHeader = true,
+                Row(
+                    modifier = Modifier
+                        .background(MaterialTheme.hapi.tableHeaderBackground),
+                ) {
+                    block.columns.forEachIndexed { index, column ->
+                        RichTableCell(
+                            text = column.label,
+                            align = column.align,
+                            isHeader = true,
+                            cellWidth = with(density) { widthsPx[index].toDp() },
+                        )
+                    }
+                }
+                if (visibleRows.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.rich_table_no_rows),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.hapi.hint,
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
-            }
-            if (visibleRows.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.rich_table_no_rows),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.hapi.hint,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            }
-            visibleRows.forEachIndexed { index, row ->
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.hapi.divider)
-                }
-                Row(
-                    modifier = Modifier.clearAndSetSemantics {
-                        contentDescription = block.columns.joinToString("；") { column ->
-                            "${column.label} ${row.cells[column.key].orEmpty()}"
+                visibleRows.forEachIndexed { index, row ->
+                    if (index > 0) {
+                        HorizontalDivider(color = MaterialTheme.hapi.divider)
+                    }
+                    Row {
+                        block.columns.forEachIndexed { columnIndex, column ->
+                            RichTableCell(
+                                text = row.cells[column.key].orEmpty(),
+                                align = column.align,
+                                isHeader = false,
+                                cellWidth = with(density) { widthsPx[columnIndex].toDp() },
+                            )
                         }
-                    },
-                ) {
-                    block.columns.forEach { column ->
-                        RichTableCell(
-                            text = row.cells[column.key].orEmpty(),
-                            align = column.align,
-                            isHeader = false,
-                        )
                     }
                 }
             }
         }
     }
+    if (previewOpen) {
+        RichTablePreviewDialog(block = block, onDismiss = { previewOpen = false })
+    }
+}
+
+@Composable
+private fun RichTablePreviewDialog(block: RichBlock.Table, onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .systemBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = block.title ?: stringResource(R.string.table_preview_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.chat_close_reader),
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.hapi.divider)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState())
+                    .padding(8.dp),
+            ) {
+                Column {
+                    Row(Modifier.background(MaterialTheme.hapi.tableHeaderBackground)) {
+                        block.columns.forEach { column ->
+                            PreviewCell(text = column.label, isHeader = true)
+                        }
+                    }
+                    block.rows.forEach { row ->
+                        HorizontalDivider(color = MaterialTheme.hapi.divider)
+                        Row {
+                            block.columns.forEach { column ->
+                                PreviewCell(text = row.cells[column.key].orEmpty(), isHeader = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewCell(text: String, isHeader: Boolean) {
+    Text(
+        text = text,
+        style = if (isHeader) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyLarge,
+        fontWeight = if (isHeader) FontWeight.SemiBold else null,
+        color = if (isHeader) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .width(160.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    )
 }
 
 private fun compareTableCells(left: String?, right: String?): Int {
@@ -337,6 +488,7 @@ private fun RichTableCell(
     text: String,
     align: RichBlockAlign,
     isHeader: Boolean,
+    cellWidth: Dp,
 ) {
     Text(
         text = text,
@@ -352,10 +504,10 @@ private fun RichTableCell(
             RichBlockAlign.CENTER -> TextAlign.Center
             RichBlockAlign.RIGHT -> TextAlign.End
         },
-        maxLines = 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .width(112.dp)
+            .width(cellWidth)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }
@@ -365,26 +517,42 @@ private fun RichChart(block: RichBlock.Chart) {
     val primary = MaterialTheme.hapi.link
     val danger = MaterialTheme.hapiSemantic.danger
     val neutral = MaterialTheme.hapi.hint
-    val colors = block.series.map { series ->
+    // 多系列用明度阶梯区分：第一条最深，后续依次变浅；深色主题反向。
+    val palette = if (MaterialTheme.hapi.isDark) ChartPaletteDark else ChartPaletteLight
+    // 用 | 拼接保存隐藏系列，rememberSaveable 对 Set 不保证可序列化。
+    var hiddenRaw by rememberSaveable(block.title) { mutableStateOf("") }
+    val hiddenSeries = remember(hiddenRaw) {
+        hiddenRaw.split('|').filter { it.isNotEmpty() }.toSet()
+    }
+    val visibleSeries = block.series.filter { it.key !in hiddenSeries }
+    val colors = block.series.mapIndexed { index, series ->
         when (series.tone) {
-            RichBlockChartTone.PRIMARY -> primary
             RichBlockChartTone.DANGER -> danger
             RichBlockChartTone.NEUTRAL -> neutral
+            else -> palette[index % palette.size]
         }
     }
     val gridColor = MaterialTheme.hapi.divider
     val compact = block.compact
-    val sliceColors = listOf(
-        primary,
-        danger,
-        neutral,
-        primary.copy(alpha = 0.55f),
-        danger.copy(alpha = 0.55f),
-        neutral.copy(alpha = 0.55f),
-    )
-    val values = block.data.flatMap { point -> point.values.values.filterNotNull() }
-    val maxValue = maxOf(0.0, values.maxOrNull() ?: 0.0)
-    val minValue = minOf(0.0, values.minOrNull() ?: 0.0)
+    val sliceColors = palette + palette.map { it.copy(alpha = 0.55f) }
+    val visibleValues = block.data.flatMap { point ->
+        visibleSeries.mapNotNull { series -> point.values[series.key] }
+    }
+    val values = visibleValues.ifEmpty {
+        block.data.flatMap { point -> point.values.values.filterNotNull() }
+    }
+    val rawMin = values.minOrNull() ?: 0.0
+    val rawMax = values.maxOrNull() ?: 0.0
+    // 柱状/面积必须从 0 起，否则柱高比例失真；折线/散点按数据区间放大波动细节。
+    val zeroBased = block.chartType == RichBlockChartType.BAR ||
+        block.chartType == RichBlockChartType.STACKED_BAR ||
+        block.chartType == RichBlockChartType.AREA
+    val baseMin = if (zeroBased) minOf(0.0, rawMin) else rawMin
+    val baseMax = if (zeroBased) maxOf(0.0, rawMax) else rawMax
+    val baseSpan = (baseMax - baseMin).takeIf { it > 0.0 } ?: 1.0
+    val pad = if (zeroBased) 0.0 else baseSpan * 0.08
+    val maxValue = baseMax + pad
+    val minValue = baseMin - pad
     val span = (maxValue - minValue).takeIf { it > 0.0 } ?: 1.0
     val description = remember(block) { chartDescription(block) }
 
@@ -461,12 +629,37 @@ private fun RichChart(block: RichBlock.Chart) {
             modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(10.dp))
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (compact) 64.dp else 168.dp)
-                .clearAndSetSemantics { contentDescription = description },
-        ) {
+        val chartHeight = if (compact) 64.dp else 168.dp
+        val showAxis = block.chartType != RichBlockChartType.PIE &&
+            block.chartType != RichBlockChartType.DONUT &&
+            block.chartType != RichBlockChartType.GAUGE
+        Row(Modifier.fillMaxWidth().height(chartHeight)) {
+            if (showAxis) {
+                Column(
+                    modifier = Modifier
+                        .width(46.dp)
+                        .fillMaxHeight()
+                        .padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    repeat(4) { index ->
+                        Text(
+                            text = formatChartValue(maxValue - span * index / 3.0),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            // 刻度是公用信息，数值已在每个柱子的播报里。
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Canvas(
+                modifier = Modifier.fillMaxSize(),
+            ) {
             val left = 4.dp.toPx()
             val right = 4.dp.toPx()
             val top = 8.dp.toPx()
@@ -492,7 +685,8 @@ private fun RichChart(block: RichBlock.Chart) {
 
             val zeroY = yFor(0.0).coerceIn(top, top + plotHeight)
             if (block.chartType != RichBlockChartType.PIE &&
-                block.chartType != RichBlockChartType.DONUT
+                block.chartType != RichBlockChartType.DONUT &&
+                minValue <= 0.0 && maxValue >= 0.0
             ) {
                 drawLine(
                     color = gridColor,
@@ -524,6 +718,7 @@ private fun RichChart(block: RichBlock.Chart) {
                         val center = left + groupWidth * (index + 0.5f)
                         val start = center - totalWidth / 2f
                         block.series.forEachIndexed { seriesIndex, series ->
+                            if (series.key in hiddenSeries) return@forEachIndexed
                             val value = point.values[series.key] ?: return@forEachIndexed
                             val y = yFor(value)
                             drawRect(
@@ -572,6 +767,7 @@ private fun RichChart(block: RichBlock.Chart) {
                     val maxX = xs.maxOrNull() ?: 1.0
                     val xSpan = (maxX - minX).takeIf { it > 0.0 } ?: 1.0
                     block.series.forEachIndexed { seriesIndex, series ->
+                        if (series.key in hiddenSeries) return@forEachIndexed
                         block.data.forEach { point ->
                             val xValue = point.x.toDoubleOrNull() ?: return@forEach
                             val yValue = point.values[series.key] ?: return@forEach
@@ -639,6 +835,7 @@ private fun RichChart(block: RichBlock.Chart) {
                         val start = left + groupWidth * (index + 0.5f) - barWidth / 2f
                         var cursor = 0.0
                         block.series.forEachIndexed { seriesIndex, series ->
+                            if (series.key in hiddenSeries) return@forEachIndexed
                             val value = point.values[series.key] ?: return@forEachIndexed
                             if (value <= 0.0) return@forEachIndexed
                             val from = yFor(cursor)
@@ -655,6 +852,7 @@ private fun RichChart(block: RichBlock.Chart) {
 
                 RichBlockChartType.AREA -> {
                     block.series.forEachIndexed { seriesIndex, series ->
+                        if (series.key in hiddenSeries) return@forEachIndexed
                         val points = block.data.mapIndexedNotNull { index, point ->
                             val value = point.values[series.key] ?: return@mapIndexedNotNull null
                             Offset(left + groupWidth * (index + 0.5f), yFor(value))
@@ -674,7 +872,7 @@ private fun RichChart(block: RichBlock.Chart) {
                             drawPath(
                                 path = line,
                                 color = colors[seriesIndex],
-                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                                style = Stroke(width = (if (seriesIndex == 0) 2.5.dp else 2.dp).toPx(), cap = StrokeCap.Round),
                             )
                             points.forEach { point ->
                                 drawCircle(
@@ -689,6 +887,7 @@ private fun RichChart(block: RichBlock.Chart) {
 
                 RichBlockChartType.LINE -> {
                     block.series.forEachIndexed { seriesIndex, series ->
+                        if (series.key in hiddenSeries) return@forEachIndexed
                         val path = Path()
                         var started = false
                         block.data.forEachIndexed { index, point ->
@@ -704,7 +903,7 @@ private fun RichChart(block: RichBlock.Chart) {
                             drawPath(
                                 path = path,
                                 color = colors[seriesIndex],
-                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                                style = Stroke(width = (if (seriesIndex == 0) 2.5.dp else 2.dp).toPx(), cap = StrokeCap.Round),
                             )
                         }
                         block.data.forEachIndexed { index, point ->
@@ -717,6 +916,32 @@ private fun RichChart(block: RichBlock.Chart) {
                         }
                     }
                 }
+            }
+            }
+            // 每个柱子一个焦点：读「横坐标，系列，数值」；坐标轴和图例不重复播报。
+            Row(Modifier.fillMaxSize()) {
+                block.data.forEach { point ->
+                    Row(Modifier.weight(1f).fillMaxHeight()) {
+                        block.series.forEach { series ->
+                            if (series.key in hiddenSeries) return@forEach
+                            val value = point.values[series.key]
+                            val label = buildString {
+                                append(point.x)
+                                if (block.series.size > 1) append("，").append(series.label)
+                                value?.let {
+                                    append("，").append(formatChartValue(it)).append(block.unit.orEmpty())
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clearAndSetSemantics { contentDescription = label },
+                            )
+                        }
+                    }
+                }
+            }
             }
         }
         if (!compact) {
@@ -790,24 +1015,56 @@ private fun RichChart(block: RichBlock.Chart) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f),
+                            // 横坐标已并入每个柱子的播报，避免再念一遍。
+                            modifier = Modifier.weight(1f).clearAndSetSemantics {},
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     block.series.forEachIndexed { index, series ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        val visible = series.key !in hiddenSeries
+                        val multi = block.series.size > 1
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(enabled = multi, role = Role.Button) {
+                                    if (!multi) return@clickable
+                                    hiddenRaw = if (visible) {
+                                        // 至少保留一条可见曲线，避免出现空图。
+                                        if (block.series.size - hiddenSeries.size <= 1) hiddenRaw
+                                        else (hiddenSeries + series.key).joinToString("|")
+                                    } else {
+                                        (hiddenSeries - series.key).joinToString("|")
+                                    }
+                                }
+                                .semantics {
+                                    contentDescription = if (multi) {
+                                        "${series.label}，${if (visible) "已显示" else "已隐藏"}，双击切换"
+                                    } else {
+                                        series.label
+                                    }
+                                },
+                        ) {
                             Box(
                                 Modifier
                                     .size(8.dp)
-                                    .background(colors[index], CircleShape),
+                                    .background(
+                                        colors[index].copy(alpha = if (visible) 1f else 0.35f),
+                                        CircleShape,
+                                    ),
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = series.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.hapi.hint,
+                                color = if (visible) {
+                                    MaterialTheme.hapi.hint
+                                } else {
+                                    MaterialTheme.hapi.hint.copy(alpha = 0.4f)
+                                },
+                                modifier = Modifier.clearAndSetSemantics {},
                             )
                         }
                     }
@@ -853,7 +1110,7 @@ private fun chartDescription(block: RichBlock.Chart): String = buildString {
 
 @Composable
 private fun RichMetrics(block: RichBlock.Metrics) {
-    RichCard(mergeSemantics = true) {
+    RichCard {
         block.title?.let {
             Text(
                 text = it,
@@ -939,7 +1196,7 @@ private fun MetricSparkline(values: List<Double>, modifier: Modifier = Modifier)
 
 @Composable
 private fun RichProgress(block: RichBlock.Progress) {
-    RichCard(mergeSemantics = true) {
+    RichCard {
         block.title?.let {
             Text(
                 text = it,
@@ -987,7 +1244,11 @@ private fun RichProgress(block: RichBlock.Progress) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 3.dp),
+                        .padding(vertical = 3.dp)
+                        // 一步一个焦点，读屏念「已完成：解析」，不再拆成符号和文字两次。
+                        .clearAndSetSemantics {
+                            contentDescription = "${progressStatusText(step.status)}：${step.label}"
+                        },
                     verticalAlignment = Alignment.Top,
                 ) {
                     Text(
@@ -1013,7 +1274,7 @@ private fun RichProgress(block: RichBlock.Progress) {
 
 @Composable
 private fun RichTimeline(block: RichBlock.Timeline) {
-    RichCard(mergeSemantics = true) {
+    RichCard {
         block.title?.let {
             Text(
                 text = it,
@@ -1065,7 +1326,7 @@ private fun RichTimeline(block: RichBlock.Timeline) {
 
 @Composable
 private fun RichRanking(block: RichBlock.Ranking) {
-    RichCard(mergeSemantics = true) {
+    RichCard {
         block.title?.let {
             Text(
                 text = it,
@@ -1178,7 +1439,7 @@ private fun RichQr(block: RichBlock.Qr) {
             BarcodeEncoder().encodeBitmap(block.text, BarcodeFormat.QR_CODE, 240, 240)
         }.getOrNull()
     }
-    RichCard(mergeSemantics = true) {
+    RichCard {
         block.title?.let {
             Text(
                 text = it,
@@ -1222,7 +1483,7 @@ private fun RichQr(block: RichBlock.Qr) {
 @Composable
 private fun RichLink(block: RichBlock.Link) {
     val uriHandler = LocalUriHandler.current
-    RichCard(mergeSemantics = true) {
+    RichCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1364,7 +1625,7 @@ private fun RichGallery(block: RichBlock.Gallery) {
                             color = MaterialTheme.hapi.hint,
                         )
                     } else {
-                        AsyncImage(
+                        SubcomposeAsyncImage(
                             model = item.url,
                             contentDescription = item.alt ?: item.caption,
                             imageLoader = loader,
@@ -1377,6 +1638,8 @@ private fun RichGallery(block: RichBlock.Gallery) {
                                     startIndex = index
                                     viewerOpen = true
                                 },
+                            loading = { ImageLoadingPlaceholder(height = 100.dp) },
+                            error = { ImageLoadFailedPlaceholder(height = 100.dp) },
                         )
                     }
                     item.caption?.let {
@@ -1424,11 +1687,7 @@ private fun RichTags(block: RichBlock.Tags) {
             )
         }
         Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .clearAndSetSemantics {
-                    contentDescription = block.items.joinToString("，") { it.label }
-                },
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             block.items.forEach { item ->
@@ -1487,7 +1746,7 @@ private fun RichDetails(block: RichBlock.Details) {
 
 @Composable
 private fun RichComparison(block: RichBlock.Comparison) {
-    RichCard(mergeSemantics = true) {
+    RichCard {
         block.title?.let {
             Text(
                 text = it,
@@ -1550,6 +1809,13 @@ private fun progressGlyph(status: RichBlockProgressStatus): String = when (statu
     RichBlockProgressStatus.ACTIVE -> "◐"
     RichBlockProgressStatus.ERROR -> "!"
     RichBlockProgressStatus.PENDING -> "○"
+}
+
+private fun progressStatusText(status: RichBlockProgressStatus): String = when (status) {
+    RichBlockProgressStatus.DONE -> "已完成"
+    RichBlockProgressStatus.ACTIVE -> "进行中"
+    RichBlockProgressStatus.ERROR -> "失败"
+    RichBlockProgressStatus.PENDING -> "未开始"
 }
 
 @Composable
@@ -1710,12 +1976,23 @@ private fun RichToneTag(tone: RichBlockTone) {
 @Composable
 private fun RichCard(
     mergeSemantics: Boolean = false,
-    border: BorderStroke = hapiCardBorder(),
+    border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val readingMode = LocalChatDisplay.current.readingMode
+    val effectiveBorder = border ?: if (readingMode) {
+        // 阅读模式：正文直排，卡片只留一根细边框。
+        BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+    } else {
+        BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+    }
     PlainSurface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = border,
+        color = if (readingMode) {
+            Color.Transparent
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        border = effectiveBorder,
         shape = RoundedCornerShape(MaterialTheme.radii.card),
         modifier = Modifier.fillMaxWidth(),
     ) {
