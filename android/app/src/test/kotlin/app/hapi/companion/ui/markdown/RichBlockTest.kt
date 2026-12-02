@@ -21,6 +21,21 @@ class RichBlockTest {
     }
 
     private val metricJson = fixture("metric.json")
+
+    @Test
+    fun `splits a real hapi-block fence out of an assistant message`() {
+        val message = """
+            **7. callout 提示**
+            ```hapi-block
+            {"v":1,"type":"callout","title":"提示","tone":"info","body":"这是一条 info 级别的提示卡。"}
+            ```
+        """.trimIndent()
+
+        val parts = splitRichBlockMarkdown(message)
+
+        assertTrue(parts.any { it is RichBlockDocumentPart.Rich }, "expected one rich part, got $parts")
+    }
+
     private val tableJson = fixture("table.json")
     private val calloutJson = fixture("callout.json")
     private val actionsJson = fixture("actions.json")
