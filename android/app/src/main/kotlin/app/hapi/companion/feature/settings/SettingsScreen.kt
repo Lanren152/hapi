@@ -285,9 +285,6 @@ fun SettingsScreen(
                     isOwner = isOwner,
                     showFiles = mediaStore != null,
                     orchestrationSupported = isOwner && orchestrationMode != null,
-                    richBlocksSupported = isOwner && richBlocks != null,
-                    richBlocks = richBlocks == true,
-                    onRichBlocksChange = viewModel::setRichBlocks,
                     permissionLabel = stringResource(
                         if (orchestrationMode == "inherit") R.string.settings_orchestration_inherit
                         else R.string.settings_orchestration_allow,
@@ -344,6 +341,16 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setReadingMode,
                         )
                         SettingsDivider()
+                        if (isOwner && richBlocks != null) {
+                            HapiSwitchRow(
+                                label = stringResource(R.string.settings_rich_blocks),
+                                description = stringResource(R.string.settings_rich_blocks_description),
+                                checked = richBlocks == true,
+                                enabled = true,
+                                onCheckedChange = viewModel::setRichBlocks,
+                            )
+                            SettingsDivider()
+                        }
                         TextScaleChoiceRow(
                             selected = chatDisplay.textScale,
                             onSelect = viewModel::setTextScale,
@@ -958,10 +965,6 @@ private fun MainPage(
     showFiles: Boolean,
     /** hub 支持编排设置（老版本没有 /api/hub-settings 时为 false，整组隐藏）。 */
     orchestrationSupported: Boolean,
-    /** hub 支持富表达开关。 */
-    richBlocksSupported: Boolean,
-    richBlocks: Boolean,
-    onRichBlocksChange: (Boolean) -> Unit,
     /** 一级页右侧显示的当前权限档位。 */
     permissionLabel: String,
     onOpen: (SettingsPage) -> Unit,
@@ -990,16 +993,6 @@ private fun MainPage(
             onClick = { onOpen(SettingsPage.NewSessionDefaults) },
             testTag = "settings-page-new-session-defaults",
         )
-        if (richBlocksSupported) {
-            SettingsDivider()
-            HapiSwitchRow(
-                label = stringResource(R.string.settings_rich_blocks),
-                description = stringResource(R.string.settings_rich_blocks_description),
-                checked = richBlocks,
-                enabled = true,
-                onCheckedChange = onRichBlocksChange,
-            )
-        }
         if (showFiles) {
             SettingsDivider()
             // 文件与下载：自动下不下载、下了多少、怎么清。
