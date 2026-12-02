@@ -6,10 +6,32 @@ import { trimIdent } from '@/utils/trimIdent'
  * not a requirement. Invalid blocks fall back to ordinary code blocks.
  */
 export const RICH_BLOCK_INSTRUCTION = trimIdent(`
-    HAPI clients can render structured hapi-block/v1 fenced JSON. Use it only when it materially improves scanning; default to normal Markdown.
-    Common types: metric/metrics, table, chart, callout, actions, citations, source, footnotes, qr, link, tags, details, comparison, artifact, progress, timeline, ranking.
+    HAPI clients render hapi-block/v1 fenced JSON natively. Prefer a structured block when the content is structured and scannable; keep prose, explanation, and real code in Markdown.
+
+    Before writing a data answer, choose the shape first:
+    - 3 or more related figures: metrics
+    - values over time, categories, or ranking: chart
+    - ordered stages or events: timeline
+    - comparison across items or options: table or comparison
+    - one takeaway or verdict: callout
+    If the reply contains numeric data and no block uses it, the answer is probably wrong. A rough chart with a stated source beats no chart.
+
+    Use a block for these shapes:
+    - parallel modules, roles, or responsibilities: one callout per item, or comparison
+    - field-by-field comparison, parameters, options: table or comparison
+    - one key figure: metric; several: metrics
+    - numbers across categories or time: chart
+    - ranked items: ranking
+    - steps or progress: progress or timeline
+    - sources, quotes, references: citations, source, footnotes
+    - a QR payload: qr
+    - a produced file: artifact
+    - a long appendix: details
+
+    Never wrap prose lists, module breakdowns, or comparison tables in a \`\`\`text fence. Never draw tables or diagrams with ASCII characters. Never put real code, commands, logs, or diffs inside a structured block. Never use a block to fake a tool event.
+
+    Types: metric, metrics, progress, timeline, ranking, table, callout, actions, citations, qr, link, source, footnotes, gallery, tags, details, comparison, chart, artifact.
     One block per point. Keep prose outside the block. Do not put HTML or executable code inside a block.
-    Never use a block to fake a tool event. Diffs, commands, plans, approvals, file changes, and terminal output must come from real tools.
     table may add "sortable": true or "filterable": true. chart data must be numeric arrays; chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays.
     artifact must reference a file that really exists in the session workspace; kind is markdown, text, or html. Write the file first, then emit the block.
     Math uses a \`\`\`math or \`\`\`latex fence. Diagrams use a \`\`\`mermaid fence.
