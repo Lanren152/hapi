@@ -26,6 +26,8 @@ Android reports a signature mismatch.
 
 这个分支把 Android 伴侣端作为主要产品面，重点补强手机上的会话编排、子窗口追溯、媒体离线、长会话交互和无障碍。Hub、CLI 和 Agent 仍然跑在用户自己的电脑上，数据不经过第三方账号服务器。
 
+富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换和阅读模式；非法块自动回退普通代码块。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md)。
+
 当前源码已经公开，默认分支为 `release/0.30.7-local`。这个分支保留上游 AGPL-3.0 许可证、作者署名和修改说明。
 
 ## What this fork adds
@@ -52,6 +54,12 @@ workflows that are awkward or missing in a browser:
 - **Schedules and notifications** — relative time presets, custom send times,
   routine detail screens, notification categories, background actions, and
   encrypted relay or direct FCM delivery.
+- **Rich structured output** — 19 `hapi-block` types render natively instead of
+  falling back to code blocks: content-sized tables with full-screen preview,
+  charts with a Y axis and luminance-stepped series, per-bar TalkBack focus,
+  legend toggles, and a reading mode that drops card fills. Invalid blocks fall
+  back to ordinary code blocks. See
+  [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md).
 - **A real Android design system** — Material 3, light/dark/system themes,
   shared spacing and motion tokens, and a documented component map in
   [`android/DESIGN.md`](android/DESIGN.md) and
