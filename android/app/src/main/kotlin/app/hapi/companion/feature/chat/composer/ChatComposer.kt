@@ -779,6 +779,8 @@ private fun SlashCommandDropdown(
     modifier: Modifier = Modifier,
 ) {
     val popupFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val chineseUi = androidx.compose.ui.platform.LocalConfiguration.current
+        .locales[0].language == "zh"
     val popupRadius = MaterialTheme.radii.block
     val popupShadow = MaterialTheme.colorScheme.scrim.copy(alpha = 0.06f)
     PlainSurface(
@@ -812,7 +814,9 @@ private fun SlashCommandDropdown(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    command.description?.takeIf { it.isNotBlank() }?.let { description ->
+                    SlashCommands.localizedDescription(command, chineseUi)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { description ->
                         Text(
                             text = description,
                             style = MaterialTheme.typography.labelSmall,
