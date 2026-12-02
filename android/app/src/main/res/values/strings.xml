@@ -42,6 +42,10 @@
     <string name="pairing_scan_prompt">Point the camera at the pairing QR code</string>
     <string name="pairing_scan_not_pairing_qr">That QR code is not a valid HTTPS HAPI pairing code. Scan one of the two QR codes your hub prints (Companion app or Web app).</string>
     <string name="pairing_scan_again">Scan again</string>
+    <string name="pairing_scan_start">Scan QR code</string>
+    <string name="pairing_pick_image">Choose from gallery</string>
+    <string name="pairing_pick_image_reading">Reading image…</string>
+    <string name="pairing_image_no_qr">No QR code found in this image</string>
     <string name="pairing_scan_permission_rationale">Camera access is needed to scan the pairing QR code. You can also pair manually instead.</string>
     <string name="pairing_scan_grant_camera">Grant camera access</string>
 

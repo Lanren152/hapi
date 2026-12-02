@@ -42,6 +42,10 @@
     <string name="pairing_scan_prompt">Наведите камеру на QR-код сопряжения</string>
     <string name="pairing_scan_not_pairing_qr">Этот QR-код не является действительным HTTPS-кодом сопряжения HAPI. Отсканируйте один из двух QR-кодов, которые печатает хаб (Companion app или Web app).</string>
     <string name="pairing_scan_again">Сканировать снова</string>
+    <string name="pairing_scan_start">Сканировать QR-код</string>
+    <string name="pairing_pick_image">Выбрать из галереи</string>
+    <string name="pairing_pick_image_reading">Распознавание изображения…</string>
+    <string name="pairing_image_no_qr">В этом изображении нет QR-кода</string>
     <string name="pairing_scan_permission_rationale">Для сканирования QR-кода нужен доступ к камере. Можно также сопрячь вручную.</string>
     <string name="pairing_scan_grant_camera">Разрешить доступ к камере</string>
 

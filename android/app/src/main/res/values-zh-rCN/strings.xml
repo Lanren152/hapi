@@ -49,6 +49,10 @@
     <string name="pairing_scan_prompt">将相机对准配对二维码</string>
     <string name="pairing_scan_not_pairing_qr">这不是有效的 HTTPS HAPI 配对二维码。请扫描 hub 打印的两个二维码之一（伴侣应用或网页应用）。</string>
     <string name="pairing_scan_again">重新扫描</string>
+    <string name="pairing_scan_start">扫描二维码</string>
+    <string name="pairing_pick_image">从相册选择</string>
+    <string name="pairing_pick_image_reading">正在识别图片…</string>
+    <string name="pairing_image_no_qr">这张图片里没有找到二维码</string>
     <string name="pairing_scan_permission_rationale">扫描配对二维码需要相机权限。您也可以改用手动配对。</string>
     <string name="pairing_scan_grant_camera">授予相机权限</string>
 
