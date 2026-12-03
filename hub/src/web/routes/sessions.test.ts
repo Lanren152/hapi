@@ -6,6 +6,7 @@ import type { WebAppEnv } from '../middleware/auth'
 import { createSessionsRoutes, createUploadBodyLimit } from './sessions'
 import { ArchiveCleanupError } from '../../sync/archiveCleanupError'
 import { RpcTargetMissingError } from '../../sync/rpcGateway'
+import type { ClaudeTranscriptCleanupOptions, LocalCleanupResult } from '../../sync/localClaudeTranscript'
 
 function createSession(overrides?: Partial<Session>): Session {
     const baseMetadata = {
@@ -79,6 +80,10 @@ function createApp(session: Session, opts?: {
     allocateAttachedJobVersion?: SyncEngine['allocateAttachedJobVersion']
     setSessionPinned?: (sessionId: string, pinned: boolean) => void
     setSessionPinMode?: (sessionId: string, mode: 'none' | 'project' | 'global') => void
+    deleteSession?: (sessionId: string) => Promise<void>
+    getSessions?: () => Session[]
+    getPrimaryAttachedJob?: SyncEngine['getPrimaryAttachedJob']
+    cleanupLocalClaudeTranscript?: (options: ClaudeTranscriptCleanupOptions) => Promise<LocalCleanupResult>
 }) {
     const applySessionConfigCalls: Array<[string, Record<string, unknown>]> = []
     const applySessionConfig = async (sessionId: string, config: Record<string, unknown>) => {
@@ -189,7 +194,10 @@ function createApp(session: Session, opts?: {
         renameSession: opts?.renameSession ?? (async () => {}),
         updateSessionSummary: opts?.updateSessionSummary ?? (async () => {}),
         getPrimaryAttachedJobsBySessionIds: opts?.getPrimaryAttachedJobsBySessionIds ?? (() => new Map()),
-        allocateAttachedJobVersion: opts?.allocateAttachedJobVersion ?? (() => Date.now())
+        allocateAttachedJobVersion: opts?.allocateAttachedJobVersion ?? (() => Date.now()),
+        deleteSession: opts?.deleteSession ?? (async () => {}),
+        getSessions: opts?.getSessions ?? (() => [session]),
+        getPrimaryAttachedJob: opts?.getPrimaryAttachedJob ?? (() => null)
     } as Partial<SyncEngine>
 
     const app = new Hono<WebAppEnv>()
@@ -197,7 +205,9 @@ function createApp(session: Session, opts?: {
         c.set('namespace', 'default')
         await next()
     })
-    app.route('/api', createSessionsRoutes(() => engine as SyncEngine))
+    app.route('/api', createSessionsRoutes(() => engine as SyncEngine, {
+        cleanupLocalClaudeTranscript: opts?.cleanupLocalClaudeTranscript
+    }))
 
     return { app, applySessionConfigCalls }
 }
@@ -2250,6 +2260,142 @@ describe('sessions routes', () => {
         expect(await rejected.json()).toEqual({
             success: false,
             error: 'File too large (max 1024 bytes)'
+        })
+    })
+
+    describe('DELETE /sessions/:id local Claude transcript cleanup', () => {
+        const claudeSessionId = 'claude-session-1'
+
+        function deletableSession(overrides?: Partial<Session>): Session {
+            return createSession({
+                active: false,
+                metadata: {
+                    path: '/tmp/project',
+                    host: 'localhost',
+                    flavor: 'claude',
+                    claudeSessionId,
+                },
+                ...overrides,
+            })
+        }
+
+        it('leaves local records alone when the query flag is absent', async () => {
+            let cleanupCalled = false
+            let deleteCalls = 0
+            const { app } = createApp(deletableSession(), {
+                deleteSession: async () => { deleteCalls += 1 },
+                cleanupLocalClaudeTranscript: async () => { cleanupCalled = true; return { status: 'done' } },
+            })
+
+            const response = await app.request('/api/sessions/session-1', { method: 'DELETE' })
+
+            expect(response.status).toBe(200)
+            expect(await response.json()).toEqual({ ok: true })
+            expect(deleteCalls).toBe(1)
+            expect(cleanupCalled).toBe(false)
+        })
+
+        it('moves the transcript when deleteLocalRecords=1 and nothing else references the id', async () => {
+            const cleanupCalls: ClaudeTranscriptCleanupOptions[] = []
+            const { app } = createApp(deletableSession(), {
+                getSessions: () => [deletableSession()],
+                cleanupLocalClaudeTranscript: async (options) => {
+                    cleanupCalls.push(options)
+                    return { status: 'done', movedCount: 1 }
+                },
+            })
+
+            const response = await app.request('/api/sessions/session-1?deleteLocalRecords=1', { method: 'DELETE' })
+
+            expect(response.status).toBe(200)
+            expect(await response.json()).toEqual({ ok: true, localCleanup: { status: 'done', movedCount: 1 } })
+            expect(cleanupCalls).toEqual([{ claudeSessionId, directory: '/tmp/project' }])
+        })
+
+        it.each(['deleteLocalRecords=1', 'deleteLocalRecords=true'])(
+            'skips file cleanup but still deletes the HAPI row when another session references the id (%s)',
+            async (query) => {
+                const other = createSession({
+                    id: 'session-2',
+                    active: false,
+                    metadata: {
+                        path: '/tmp/other',
+                        host: 'localhost',
+                        flavor: 'claude',
+                        claudeSessionIdHistory: [claudeSessionId],
+                    },
+                })
+                let cleanupCalled = false
+                let deleteCalls = 0
+                const { app } = createApp(deletableSession(), {
+                    getSessions: () => [deletableSession(), other],
+                    deleteSession: async () => { deleteCalls += 1 },
+                    cleanupLocalClaudeTranscript: async () => { cleanupCalled = true; return { status: 'done' } },
+                })
+
+                const response = await app.request(`/api/sessions/session-1?${query}`, { method: 'DELETE' })
+
+                expect(response.status).toBe(200)
+                expect(await response.json()).toEqual({
+                    ok: true,
+                    localCleanup: { status: 'skipped', reason: 'referenced-by-other-session' },
+                })
+                expect(deleteCalls).toBe(1)
+                expect(cleanupCalled).toBe(false)
+            }
+        )
+
+        it('returns skipped when the session has no Claude session id', async () => {
+            const session = createSession({
+                active: false,
+                metadata: { path: '/tmp/project', host: 'localhost', flavor: 'claude' },
+            })
+            let cleanupCalled = false
+            const { app } = createApp(session, {
+                cleanupLocalClaudeTranscript: async () => { cleanupCalled = true; return { status: 'done' } },
+            })
+
+            const response = await app.request('/api/sessions/session-1?deleteLocalRecords=1', { method: 'DELETE' })
+
+            expect(response.status).toBe(200)
+            expect(await response.json()).toEqual({
+                ok: true,
+                localCleanup: { status: 'skipped', reason: 'claude-session-id-missing' },
+            })
+            expect(cleanupCalled).toBe(false)
+        })
+
+        it('reports a failed cleanup without failing the delete', async () => {
+            const originalWarn = console.warn
+            console.warn = () => {}
+            try {
+                const { app } = createApp(deletableSession(), {
+                    cleanupLocalClaudeTranscript: async () => { throw new Error('boom') },
+                })
+
+                const response = await app.request('/api/sessions/session-1?deleteLocalRecords=1', { method: 'DELETE' })
+
+                expect(response.status).toBe(200)
+                expect(await response.json()).toEqual({
+                    ok: true,
+                    localCleanup: { status: 'failed', reason: 'transcript-cleanup-threw' },
+                })
+            } finally {
+                console.warn = originalWarn
+            }
+        })
+
+        it('does not touch local records when the HAPI delete is refused', async () => {
+            let cleanupCalled = false
+            const { app } = createApp(deletableSession(), {
+                deleteSession: async () => { throw new Error('Cannot delete active session') },
+                cleanupLocalClaudeTranscript: async () => { cleanupCalled = true; return { status: 'done' } },
+            })
+
+            const response = await app.request('/api/sessions/session-1?deleteLocalRecords=1', { method: 'DELETE' })
+
+            expect(response.status).toBe(409)
+            expect(cleanupCalled).toBe(false)
         })
     })
 
