@@ -220,6 +220,10 @@ export default defineConfig({
             },
             injectManifest: {
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+                // KaTeX fonts keep stable filenames, so they must not match the
+                // default /^assets\// matcher: Workbox gives each font a
+                // content-hash revision and refreshes changed bytes on upgrade.
+                dontCacheBustURLsMatching: /^assets\/(?!fonts\/)/,
                 // The SPA entry contains the complete multi-agent control surface.
                 // Keep it available offline after adding Pi history import instead
                 // of silently dropping the entry chunk from the PWA precache.

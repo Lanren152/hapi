@@ -222,6 +222,11 @@ function serveEmbeddedAsset(asset: EmbeddedWebAsset): Response {
         headers['CDN-Cache-Control'] = 'no-store'
         headers['Cloudflare-CDN-Cache-Control'] = 'no-store'
     }
+    if (asset.path.startsWith('/assets/fonts/')) {
+        // KaTeX fonts keep stable filenames across releases. Bound the cache so
+        // an upgrade can replace same-named font bytes instead of pinning them.
+        headers['Cache-Control'] = 'public, max-age=86400'
+    }
 
     return new Response(Bun.file(asset.sourcePath), {
         headers
