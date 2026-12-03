@@ -12,7 +12,7 @@ it('creates schedules.follow_up at schema 44 on a fresh database', () => {
     try {
         const internalDb = (store as unknown as { db: Database }).db
         const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-        expect(version.user_version).toBe(48)
+        expect(version.user_version).toBe(49)
         const columns = (internalDb.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>)
             .map((column) => column.name)
         expect(columns).toContain('follow_up')
@@ -58,7 +58,7 @@ it('migrates v43 to v44 without losing schedules or Windows state', () => {
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
 
             expect(migrated.schedules.get(manual.id, 'default')).toMatchObject({
                 title: '手填',
@@ -94,7 +94,7 @@ it('migrates v43 to v44 without losing schedules or Windows state', () => {
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(restarted.schedules.get(manual.id, 'default')?.followUp).toBeNull()
             expect(restarted.schedules.get(windowsId, 'default')?.followUp).toEqual({
                 reviewBatches: 2,

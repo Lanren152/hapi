@@ -437,6 +437,14 @@ export function deduplicateSessionsByAgentId(sessions: SessionSummary[], selecte
             return b.updatedAt - a.updatedAt
         })
         result.push(group[0])
+        // Hub skips merge when two rows stay active. A second live Claude row
+        // is a real process the hub will not merge; hiding it would leave no
+        // way to reach (or stop) it.
+        for (const duplicate of group.slice(1)) {
+            if (duplicate.active && duplicate.metadata?.flavor === 'claude') {
+                result.push(duplicate)
+            }
+        }
     }
 
     return result

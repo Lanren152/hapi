@@ -21,7 +21,7 @@ it('upgrades a v35 database to the current schedules schema without losing data,
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             const tables = internalDb.prepare(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schedules'"
             ).all() as Array<{ name: string }>
@@ -44,7 +44,7 @@ it('upgrades a v35 database to the current schedules schema without losing data,
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(restarted.schedules.list('default')).toHaveLength(1)
         } finally {
             restarted.close()

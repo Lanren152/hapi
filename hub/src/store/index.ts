@@ -17,6 +17,7 @@ import { ScheduleCommandsStore } from './scheduleCommandsStore'
 import { FileTriggersStore } from './fileTriggersStore'
 import { EventTriggersStore } from './eventTriggersStore'
 import { SessionJobsStore } from './sessionJobsStore'
+import { SessionRedirectStore } from './sessionRedirectStore'
 import { SessionStore } from './sessionStore'
 import { UserStore } from './userStore'
 import { TurnStore } from './turnStore'
@@ -56,6 +57,7 @@ export { ScheduleCommandsStore } from './scheduleCommandsStore'
 export { FileTriggersStore } from './fileTriggersStore'
 export { EventTriggersStore } from './eventTriggersStore'
 export { SessionJobsStore } from './sessionJobsStore'
+export { SessionRedirectStore } from './sessionRedirectStore'
 export { SessionStore } from './sessionStore'
 export { UserStore } from './userStore'
 export { TurnStore } from './turnStore'
@@ -68,7 +70,7 @@ export {
     WorkGraphValidationError
 } from './workGraph'
 
-const SCHEMA_VERSION: number = 48
+const SCHEMA_VERSION: number = 49
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -88,7 +90,8 @@ const REQUIRED_TABLES = [
     'usage_scan_state',
     'events',
     'event_links',
-    'session_turns'
+    'session_turns',
+    'session_redirects'
 ] as const
 
 export class Store {
@@ -104,6 +107,7 @@ export class Store {
     readonly fcm: FcmStore
     readonly scratchlist: ScratchlistStore
     readonly sessionJobs: SessionJobsStore
+    readonly sessionRedirects: SessionRedirectStore
     readonly schedules: SchedulesStore
     readonly scheduleRuns: ScheduleRunsStore
     readonly scheduleCommands: ScheduleCommandsStore
@@ -165,6 +169,7 @@ export class Store {
         this.fcm = new FcmStore(this.db)
         this.scratchlist = new ScratchlistStore(this.db)
         this.sessionJobs = new SessionJobsStore(this.db)
+        this.sessionRedirects = new SessionRedirectStore(this.db)
         this.schedules = new SchedulesStore(this.db)
         this.scheduleRuns = new ScheduleRunsStore(this.db)
         this.scheduleCommands = new ScheduleCommandsStore(this.db)
@@ -422,6 +427,7 @@ export class Store {
             45: () => this.migrateFromV45ToV46(),
             46: () => this.migrateFromV46ToV47(),
             47: () => this.migrateFromV47ToV48(),
+            48: () => this.migrateFromV48ToV49(),
         })
 
         if (currentVersion === 0) {
@@ -476,6 +482,7 @@ export class Store {
             this.migrateFromV45ToV46()
             this.migrateFromV46ToV47()
             this.migrateFromV47ToV48()
+            this.migrateFromV48ToV49()
             this.setUserVersion(SCHEMA_VERSION)
             return
         }
@@ -656,6 +663,15 @@ export class Store {
             );
             CREATE INDEX IF NOT EXISTS idx_session_jobs_session_status_updated
                 ON session_jobs(session_id, status, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS session_redirects (
+                old_id TEXT PRIMARY KEY,
+                new_id TEXT NOT NULL,
+                namespace TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_redirects_namespace_new
+                ON session_redirects(namespace, new_id);
 
             CREATE TABLE IF NOT EXISTS schedules (
                 id TEXT PRIMARY KEY,
@@ -1946,6 +1962,23 @@ export class Store {
         if (cols.length > 0 && !cols.some((column) => column.name === 'result_json')) {
             this.db.exec('ALTER TABLE schedule_runs ADD COLUMN result_json TEXT')
         }
+    }
+
+    /**
+     * v48→v49: durable redirects from merged-away session ids to the surviving
+     * row, so links and peer references to a merged session keep resolving.
+     */
+    private migrateFromV48ToV49(): void {
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS session_redirects (
+                old_id TEXT PRIMARY KEY,
+                new_id TEXT NOT NULL,
+                namespace TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_session_redirects_namespace_new
+                ON session_redirects(namespace, new_id);
+        `)
     }
 
     private getSessionColumnNames(): Set<string> {

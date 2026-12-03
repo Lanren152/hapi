@@ -55,7 +55,7 @@ it('rebuilds the v36 schedules CHECK so logon/once rows are accepted', () => {
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(migrated.sessions.getSession(session.id)?.id).toBe(session.id)
             expect(migrated.schedules.get('legacy-1', 'default')?.title).toBe('旧日程')
 

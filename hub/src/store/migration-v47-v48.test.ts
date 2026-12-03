@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from '.'
 
-it('creates schedule_runs.result_json at schema 48 on a fresh database', () => {
+it('creates schedule_runs.result_json at the current schema on a fresh database', () => {
     const store = new Store(':memory:')
     try {
         const internalDb = (store as unknown as { db: Database }).db
         const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-        expect(version.user_version).toBe(48)
+        expect(version.user_version).toBe(49)
         const columns = (internalDb.prepare('PRAGMA table_info(schedule_runs)').all() as Array<{ name: string }>)
             .map((column) => column.name)
         expect(columns).toContain('result_json')
@@ -54,7 +54,7 @@ it('migrates v47 to v48 without losing summaries', () => {
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             const columns = (internalDb.prepare('PRAGMA table_info(schedule_runs)').all() as Array<{ name: string }>)
                 .map((column) => column.name)
             expect(columns).toContain('result_json')

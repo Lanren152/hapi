@@ -12,7 +12,7 @@ it('creates file_triggers at schema 46 on a fresh database', () => {
     try {
         const internalDb = (store as unknown as { db: Database }).db
         const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-        expect(version.user_version).toBe(48)
+        expect(version.user_version).toBe(49)
         const tables = internalDb.prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_triggers'"
         ).all() as Array<{ name: string }>
@@ -57,7 +57,7 @@ it('migrates v45 to v46 on a temp database and is idempotent', () => {
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(migrated.schedules.get(schedule.id, 'default')?.title).toBe('文件例程')
             expect(migrated.fileTriggers.getBySchedule('default', schedule.id)).toBeNull()
 
@@ -84,7 +84,7 @@ it('migrates v45 to v46 on a temp database and is idempotent', () => {
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(restarted.fileTriggers.getById('default', triggerId)?.path).toBe('/data/inbox')
         } finally {
             restarted.close()

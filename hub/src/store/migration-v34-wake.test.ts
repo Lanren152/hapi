@@ -45,7 +45,7 @@ it('adds the #1489 wake columns to a production v34 DB and keeps existing rows',
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             const columns = (internalDb.prepare('PRAGMA table_info(session_jobs)').all() as Array<{ name: string }>)
                 .map((column) => column.name)
             expect(columns).toContain('wake_on_terminal')

@@ -12,7 +12,7 @@ it('creates ignore/runAllowed columns at schema 42 on a fresh database', () => {
     try {
         const internalDb = (store as unknown as { db: Database }).db
         const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-        expect(version.user_version).toBe(48)
+        expect(version.user_version).toBe(49)
         const columns = (internalDb.prepare('PRAGMA table_info(schedules)').all() as Array<{ name: string }>)
             .map((column) => column.name)
         expect(columns).toContain('ignored')
@@ -62,7 +62,7 @@ it('migrates v41 to v42, backfills ignored=0, and keeps data', () => {
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
 
             const manualRow = migrated.schedules.get(manual.id, 'default')!
             expect(manualRow.title).toBe('手填')
@@ -97,7 +97,7 @@ it('migrates v41 to v42, backfills ignored=0, and keeps data', () => {
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(restarted.schedules.get(manual.id, 'default')?.ignored).toBe(false)
             expect(restarted.schedules.get(windowsId, 'default')?.runAllowed).toBe(false)
         } finally {

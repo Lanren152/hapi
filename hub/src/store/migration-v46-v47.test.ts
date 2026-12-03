@@ -12,7 +12,7 @@ it('creates event_triggers at schema 47 on a fresh database', () => {
     try {
         const internalDb = (store as unknown as { db: Database }).db
         const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-        expect(version.user_version).toBe(48)
+        expect(version.user_version).toBe(49)
         const tables = internalDb.prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'event_triggers'"
         ).all() as Array<{ name: string }>
@@ -59,7 +59,7 @@ it('migrates v46 to v47 on a temp database and is idempotent', () => {
         try {
             const internalDb = (migrated as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(migrated.schedules.get(schedule.id, 'default')?.title).toBe('事件例程')
             expect(migrated.eventTriggers.getBySchedule('default', schedule.id)).toBeNull()
 
@@ -85,7 +85,7 @@ it('migrates v46 to v47 on a temp database and is idempotent', () => {
         try {
             const internalDb = (restarted as unknown as { db: Database }).db
             const version = internalDb.prepare('PRAGMA user_version').get() as { user_version: number }
-            expect(version.user_version).toBe(48)
+            expect(version.user_version).toBe(49)
             expect(restarted.eventTriggers.getById('default', triggerId)?.eventId).toBe(1000)
         } finally {
             restarted.close()
