@@ -538,8 +538,10 @@ class HapiApi internal constructor(
     }
 
     /** `DELETE /api/sessions/:id` — 409 while active (archive first). */
-    suspend fun deleteSession(sessionId: String) {
-        request<Unit>("DELETE", url("api", "sessions", sessionId).build())
+    suspend fun deleteSession(sessionId: String, deleteLocalRecords: Boolean = false) {
+        val builder = url("api", "sessions", sessionId)
+        if (deleteLocalRecords) builder.addQueryParameter("deleteLocalRecords", "1")
+        request<Unit>("DELETE", builder.build())
     }
 
     /** `PATCH /api/sessions/:id` — rename (1–255 chars). */

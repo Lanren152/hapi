@@ -813,9 +813,9 @@ internal fun ChatScreen(
     if (deleteDialogOpen) {
         DeleteSessionDialog(
             sessionTitle = state.header.title,
-            onConfirm = {
+            onConfirm = { deleteLocalRecords ->
                 deleteDialogOpen = false
-                viewModel.deleteSession()
+                viewModel.deleteSession(deleteLocalRecords)
             },
             onDismiss = { deleteDialogOpen = false },
             warning = sessionTag?.let { stringResource(R.string.sessions_task_warning) },

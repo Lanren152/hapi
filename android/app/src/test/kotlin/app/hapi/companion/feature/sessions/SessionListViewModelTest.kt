@@ -71,7 +71,7 @@ private class FakeSessionStore : SessionListStore {
     }
 
     var deleteFailure: Exception? = null
-    override suspend fun deleteSession(sessionId: String) {
+    override suspend fun deleteSession(sessionId: String, deleteLocalRecords: Boolean) {
         record("delete:$sessionId")
         deleteFailure?.let { throw it }
     }

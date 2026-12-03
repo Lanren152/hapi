@@ -1807,11 +1807,11 @@ class ChatViewModel(
     }
 
     /** `DELETE /sessions/:id` — [ChatEvent.SessionDeleted] on success; 409 while active. */
-    fun deleteSession() {
+    fun deleteSession(deleteLocalRecords: Boolean = false) {
         if (!sessionOpPending.compareAndSet(expect = false, update = true)) return
         scope.launch {
             try {
-                sessionStore.deleteSession(sessionId)
+                sessionStore.deleteSession(sessionId, deleteLocalRecords)
                 _events.tryEmit(ChatEvent.SessionDeleted)
             } catch (cancellation: CancellationException) {
                 throw cancellation

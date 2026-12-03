@@ -126,7 +126,7 @@ private class FakeSessionStore : SessionDetailStore {
     override suspend fun setProtected(sessionId: String, protectedState: Boolean) = record("protect")
     override suspend fun archiveSession(sessionId: String) = record("archive")
     override suspend fun renameSession(sessionId: String, name: String) = record("rename")
-    override suspend fun deleteSession(sessionId: String) = record("delete")
+    override suspend fun deleteSession(sessionId: String, deleteLocalRecords: Boolean) = record("delete")
     override suspend fun reopenSession(sessionId: String): app.hapi.protocol.wire.ReopenSessionResponse {
         record("reopen")
         return app.hapi.protocol.wire.ReopenSessionResponse(sessionId = sessionId, resumed = true)

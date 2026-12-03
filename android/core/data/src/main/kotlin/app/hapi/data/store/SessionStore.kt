@@ -65,7 +65,7 @@ interface SessionListStore {
     suspend fun renameSession(sessionId: String, name: String)
 
     /** `DELETE /sessions/:id`, optimistic removal; 409 while active (restore + rethrow). */
-    suspend fun deleteSession(sessionId: String)
+    suspend fun deleteSession(sessionId: String, deleteLocalRecords: Boolean = false)
 
     /**
      * `POST /sessions/:id/reopen` — the returned id may differ (superseding
@@ -345,13 +345,13 @@ class SessionStore(
         }
     }
 
-    override suspend fun deleteSession(sessionId: String) {
+    override suspend fun deleteSession(sessionId: String, deleteLocalRecords: Boolean) {
         val removed = _sessions.value.firstOrNull { it.id == sessionId }
         val removedDetail = _details.value[sessionId]
         updateSummaries { list -> list.filter { it.id != sessionId } }
         _details.update { it - sessionId }
         try {
-            api.deleteSession(sessionId)
+            api.deleteSession(sessionId, deleteLocalRecords)
         } catch (error: Exception) {
             // 409 while active (archive first) or plain failure: restore.
             if (removed != null) {

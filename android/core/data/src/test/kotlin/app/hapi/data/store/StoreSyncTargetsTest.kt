@@ -56,7 +56,7 @@ class FakeSessionListStore : SessionListStore {
         calls += "rename:$sessionId:$name"
     }
 
-    override suspend fun deleteSession(sessionId: String) {
+    override suspend fun deleteSession(sessionId: String, deleteLocalRecords: Boolean) {
         calls += "delete:$sessionId"
     }
 

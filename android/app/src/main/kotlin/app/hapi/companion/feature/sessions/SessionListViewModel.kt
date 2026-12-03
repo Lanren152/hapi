@@ -822,11 +822,15 @@ class SessionListViewModel(
      * `DELETE /sessions/:id` with optimistic removal; 409 while active gets explicit wording (in the UI).
      * [includeChildren] = 连同后代一起删除，先删最深的，父会话最后（2026-11-15）。
      */
-    fun deleteSession(sessionId: String, includeChildren: Boolean = false) {
+    fun deleteSession(
+        sessionId: String,
+        includeChildren: Boolean = false,
+        deleteLocalRecords: Boolean = false,
+    ) {
         scope.launch {
             if (!includeChildren) {
                 try {
-                    sessionStore.deleteSession(sessionId)
+                    sessionStore.deleteSession(sessionId, deleteLocalRecords)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Exception) {
@@ -846,7 +850,7 @@ class SessionListViewModel(
             var done = 0
             for (target in targets) {
                 try {
-                    sessionStore.deleteSession(target.id)
+                    sessionStore.deleteSession(target.id, deleteLocalRecords)
                     done += 1
                 } catch (cancellation: CancellationException) {
                     throw cancellation

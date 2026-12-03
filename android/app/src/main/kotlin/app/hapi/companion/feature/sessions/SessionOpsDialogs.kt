@@ -4,12 +4,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -93,18 +96,27 @@ fun RenameSessionDialog(
 @Composable
 fun DeleteSessionDialog(
     sessionTitle: String,
-    onConfirm: () -> Unit,
+    onConfirm: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     warning: String? = null,
 ) {
     var confirmAgain by remember { mutableStateOf(false) }
+    var deleteLocalRecords by remember { mutableStateOf(false) }
     if (warning != null && confirmAgain) {
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.sessions_confirm_again)) },
-            text = { Text(warning, modifier = Modifier.testTag("session-mark-warning")) },
+            text = {
+                Column {
+                    Text(warning, modifier = Modifier.testTag("session-mark-warning"))
+                    LocalDeleteRecordsRow(
+                        checked = deleteLocalRecords,
+                        onCheckedChange = { deleteLocalRecords = it },
+                    )
+                }
+            },
             confirmButton = {
-                TextButton(onClick = onConfirm) {
+                TextButton(onClick = { onConfirm(deleteLocalRecords) }) {
                     Text(
                         stringResource(R.string.sessions_delete_confirm_again),
                         color = MaterialTheme.colorScheme.error,
@@ -132,12 +144,16 @@ fun DeleteSessionDialog(
                         modifier = Modifier.testTag("session-mark-warning"),
                     )
                 }
+                LocalDeleteRecordsRow(
+                    checked = deleteLocalRecords,
+                    onCheckedChange = { deleteLocalRecords = it },
+                )
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (warning != null) confirmAgain = true else onConfirm()
+                    if (warning != null) confirmAgain = true else onConfirm(deleteLocalRecords)
                 },
             ) {
                 Text(
@@ -150,6 +166,33 @@ fun DeleteSessionDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.sessions_cancel)) }
         },
     )
+}
+
+/** 删除确认里的本地记录勾选框；默认不勾，避免误删不可还原的历史。 */
+@Composable
+private fun LocalDeleteRecordsRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag("delete-local-records"),
+        )
+        Text(
+            text = stringResource(R.string.sessions_delete_local_records),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 /**
@@ -167,8 +210,8 @@ fun SessionScopeDialog(
     cascadeLabel: String?,
     cascadeEnabled: Boolean,
     destructive: Boolean,
-    onSingle: () -> Unit,
-    onCascade: () -> Unit,
+    onSingle: (Boolean) -> Unit,
+    onCascade: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     /** 任务管家 / 任务目标会话：先提醒，再要求二次确认。 */
     warning: String? = null,
@@ -176,6 +219,7 @@ fun SessionScopeDialog(
     val accent = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     // null = 第一步；false = 待确认单条；true = 待确认级联。
     var pendingCascade by remember { mutableStateOf<Boolean?>(null) }
+    var deleteLocalRecords by remember { mutableStateOf(false) }
     if (warning != null && pendingCascade != null) {
         AlertDialog(
             onDismissRequest = onDismiss,
@@ -186,7 +230,7 @@ fun SessionScopeDialog(
                     onClick = {
                         val cascade = pendingCascade == true
                         pendingCascade = null
-                        if (cascade) onCascade() else onSingle()
+                        if (cascade) onCascade(deleteLocalRecords) else onSingle(deleteLocalRecords)
                     },
                 ) {
                     // 第二步只做「确认/取消」，不再复用第一步的动作标签——那会把
@@ -223,13 +267,17 @@ fun SessionScopeDialog(
                         modifier = Modifier.testTag("session-mark-warning"),
                     )
                 }
+                LocalDeleteRecordsRow(
+                    checked = deleteLocalRecords,
+                    onCheckedChange = { deleteLocalRecords = it },
+                )
                 Spacer(Modifier.height(14.dp))
                 ScopeOption(
                     label = singleLabel,
                     color = accent,
                     enabled = true,
                     onClick = {
-                        if (warning != null) pendingCascade = false else onSingle()
+                        if (warning != null) pendingCascade = false else onSingle(deleteLocalRecords)
                     },
                 )
                 if (cascadeLabel != null) {
@@ -239,7 +287,7 @@ fun SessionScopeDialog(
                         color = accent,
                         enabled = cascadeEnabled,
                         onClick = {
-                            if (warning != null) pendingCascade = true else onCascade()
+                            if (warning != null) pendingCascade = true else onCascade(deleteLocalRecords)
                         },
                     )
                 }
@@ -280,6 +328,6 @@ private fun RenameSessionDialogPreview() {
 @Composable
 private fun DeleteSessionDialogPreview() {
     HapiTheme {
-        DeleteSessionDialog(sessionTitle = "Fixture sweep", onConfirm = {}, onDismiss = {})
+        DeleteSessionDialog(sessionTitle = "Fixture sweep", onConfirm = { _ -> }, onDismiss = {})
     }
 }

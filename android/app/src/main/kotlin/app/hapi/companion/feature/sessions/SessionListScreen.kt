@@ -1072,12 +1072,20 @@ fun SessionListScreen(
             warning = sessionTags[row.id]?.let {
                 stringResource(R.string.session_mark_delete_warning)
             },
-            onSingle = {
-                viewModel.deleteSession(row.id, includeChildren = false)
+            onSingle = { deleteLocalRecords ->
+                viewModel.deleteSession(
+                    row.id,
+                    includeChildren = false,
+                    deleteLocalRecords = deleteLocalRecords,
+                )
                 deleteRow = null
             },
-            onCascade = {
-                viewModel.deleteSession(row.id, includeChildren = true)
+            onCascade = { deleteLocalRecords ->
+                viewModel.deleteSession(
+                    row.id,
+                    includeChildren = true,
+                    deleteLocalRecords = deleteLocalRecords,
+                )
                 deleteRow = null
             },
             onDismiss = { deleteRow = null },
@@ -1101,11 +1109,11 @@ fun SessionListScreen(
             warning = sessionTags[row.id]?.let {
                 stringResource(R.string.session_mark_archive_warning)
             },
-            onSingle = {
+            onSingle = { _ ->
                 viewModel.archiveSession(row.id, includeChildren = false)
                 archiveRow = null
             },
-            onCascade = {
+            onCascade = { _ ->
                 viewModel.archiveSession(row.id, includeChildren = true)
                 archiveRow = null
             },
