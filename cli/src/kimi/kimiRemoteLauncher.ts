@@ -255,6 +255,8 @@ class KimiRemoteLauncher extends RemoteLauncherBase {
             case 'plan':
                 this.messageBuffer.addMessage('Plan updated', 'status');
                 break;
+            case 'round_summary':
+                break;
             case 'error':
                 this.messageBuffer.addMessage(message.message, 'status');
                 break;

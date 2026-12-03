@@ -5,7 +5,7 @@
  * bridge server and generating the MCP server configuration that Codex needs.
  */
 
-import { startHappyServer } from '@/claude/utils/startHappyServer';
+import { startHappyServer, type HapiMcpToolName } from '@/claude/utils/startHappyServer';
 import { getHappyCliCommand } from '@/utils/spawnHappyCLI';
 import type { ApiSessionClient } from '@/api/apiSession';
 import { exportHapiSessionEnv } from '@/agent/hapiSessionEnv';
@@ -49,12 +49,16 @@ export interface HapiMcpBridgeOptions {
     exportSessionEnv?: boolean;
     emitTitleSummary?: boolean;
     enableChangeTitle?: boolean;
+    /** Notified after change_title writes a new session title. */
+    onChangeTitle?: (title: string) => void;
     /** Session project cwd for relative spawn_peer directories (Codex --cd aware). */
     workingDirectory?: string;
     skillLookup?: {
         workingDirectory: string;
         flavor: string;
     };
+    /** Optional subset of HAPI MCP tools to register and expose to the agent. */
+    enabledTools?: readonly HapiMcpToolName[];
 }
 
 /**
@@ -85,8 +89,10 @@ export async function buildHapiMcpBridge(
     const happyServer = await startHappyServer(client, {
         emitTitleSummary: options.emitTitleSummary,
         enableChangeTitle: options.enableChangeTitle,
+        onChangeTitle: options.onChangeTitle,
         workingDirectory: options.workingDirectory ?? options.skillLookup?.workingDirectory,
-        skillLookup: options.skillLookup
+        skillLookup: options.skillLookup,
+        ...(options.enabledTools ? { enabledTools: options.enabledTools } : {})
     });
     // Stamp the hub row id so orphanReap can find MCP helpers after the agent
     // root dies without a full tree kill (#2003 / #1911 follow-up).
@@ -142,6 +148,14 @@ export async function buildHapiMcpBridge(
         tools.skill_lookup = {
             approval_mode: 'approve'
         };
+    }
+    // Only when a caller restricts the exposed set, drop config for tools the
+    // server did not register (agy's lead/safe subsets).
+    if (options.enabledTools) {
+        const exposedTools = new Set(happyServer.toolNames);
+        for (const name of Object.keys(tools)) {
+            if (!exposedTools.has(name)) delete tools[name];
+        }
     }
 
     return {
