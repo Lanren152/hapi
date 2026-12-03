@@ -20,6 +20,26 @@ alone.
 | `939f6e58` | Cursor post-tool continue | 2 conflicts |
 | `451ef3fc` | ACP tool-call ids | 12 conflicts |
 
+## Progress (2026-12-03)
+
+Done on this branch:
+
+- A `0eeb4be2` binary split: clean cherry-pick.
+- B `d254ce1e` tool-call input memory: ported; the upstream test block that
+  calls `denyPendingForSteer` was dropped because that method is not merged.
+- B `225d686e` KaTeX cache: ported by hand; this branch predates the upstream
+  static-cache refactor.
+- C `4c2c7cac` scanner/watcher backoff: applied; the `agy` files stay deleted
+  in this fork; one Windows-only rename-over test is skipped on Windows.
+
+Deferred with reasons:
+
+- `6ac0b3ae` lazy-load: depends on the `RemoteLauncherBase` refactor and is not
+  a clean port.
+- `201042a6` compact/clear: a 330-line state machine that depends on newer SDK
+  fields (`user_message_uuid`, `local_command`) and launcher signatures.
+- `926eac70` stable session id: 15 conflicts plus hub schema migrations.
+
 ## Batches
 
 ### A — clean merge (done)
