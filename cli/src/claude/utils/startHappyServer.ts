@@ -57,6 +57,8 @@ import {
 } from "@/modules/schedule/scheduleMcp";
 import { SpawnPeerError, spawnPeer } from "@/modules/spawnPeer/spawnPeer";
 
+export type HapiMcpToolName = string;
+
 type StartHappyServerOptions = {
     /**
      * When true (default), change_title writes metadata.name (web rename
@@ -75,6 +77,10 @@ type StartHappyServerOptions = {
         workingDirectory: string;
         flavor: string;
     };
+    /** Optional subset of HAPI MCP tools to register and expose. */
+    enabledTools?: readonly HapiMcpToolName[];
+    /** Notified after change_title writes a new session title. */
+    onChangeTitle?: (title: string) => void;
 };
 
 /**
@@ -125,7 +131,8 @@ function createHapiMcpServer(
     emitTitleSummary: boolean,
     enableChangeTitle: boolean,
     skillLookup: StartHappyServerOptions['skillLookup'],
-    workingDirectory: string | undefined
+    workingDirectory: string | undefined,
+    onChangeTitle?: (title: string) => void
 ): McpServer {
     const handler = async (title: string) => {
         logger.debug('[hapiMCP] Changing title to:', title);
@@ -332,6 +339,7 @@ function createHapiMcpServer(
             const displayTitle = normalizeSessionDisplayTitle(args.title) ?? args.title;
 
             if (response.success) {
+                onChangeTitle?.(displayTitle);
                 return {
                     content: [
                         {
@@ -842,7 +850,8 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
             emitTitleSummary,
             enableChangeTitle,
             options.skillLookup,
-            options.workingDirectory
+            options.workingDirectory,
+            options.onChangeTitle
         );
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => randomUUID(),
@@ -899,7 +908,7 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
 
     const peerToolsDisabled = isPeerToolsDisabled();
     const richBlocksEnabled = process.env.HAPI_RICH_BLOCKS !== '0';
-    const toolNames = [
+    const allToolNames = [
         ...(enableChangeTitle ? ['change_title'] : []),
         'display_image',
         'display_video',
@@ -910,8 +919,10 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
         ...(peerToolsDisabled ? [] : (['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'] as const)),
     ];
     if (options.skillLookup) {
-        toolNames.push('skill_lookup');
+        allToolNames.push('skill_lookup');
     }
+    const enabled = options.enabledTools ? new Set<string>(options.enabledTools) : null;
+    const toolNames = enabled ? allToolNames.filter((name) => enabled.has(name)) : allToolNames;
 
     return {
         url: mcpUrl,
