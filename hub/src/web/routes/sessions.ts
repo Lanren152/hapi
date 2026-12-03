@@ -49,6 +49,13 @@ import {
     serializeContentSearchSessionIds
 } from '../../store/messageContentSearch'
 import { ArchiveCleanupError } from '../../sync/archiveCleanupError'
+import {
+    cleanupLocalClaudeTranscript,
+    isClaudeSessionIdReferencedByOtherSessions,
+    parseDeleteLocalRecords,
+    type ClaudeTranscriptCleanupOptions,
+    type LocalCleanupResult,
+} from '../../sync/localClaudeTranscript'
 import { requireSessionFromParam, requireSyncEngine } from './guards'
 
 const MAX_UPLOAD_BYTES = parseMaxUploadBytes(process.env.HAPI_MAX_UPLOAD_BYTES)
@@ -100,8 +107,17 @@ function estimateBase64Bytes(base64: string): number {
     return Math.floor((len * 3) / 4) - padding
 }
 
-export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Hono<WebAppEnv> {
+export interface SessionsRoutesOptions {
+    /** Test hook; production uses the real local transcript cleanup. */
+    cleanupLocalClaudeTranscript?: (options: ClaudeTranscriptCleanupOptions) => Promise<LocalCleanupResult>
+}
+
+export function createSessionsRoutes(
+    getSyncEngine: () => SyncEngine | null,
+    options: SessionsRoutesOptions = {}
+): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
+    const cleanupTranscript = options.cleanupLocalClaudeTranscript ?? cleanupLocalClaudeTranscript
 
     app.get('/sessions', (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
@@ -1216,9 +1232,18 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
             }, 409)
         }
 
+        // Capture identity before the row disappears: the transcript file is
+        // keyed by the Claude session id, and `path` is the session directory.
+        const metadata = sessionResult.session.metadata
+        const claudeSessionId = metadata?.claudeSessionId?.trim() || null
+        const directory = metadata?.path ?? null
+        const deleteLocalRecords = parseDeleteLocalRecords(c.req.query('deleteLocalRecords'))
+        const transcriptReferenced = deleteLocalRecords && claudeSessionId
+            ? isClaudeSessionIdReferencedByOtherSessions(engine.getSessions(), sessionResult.sessionId, claudeSessionId)
+            : false
+
         try {
             await engine.deleteSession(sessionResult.sessionId)
-            return c.json({ ok: true })
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Failed to delete session'
             // Map lifecycle conflicts to 409 (active race, or running attached job)
@@ -1227,6 +1252,30 @@ export function createSessionsRoutes(getSyncEngine: () => SyncEngine | null): Ho
             }
             return c.json({ error: message }, 500)
         }
+
+        let localCleanup: LocalCleanupResult | undefined
+        if (deleteLocalRecords) {
+            if (!claudeSessionId) {
+                localCleanup = { status: 'skipped', reason: 'claude-session-id-missing' }
+            } else if (transcriptReferenced) {
+                localCleanup = { status: 'skipped', reason: 'referenced-by-other-session' }
+            } else {
+                try {
+                    localCleanup = await cleanupTranscript({ claudeSessionId, directory })
+                } catch (error) {
+                    // The HAPI row is already gone; never turn a transcript
+                    // problem into a failed delete.
+                    console.warn('[sessions] local transcript cleanup threw', {
+                        sessionId: sessionResult.sessionId,
+                        claudeSessionId,
+                        error
+                    })
+                    localCleanup = { status: 'failed', reason: 'transcript-cleanup-threw' }
+                }
+            }
+        }
+
+        return c.json(localCleanup ? { ok: true, localCleanup } : { ok: true })
     })
 
     /*
