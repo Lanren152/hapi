@@ -74,7 +74,7 @@ it.each(['rename', 'inode', 'stable', 'change'])('restarts on %s and ignores cal
     stop();
 });
 
-it('reattaches after rename-over even when the old inode is held and the watcher stays silent', async () => {
+it.skipIf(process.platform === 'win32')('reattaches after rename-over even when the old inode is held and the watcher stays silent', async () => {
     const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
     const { tmpdir } = await import('node:os');
     vi.useFakeTimers();
