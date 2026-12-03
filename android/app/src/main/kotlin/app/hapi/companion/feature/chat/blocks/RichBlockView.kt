@@ -79,6 +79,7 @@ import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.TableActionButtons
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.markdown.RichBlock
 import app.hapi.companion.ui.markdown.RichBlockAction
@@ -253,25 +254,25 @@ private fun RichTable(block: RichBlock.Table) {
     }
 
     RichCard {
-        block.title?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.hapi.hint,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp)
-                    .semantics { heading() },
-            )
-        }
-        if (block.columns.size > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = { previewOpen = true }) {
-                    Text(stringResource(R.string.table_preview_open))
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            block.title?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+            } ?: Spacer(Modifier.weight(1f))
+            if (block.columns.size > 1) {
+                TableActionButtons(
+                    onPreview = { previewOpen = true },
+                    copyText = remember(block) { block.toTsv() },
+                )
             }
         }
         if (block.filterable) {
@@ -469,6 +470,14 @@ private fun PreviewCell(text: String, isHeader: Boolean) {
             .width(160.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     )
+}
+
+private fun RichBlock.Table.toTsv(): String = buildString {
+    append(columns.joinToString("\t") { it.label })
+    rows.forEach { row ->
+        append('\n')
+        append(columns.joinToString("\t") { row.cells[it.key].orEmpty() })
+    }
 }
 
 private fun compareTableCells(left: String?, right: String?): Int {

@@ -349,34 +349,36 @@ internal fun ImageGalleryDialog(
                     modifier = Modifier.padding(start = 12.dp),
                 )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { menuOpen = true }) {
-                    HapiMenuIcon(
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        HapiMenuIcon(
+                            expanded = menuOpen,
+                            collapsedIcon = Icons.Default.MoreVert,
+                            collapsedDescription = stringResource(R.string.image_more_actions),
+                            expandedDescription = stringResource(R.string.image_more_actions),
+                            tint = Color.White,
+                        )
+                    }
+                    HapiDropdownMenu(
                         expanded = menuOpen,
-                        collapsedIcon = Icons.Default.MoreVert,
-                        collapsedDescription = stringResource(R.string.image_more_actions),
-                        expandedDescription = stringResource(R.string.image_more_actions),
-                        tint = Color.White,
-                    )
-                }
-                HapiDropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.image_save_to_device)) },
-                        leadingIcon = { Icon(DownloadIcon, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            entries.getOrNull(pagerState.currentPage)?.let(::save)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.image_close)) },
-                        onClick = {
-                            menuOpen = false
-                            onDismiss()
-                        },
-                    )
+                        onDismissRequest = { menuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.image_save_to_device)) },
+                            leadingIcon = { Icon(DownloadIcon, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                entries.getOrNull(pagerState.currentPage)?.let(::save)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.image_close)) },
+                            onClick = {
+                                menuOpen = false
+                                onDismiss()
+                            },
+                        )
+                    }
                 }
             }
 

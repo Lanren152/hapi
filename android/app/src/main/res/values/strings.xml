@@ -871,6 +871,9 @@
     <string name="image_more_actions">More actions</string>
     <string name="image_save_to_device">Save to device</string>
     <string name="table_preview_open">Preview table</string>
+    <string name="sessions_delete_local_records">Also delete the local Claude transcript on this computer</string>
+    <string name="table_copy_content">Copy table</string>
+    <string name="table_copied">Table copied</string>
     <string name="table_preview_title">Table preview</string>
     <string name="settings_table_preview">Table preview</string>
     <string name="settings_table_preview_description">Wide tables show a full-screen preview button (works in landscape).</string>

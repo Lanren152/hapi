@@ -997,6 +997,9 @@
     <string name="image_more_actions">Ещё действия</string>
     <string name="image_save_to_device">Сохранить на устройство</string>
     <string name="table_preview_open">Предпросмотр таблицы</string>
+    <string name="sessions_delete_local_records">Также удалить локальную запись Claude на этом компьютере</string>
+    <string name="table_copy_content">Скопировать таблицу</string>
+    <string name="table_copied">Таблица скопирована</string>
     <string name="table_preview_title">Предпросмотр таблицы</string>
     <string name="settings_table_preview">Предпросмотр таблиц</string>
     <string name="settings_table_preview_description">Для широких таблиц есть полноэкранный предпросмотр (работает в альбомной ориентации).</string>

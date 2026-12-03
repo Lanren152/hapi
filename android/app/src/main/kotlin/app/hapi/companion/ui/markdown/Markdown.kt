@@ -92,6 +92,7 @@ import app.hapi.companion.feature.chat.blocks.ImageGalleryDialog
 import app.hapi.companion.feature.chat.blocks.ImageLoadingPlaceholder
 import app.hapi.companion.ui.components.CollapsibleDetailSection
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.TableActionButtons
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
@@ -760,6 +761,13 @@ private fun HtmlBlockFallback(literal: String) {
 
 private class TableRowModel(val isHeader: Boolean, val cells: List<TableCell>)
 
+private fun tableTsv(rows: List<TableRowModel>): String = buildString {
+    rows.forEachIndexed { index, row ->
+        if (index > 0) append('\n')
+        append(row.cells.joinToString("\t") { nodeText(it).trim() })
+    }
+}
+
 @Composable
 private fun MarkdownTable(table: TableBlock) {
     val colors = MaterialTheme.hapi
@@ -793,14 +801,6 @@ private fun MarkdownTable(table: TableBlock) {
         var previewOpen by rememberSaveable { mutableStateOf(false) }
 
         Column {
-            if (display.tablePreview && columnCount > 1) {
-                TextButton(
-                    onClick = { previewOpen = true },
-                    modifier = Modifier.testTag("table-preview-open"),
-                ) {
-                    Text(stringResource(R.string.table_preview_open))
-                }
-            }
             val readingMode = LocalChatDisplay.current.readingMode
             PlainSurface(
                 color = if (readingMode) {
@@ -816,15 +816,28 @@ private fun MarkdownTable(table: TableBlock) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Box(
-                    modifier = Modifier
-                        .padding(14.dp)
-                        // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
-                        // 表格文字与链接才点得到（见 PlainSurface 的说明）。
-                        .background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))
-                        .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
-                ) {
-                    TableGrid(rows, columnCount, columnWidths, colors)
+                Column {
+                    if (display.tablePreview && columnCount > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TableActionButtons(
+                                onPreview = { previewOpen = true },
+                                copyText = remember(rows) { tableTsv(rows) },
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                            // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
+                            // 表格文字与链接才点得到（见 PlainSurface 的说明）。
+                            .background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))
+                            .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
+                    ) {
+                        TableGrid(rows, columnCount, columnWidths, colors)
+                    }
                 }
             }
         }

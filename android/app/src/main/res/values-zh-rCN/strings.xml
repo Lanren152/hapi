@@ -844,6 +844,9 @@
     <string name="image_more_actions">更多操作</string>
     <string name="image_save_to_device">保存到本地</string>
     <string name="table_preview_open">预览表格</string>
+    <string name="sessions_delete_local_records">同时删除本机 Claude 本地记录（释放磁盘）</string>
+    <string name="table_copy_content">复制表格</string>
+    <string name="table_copied">已复制表格</string>
     <string name="table_preview_title">表格预览</string>
     <string name="settings_table_preview">表格预览</string>
     <string name="settings_table_preview_description">宽表格给一个全屏预览入口，支持横屏，整屏可横竖拖动。</string>
