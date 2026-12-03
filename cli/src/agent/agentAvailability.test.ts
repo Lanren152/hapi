@@ -29,6 +29,17 @@ describe('agent executable resolution', () => {
         })).toEqual({ agent: 'copilot', available: true })
     })
 
+    it('resolves an absolute agy override outside PATH', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'hapi-agent-path-'))
+        const agy = await makeExecutable(directory, 'agy-custom')
+
+        expect(getAgentLaunchCommand('agy', { HAPI_AGY_PATH: agy })).toBe(agy)
+        expect(getAgentAvailability('agy', {
+            PATH: '',
+            HAPI_AGY_PATH: agy,
+        })).toEqual({ agent: 'agy', available: true })
+    })
+
     it('uses PATHEXT when resolving Windows commands', () => {
         expect(executableCandidates('agent', {
             platform: 'win32',
