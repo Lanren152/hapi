@@ -25,6 +25,16 @@ export interface SpecialCommandResult {
 }
 
 /**
+ * Any slash command Claude Code itself understands, including aliases the
+ * remote launcher does not model as special commands. `/reset` and `/new`
+ * rotate the native session exactly like `/clear`.
+ */
+export function getClaudeNativeSlashCommand(message: string): string | undefined {
+    const command = /^\s*\/([a-z0-9:_-]+)(?=\s|$)/i.exec(message)?.[1];
+    return command === 'reset' || command === 'new' ? 'clear' : command;
+}
+
+/**
  * Parse /compact command
  * Matches messages starting with "/compact " or exactly "/compact"
  */

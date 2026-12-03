@@ -389,6 +389,217 @@ describe('claudeRemote async message handling', () => {
     });
 });
 
+describe('claudeRemote in-process /clear', () => {
+    it('settles the clear result, rotates the session, then keeps taking prompts', async () => {
+        const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
+        const { claudeRemote } = await import('./claudeRemote');
+        const order: string[] = [];
+        const forwarded: SDKMessage[] = [];
+        const resetIds: Array<string | undefined> = [];
+        const followUpCorrelation: Array<boolean | undefined> = [];
+        const inputs = ['first', '/clear', 'follow-up'];
+        const priorId = 'prior-native-session';
+        const rotatedId = 'rotated-native-session';
+
+        queryMock.mockImplementationOnce(({ prompt }: { prompt: AsyncIterable<{ uuid?: string; message: { content: string } }> }) => ({
+            async *[Symbol.asyncIterator]() {
+                const input = prompt[Symbol.asyncIterator]();
+                const first = await input.next();
+                yield { type: 'system', subtype: 'init', session_id: priorId };
+                yield {
+                    type: 'result', subtype: 'success', is_error: false, session_id: priorId,
+                    user_message_uuid: first.value?.uuid
+                } as unknown as SDKMessage;
+                const clear = await input.next();
+                expect(clear.value?.message.content).toBe('/clear');
+                yield { type: 'system', subtype: 'init', session_id: rotatedId };
+                yield {
+                    type: 'result', subtype: 'success', is_error: false, session_id: rotatedId,
+                    user_message_uuid: clear.value?.uuid, local_command: 'clear'
+                } as unknown as SDKMessage;
+                const followUp = await input.next();
+                expect(followUp.value?.message.content).toBe('follow-up');
+                yield { type: 'user', isReplay: true, uuid: followUp.value?.uuid } as unknown as SDKMessage;
+                yield {
+                    type: 'result', subtype: 'success', is_error: false, session_id: rotatedId,
+                    user_message_uuid: followUp.value?.uuid
+                } as unknown as SDKMessage;
+            }
+        }));
+
+        try {
+            await claudeRemote({
+                sessionId: priorId,
+                path: process.cwd(),
+                mcpServers: {},
+                claudeEnvVars: {},
+                claudeArgs: [],
+                allowedTools: [],
+                hookSettingsPath: '/tmp/hook.json',
+                canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
+                nextMessage: async (correlatesResults) => {
+                    const message = inputs.shift();
+                    if (message === 'follow-up') followUpCorrelation.push(correlatesResults);
+                    return message ? { message, mode: { permissionMode: 'default' } } : null;
+                },
+                onReady: (completionEvent, _summary, contextTokens) => {
+                    if (completionEvent) order.push(completionEvent);
+                    if (contextTokens !== undefined) order.push(`tokens:${contextTokens}`);
+                },
+                isAborted: () => false,
+                onSessionFound: (id) => { order.push(`session:${id}`); },
+                onMessage: (message) => { forwarded.push(message); },
+                getClearHookSessionId: () => undefined,
+                onSessionReset: (sessionId) => {
+                    resetIds.push(sessionId);
+                    order.push(`reset:${sessionId}`);
+                }
+            });
+        } finally {
+            queryMock.mockReset();
+            querySpy.mockRestore();
+        }
+
+        expect(resetIds).toEqual([rotatedId]);
+        expect(order).toContain('Context was reset');
+        expect(order).toContain('tokens:0');
+        expect(order.indexOf(`session:${rotatedId}`)).toBeLessThan(order.indexOf('Context was reset'));
+        expect(followUpCorrelation).toEqual([true]);
+        const forwardedResults = forwarded.filter((message) => message.type === 'result');
+        expect(forwardedResults).toHaveLength(2);
+        expect(forwardedResults[1]).toMatchObject({ session_id: rotatedId, user_message_uuid: expect.any(String) });
+        expect(forwardedResults.some((message) => message.local_command === 'clear')).toBe(false);
+        expect(forwarded.some((message) => message.type === 'system' && message.subtype === 'init'
+            && message.session_id === rotatedId)).toBe(true);
+    }, 15_000);
+
+    it('times out an unidentifiable clear without killing the running process', async () => {
+        vi.useFakeTimers();
+        const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
+        const { claudeRemote } = await import('./claudeRemote');
+        const order: string[] = [];
+        const inputs = ['first', '/clear'];
+        const priorId = 'prior-native-session';
+
+        queryMock.mockImplementationOnce(({ prompt }: { prompt: AsyncIterable<{ uuid?: string; message: { content: string } }> }) => ({
+            async *[Symbol.asyncIterator]() {
+                const input = prompt[Symbol.asyncIterator]();
+                const first = await input.next();
+                yield { type: 'system', subtype: 'init', session_id: priorId };
+                yield {
+                    type: 'result', subtype: 'success', is_error: false, session_id: priorId,
+                    user_message_uuid: first.value?.uuid
+                } as unknown as SDKMessage;
+                const clear = await input.next();
+                expect(clear.value?.message.content).toBe('/clear');
+                await vi.advanceTimersByTimeAsync(31_000);
+                const rest = await input.next();
+                expect(rest.done).toBe(true);
+            }
+        }));
+
+        try {
+            await claudeRemote({
+                sessionId: priorId,
+                path: process.cwd(),
+                mcpServers: {},
+                claudeEnvVars: {},
+                claudeArgs: [],
+                allowedTools: [],
+                hookSettingsPath: '/tmp/hook.json',
+                canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
+                nextMessage: async () => {
+                    const message = inputs.shift();
+                    return message ? { message, mode: { permissionMode: 'default' } } : null;
+                },
+                onReady: (completionEvent) => {
+                    if (completionEvent) order.push(completionEvent);
+                },
+                isAborted: () => false,
+                onSessionFound: () => {},
+                onMessage: () => {},
+                onResultAccepted: (keepClearHookPending) => {
+                    order.push(keepClearHookPending ? 'accepted:pending-hook' : 'accepted');
+                },
+                onSessionReset: () => { order.push('reset'); }
+            });
+        } finally {
+            vi.useRealTimers();
+            queryMock.mockReset();
+            querySpy.mockRestore();
+        }
+
+        expect(order).toEqual([
+            'accepted:pending-hook',
+            'Claude did not identify the /clear result. Waiting for Claude to exit so background tasks can finish.'
+        ]);
+    }, 15_000);
+
+    it('binds a late clear hook rotation from the stream cleanup', async () => {
+        vi.useFakeTimers();
+        const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
+        const { claudeRemote } = await import('./claudeRemote');
+        const order: string[] = [];
+        const inputs = ['first', '/clear'];
+        const priorId = 'prior-native-session';
+        const rotatedId = 'late-rotated-session';
+        let hookSessionId: string | undefined;
+
+        queryMock.mockImplementationOnce(({ prompt }: { prompt: AsyncIterable<{ uuid?: string; message: { content: string } }> }) => ({
+            async *[Symbol.asyncIterator]() {
+                const input = prompt[Symbol.asyncIterator]();
+                const first = await input.next();
+                yield { type: 'system', subtype: 'init', session_id: priorId };
+                yield {
+                    type: 'result', subtype: 'success', is_error: false, session_id: priorId,
+                    user_message_uuid: first.value?.uuid
+                } as unknown as SDKMessage;
+                const clear = await input.next();
+                expect(clear.value?.message.content).toBe('/clear');
+                await vi.advanceTimersByTimeAsync(31_000);
+                hookSessionId = rotatedId;
+                await input.next();
+            }
+        }));
+
+        try {
+            await claudeRemote({
+                sessionId: priorId,
+                path: process.cwd(),
+                mcpServers: {},
+                claudeEnvVars: {},
+                claudeArgs: [],
+                allowedTools: [],
+                hookSettingsPath: '/tmp/hook.json',
+                canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
+                nextMessage: async () => {
+                    const message = inputs.shift();
+                    return message ? { message, mode: { permissionMode: 'default' } } : null;
+                },
+                onReady: (completionEvent, _summary, contextTokens) => {
+                    if (completionEvent) order.push(completionEvent);
+                    if (contextTokens !== undefined) order.push(`tokens:${contextTokens}`);
+                },
+                isAborted: () => false,
+                onSessionFound: (id) => { order.push(`session:${id}`); },
+                onMessage: () => {},
+                getClearHookSessionId: () => hookSessionId,
+                onSessionReset: (sessionId) => { order.push(`reset:${sessionId}`); }
+            });
+        } finally {
+            vi.useRealTimers();
+            queryMock.mockReset();
+            querySpy.mockRestore();
+        }
+
+        expect(order).toContain('Claude did not identify the /clear result. Waiting for Claude to exit so background tasks can finish.');
+        expect(order).toContain(`reset:${rotatedId}`);
+        expect(order).toContain(`session:${rotatedId}`);
+        expect(order).toContain('Context was reset');
+        expect(order).toContain('tokens:0');
+    }, 15_000);
+});
+
 describe('claudeRemote /compact result reporting', () => {
     beforeEach(() => {
         findLatestCompactSummaryMock.mockReset();
@@ -506,6 +717,77 @@ describe('claudeRemote /compact result reporting', () => {
         ]);
 
         expect(completionEvents).toEqual(['📦 Compaction started', '📦 Compaction failed']);
+    }, 15_000);
+
+    it('settles an identified compact failure without a preceding status', async () => {
+        const completionEvents = await runCompact([{
+            ...resultMessage,
+            local_command: 'compact',
+            result: 'Not enough messages to compact.'
+        }]);
+
+        expect(completionEvents).toEqual([
+            '📦 Compaction started',
+            '📦 Compaction failed: Not enough messages to compact.'
+        ]);
+    }, 15_000);
+
+    it('times out an unidentified live compact and swallows its later results', async () => {
+        vi.useFakeTimers();
+        const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
+        const { claudeRemote } = await import('./claudeRemote');
+        const events: string[] = [];
+        let accepted = 0;
+        const inputs = ['first', '/compact'];
+        const timeoutNotice = '📦 Claude did not identify the /compact result. Waiting for Claude to exit so background tasks can finish.';
+
+        queryMock.mockImplementationOnce(({ prompt }: { prompt: AsyncIterable<{ uuid?: string; message: { content: string } }> }) => ({
+            async *[Symbol.asyncIterator]() {
+                const input = prompt[Symbol.asyncIterator]();
+                const first = await input.next();
+                yield { type: 'system', subtype: 'init', session_id: 's-1' };
+                yield { ...resultMessage, user_message_uuid: first.value?.uuid };
+                const compact = await input.next();
+                expect(compact.value?.message.content).toBe('/compact');
+                // The 'compacting' status switches the result deadline to the
+                // long compaction-progress budget.
+                yield { type: 'system', subtype: 'status', status: 'compacting', session_id: 's-1' };
+                await vi.advanceTimersByTimeAsync(5 * 60_000 + 1);
+                // A late result without uuid/local_command cannot claim the
+                // timed-out command.
+                yield resultMessage;
+                expect((await input.next()).done).toBe(true);
+            }
+        }));
+
+        try {
+            await claudeRemote({
+                sessionId: 'session-1',
+                path: process.cwd(),
+                mcpServers: {},
+                claudeEnvVars: {},
+                claudeArgs: [],
+                allowedTools: [],
+                hookSettingsPath: '/tmp/hook.json',
+                canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
+                nextMessage: async () => {
+                    const message = inputs.shift();
+                    return message ? { message, mode: { permissionMode: 'default' } } : null;
+                },
+                onReady: (completionEvent) => { events.push(completionEvent ?? 'ready'); },
+                isAborted: () => false,
+                onSessionFound: () => {},
+                onMessage: () => {},
+                onResultAccepted: () => { accepted += 1; }
+            });
+        } finally {
+            vi.useRealTimers();
+            queryMock.mockReset();
+            querySpy.mockRestore();
+        }
+
+        expect(events).toEqual(['ready', timeoutNotice]);
+        expect(accepted).toBe(1);
     }, 15_000);
 
     it('still reports success when no failure status arrives', async () => {
@@ -753,11 +1035,11 @@ describe('claudeRemote /compact result reporting', () => {
         const querySpy = vi.spyOn(claudeSdk, 'query').mockImplementation(queryMock as typeof claudeSdk.query);
         const { claudeRemote } = await import('./claudeRemote');
         const completionEvents: string[] = [];
-        queryMock.mockImplementationOnce(({ prompt }: { prompt: AsyncIterable<unknown> }) => ({
+        queryMock.mockImplementationOnce(({ prompt }: { prompt: AsyncIterable<{ uuid: string }> }) => ({
             async *[Symbol.asyncIterator]() {
                 const promptIterator = prompt[Symbol.asyncIterator]();
-                await promptIterator.next();
-                yield resultMessage;
+                const first = await promptIterator.next();
+                yield { ...resultMessage, user_message_uuid: first.value?.uuid };
                 // A compact response cannot arrive until the later-turn
                 // command has actually entered the SDK prompt queue.
                 await promptIterator.next();
@@ -768,7 +1050,7 @@ describe('claudeRemote /compact result reporting', () => {
                     session_id: 's-1',
                     uuid: 'u-2'
                 } as unknown as SDKMessage;
-                yield resultMessage;
+                yield { ...resultMessage, local_command: 'compact' };
             }
         }));
 
@@ -778,10 +1060,13 @@ describe('claudeRemote /compact result reporting', () => {
                 sessionId: 'session-1', path: process.cwd(), mcpServers: {}, claudeEnvVars: {},
                 claudeArgs: [], allowedTools: [], hookSettingsPath: '/tmp/hook.json',
                 canCallTool: async () => ({ behavior: 'allow', updatedInput: {} }),
-                nextMessage: async () => {
+                nextMessage: async (correlatesResults) => {
                     nextCallCount += 1;
                     if (nextCallCount === 1) return { message: 'hi', mode: { permissionMode: 'default' } };
-                    if (nextCallCount === 2) return { message: '/compact', mode: { permissionMode: 'default' } };
+                    if (nextCallCount === 2) {
+                        expect(correlatesResults).toBe(true);
+                        return { message: '/compact', mode: { permissionMode: 'default' } };
+                    }
                     return null;
                 },
                 onReady: (completionEvent, compactSummary) => {

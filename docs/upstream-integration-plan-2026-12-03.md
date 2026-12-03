@@ -31,13 +31,17 @@ Done on this branch:
   static-cache refactor.
 - C `4c2c7cac` scanner/watcher backoff: applied; the `agy` files stay deleted
   in this fork; one Windows-only rename-over test is skipped on Windows.
+- D `201042a6` compact/clear keep-alive: ported by hand onto this branch's
+  `claudeRemote`/launcher. The rewind-only pieces (`onInputSubmitted`,
+  `onConversationReset`, `unshiftBatch`, `hapi_compact_turn`) are left out
+  because those features are not merged here; the launcher restores batches
+  with its existing per-item unshift. Upstream's correlated compact tests were
+  adapted to this branch's SDK message shapes.
 
 Deferred with reasons:
 
 - `6ac0b3ae` lazy-load: depends on the `RemoteLauncherBase` refactor and is not
   a clean port.
-- `201042a6` compact/clear: a 330-line state machine that depends on newer SDK
-  fields (`user_message_uuid`, `local_command`) and launcher signatures.
 - `926eac70` stable session id: 15 conflicts plus hub schema migrations.
 
 ## Batches
@@ -56,10 +60,10 @@ Deferred with reasons:
 - `4c2c7cac` scanner/watcher backoff, excluding `agy` (deleted in this fork).
 - `6ac0b3ae` lazy-load UI launchers.
 
-### D — manual, high risk
+### D — manual, high risk (done)
 
-- `201042a6` compact/clear keep-alive. Large diff against an older
-  `claudeRemote`; port the logic by hand if cherry-pick stays messy.
+- `201042a6` compact/clear keep-alive. Ported by hand onto the older
+  `claudeRemote`; see Progress for the parts that were intentionally left out.
 
 ### Deferred
 

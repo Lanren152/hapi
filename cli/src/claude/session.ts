@@ -27,6 +27,13 @@ export class Session extends AgentSessionBase<EnhancedMode> {
     localLaunchFailure: LocalLaunchFailure | null = null;
     /** Model the local TUI runs, "[1m]" suffix intact: launch seed, then PostModelSwitch. */
     localContextModel: string | null = null;
+    /**
+     * Set by the remote launcher while a /clear is in flight (or its result is
+     * still unidentified) so a SessionStart hook with source 'clear' can
+     * confirm the native session rotation. Returns true when the hook was
+     * consumed and the normal session-found path must be skipped.
+     */
+    handleRemoteClearHook: ((sessionId: string) => boolean) | null = null;
     /** Epoch ms of the latest local UserPromptSubmit hook; older interrupt markers are stale. */
     localTurnStartedAt = 0;
     private nativeSkillNames = new Set<string>();
