@@ -632,6 +632,20 @@ class HapiApi internal constructor(
         setModelElement(sessionId, model?.let(::JsonPrimitive) ?: JsonNull)
     }
 
+    /** `POST /api/sessions/:id/model` — `{model, effort}` (agy bundles effort). */
+    override suspend fun setModelWithEffort(sessionId: String, model: String?, effort: String?) {
+        request<Unit>(
+            "POST",
+            url("api", "sessions", sessionId, "model").build(),
+            jsonBody(
+                buildJsonObject {
+                    put("model", model?.let(::JsonPrimitive) ?: JsonNull)
+                    put("effort", effort?.let(::JsonPrimitive) ?: JsonNull)
+                },
+            ),
+        )
+    }
+
     /** `POST /api/sessions/:id/model` — `{provider, modelId}` variant (pi). */
     suspend fun setModel(sessionId: String, provider: String, modelId: String) {
         setModelElement(

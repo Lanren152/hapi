@@ -2365,6 +2365,33 @@ class ChatViewModel(
 
     /** `POST /model` — null clears back to the agent default. */
     fun setModel(model: String?) {
+        if (configFlavor() == "agy") {
+            // Antigravity bundles model + thinking level into one model id;
+            // the /effort route rejects agy, so send both via /model.
+            val previousEffort = sessionStore.currentDetail(sessionId)?.effort
+                ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.effort
+            val split = model?.let { agySplitModelId(it) }
+            val base = split?.first
+            val catalog = (agyModels.value as? AgyModelsState.Loaded)?.models.orEmpty()
+            val allowedLevels = catalog
+                .map { agySplitModelId(it.modelId) }
+                .filter { it.first == base }
+                .mapNotNull { it.second }
+                .distinct()
+            val requestedEffort = split?.second ?: previousEffort
+            val nextEffort = when {
+                model == null -> null
+                allowedLevels.isEmpty() -> requestedEffort
+                requestedEffort != null && requestedEffort in allowedLevels -> requestedEffort
+                "medium" in allowedLevels -> "medium"
+                else -> allowedLevels.first()
+            }
+            runConfigChange(
+                optimistic = { it.copy(model = base, effort = nextEffort) },
+                call = { api.setModelWithEffort(sessionId, base, nextEffort) },
+            )
+            return
+        }
         val isClaude = configFlavor() == "claude"
         val claudeCatalog = (claudeModels.value as? ClaudeModelsState.Loaded)?.models.orEmpty()
         // Detail is loaded asynchronously; a spawned child may still be on
@@ -2398,6 +2425,17 @@ class ChatViewModel(
      * `POST /model-reasoning-effort`. Null clears.
      */
     fun setEffort(effort: String?) {
+        if (configFlavor() == "agy") {
+            // The thinking level is half of the agy model id; resend the pair.
+            val currentModel = sessionStore.currentDetail(sessionId)?.model
+                ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.model
+            val base = currentModel?.let { agySplitModelId(it).first }
+            runConfigChange(
+                optimistic = { it.copy(effort = effort) },
+                call = { api.setModelWithEffort(sessionId, base, effort) },
+            )
+            return
+        }
         val usesReasoningEffort = configFlavor().let { it == "codex" || it == "opencode" }
         runConfigChange(
             optimistic = {
@@ -2628,22 +2666,36 @@ class ChatViewModel(
                 }
             }
             "agy" -> {
-                effort = detail?.effort ?: summary?.effort
                 when (agyCatalog) {
                     is AgyModelsState.Loaded -> {
-                        // `agy models` ids already carry the thinking level
-                        // (`gemini-4-neon-high`); joining model + effort keeps
-                        // the current row selected.
-                        displayModel = model?.let { base ->
-                            val level = effort
-                            if (level.isNullOrBlank() || base.endsWith("-$level")) base else "$base-$level"
+                        val catalog = agyCatalog.models
+                        val split = model?.let { agySplitModelId(it) }
+                        val currentBase = split?.first ?: model
+                        effort = detail?.effort ?: summary?.effort ?: split?.second
+                        val bases = LinkedHashSet<String>()
+                        val levelsByBase = mutableMapOf<String, MutableSet<String>>()
+                        catalog.forEach { entry ->
+                            val (base, level) = agySplitModelId(entry.modelId)
+                            bases += base
+                            if (level != null) {
+                                levelsByBase.getOrPut(base) { mutableSetOf() } += level
+                            }
                         }
                         modelOptions = buildList {
                             add(CatalogOption(value = null, label = "Default"))
-                            agyCatalog.models.forEach { entry ->
-                                add(CatalogOption(value = entry.modelId, label = entry.name ?: entry.modelId))
+                            bases.forEach { base ->
+                                add(CatalogOption(value = base, label = agyBaseLabel(base, catalog)))
                             }
                         }
+                        val levels = currentBase?.let { levelsByBase[it]?.toList() }.orEmpty()
+                        effortOptions = if (levels.isEmpty()) {
+                            null
+                        } else {
+                            levels
+                                .sortedBy { agyEffortOrder.indexOf(it).let { rank -> if (rank < 0) 99 else rank } }
+                                .map { level -> CatalogOption(value = level, label = agyEffortLabel(level)) }
+                        }
+                        displayModel = currentBase
                     }
                     is AgyModelsState.Loading -> {
                         modelOptions = emptyList()
@@ -2698,6 +2750,34 @@ class ChatViewModel(
      * claude effort control instead of dropping to the flavor-less sheet
      * that renders permission modes only.
      */
+    /** Antigravity thinking levels, ordered the way the picker should show them. */
+    private val agyEffortOrder = listOf("low", "medium", "high", "xhigh", "max")
+
+    /** `gemini-4-neon-high` → (`gemini-4-neon`, `high`). */
+    private fun agySplitModelId(id: String): Pair<String, String?> {
+        val level = agyEffortOrder.firstOrNull { id.endsWith("-$it") }
+        return if (level != null) id.removeSuffix("-$level") to level else id to null
+    }
+
+    /** Catalog display names carry the level (`Gemini 4 Neon (High)`); strip it for the base row. */
+    private fun agyBaseLabel(base: String, catalog: List<AgyModelSummary>): String {
+        val name = catalog.firstOrNull {
+            it.name != null && agySplitModelId(it.modelId).first == base
+        }?.name ?: return base
+        return name
+            .replace(Regex("""\s*\((low|medium|high|xhigh|max)\)\s*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+    }
+
+    private fun agyEffortLabel(level: String): String = when (level.lowercase()) {
+        "low" -> "Low"
+        "medium" -> "Medium"
+        "high" -> "High"
+        "xhigh" -> "XHigh"
+        "max" -> "Max"
+        else -> level.replaceFirstChar { it.uppercaseChar() }
+    }
+
     private fun configFlavor(): String = currentFlavor() ?: DEFAULT_CONFIG_FLAVOR
 
     /**
