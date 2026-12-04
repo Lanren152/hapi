@@ -2439,9 +2439,30 @@ export class AgyAcpRemoteLauncher extends RemoteLauncherBase {
         await this.requestExit('exit', () => this.handleAbort());
     }
 
+    /**
+     * The runner archives the session and closes the client as soon as the kill
+     * handler returns, so the bridge URL has to be unpublished there and not
+     * only in cleanup, which may run after the client is gone. Idempotent: both
+     * paths call it and only the first one owns the server.
+     */
+    private stopMcpBridge(): void {
+        const server = this.happyServer;
+        if (!server) return;
+        this.happyServer = null;
+        try {
+            server.stop();
+        } finally {
+            // Guarded by URL so a bridge that replaced this one keeps its own.
+            this.session.client.updateMetadata((metadata) => metadata.hapiMcpUrl === server.url
+                ? { ...metadata, hapiMcpUrl: undefined }
+                : metadata);
+        }
+    }
+
     private async handleKill(): Promise<void> {
         const turnSettled = this.turnSettled;
         this.clearBackgroundTasksSnapshot();
+        this.stopMcpBridge();
         await this.requestExit('exit', () => this.handleAbort());
         await this.backend?.disconnect();
         // The runner ends the session and closes the client as soon as kill
@@ -2468,10 +2489,12 @@ export class AgyAcpRemoteLauncher extends RemoteLauncherBase {
         this.permissionHandler = null;
         const backend = this.backend;
         this.backend = null;
-        await backend?.disconnect();
-        const happyServer = this.happyServer;
-        this.happyServer = null;
-        happyServer?.stop();
+        try {
+            await backend?.disconnect();
+        } finally {
+            // 启动失败/正常结束都要把 hapiMcpUrl 收回，防旧地址留给下一条会话。
+            this.stopMcpBridge();
+        }
         logger.debug('[agy-acp] cleanup done');
     }
 }
