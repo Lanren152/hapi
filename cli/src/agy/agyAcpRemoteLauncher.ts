@@ -193,7 +193,7 @@ const AGY_SAFE_HAPI_MCP_TOOL_NAMES = new Set<string>([
 ]);
 
 const AGY_SAFE_DIRECT_HAPI_MCP_NAMES = new Set(
-    [...AGY_SAFE_HAPI_MCP_TOOL_NAMES].map((tool) => `mcp__hapi__${tool}`)
+    [...AGY_SAFE_HAPI_MCP_TOOL_NAMES].flatMap((tool) => [`mcp__hapi__${tool}`, `mcp_hapi_${tool}`])
 );
 
 function toAcpMcpServers(config: Record<string, { command: string; args: string[] }>): McpServerStdio[] {
@@ -206,9 +206,10 @@ function toAcpMcpServers(config: Record<string, { command: string; args: string[
 }
 
 /**
- * Auto-approves only verified safe HAPI MCP tools on the `hapi` server while
- * never matching free-text `run_command` titles or mutating/peer tools
- * (`ping_peer`, `inspect_peer`, `spawn_peer`, `link_pr`, `display_*`).
+ * Auto-approves only verified safe HAPI MCP tools on the `hapi` server (including
+ * pure-text `render_block` from `AGY_SAFE_HAPI_MCP_TOOLS` and read/notify peer
+ * helpers) while never matching free-text `run_command` titles or mutating/file
+ * tools (`spawn_peer`, `spawn_session`, `link_pr`, `display_*`).
  */
 export function resolveAgyHapiMcpAutoApproval(
     request: PermissionRequest,

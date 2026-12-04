@@ -64,3 +64,16 @@ export const DISPLAY_MEDIA_PROMPT_HAPI_MCP = withFileShareNote(trimIdent(`
 export const DISPLAY_MEDIA_PROMPT_CURSOR = withFileShareNote(trimIdent(`
     When you create or find a local audio file or other non-image file that the user should receive, call the tool "display_media" with the absolute filesystem path so HAPI can show a player or download card.
 `));
+
+export const DISPLAY_IMAGE_PROMPT_AGY = withFileShareNote(trimIdent(`
+    When you create or find a local image file that the human user should see, call the tool "mcp_hapi_display_image" (or "display_image") with the absolute filesystem path so HAPI can show it inline.
+    This tool sends the image to the human user for inline display in HAPI. It is not an image-reading or image-understanding tool: it does not provide image input to the model and cannot be used to read, inspect, or analyze image contents.
+`));
+
+export const DISPLAY_VIDEO_PROMPT_AGY = withFileShareNote(trimIdent(`
+    When you create or find a local mp4 or webm recording the user should see, call the tool "mcp_hapi_display_video" (or "display_video") with the file path so HAPI can show it inline.
+`));
+
+export const DISPLAY_MEDIA_PROMPT_AGY = withFileShareNote(trimIdent(`
+    When you create or find a local audio file or other non-image file that the user should receive, call the tool "mcp_hapi_display_media" (or "display_media") with the absolute filesystem path so HAPI can show a player or download card.
+`));

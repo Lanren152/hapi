@@ -149,6 +149,11 @@ export async function buildHapiMcpBridge(
             approval_mode: 'approve'
         };
     }
+    if (happyServer.toolNames.includes('render_block')) {
+        tools.render_block = {
+            approval_mode: 'approve'
+        };
+    }
     // Only when a caller restricts the exposed set, drop config for tools the
     // server did not register (agy's lead/safe subsets).
     if (options.enabledTools) {

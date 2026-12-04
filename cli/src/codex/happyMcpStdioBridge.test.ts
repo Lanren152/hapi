@@ -259,6 +259,7 @@ describe('runHappyMcpStdioBridge tool forwarding', () => {
             'display_image',
             'display_video',
             'display_media',
+            'render_block',
             'session_job',
             'schedule',
             'ping_peer',
@@ -280,11 +281,50 @@ describe('runHappyMcpStdioBridge tool forwarding', () => {
                 'display_image',
                 'display_video',
                 'display_media',
+                'render_block',
                 'session_job',
                 'schedule'
             ])
         } finally {
             delete process.env.HAPI_DISABLE_PEER_TOOLS
+        }
+    })
+
+    it('registers and forwards render_block when enabled', async () => {
+        await runHappyMcpStdioBridge([
+            '--url',
+            'http://127.0.0.1:43006',
+            '--tools',
+            'change_title,render_block'
+        ])
+
+        expect([...harness.tools.keys()]).toEqual(['change_title', 'render_block'])
+        const handler = harness.tools.get('render_block')
+        expect(handler).toBeDefined()
+        const block = JSON.stringify({ v: 1, type: 'callout', body: 'ok' })
+        await expect(handler?.({ block })).resolves.toEqual({
+            content: [{ type: 'text', text: 'forwarded' }],
+            isError: false
+        })
+        expect(harness.callTool).toHaveBeenCalledWith({
+            name: 'render_block',
+            arguments: { block }
+        })
+    })
+
+    it('hides render_block under HAPI_RICH_BLOCKS=0 even when listed in --tools', async () => {
+        process.env.HAPI_RICH_BLOCKS = '0'
+        try {
+            await runHappyMcpStdioBridge([
+                '--url',
+                'http://127.0.0.1:43006',
+                '--tools',
+                'change_title,render_block'
+            ])
+
+            expect([...harness.tools.keys()]).toEqual(['change_title'])
+        } finally {
+            delete process.env.HAPI_RICH_BLOCKS
         }
     })
 })

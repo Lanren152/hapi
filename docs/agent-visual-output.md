@@ -162,14 +162,14 @@ Claude、Codex、grok、opencode 都接了这一步。**新 flavor 只要在 sys
 
 | 能力 | Claude | Codex | Antigravity |
 |---|---|---|---|
-| MCP 桥 | HTTP MCP server，工具白名单 + `allowedTools` 自动放行 | 同一个 server，经 `hapi mcp` stdio 桥转发，逐工具给 `approval_mode` | 同一个 server，但工具集被裁到安全子集 |
-| `display_image` / `display_video` / `display_media` | 有，allowedTools 自动放行 | 有，`approval_mode: prompt` | **未暴露** |
-| `render_block` | 有 | 有 | **未暴露** |
-| rich block 提示词 | 注入 | 注入 | **未注入** |
-| tool result 图片自动可视化 | 有 | 无 | 无 |
+| MCP 桥 | HTTP MCP server，工具白名单 + `allowedTools` 自动放行 | 同一个 server，经 `hapi mcp` stdio 桥转发（含 `render_block`），逐工具给 `approval_mode` | 同一个 server，经 `hapi mcp` stdio 桥转发（含 `render_block`） |
+| `display_image` / `display_video` / `display_media` | 有，allowedTools 自动放行 | 有，`approval_mode: prompt` | 有（仅 `AGY_LEAD_HAPI_MCP_TOOLS` 暴露，不自动放行） |
+| `render_block` | 有 | 有（stdio 桥已补转发，`approval_mode: approve`） | 有（安全自动放行，受 `HAPI_RICH_BLOCKS` 控制） |
+| rich block 提示词 | 注入 | 注入 | 注入（`withRichBlockInstruction` + `DISPLAY_*_PROMPT_AGY`） |
+| tool result 图片自动可视化 | 有 | 无 | 支持 ACP 图片块（`AcpMessageHandler` 调 `registerGeneratedImageFromAcpBlock`） |
 
 结论：Claude 的“什么都像东西”，靠的是 **工具全开放 + 提示词注入 + tool-result 自动提取** 三件事
-同时成立；Codex 缺最后一环；agy 三样都缺，所以现在只会输出纯文本。
+同时成立；Codex 缺最后一环；Antigravity 现已补齐 `display_*`、`render_block`、系统提示词注入与 `happyMcpStdioBridge` 转发（待重新编译发布可执行文件后在新会话生效）。
 
 ---
 

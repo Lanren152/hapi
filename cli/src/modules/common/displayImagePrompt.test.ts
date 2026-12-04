@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+    DISPLAY_IMAGE_PROMPT_AGY,
     DISPLAY_IMAGE_PROMPT_CLAUDE,
     DISPLAY_IMAGE_PROMPT_CODEX,
     DISPLAY_IMAGE_PROMPT_CURSOR,
@@ -11,6 +12,7 @@ const displayImagePrompts = [
     DISPLAY_IMAGE_PROMPT_CODEX,
     DISPLAY_IMAGE_PROMPT_HAPI_MCP,
     DISPLAY_IMAGE_PROMPT_CURSOR,
+    DISPLAY_IMAGE_PROMPT_AGY,
 ]
 
 describe('display_image prompt semantics', () => {
@@ -29,5 +31,7 @@ describe('display_image prompt semantics', () => {
         expect(DISPLAY_IMAGE_PROMPT_CODEX).toContain('functions.hapi__display_image')
         expect(DISPLAY_IMAGE_PROMPT_HAPI_MCP).toContain('hapi_display_image')
         expect(DISPLAY_IMAGE_PROMPT_CURSOR).toContain('"display_image"')
+        expect(DISPLAY_IMAGE_PROMPT_AGY).toContain('mcp_hapi_display_image')
+        expect(DISPLAY_IMAGE_PROMPT_AGY).toContain('"display_image"')
     })
 })

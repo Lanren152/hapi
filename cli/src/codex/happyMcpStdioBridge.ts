@@ -45,7 +45,7 @@ import {
   scheduleInputSchema,
 } from '@/modules/schedule/scheduleMcp';
 
-const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session', SESSION_JOB_TOOL_NAME, SCHEDULE_TOOL_NAME];
+const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'render_block', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session', SESSION_JOB_TOOL_NAME, SCHEDULE_TOOL_NAME];
 
 function parseArgs(argv: string[]): { url: string | null; toolNames: Set<string> } {
   let url: string | null = null;
@@ -79,6 +79,10 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
       for (const name of PEER_TOOL_NAMES) toolNames.delete(name);
       // spawn_session is HAPI's orchestration peer tool; same gate as spawn_peer.
       toolNames.delete('spawn_session');
+    }
+
+    if (process.env.HAPI_RICH_BLOCKS === '0') {
+      toolNames.delete('render_block');
     }
 
     const baseUrl = urlFromArgs || process.env.HAPI_HTTP_MCP_URL || '';
@@ -224,6 +228,37 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
           } catch (error) {
             return {
               content: [{ type: 'text' as const, text: `Failed to display media: ${error instanceof Error ? error.message : String(error)}` }],
+              isError: true,
+            };
+          }
+        }
+      );
+    }
+
+    const renderBlockInputSchema: z.ZodTypeAny = z.object({
+      block: z.string().min(1).describe(
+        'One hapi-block/v1 object serialized as JSON. The server validates it before rendering.'
+      ),
+    });
+
+    if (toolNames.has('render_block')) {
+      server.registerTool<any, any>(
+        'render_block',
+        {
+          description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Prefer it for parallel modules, comparisons, metrics, charts, rankings, timelines, sources, QR payloads, and produced files; call this instead of writing the raw hapi-block fence yourself. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
+          title: 'Render Structured Block',
+          inputSchema: renderBlockInputSchema,
+        },
+        async (args: Record<string, unknown>) => {
+          try {
+            const client = await ensureHttpClient();
+            const response = await client.callTool({ name: 'render_block', arguments: args });
+            return response as any;
+          } catch (error) {
+            return {
+              content: [
+                { type: 'text' as const, text: `Failed to render block: ${error instanceof Error ? error.message : String(error)}` },
+              ],
               isError: true,
             };
           }

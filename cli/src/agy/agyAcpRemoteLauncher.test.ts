@@ -2595,7 +2595,20 @@ describe('AgyAcpRemoteLauncher HAPI MCP bridge, systemPrompt.append, safe auto-a
         expect(mcpBridgeHarness.calls[0]?.options).toMatchObject({
             workingDirectory: '/tmp/agy-project',
             skillLookup: { workingDirectory: '/tmp/agy-project', flavor: 'agy' },
-            enabledTools: ['change_title', 'session_job', 'skill_lookup', 'list_peers', 'inspect_peer', 'ping_peer', 'spawn_peer', 'spawn_session']
+            enabledTools: [
+                'change_title',
+                'session_job',
+                'skill_lookup',
+                'render_block',
+                'display_image',
+                'display_video',
+                'display_media',
+                'list_peers',
+                'inspect_peer',
+                'ping_peer',
+                'spawn_peer',
+                'spawn_session'
+            ]
         });
 
         const expectedMcpServers = [{
@@ -2612,6 +2625,8 @@ describe('AgyAcpRemoteLauncher HAPI MCP bridge, systemPrompt.append, safe auto-a
         expect(firstMeta?.antigravity?.systemPrompt?.append).not.toContain('"spawn_peer"');
         expect(firstMeta?.antigravity?.systemPrompt?.append).toContain('"ping_peer"');
         expect(firstMeta?.antigravity?.systemPrompt?.append).toContain('"inspect_peer"');
+        expect(firstMeta?.antigravity?.systemPrompt?.append).toContain('mcp_hapi_display_image');
+        expect(firstMeta?.antigravity?.systemPrompt?.append).toContain('hapi-block/v1');
         
         // Calling onChangeTitle locks manual title so native ACP updates cannot overwrite it.
         const bridgeOpts = mcpBridgeHarness.calls[0]?.options as { onChangeTitle?: (title: string) => void };
@@ -2675,9 +2690,30 @@ describe('AgyAcpRemoteLauncher HAPI MCP bridge, systemPrompt.append, safe auto-a
         expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('4', 'hapi', 'session_job'), 'request-review')).toBe('approved');
         expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('5', 'hapi', 'ping_peer'), 'request-review')).toBe('approved');
         expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('6', 'hapi', 'inspect_peer'), 'request-review')).toBe('approved');
+        expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('6b', 'hapi', 'render_block'), 'request-review')).toBe('approved');
+        expect(resolveAgyHapiMcpAutoApproval({
+            id: '6c',
+            sessionId: 'agy-conv-new',
+            toolCallId: 'call_6c',
+            title: 'mcp_hapi_render_block',
+            kind: 'other',
+            rawInput: { block: '{"v":1,"type":"callout","body":"ok"}' },
+            options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }]
+        }, 'request-review', 'mcp_hapi_render_block')).toBe('approved');
         expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('7', 'hapi', 'spawn_peer'), 'request-review')).toBeNull();
         expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('8', 'hapi', 'link_pr'), 'request-review')).toBeNull();
         expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('9', 'hapi', 'display_image'), 'request-review')).toBeNull();
+        expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('9b', 'hapi', 'display_video'), 'request-review')).toBeNull();
+        expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('9c', 'hapi', 'display_media'), 'request-review')).toBeNull();
+        expect(resolveAgyHapiMcpAutoApproval({
+            id: '9d',
+            sessionId: 'agy-conv-new',
+            toolCallId: 'call_9d',
+            title: 'mcp_hapi_display_image',
+            kind: 'other',
+            rawInput: { path: 'C:/tmp/a.png' },
+            options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }]
+        }, 'request-review', 'mcp_hapi_display_image')).toBeNull();
         expect(resolveAgyHapiMcpAutoApproval(mkMcpReq('10', 'other', 'change_title'), 'request-review')).toBeNull();
         expect(resolveAgyHapiMcpAutoApproval({
             id: 'cmd',

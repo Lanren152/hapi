@@ -29,6 +29,7 @@ vi.mock('@/utils/spawnHappyCLI', () => ({
 }))
 
 import { buildHapiMcpBridge } from './buildHapiMcpBridge'
+import { startHappyServer } from '@/claude/utils/startHappyServer'
 
 function createClient(options?: { pending?: boolean; sessionId?: string }): ApiSessionClient {
     let pending = options?.pending ?? false
@@ -132,5 +133,25 @@ describe('buildHapiMcpBridge skill lookup config', () => {
             'Failed to materialize HAPI session lazy-session-fail before MCP bridge start'
         )
         expect(process.env[HAPI_SESSION_ID_ENV]).toBeUndefined()
+    })
+
+    it('auto-approves render_block when exposed by startHappyServer', async () => {
+        vi.mocked(startHappyServer).mockResolvedValueOnce({
+            url: 'http://127.0.0.1:43006/',
+            toolNames: ['change_title', 'render_block', 'session_job', 'skill_lookup'],
+            stop: vi.fn()
+        })
+
+        const bridge = await buildHapiMcpBridge(createClient(), {
+            skillLookup: { workingDirectory: '/repo', flavor: 'agy' },
+            enabledTools: ['change_title', 'render_block', 'session_job', 'skill_lookup']
+        })
+
+        expect(bridge.mcpServers.hapi.tools).toEqual({
+            change_title: { approval_mode: 'approve' },
+            render_block: { approval_mode: 'approve' },
+            session_job: { approval_mode: 'approve' },
+            skill_lookup: { approval_mode: 'approve' }
+        })
     })
 })

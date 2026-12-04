@@ -1,6 +1,8 @@
 import { buildSessionCitationSteerInstruction, SESSION_CITATION_DISABLED_STEER } from '@hapi/protocol/sessionCitation';
 import type { HapiMcpToolName } from '@/claude/utils/startHappyServer';
+import { DISPLAY_IMAGE_PROMPT_AGY, DISPLAY_MEDIA_PROMPT_AGY, DISPLAY_VIDEO_PROMPT_AGY } from '@/modules/common/displayImagePrompt';
 import { isPeerToolsDisabled } from '@/modules/common/peerTools';
+import { withRichBlockInstruction } from '@/modules/common/richBlockInstruction';
 import { SKILL_LOOKUP_INSTRUCTION } from '@/modules/common/skillLookupInstruction';
 import { withSessionJobInstruction } from '@/modules/common/sessionJobInstruction';
 import { withSessionSummaryInstruction } from '@/modules/common/sessionSummaryInstruction';
@@ -8,24 +10,30 @@ import { withSessionSummaryInstruction } from '@/modules/common/sessionSummaryIn
 /**
  * Self-session HAPI MCP tools safe to expose on Antigravity runtimes that can
  * invoke ACP-supplied MCP tools in default mode without requesting permission.
- * Excludes cross-session peer tools (`list_peers`, `ping_peer`, `inspect_peer`,
- * `spawn_peer`), metadata/external-ref mutations (`link_pr`), and arbitrary
- * local media readers (`display_*`).
+ * Includes `render_block` (pure text JSON validation with no filesystem access)
+ * while excluding cross-session peer tools (`list_peers`, `ping_peer`,
+ * `inspect_peer`, `spawn_peer`), metadata/external-ref mutations (`link_pr`),
+ * and arbitrary local media readers (`display_*`).
  */
 export const AGY_SAFE_HAPI_MCP_TOOLS: readonly HapiMcpToolName[] = [
     'change_title',
     'session_job',
-    'skill_lookup'
+    'skill_lookup',
+    'render_block'
 ] as const;
 
 /**
  * Tools exposed when agy acts as an orchestrator (project lead): the safe set
- * plus peer discovery/messaging and child-session spawning. Spawn tools still
- * go through HAPI's permission surface; ping/inspect/list are auto-approved so
- * the lead loop does not stall on every message.
+ * plus `display_*` media tools and peer discovery/messaging and child-session
+ * spawning. `display_*` and spawn tools are excluded from auto-approval so
+ * they still go through HAPI's permission surface; ping/inspect/list/render_block
+ * are auto-approved so the lead loop does not stall on every message.
  */
 export const AGY_LEAD_HAPI_MCP_TOOLS: readonly HapiMcpToolName[] = [
     ...AGY_SAFE_HAPI_MCP_TOOLS,
+    'display_image',
+    'display_video',
+    'display_media',
     'list_peers',
     'inspect_peer',
     'ping_peer',
@@ -76,7 +84,18 @@ export function getAgySystemPromptAppend(
         lines.push(SKILL_LOOKUP_INSTRUCTION);
     }
 
+    if (toolSet.has('display_image')) {
+        lines.push(DISPLAY_IMAGE_PROMPT_AGY);
+    }
+    if (toolSet.has('display_video')) {
+        lines.push(DISPLAY_VIDEO_PROMPT_AGY);
+    }
+    if (toolSet.has('display_media')) {
+        lines.push(DISPLAY_MEDIA_PROMPT_AGY);
+    }
+
     const base = lines.join('\n');
     const withJob = toolSet.has('session_job') ? withSessionJobInstruction(base) : base;
-    return withSessionSummaryInstruction(withJob, env);
+    const withRichBlocks = withRichBlockInstruction(withJob, env);
+    return withSessionSummaryInstruction(withRichBlocks, env);
 }
