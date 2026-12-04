@@ -92,38 +92,63 @@ function pickAgyGroup(groups: AgyGroup[], model: string | null | undefined): Agy
     return preferred ?? groups[0]
 }
 
-function parseAgyUsage(stdout: string, model: string | null | undefined): ProviderUsageWindow[] {
-    const payload = JSON.parse(stdout) as {
-        command?: { data?: { groups?: AgyGroup[] } }
-    }
-    const groups = payload.command?.data?.groups
-    if (!Array.isArray(groups) || groups.length === 0) return []
+/** `Gemini Models` -> `Gemini`, `Claude and GPT models` -> `Claude/GPT`. */
+function agyGroupPrefix(name: string | undefined): string {
+    if (typeof name !== 'string') return ''
+    if (/claude|gpt/i.test(name)) return 'Claude/GPT'
+    if (/gemini/i.test(name)) return 'Gemini'
+    return ''
+}
 
-    const group = pickAgyGroup(groups, model)
-    const buckets = Array.isArray(group?.buckets) ? group!.buckets! : []
+function agyBucketsToWindows(buckets: AgyBucket[], prefix = ''): ProviderUsageWindow[] {
     const windows: ProviderUsageWindow[] = []
     for (const bucket of buckets) {
         // `id` is per-group (`gemini-weekly`); the window is what the app keys on.
-        const id = bucket.window === '5h' ? '5h' : (bucket.window ?? bucket.id)
-        if (!id) continue
+        const window = bucket.window === '5h' ? '5h' : (bucket.window ?? bucket.id)
+        if (!window) continue
+        const id = prefix ? `${prefix.toLowerCase()}:${window}` : window
         if (windows.some((entry) => entry.id === id)) continue
         windows.push({
             id,
-            label: windowLabel(id),
+            label: prefix ? `${prefix} ${windowLabel(window)}` : windowLabel(window),
             remainingPercent: toPercent(
                 typeof bucket.remaining_fraction === 'number' ? bucket.remaining_fraction * 100 : null
             ),
             resetsAt: typeof bucket.reset_time === 'string' ? bucket.reset_time : null
         })
     }
+    return windows
+}
+
+export function parseAgyUsage(stdout: string, model: string | null | undefined): ProviderUsageWindow[] {
+    const payload = JSON.parse(stdout) as {
+        command?: { data?: { groups?: AgyGroup[] } }
+    }
+    const groups = payload.command?.data?.groups
+    if (!Array.isArray(groups) || groups.length === 0) return []
+
+    // Without a session model (usage dashboard) every family is shown, each
+    // prefixed, so Gemini and Claude keep their separate 5-hour/weekly quotas.
+    if (!model) {
+        const all: ProviderUsageWindow[] = []
+        for (const group of groups) {
+            const buckets = Array.isArray(group.buckets) ? group.buckets : []
+            all.push(...agyBucketsToWindows(buckets, agyGroupPrefix(group.name)))
+        }
+        return all.sort((a, b) => rank(a.id) - rank(b.id))
+    }
+
+    const group = pickAgyGroup(groups, model)
+    const buckets = Array.isArray(group?.buckets) ? group!.buckets! : []
     // 5h first, then weekly, then anything else.
-    return windows.sort((a, b) => rank(a.id) - rank(b.id))
+    return agyBucketsToWindows(buckets).sort((a, b) => rank(a.id) - rank(b.id))
 }
 
 function rank(id: string): number {
-    if (id === '5h' || id === 'rolling') return 0
-    if (id === 'weekly') return 1
-    if (id === 'monthly') return 2
+    const window = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id
+    if (window === '5h' || window === 'rolling') return 0
+    if (window === 'weekly') return 1
+    if (window === 'monthly') return 2
     return 3
 }
 

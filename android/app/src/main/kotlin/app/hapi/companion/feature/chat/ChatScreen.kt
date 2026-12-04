@@ -444,6 +444,20 @@ internal fun ChatScreen(
     // 三样合并成一个面板，右上齿轮已删——两个入口看同一个东西是冗余。
     val modelSummary = if (configState.active) stringResource(R.string.chat_config_entry) else null
 
+    // 额度徽标（2026-12-05）：进会话先读一次，之后每 5 分钟续一次；
+    // 面板打开时还会再读（CLI 缓存 60s，客户端 30s 内跳过重复）。
+    // 会话详情晚到时 machineId 才出现：active 一翻 true 就再试一次。
+    LaunchedEffect(state.sessionId, configState.active) {
+        viewModel.refreshProviderUsage()
+    }
+    LaunchedEffect(viewModel) {
+        while (true) {
+            kotlinx.coroutines.delay(5 * 60_000)
+            viewModel.refreshProviderUsage()
+        }
+    }
+    val quota = quotaBadge(configState.providerUsage)
+
     // 页面背景**不画在这一页上**（2026-11-05）：阅读模式原来把整屏渐变画在
     // 聊天页自己身上，返回首页时这层光跟着页面一起滑走，看着像一块发光的板
     // 在移动。背景统一交给主题那一层，只跟着整个窗口走，页面切换时只有内容
@@ -526,6 +540,8 @@ internal fun ChatScreen(
                         onAttachmentRetry = viewModel.attachments::retry,
                         onAttachmentRemove = viewModel.attachments::remove,
                         modelLabel = modelSummary,
+                        quotaBadge = quota?.first,
+                        quotaDescription = quota?.second,
                         onOpenModelConfig = { configSheetOpen = true },
                         onExpandEditor = { expandEditorOpen = true },
                         slashSuggestions = slashSuggestions,
@@ -1130,3 +1146,27 @@ private fun ChatNotice.isQueuedActionNotice(): Boolean = when (this) {
 
 /** 聊天区的四种整体状态。只用来做淡换，不参与业务判断。 */
 private enum class ChatStateMode { Loading, Failed, Empty, Transcript }
+
+/**
+ * 输入栏额度徽标：视觉只放得下「5h 88%」，读屏念全「额度：5 小时剩余 88%」。
+ * 面板里那一排（SessionConfigSheet）仍是完整列表；这里只挑 5 小时窗口。
+ * 拿不到数据、或 agy 没有会话模型（窗口带分组前缀）时返回 null——不猜。
+ */
+internal fun quotaBadge(usage: ProviderUsageState): Pair<String, String>? {
+    val loaded = usage as? ProviderUsageState.Loaded ?: return null
+    val windows = loaded.windows
+    if (windows.isEmpty()) return null
+    val headline = windows.firstOrNull { it.id == "5h" || it.id == "rolling" }
+        ?: windows.first()
+    // 带 `gemini:` / `claude/gpt:` 前缀说明模型不明，别拿错组的数据冒充。
+    if (':' in headline.id) return null
+    val percent = headline.remainingPercent ?: return null
+    val rounded = kotlin.math.round(percent).toInt()
+    val short = when (headline.id) {
+        "5h", "rolling" -> "5h"
+        "weekly" -> "周"
+        "monthly" -> "月"
+        else -> headline.label
+    }
+    return "$short $rounded%" to "额度：${headline.label}剩余 $rounded%"
+}

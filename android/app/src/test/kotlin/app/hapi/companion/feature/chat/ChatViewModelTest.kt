@@ -208,7 +208,19 @@ private open class FakeMessagesApi : ChatSessionApi {
     override suspend fun setPermissionMode(sessionId: String, mode: String) {}
     override suspend fun setModel(sessionId: String, model: String?) {}
     override suspend fun setEffort(sessionId: String, effort: String?) {}
+    override suspend fun setModelWithEffort(sessionId: String, model: String?, effort: String?) {
+        setModel(sessionId, model)
+        setEffort(sessionId, effort)
+    }
     override suspend fun setModelReasoningEffort(sessionId: String, modelReasoningEffort: String?) {}
+    override suspend fun getMachineAgyModels(machineId: String): app.hapi.protocol.wire.AgyModelsResponse =
+        app.hapi.protocol.wire.AgyModelsResponse(success = false, error = "not scripted")
+    override suspend fun getMachineProviderUsage(
+        machineId: String,
+        flavor: String,
+        model: String?,
+    ): app.hapi.protocol.wire.ProviderUsageResponse =
+        app.hapi.protocol.wire.ProviderUsageResponse(success = false, reason = "not-configured")
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse =
         CodexModelsResponse(success = false, error = "not scripted")
     override suspend fun getMachineClaudeModels(machineId: String): app.hapi.protocol.wire.ClaudeModelsResponse =

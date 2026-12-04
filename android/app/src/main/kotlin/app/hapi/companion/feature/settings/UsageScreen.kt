@@ -62,6 +62,7 @@ fun UsageScreen(
     LaunchedEffect(viewModel) { viewModel.start() }
     val range by viewModel.range.collectAsState()
     val state by viewModel.state.collectAsState()
+    val quotas by viewModel.quotas.collectAsState()
 
     HapiOverlayScaffold(
         topBar = {
@@ -92,6 +93,8 @@ fun UsageScreen(
                 .padding(MaterialTheme.spacing.xxl),
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl),
         ) {
+            UsageQuotaSection(quotas)
+
             UsageRangeControl(selected = range, onSelect = viewModel::setRange)
 
             // 加载 → 内容 / 出错之间淡换（2026-11-04），别一帧硬切。
@@ -153,6 +156,83 @@ private fun rangeLabelRes(range: UsageRange): Int = when (range) {
     UsageRange.SEVEN_DAYS -> R.string.settings_usage_range_7d
     UsageRange.THIRTY_DAYS -> R.string.settings_usage_range_30d
     UsageRange.ALL -> R.string.settings_usage_range_all
+}
+
+/**
+ * Remaining provider quota (2026-12-05), above the token dashboard: the window
+ * you check before a long run, not something you scroll to. Reads nothing when
+ * no provider answered — the section disappears instead of showing dashes.
+ */
+@Composable
+internal fun UsageQuotaSection(quotas: List<ProviderQuota>) {
+    if (quotas.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
+        Text(
+            text = stringResource(R.string.settings_usage_providers),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = MaterialTheme.spacing.xs),
+        )
+        quotas.forEach { quota ->
+            PlainSurface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = MaterialTheme.spacing.xxl,
+                        vertical = MaterialTheme.spacing.xl,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = quota.providerName ?: quotaFlavorLabel(quota.flavor),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (quota.providerName != null &&
+                            quota.providerName != quotaFlavorLabel(quota.flavor)
+                        ) {
+                            Text(
+                                text = quotaFlavorLabel(quota.flavor),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = MaterialTheme.spacing.md),
+                            )
+                        }
+                    }
+                    quota.windows.forEach { window ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = window.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = window.remainingPercent
+                                    ?.let { "${kotlin.math.round(it).toInt()}%" }
+                                    ?: "—",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Agent flavor as people say it, not the wire id. */
+private fun quotaFlavorLabel(flavor: String): String = when (flavor) {
+    "claude" -> "Claude"
+    "codex" -> "Codex"
+    "agy" -> "Antigravity"
+    "gemini" -> "Gemini"
+    else -> flavor
 }
 
 /** The loaded dashboard body — also the preview entry point. */

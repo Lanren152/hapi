@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
@@ -144,6 +145,13 @@ fun ChatComposer(
      */
     modelLabel: String? = null,
     onOpenModelConfig: (() -> Unit)? = null,
+    /**
+     * 额度徽标（2026-12-05）：跟在「模型与权限」右侧，显示当前 5 小时窗口的
+     * 剩余百分比；点它打开同一个面板看全部窗口。null ⇒ 不显示。
+     */
+    quotaBadge: String? = null,
+    /** 徽标的读屏全文（「5 小时剩余 88%」）；视觉上只放得下缩写。 */
+    quotaDescription: String? = null,
     /**
      * 「放大编辑」入口：点开后用一个几乎铺满屏幕的编辑框写长文。
      * null ⇒ 不显示（预览 / 测试）。
@@ -387,7 +395,12 @@ fun ChatComposer(
                         // 左半：模型与权限、放大编辑——都是「改这次怎么说」的动作，
                         // 不直接发出去，所以靠左、离开发送键一段距离。
                         if (modelLabel != null && onOpenModelConfig != null) {
-                            ConfigTextButton(label = modelLabel, onClick = onOpenModelConfig)
+                            ConfigTextButton(
+                                label = modelLabel,
+                                badge = quotaBadge,
+                                badgeDescription = quotaDescription,
+                                onClick = onOpenModelConfig,
+                            )
                         }
                         // 放大编辑只在长文时出现（2026-11-06）。单行时它和发送键抢位置，
                         // 360dp 屏上四个动作排下来会把发送键挤到屏外。
@@ -561,7 +574,12 @@ internal fun formatChipSize(bytes: Long): String = when {
  * 不需要额外的 contentDescription，也不需要长按或滑动手势。
  */
 @Composable
-private fun ConfigTextButton(label: String, onClick: () -> Unit) {
+private fun ConfigTextButton(
+    label: String,
+    onClick: () -> Unit,
+    badge: String? = null,
+    badgeDescription: String? = null,
+) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -571,14 +589,49 @@ private fun ConfigTextButton(label: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = MaterialTheme.spacing.lg),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 112.dp),
-        )
+        // 徽标是同一动作的一部分，读屏一次念完「模型与权限，5 小时剩余 88%」。
+        val spokenBadge = badgeDescription ?: badge
+        val semanticsModifier = if (spokenBadge.isNullOrBlank()) {
+            Modifier
+        } else {
+            Modifier.clearAndSetSemantics {
+                contentDescription = "$label，$spokenBadge"
+                onClick {
+                    onClick()
+                    true
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = semanticsModifier,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = if (badge == null) 112.dp else 96.dp),
+            )
+            if (!badge.isNullOrBlank()) {
+                Spacer(Modifier.width(MaterialTheme.spacing.xs))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

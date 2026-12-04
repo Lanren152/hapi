@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.settings
 
 import app.hapi.data.api.ApiError
+import app.hapi.protocol.wire.ProviderUsageWindow
 import app.hapi.protocol.wire.UsageSummaryResponse
 import java.time.LocalDate
 import java.time.ZoneId
@@ -22,6 +23,25 @@ enum class UsageRange(val wireValue: String, val days: Int?) {
 /** Transport seam (`HapiApi.getUsageSummary`) so JVM tests fake the hub. */
 fun interface UsageGateway {
     suspend fun summary(range: String, timeZone: String): UsageSummaryResponse
+}
+
+/**
+ * Remaining quota of the providers this hub is wired to (2026-12-05).
+ *
+ * The token dashboard answers "how much did I spend"; this answers "how much
+ * is left". Both live on the same screen, like CC Switch's usage panel, but
+ * the numbers come from two places: hub token rows here, provider APIs in
+ * [ProviderQuotaGateway].
+ */
+data class ProviderQuota(
+    val flavor: String,
+    val providerName: String?,
+    val windows: List<ProviderUsageWindow>,
+)
+
+/** Transport seam: machines × flavors → readable quota windows. */
+fun interface ProviderQuotaGateway {
+    suspend fun quotas(): List<ProviderQuota>
 }
 
 sealed interface UsageUiState {
@@ -51,6 +71,8 @@ class UsageViewModel(
     private val zone: ZoneId = ZoneId.systemDefault(),
     /** Injectable for deterministic calendar-fill tests. */
     private val today: () -> LocalDate = { LocalDate.now(zone) },
+    /** Provider quota rows; failures degrade to an empty section, never an error. */
+    private val providerQuotaGateway: ProviderQuotaGateway = ProviderQuotaGateway { emptyList() },
 ) {
 
     private val mutableRange = MutableStateFlow(UsageRange.SEVEN_DAYS)
@@ -61,10 +83,18 @@ class UsageViewModel(
 
     val state: StateFlow<UsageUiState> = mutableState.asStateFlow()
 
+    /** Current provider quota; empty until loaded or when nothing is readable. */
+    private val mutableQuotas = MutableStateFlow<List<ProviderQuota>>(emptyList())
+
+    val quotas: StateFlow<List<ProviderQuota>> = mutableQuotas.asStateFlow()
+
     private var loadJob: Job? = null
+
+    private var quotaJob: Job? = null
 
     fun start() {
         if (loadJob == null) load(mutableRange.value)
+        if (quotaJob == null) loadQuotas()
     }
 
     fun setRange(range: UsageRange) {
@@ -75,6 +105,21 @@ class UsageViewModel(
 
     fun retry() {
         load(mutableRange.value)
+        loadQuotas()
+    }
+
+    private fun loadQuotas() {
+        quotaJob?.cancel()
+        quotaJob = scope.launch {
+            mutableQuotas.value = try {
+                providerQuotaGateway.quotas()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Quota is a bonus row; a dead provider must not break the dashboard.
+                emptyList()
+            }
+        }
     }
 
     private fun load(range: UsageRange) {

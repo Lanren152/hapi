@@ -97,6 +97,7 @@ import app.hapi.companion.feature.settings.SettingsScreen
 import app.hapi.companion.feature.settings.SettingsViewModel
 import app.hapi.companion.feature.settings.StorageScreen
 import app.hapi.companion.feature.settings.StorageViewModel
+import app.hapi.companion.feature.settings.ProviderQuota
 import app.hapi.companion.feature.settings.UsageScreen
 import app.hapi.companion.feature.settings.UsageViewModel
 import app.hapi.data.auth.AuthTerminalReason
@@ -1321,6 +1322,30 @@ private class UsageViewModelHolder(hubGraph: HubGraph) : ViewModel() {
     val viewModel = UsageViewModel(
         gateway = hubGraph.session.api::getUsageSummary,
         scope = scope,
+        providerQuotaGateway = {
+            // Quota is per machine and per agent flavor. One machine is the
+            // normal case; a second one only adds rows when it answers.
+            val api = hubGraph.session.api
+            val machines = runCatching { api.getMachines() }.getOrNull()
+                ?.machines
+                ?.filter { it.active }
+                .orEmpty()
+            val rows = LinkedHashMap<String, ProviderQuota>()
+            for (machine in machines) {
+                for (flavor in listOf("claude", "codex", "agy")) {
+                    val response = runCatching {
+                        api.getMachineProviderUsage(machine.id, flavor, model = null)
+                    }.getOrNull() ?: continue
+                    val windows = response.windows.orEmpty()
+                    if (!response.success || windows.isEmpty()) continue
+                    rows.putIfAbsent(
+                        "$flavor|${response.providerName}",
+                        ProviderQuota(flavor, response.providerName, windows),
+                    )
+                }
+            }
+            rows.values.toList()
+        },
     )
 
     override fun onCleared() {

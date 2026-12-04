@@ -183,7 +183,7 @@
     <string name="settings_language_system">Follow system</string>
 
     <string name="settings_section_insights">Insights</string>
-    <string name="settings_usage_summary">Token usage across agents and models</string>
+    <string name="settings_usage_summary">Remaining provider quota plus token usage across agents and models</string>
     <string name="settings_storage_summary">Hub database size on disk</string>
 
     <string name="settings_section_about">About</string>
@@ -196,6 +196,7 @@
 
     <!-- Usage dashboard -->
     <string name="settings_usage">Usage</string>
+    <string name="settings_usage_providers">Provider quota</string>
     <string name="settings_usage_range_7d">7 days</string>
     <string name="settings_usage_range_30d">30 days</string>
     <string name="settings_usage_range_all">All time</string>
@@ -790,8 +791,8 @@
     <string name="settings_text_scale_default">Standard</string>
     <string name="settings_text_scale_large">Large</string>
     <string name="settings_text_scale_largest">Largest</string>
-    <string name="settings_quiet_markdown_blocks">Quiet Markdown blocks</string>
-    <string name="settings_quiet_markdown_blocks_description">Use a light outline and hide the code-block copy button. Message copy remains available.</string>
+    <string name="settings_quiet_markdown_blocks">Compact code blocks</string>
+    <string name="settings_quiet_markdown_blocks_description">Use a thin outline and hide the code-block copy button. Copying the whole message still works.</string>
     <string name="settings_prose_only">Prose only</string>
     <string name="settings_show_full_text_entry">Show full-message entry</string>
     <string name="settings_show_full_text_entry_description">Show a reader entry for long Agent and user messages.</string>

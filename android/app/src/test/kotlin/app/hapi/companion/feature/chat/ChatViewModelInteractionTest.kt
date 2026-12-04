@@ -283,6 +283,21 @@ private class RecordingChatApi : ChatSessionApi {
         configFailure?.let { throw it }
     }
 
+    override suspend fun setModelWithEffort(sessionId: String, model: String?, effort: String?) {
+        setModel(sessionId, model)
+        setEffort(sessionId, effort)
+    }
+
+    override suspend fun getMachineAgyModels(machineId: String): app.hapi.protocol.wire.AgyModelsResponse =
+        app.hapi.protocol.wire.AgyModelsResponse(success = false, error = "not scripted")
+
+    override suspend fun getMachineProviderUsage(
+        machineId: String,
+        flavor: String,
+        model: String?,
+    ): app.hapi.protocol.wire.ProviderUsageResponse =
+        app.hapi.protocol.wire.ProviderUsageResponse(success = false, reason = "not-configured")
+
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse = codexModelsResult
     override suspend fun getMachineClaudeModels(machineId: String): app.hapi.protocol.wire.ClaudeModelsResponse =
         app.hapi.protocol.wire.ClaudeModelsResponse(success = false, error = "not scripted")

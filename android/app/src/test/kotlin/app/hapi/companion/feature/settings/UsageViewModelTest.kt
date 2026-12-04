@@ -3,6 +3,7 @@
 package app.hapi.companion.feature.settings
 
 import app.hapi.data.api.ApiError
+import app.hapi.protocol.wire.ProviderUsageWindow
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
 import app.hapi.protocol.wire.UsageSummaryBucket
 import app.hapi.protocol.wire.UsageSummaryRange
@@ -137,6 +138,36 @@ class UsageViewModelTest {
         fail = false
         viewModel.retry()
         advanceUntilIdle()
+        assertTrue(viewModel.state.value is UsageUiState.Data)
+    }
+
+    @Test
+    fun `provider quota loads beside the dashboard and failures stay silent`() = runTest {
+        val quota = ProviderQuota(
+            flavor = "claude",
+            providerName = "OpenCode Go",
+            windows = listOf(
+                ProviderUsageWindow(id = "rolling", label = "5 小时", remainingPercent = 88.0),
+            ),
+        )
+        var failQuota = false
+        val viewModel = UsageViewModel(
+            gateway = { _, _ -> summary(emptyList()) },
+            scope = newVmScope(),
+            zone = zone,
+            providerQuotaGateway = {
+                if (failQuota) throw RuntimeException("provider down") else listOf(quota)
+            },
+        )
+        viewModel.start()
+        advanceUntilIdle()
+        assertEquals(listOf(quota), viewModel.quotas.value)
+
+        failQuota = true
+        viewModel.retry()
+        advanceUntilIdle()
+        // A dead provider drops the section; the token dashboard still loads.
+        assertTrue(viewModel.quotas.value.isEmpty())
         assertTrue(viewModel.state.value is UsageUiState.Data)
     }
 

@@ -190,7 +190,7 @@
     <string name="settings_language_system">跟随系统</string>
 
     <string name="settings_section_insights">洞察</string>
-    <string name="settings_usage_summary">各代理与模型的 Token 用量</string>
+    <string name="settings_usage_summary">供应商剩余额度，以及各代理与模型的 Token 用量</string>
     <string name="settings_storage_summary">Hub 数据库磁盘占用</string>
 
     <string name="settings_section_about">关于</string>
@@ -202,7 +202,8 @@
     <string name="settings_hub_unreachable">无法连接 hub — 点按重试。</string>
 
     <!-- Usage dashboard -->
-    <string name="settings_usage">Token 用量</string>
+    <string name="settings_usage">用量统计</string>
+    <string name="settings_usage_providers">供应商额度</string>
     <string name="settings_usage_range_7d">近 7 天</string>
     <string name="settings_usage_range_30d">近 30 天</string>
     <string name="settings_usage_range_all">全部时间</string>
@@ -789,8 +790,8 @@
     <string name="settings_text_scale_default">标准</string>
     <string name="settings_text_scale_large">较大</string>
     <string name="settings_text_scale_largest">最大</string>
-    <string name="settings_quiet_markdown_blocks">简洁 Markdown 区块</string>
-    <string name="settings_quiet_markdown_blocks_description">使用轻量边框并隐藏代码块复制按钮；消息复制仍然保留。</string>
+    <string name="settings_quiet_markdown_blocks">精简代码块</string>
+    <string name="settings_quiet_markdown_blocks_description">代码块改用细边框，并隐藏右上角的复制按钮；整条消息复制不受影响。</string>
     <string name="settings_prose_only">只听回复正文</string>
     <string name="settings_show_full_text_entry">显示完整消息入口</string>
     <string name="settings_show_full_text_entry_description">为超长 Agent 消息和用户消息显示全文阅读入口。</string>
