@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -1015,18 +1016,29 @@ private fun RichChart(block: RichBlock.Chart) {
                     }
                 }
             } else {
+                // 点太多时逐点标会全部被截成「12-…」。最多保留 4 个标签，
+                // 按等距抽首、中、尾，让每个标签有足够宽度显示完整时间。
+                val labelStep = if (block.data.size <= 4) {
+                    1
+                } else {
+                    ((block.data.size - 1) / 3.0).let { Math.ceil(it).toInt() }.coerceAtLeast(1)
+                }
                 Row(Modifier.fillMaxWidth()) {
-                    block.data.forEach { point ->
-                        Text(
-                            text = point.x,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.hapi.hint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            // 横坐标已并入每个柱子的播报，避免再念一遍。
-                            modifier = Modifier.weight(1f).clearAndSetSemantics {},
-                        )
+                    block.data.forEachIndexed { index, point ->
+                        if (index % labelStep == 0 || index == block.data.lastIndex) {
+                            Text(
+                                text = point.x,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.hapi.hint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                // 横坐标已并入每个柱子的播报，避免再念一遍。
+                                modifier = Modifier.weight(1f).clearAndSetSemantics {},
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1988,22 +2000,27 @@ private fun RichCard(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val readingMode = LocalChatDisplay.current.readingMode
-    val effectiveBorder = border ?: if (readingMode) {
-        // 阅读模式：正文直排，卡片只留一根细边框。
-        BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-    } else {
-        BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+    val display = LocalChatDisplay.current
+    val readingMode = display.readingMode
+    val floating = readingMode && display.readingRichBlocksFloating
+    val shape = RoundedCornerShape(MaterialTheme.radii.card)
+    val effectiveBorder = border ?: when {
+        floating -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        // 阅读模式：用浅底色把块和正文分开，边框收细，不抢正文。
+        readingMode -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+        else -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
     }
     PlainSurface(
-        color = if (readingMode) {
-            Color.Transparent
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
+        color = when {
+            floating -> MaterialTheme.colorScheme.surfaceContainerHigh
+            readingMode -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> MaterialTheme.colorScheme.surfaceContainerLowest
         },
         border = effectiveBorder,
-        shape = RoundedCornerShape(MaterialTheme.radii.card),
-        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (floating) Modifier.shadow(2.dp, shape, clip = false) else Modifier),
     ) {
         Column(
             modifier = Modifier

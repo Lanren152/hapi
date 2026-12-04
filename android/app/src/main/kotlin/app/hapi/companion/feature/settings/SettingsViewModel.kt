@@ -330,6 +330,10 @@ class SettingsViewModel(
         scope.launch { chatDisplayPrefs.setReadingMode(enabled) }
     }
 
+    fun setReadingRichBlocksFloating(enabled: Boolean) {
+        scope.launch { chatDisplayPrefs.setReadingRichBlocksFloating(enabled) }
+    }
+
     fun setLanguage(language: AppLanguage) {
         scope.launch { languagePrefs.setLanguage(language) }
     }

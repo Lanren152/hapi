@@ -341,6 +341,14 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setReadingMode,
                         )
                         SettingsDivider()
+                        HapiSwitchRow(
+                            label = stringResource(R.string.settings_reading_rich_blocks_floating),
+                            description = stringResource(R.string.settings_reading_rich_blocks_floating_description),
+                            checked = chatDisplay.readingRichBlocksFloating,
+                            enabled = chatDisplay.readingMode,
+                            onCheckedChange = viewModel::setReadingRichBlocksFloating,
+                        )
+                        SettingsDivider()
                         if (isOwner && richBlocks != null) {
                             HapiSwitchRow(
                                 label = stringResource(R.string.settings_rich_blocks),

@@ -780,6 +780,8 @@
     <string name="settings_chat_bubbles_description">Agent 回复在左侧气泡、你的消息在右侧；关闭后恢复整行显示。阅读模式开启时，Agent 回复不套气泡。</string>
     <string name="settings_reading_mode">阅读模式</string>
     <string name="settings_reading_mode_description">Agent 回复不再套卡片，正文直接排在页面上，工具行变成细行；你的气泡保持不变。</string>
+    <string name="settings_reading_rich_blocks_floating">阅读模式下的富表达悬浮卡片</string>
+    <string name="settings_reading_rich_blocks_floating_description">给指标、图表、表格这类结构块加一层抬高的底色和轻阴影，和正文分开；只在阅读模式生效。</string>
     <string name="settings_show_timestamps">显示发送时间</string>
     <string name="settings_show_timestamps_description">每条消息下方显示 HH:mm，隔天的消息额外带日期。</string>
     <string name="settings_text_scale">消息字号</string>

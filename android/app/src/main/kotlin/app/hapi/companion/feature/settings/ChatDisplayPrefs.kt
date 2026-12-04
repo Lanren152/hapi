@@ -65,6 +65,11 @@ data class ChatDisplaySettings(
      * 工具行也变细行。用户气泡保持。默认关，经典款不变。
      */
     val readingMode: Boolean = false,
+    /**
+     * 「阅读模式下的富表达悬浮卡片」：阅读模式里原本用浅色平底区分富表达块；
+     * 打开后用更高一层的面色加轻阴影，做成悬浮卡片。默认关。
+     */
+    val readingRichBlocksFloating: Boolean = false,
     /** Show copy/export action in fenced-code headers. */
     val codeBlockActions: Boolean = false,
     /** HH:mm stamp under every message. */
@@ -155,6 +160,7 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
                 collapseLongUserMessages = prefs[COLLAPSE_LONG_USER_MESSAGES_KEY] ?: true,
                 hardwareEnterSends = prefs[HARDWARE_ENTER_SENDS_KEY] ?: false,
                 readingMode = prefs[READING_MODE_KEY] ?: false,
+                readingRichBlocksFloating = prefs[READING_RICH_BLOCKS_FLOATING_KEY] ?: false,
             )
         }
         .distinctUntilChanged()
@@ -231,6 +237,10 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[READING_MODE_KEY] = enabled }
     }
 
+    suspend fun setReadingRichBlocksFloating(enabled: Boolean) {
+        dataStore.edit { it[READING_RICH_BLOCKS_FLOATING_KEY] = enabled }
+    }
+
     companion object {
         val SESSION_TIME_GROUPS_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("sessions_time_groups")
         val SHOW_SESSION_PATH_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("show_session_path")
@@ -253,6 +263,8 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
             booleanPreferencesKey("chat_hardware_enter_sends")
         val READING_MODE_KEY: Preferences.Key<Boolean> =
             booleanPreferencesKey("chat_reading_mode")
+        val READING_RICH_BLOCKS_FLOATING_KEY: Preferences.Key<Boolean> =
+            booleanPreferencesKey("chat_reading_rich_blocks_floating")
 
         const val MIN_TEXT_SCALE = 0.85f
         const val MAX_TEXT_SCALE = 1.3f

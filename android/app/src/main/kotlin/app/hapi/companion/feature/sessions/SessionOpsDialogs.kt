@@ -267,10 +267,12 @@ fun SessionScopeDialog(
                         modifier = Modifier.testTag("session-mark-warning"),
                     )
                 }
-                LocalDeleteRecordsRow(
-                    checked = deleteLocalRecords,
-                    onCheckedChange = { deleteLocalRecords = it },
-                )
+                if (destructive) {
+                    LocalDeleteRecordsRow(
+                        checked = deleteLocalRecords,
+                        onCheckedChange = { deleteLocalRecords = it },
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 ScopeOption(
                     label = singleLabel,
