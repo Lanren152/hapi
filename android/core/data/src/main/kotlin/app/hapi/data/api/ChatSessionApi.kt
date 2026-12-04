@@ -8,6 +8,7 @@ import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
 import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DeleteUploadResponse
 import app.hapi.protocol.wire.ForkConversationResponse
+import app.hapi.protocol.wire.ProviderUsageResponse
 import app.hapi.protocol.wire.ResumeSessionResponse
 import app.hapi.protocol.wire.SendMessageRequest
 import app.hapi.protocol.wire.SlashCommandsResponse
@@ -135,6 +136,18 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
 
     /** `GET /api/machines/:id/agy-models` (RPC-wrapped: check `success`). */
     suspend fun getMachineAgyModels(machineId: String): AgyModelsResponse
+
+    /**
+     * `GET /api/machines/:id/provider-usage` (RPC-wrapped: check `success`) —
+     * remaining 5h / weekly / monthly quota of the provider behind [flavor].
+     * A failed read carries `reason`; the client hides the row instead of
+     * showing a placeholder.
+     */
+    suspend fun getMachineProviderUsage(
+        machineId: String,
+        flavor: String,
+        model: String?,
+    ): ProviderUsageResponse
 
     /**
      * `GET /api/sessions/:id/slash-commands` (RPC-wrapped: check `success`) —

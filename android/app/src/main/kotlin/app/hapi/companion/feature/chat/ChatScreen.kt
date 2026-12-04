@@ -730,6 +730,9 @@ internal fun ChatScreen(
         )
     }
     if (configSheetOpen) {
+        // Quota is read when the sheet opens; the view model skips repeats
+        // within 30s and the CLI caches for 60s.
+        LaunchedEffect(configSheetOpen) { viewModel.refreshProviderUsage() }
         SessionConfigSheet(
             config = configState,
             onDismiss = { configSheetOpen = false },

@@ -340,6 +340,30 @@ data class AgyModelsResponse(
     val error: String? = null,
 )
 
+/** One quota window of the provider an agent is wired to. */
+@Serializable
+data class ProviderUsageWindow(
+    /** `rolling` / `weekly` / `monthly` / `5h`. */
+    val id: String,
+    val label: String,
+    /** Remaining share of the window, 0-100. */
+    val remainingPercent: Double? = null,
+    val resetsAt: String? = null,
+)
+
+/** `GET /api/machines/:id/provider-usage` (RPC-wrapped: check [success]). */
+@Serializable
+data class ProviderUsageResponse(
+    val success: Boolean,
+    val flavor: String? = null,
+    val providerName: String? = null,
+    val windows: List<ProviderUsageWindow>? = null,
+    val fetchedAt: String? = null,
+    /** `unsupported-provider` / `not-configured` / `auth-failed` / `unavailable`. */
+    val reason: String? = null,
+    val error: String? = null,
+)
+
 /** `POST /api/sessions/:id/upload` (RPC-wrapped: check [success]). */
 @Serializable
 data class UploadFileResponse(

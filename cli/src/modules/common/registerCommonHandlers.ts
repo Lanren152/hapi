@@ -7,6 +7,7 @@ import { registerCursorModelHandlers } from './handlers/cursorModels'
 import { registerOpencodeModelHandlers } from './handlers/opencodeModels'
 import { registerOpencodeModelVariantsHandlers } from './handlers/opencodeModelVariants'
 import { registerPiModelHandlers } from './handlers/piModels'
+import { registerProviderUsageHandlers } from './handlers/providerUsage'
 import { registerGrokModelHandlers } from './handlers/grokModels'
 import { registerCopilotModelHandlers } from './handlers/copilotModels'
 import { registerKimiModelHandlers } from './handlers/kimiModels'
@@ -28,6 +29,7 @@ export function registerCommonHandlers(rpcHandlerManager: RpcHandlerManager, wor
     registerOpencodeModelHandlers(rpcHandlerManager)
     registerOpencodeModelVariantsHandlers(rpcHandlerManager)
     registerPiModelHandlers(rpcHandlerManager)
+    registerProviderUsageHandlers(rpcHandlerManager)
     registerGrokModelHandlers(rpcHandlerManager)
     registerCopilotModelHandlers(rpcHandlerManager)
     registerKimiModelHandlers(rpcHandlerManager)

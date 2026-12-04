@@ -333,7 +333,21 @@ data class SessionConfigUi(
     val modelCatalogLoading: Boolean = false,
     /** Claude live catalog probe failed; built-in presets stay usable. */
     val modelCatalogFailed: Boolean = false,
+    /** Remaining quota of the provider behind this flavor; Idle/Unavailable → no row. */
+    val providerUsage: ProviderUsageState = ProviderUsageState.Idle,
 )
+
+/** Remaining 5h / weekly / monthly quota of the provider an agent is wired to. */
+sealed interface ProviderUsageState {
+    data object Idle : ProviderUsageState
+    data object Loading : ProviderUsageState
+    data class Loaded(
+        val providerName: String?,
+        val windows: List<app.hapi.protocol.wire.ProviderUsageWindow>,
+        val fetchedAtMillis: Long,
+    ) : ProviderUsageState
+    data object Unavailable : ProviderUsageState
+}
 
 /** One-shot side effects for the screen. */
 sealed interface ChatEvent {
@@ -810,13 +824,17 @@ class ChatViewModel(
         Triple(codex, claude, agy)
     }
 
+    /** Provider quota, refreshed each time the config sheet opens. */
+    private val providerUsage = MutableStateFlow<ProviderUsageState>(ProviderUsageState.Idle)
+
     val config: StateFlow<SessionConfigUi> = combine(
         sessionStore.sessionDetail(sessionId),
         summaryFlow(),
         modelCatalogs,
         configOpPending,
-    ) { detail, summary, catalogs, _ ->
-        buildConfigUi(detail, summary, catalogs.first, catalogs.second, catalogs.third)
+        providerUsage,
+    ) { detail, summary, catalogs, _, usage ->
+        buildConfigUi(detail, summary, catalogs.first, catalogs.second, catalogs.third, usage)
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
@@ -2513,6 +2531,53 @@ class ChatViewModel(
     }
 
     /**
+     * Remaining quota of the provider this session is wired to, refreshed each
+     * time the config sheet opens. The CLI caches for 60s, and this side skips
+     * a repeat within 30s. A provider we cannot read stays [ProviderUsageState.Unavailable]
+     * and the sheet hides the row — no placeholder numbers.
+     */
+    fun refreshProviderUsage() {
+        val detail = currentDetail()
+        val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+        val flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor ?: configFlavor()
+        val machineId = detail?.metadata?.machineId ?: summary?.metadata?.machineId ?: return
+        if (flavor.isNullOrBlank()) return
+
+        val current = providerUsage.value
+        if (current is ProviderUsageState.Loaded &&
+            System.currentTimeMillis() - current.fetchedAtMillis < 30_000
+        ) {
+            return
+        }
+
+        val model = detail?.model ?: summary?.model
+        providerUsage.value = ProviderUsageState.Loading
+        scope.launch {
+            providerUsage.value = try {
+                val response = api.getMachineProviderUsage(machineId, flavor, model)
+                val windows = response.windows
+                if (response.success && !windows.isNullOrEmpty()) {
+                    ProviderUsageState.Loaded(
+                        providerName = response.providerName,
+                        windows = windows,
+                        fetchedAtMillis = System.currentTimeMillis(),
+                    )
+                } else {
+                    keepLastUsage()
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                keepLastUsage()
+            }
+        }
+    }
+
+    /** 读失败时保留上一次成功的数据：网络抖一下不该让整行消失。 */
+    private fun keepLastUsage(): ProviderUsageState =
+        providerUsage.value.takeIf { it is ProviderUsageState.Loaded } ?: ProviderUsageState.Unavailable
+
+    /**
      * Claude's real `/model` catalog comes from the machine, not the session.
      * A failed probe stays silent and the picker keeps the built-in presets.
      */
@@ -2587,6 +2652,7 @@ class ChatViewModel(
         models: CodexModels,
         claudeCatalog: ClaudeModelsState,
         agyCatalog: AgyModelsState,
+        usage: ProviderUsageState = ProviderUsageState.Idle,
     ): SessionConfigUi {
         // Spawned child sessions are the rows whose detail can still be in
         // flight when the sheet opens; the list projection already carries
@@ -2687,7 +2753,15 @@ class ChatViewModel(
                                 add(CatalogOption(value = base, label = agyBaseLabel(base, catalog)))
                             }
                         }
-                        val levels = currentBase?.let { levelsByBase[it]?.toList() }.orEmpty()
+                        // 「默认」时 hub 里没有具体模型名，但 CLI 的默认模型本身是有
+                        // 档位的（agy 默认 gemini-4-neon）。拿目录里第一个带档位的模型
+                        // 兜底，这样「思考强度」这一行在默认状态下不会消失。
+                        val fallbackBase = catalog
+                            .firstOrNull { agySplitModelId(it.modelId).second != null }
+                            ?.let { agySplitModelId(it.modelId).first }
+                        val levels = (currentBase ?: fallbackBase)
+                            ?.let { levelsByBase[it]?.toList() }
+                            .orEmpty()
                         effortOptions = if (levels.isEmpty()) {
                             null
                         } else {
@@ -2726,6 +2800,7 @@ class ChatViewModel(
             effortOptions = effortOptions,
             modelCatalogLoading = modelCatalogLoading,
             modelCatalogFailed = modelCatalogFailed,
+            providerUsage = usage,
         )
     }
 

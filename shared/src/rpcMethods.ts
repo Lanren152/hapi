@@ -59,6 +59,8 @@ export const RPC_METHODS = {
     ListOpencodeReasoningEffortOptions: 'listOpencodeReasoningEffortOptions',
     ListAgyModels: 'listAgyModels',
     ListClaudeModels: 'listClaudeModels',
+    /** Remaining quota windows (5h / weekly / monthly) of the provider an agent is wired to. */
+    ProviderUsage: 'providerUsage',
     /** Deliver one queued message into the active Pi turn (native steer). */
     SteerQueuedMessage: 'steer-queued-message',
     ForkConversation: 'fork-conversation',

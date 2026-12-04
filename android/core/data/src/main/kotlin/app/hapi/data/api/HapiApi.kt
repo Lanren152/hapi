@@ -20,6 +20,7 @@ import app.hapi.protocol.wire.GitCommandResponse
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.HubHealthResponse
 import app.hapi.protocol.wire.HubSettingsResponse
+import app.hapi.protocol.wire.ProviderUsageResponse
 import app.hapi.protocol.wire.ListDirectoryResponse
 import app.hapi.protocol.wire.MachineListDirectoryRequest
 import app.hapi.protocol.wire.MachineListDirectoryResponse
@@ -797,6 +798,18 @@ class HapiApi internal constructor(
     /** `GET /api/machines/:id/agy-models` — Antigravity model catalog (RPC-wrapped). */
     override suspend fun getMachineAgyModels(machineId: String): AgyModelsResponse =
         request("GET", url("api", "machines", machineId, "agy-models").build())
+
+    /** `GET /api/machines/:id/provider-usage` — remaining quota windows (RPC-wrapped). */
+    override suspend fun getMachineProviderUsage(
+        machineId: String,
+        flavor: String,
+        model: String?,
+    ): ProviderUsageResponse {
+        val builder = url("api", "machines", machineId, "provider-usage")
+            .addQueryParameter("flavor", flavor)
+        if (!model.isNullOrBlank()) builder.addQueryParameter("model", model)
+        return request("GET", builder.build())
+    }
 
     // --------------------------------------------------------- git & files --
     // RAW-stdout contract (`docs/api/client-contract/rest.md` "Git & files"):

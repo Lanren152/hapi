@@ -38,6 +38,7 @@ import type {
     OpencodeModelVariantsResponse,
     OpencodeReasoningEffortResponse,
     PathExistsResponse,
+    ProviderUsageResponse,
     PiModelsResponse,
     SlashCommandsResponse,
     StatFilesResponse,
@@ -145,6 +146,7 @@ export type RpcListAgyModelsResponse = AgyModelsResponse
 export type RpcListDshModelsResponse = DshModelsResponse
 export type RpcListPiModelsResponse = PiModelsResponse
 export type RpcListClaudeModelsResponse = ClaudeModelsResponse
+export type RpcListProviderUsageResponse = ProviderUsageResponse
 
 export class RpcGateway {
     constructor(
@@ -707,6 +709,18 @@ export class RpcGateway {
     async listAgyModelsForMachine(machineId: string, options?: { refresh?: boolean }): Promise<RpcListAgyModelsResponse> {
         const params = { refresh: options?.refresh === true }
         return await this.machineRpc(machineId, RPC_METHODS.ListAgyModels, params, MODEL_LIST_RPC_TIMEOUT_MS) as RpcListAgyModelsResponse
+    }
+
+    async listProviderUsageForMachine(
+        machineId: string,
+        params: { flavor?: string; model?: string | null }
+    ): Promise<RpcListProviderUsageResponse> {
+        return await this.machineRpc(
+            machineId,
+            RPC_METHODS.ProviderUsage,
+            params,
+            MODEL_LIST_RPC_TIMEOUT_MS
+        ) as RpcListProviderUsageResponse
     }
 
     async listPiModelsForMachine(machineId: string): Promise<RpcListPiModelsResponse> {

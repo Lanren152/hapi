@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.protocol.wire.ProviderUsageWindow
 
 /**
  * 会话设置面板（2026-11-29 定稿）：**三排同构——模型 / 思考强度 / 权限模式**。
@@ -105,6 +106,7 @@ private const val SECTION_NONE = 0
 private const val SECTION_MODEL = 1
 private const val SECTION_EFFORT = 2
 private const val SECTION_PERMISSION = 3
+private const val SECTION_USAGE = 4
 
 @Composable
 internal fun SessionConfigSheetContent(
@@ -232,6 +234,65 @@ internal fun SessionConfigSheetContent(
             }
         }
 
+        // 额度（2026-12-05）：默认显示 5 小时，点开展开全部窗口。
+        // CLI 读不到时不出现这一排——不摆占位数字。
+        val usage = config.providerUsage
+        if (usage is ProviderUsageState.Loaded && usage.windows.isNotEmpty()) {
+            val headline = usage.windows.firstOrNull { it.id == "5h" || it.id == "rolling" }
+                ?: usage.windows.first()
+            ConfigPickerRow(
+                title = "额度",
+                value = usageWindowLabel(headline),
+                note = usage.providerName,
+                expanded = openSection == SECTION_USAGE,
+                onClick = {
+                    openSection = if (openSection == SECTION_USAGE) SECTION_NONE else SECTION_USAGE
+                },
+            )
+            if (openSection == SECTION_USAGE) {
+                ConfigOptions {
+                    usage.windows.forEach { window ->
+                        UsageWindowRow(window)
+                    }
+                }
+            }
+        }
+
+    }
+}
+
+/** 「5 小时 剩余 86%」——百分比缺失时只报窗口名。 */
+private fun usageWindowLabel(window: ProviderUsageWindow): String {
+    val percent = window.remainingPercent
+    return if (percent == null) window.label else "${window.label} 剩余 ${formatPercent(percent)}"
+}
+
+private fun formatPercent(value: Double): String {
+    val rounded = kotlin.math.round(value).toInt()
+    return "$rounded%"
+}
+
+/** 展开后的一行：窗口名 + 剩余百分比（同一行读屏一次读完）。 */
+@Composable
+private fun UsageWindowRow(window: ProviderUsageWindow) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = window.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = window.remainingPercent?.let { formatPercent(it) } ?: "—",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -333,6 +333,35 @@ export function createMachinesRoutes(
         }
     })
 
+    app.get('/machines/:id/provider-usage', async (c) => {
+        const engine = getSyncEngine()
+        if (!engine) {
+            return c.json({ success: false, error: 'Not connected' }, 503)
+        }
+
+        const machineId = c.req.param('id')
+        const machine = requireMachine(c, engine, machineId)
+        if (machine instanceof Response) {
+            return machine
+        }
+
+        const flavor = c.req.query('flavor') ?? ''
+        const model = c.req.query('model') ?? null
+        if (!flavor) {
+            return c.json({ success: false, error: 'flavor is required' }, 400)
+        }
+
+        try {
+            const result = await engine.listProviderUsageForMachine(machineId, { flavor, model })
+            return c.json(result)
+        } catch (error) {
+            return c.json({
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to read provider usage'
+            }, 500)
+        }
+    })
+
     app.get('/machines/:id/dsh-models', async (c) => {
         const engine = getSyncEngine()
         if (!engine) {

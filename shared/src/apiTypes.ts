@@ -1148,6 +1148,34 @@ export type AgyModelsResponse = {
 
 export type ListAgyModelsResponse = AgyModelsResponse
 
+/** One quota window of the provider backing an agent (5h / weekly / monthly). */
+export type ProviderUsageWindow = {
+    /** Stable id: `rolling` | `weekly` | `monthly` | `5h`. */
+    id: string
+    /** Short label ready for display. */
+    label: string
+    /** Remaining share of the window, 0-100; `null` when the provider gives no number. */
+    remainingPercent: number | null
+    /** ISO timestamp of the next reset, when the provider reports one. */
+    resetsAt: string | null
+}
+
+export type ProviderUsageResponse = {
+    success: boolean
+    /** Agent flavor whose provider was queried. */
+    flavor?: string
+    /** Provider display name, e.g. `OpenCode Go`. */
+    providerName?: string
+    windows?: ProviderUsageWindow[]
+    /** When the numbers were collected (ISO). */
+    fetchedAt?: string
+    /** Why nothing could be read; the client hides the row instead of guessing. */
+    reason?: 'unsupported-provider' | 'not-configured' | 'auth-failed' | 'unavailable'
+    error?: string
+}
+
+export type ListProviderUsageResponse = ProviderUsageResponse
+
 export type CursorModelSummary = OpencodeModelSummary
 
 export type CursorModelsResponse = OpencodeModelsResponse & {

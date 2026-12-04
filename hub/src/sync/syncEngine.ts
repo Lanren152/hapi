@@ -91,6 +91,7 @@ import {
     type RpcListDirectoryResponse,
     type RpcStatFilesResponse,
     type RpcListAgyModelsResponse,
+    type RpcListProviderUsageResponse,
     type RpcListPiModelsResponse,
     type RpcListClaudeModelsResponse,
     type RpcListCodexModelsResponse,
@@ -6481,6 +6482,13 @@ export class SyncEngine {
         options?: { refresh?: boolean }
     ): Promise<RpcListAgyModelsResponse> {
         return await this.rpcGateway.listAgyModelsForMachine(machineId, options)
+    }
+
+    async listProviderUsageForMachine(
+        machineId: string,
+        params: { flavor?: string; model?: string | null }
+    ): Promise<RpcListProviderUsageResponse> {
+        return await this.rpcGateway.listProviderUsageForMachine(machineId, params)
     }
 
     async listPiModelsForMachine(machineId: string): Promise<RpcListPiModelsResponse> {
