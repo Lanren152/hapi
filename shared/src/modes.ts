@@ -19,7 +19,11 @@ export const CREATABLE_AGENT_FLAVORS: readonly AgentFlavor[] = AGENT_FLAVORS.fil
     (flavor) => flavor !== 'gemini'
 )
 
-export const AGY_PERMISSION_MODES = ['request-review', 'always-proceed'] as const
+// agy 1.5+ advertises four ACP modes (default / accept-edits / auto / plan)
+// through `session/set_mode`; `request-review` maps to agy's `default` (HAPI
+// answers the permission requests) and `always-proceed` stays as the
+// auto-approving variant of that same mode.
+export const AGY_PERMISSION_MODES = ['request-review', 'acceptEdits', 'auto', 'plan', 'always-proceed'] as const
 export type AgyPermissionMode = typeof AGY_PERMISSION_MODES[number]
 
 export const CLAUDE_PERMISSION_MODES = ['default', 'acceptEdits', 'auto', 'bypassPermissions', 'plan'] as const

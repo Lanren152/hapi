@@ -626,11 +626,19 @@ export class AcpSdkBackend implements AgentBackend {
         // 2026-10-15: "Method not found"); the replacement is
         // `session/set_config_option` with the fixed configId "model". Only
         // taken when the launcher opted in via `acpModelSwitchViaConfigOption`
-        // AND the session actually advertises a model config option —
-        // otherwise fall through to the legacy path below unchanged.
+        // AND the session actually advertises a model config option that lists
+        // this exact value — otherwise fall through to the legacy path below
+        // unchanged. A value outside the option (e.g. agy's legacy
+        // `<model>-<effort>` variant ids, or a custom model agy does not
+        // advertise) is rejected by the agent on that route.
         if (this.options.acpModelSwitchViaConfigOption === true) {
             const modelOption = this.sessionConfigOptions.get(sessionId)?.find((option) => option.id === 'model');
-            if (modelOption) {
+            // An agent that lists its models must list this one; an agent that
+            // advertises the option without choices keeps the fixed-id route.
+            const listed = modelOption !== undefined
+                && (modelOption.options.length === 0
+                    || modelOption.options.some((entry) => entry.value === modelId));
+            if (modelOption && listed) {
                 await this.setConfigOption(sessionId, 'model', modelId);
                 if (opts?.flavor === 'opencode' || opts?.flavor === 'grok') {
                     this.updateCurrentModelOptimistic(sessionId, modelId);

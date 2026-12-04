@@ -79,9 +79,19 @@ const REACTIVE_TOOL_PARK_MS = 1_500;
 const REACTIVE_SLOW_TOOL_PARK_MS = 10_000;
 const REACTIVE_MAX_IDLE_MS = 10 * 60_000;
 
-/** `always-proceed` stays in agy's default mode; HAPI answers its requests. */
+/**
+ * agy 1.5+ advertises four ACP modes through `session/set_mode`. Both HAPI
+ * review modes stay in agy's `default`: the difference between them is only
+ * whether HAPI answers the permission requests automatically.
+ */
 export function agyAcpModeForPermission(mode: PermissionMode | undefined): string {
     switch (mode) {
+        case 'acceptEdits':
+            return 'accept-edits';
+        case 'auto':
+            return 'auto';
+        case 'plan':
+            return 'plan';
         case 'request-review':
         case 'always-proceed':
         case undefined:
@@ -92,24 +102,28 @@ export function agyAcpModeForPermission(mode: PermissionMode | undefined): strin
 }
 
 /**
- * agy ids carry effort as a suffix (`gemini-3.8-flash-low`) while HAPI stores
- * model and effort separately. No model means agy's default, whose effort can
- * still be chosen.
+ * agy's `model` config option takes the bare model id; the thinking level is a
+ * separate `thought_level` option. Older ids carried the effort as a suffix
+ * (`gemini-3.8-flash-low`), so an explicit model that still carries one is
+ * reduced to its base here. `null` means "let agy keep whatever it has".
  */
-export function resolveAgyAcpModelId(
+export function resolveAgyAcpModelBase(
     model: SessionModel | undefined,
-    effort: SessionEffort | undefined,
     defaultModelId: string | null
 ): string | null {
     const selected = splitAgyModelSelection(model);
-    if (!selected.model) {
-        if (!defaultModelId) return null;
-        if (!effort) return defaultModelId;
-        const base = splitAgyModelSelection(defaultModelId).model ?? defaultModelId;
-        return `${base}-${effort}`;
-    }
-    const value = model!.trim();
-    return selected.effort || !effort ? value : `${value}-${effort}`;
+    if (selected.model) return selected.model;
+    if (!defaultModelId) return null;
+    return splitAgyModelSelection(defaultModelId).model ?? defaultModelId;
+}
+
+/**
+ * agy reports the selected variant (`gemini-4-neon-high`) while HAPI compares
+ * and displays base ids; the thinking level travels separately.
+ */
+function agyModelBase(id: string | null | undefined): string | null {
+    if (!id) return null;
+    return splitAgyModelSelection(id).model ?? id;
 }
 
 // agy reports no per-step timing, so generation time is the round minus the
@@ -388,7 +402,10 @@ export class AgyAcpRemoteLauncher extends RemoteLauncherBase {
     private abortController = new AbortController();
     /** agy's own model at session start; the target of the "Default" selection. */
     private defaultModelId: string | null = null;
+    /** Model id agy reported last, display form (may carry the effort suffix). */
     private currentModelId: string | null = null;
+    /** Base id of `currentModelId`: what the model switch compares against. */
+    private currentModelBase: string | null = null;
     private turnPermissionMode: PermissionMode | undefined = undefined;
     private turn: AgyTurn | null = null;
     // The turn whose handler still receives live wakeup updates between prompts.
@@ -765,7 +782,10 @@ export class AgyAcpRemoteLauncher extends RemoteLauncherBase {
                 ...(meta ? { meta } : {})
             });
             const reported = backend.getSessionModelsMetadata(acpSessionId)?.currentModelId ?? null;
-            if (reported) this.currentModelId = reported;
+            if (reported) {
+                this.currentModelId = reported;
+                this.currentModelBase = agyModelBase(reported);
+            }
         } catch (error) {
             logger.debug('[agy-acp] session/resume cursor sync failed', error);
             if (isAcpIndeterminateError(error)) {
@@ -1087,6 +1107,7 @@ export class AgyAcpRemoteLauncher extends RemoteLauncherBase {
 
             const reported = backend.getSessionModelsMetadata(acpSessionId)?.currentModelId ?? null;
             this.currentModelId = reported;
+            this.currentModelBase = agyModelBase(reported);
             // After a relaunch the resumed conversation reports the switched
             // model, not agy's default, so keep the first value.
             if (this.defaultModelId === null) this.defaultModelId = reported;
@@ -1150,7 +1171,7 @@ export class AgyAcpRemoteLauncher extends RemoteLauncherBase {
         }
     }
 
-    /** Apply the batch's mode and model; false when the turn must not run. */
+    /** Apply the batch's mode, model and thinking level; false when the turn must not run. */
     private async applyTurnConfig(backend: AcpSdkBackend, acpSessionId: string, mode: AgyMode): Promise<boolean> {
         // Sent every turn: agy can change its mode on its own (current_mode_update),
         // which HAPI does not track.
@@ -1162,16 +1183,75 @@ export class AgyAcpRemoteLauncher extends RemoteLauncherBase {
             return false;
         }
 
-        const modelId = resolveAgyAcpModelId(mode.model, mode.effort, this.defaultModelId);
-        if (modelId && modelId !== this.currentModelId) {
+        // Prefer the bare id agy advertises in its `model` config option; an
+        // explicit model it does not advertise (a custom or legacy suffixed
+        // id) still goes through `session/set_model` untouched. An agent that
+        // has no `thought_level` option keeps the effort inside the model id,
+        // which is the only place it can travel.
+        const explicit = mode.model?.trim();
+        const explicitModel = explicit && explicit !== 'auto' && explicit !== 'default' ? explicit : null;
+        const thoughtLevelOption = backend.getThoughtLevelConfigOption?.(acpSessionId);
+        const legacySuffixed = !thoughtLevelOption
+            && explicitModel !== null
+            && splitAgyModelSelection(explicitModel).effort !== null;
+        const modelBase = resolveAgyAcpModelBase(mode.model, this.defaultModelId);
+        const modelOption = backend.getConfigOptionByCategory?.(acpSessionId, 'model');
+        const advertisedBase = modelBase
+            ? (!modelOption || modelOption.options.some((entry) => entry.value === modelBase) ? modelBase : null)
+            : null;
+        const modelTarget = legacySuffixed ? explicitModel : (advertisedBase ?? explicitModel);
+        const currentComparable = legacySuffixed ? this.currentModelId : this.currentModelBase;
+        if (modelTarget && modelTarget !== currentComparable) {
             try {
-                await backend.setModel(acpSessionId, modelId);
-                this.currentModelId = modelId;
-                this.messageBuffer.addMessage(`[MODEL:${modelId}]`, 'system');
+                // `acpModelSwitchViaConfigOption` routes the advertised ids
+                // through `session/set_config_option(model)`, whose response
+                // carries the new model's own `thought_level` options — agy
+                // re-clamps the level on a model switch, so the effort is
+                // applied after this.
+                await backend.setModel(acpSessionId, modelTarget, { flavor: 'agy' });
+                this.currentModelId = modelTarget;
+                this.currentModelBase = agyModelBase(modelTarget);
+                this.messageBuffer.addMessage(`[MODEL:${modelTarget}]`, 'system');
             } catch (error) {
-                this.reportTurnError(`Failed to switch Antigravity model to ${modelId}: ${errorMessage(error)}`);
+                this.reportTurnError(`Failed to switch Antigravity model to ${modelTarget}: ${errorMessage(error)}`);
                 return false;
             }
+        }
+
+        return await this.applyThoughtLevel(backend, acpSessionId, mode.effort);
+    }
+
+    /**
+     * Applies the thinking level through `session/set_config_option`. agy owns
+     * the per-model level list: Orchestrator variants advertise no
+     * `thought_level` option at all, and Neon/Hydrogen offer `xhigh` while
+     * Carbon and the Claude entries stop at `high`. A level the current model
+     * does not offer is dropped rather than sent — agy rejects the whole turn
+     * for an unknown option value.
+     */
+    private async applyThoughtLevel(
+        backend: AcpSdkBackend,
+        acpSessionId: string,
+        effort: SessionEffort | undefined
+    ): Promise<boolean> {
+        if (!effort) return true;
+        const option = backend.getThoughtLevelConfigOption?.(acpSessionId);
+        if (!option) {
+            logger.debug(`[agy-acp] current model has no thought_level option; ignoring effort=${effort}`);
+            return true;
+        }
+        if (option.currentValue === effort) return true;
+        if (!option.options.some((entry) => entry.value === effort)) {
+            logger.debug(
+                `[agy-acp] effort=${effort} not offered by current model (${option.currentValue ?? 'unknown'}); keeping it`
+            );
+            return true;
+        }
+        try {
+            await backend.setConfigOption(acpSessionId, 'thought_level', effort);
+        } catch (error) {
+            this.reportTurnError(`Failed to switch Antigravity thinking level to ${effort}: ${errorMessage(error)}`);
+            return false;
         }
         return true;
     }

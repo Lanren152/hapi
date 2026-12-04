@@ -45,10 +45,10 @@ enum class PermissionMode(
 }
 
 object PermissionModes {
-    /** `AGY_PERMISSION_MODES` (agy 1.5+ adds accept-edits and plan). */
+    /** `AGY_PERMISSION_MODES` (agy 1.5+ advertises accept-edits, auto and plan). */
     val AGY = listOf(
         PermissionMode.RequestReview, PermissionMode.AcceptEdits,
-        PermissionMode.Plan, PermissionMode.AlwaysProceed,
+        PermissionMode.Auto, PermissionMode.Plan, PermissionMode.AlwaysProceed,
     )
 
     /** `CLAUDE_PERMISSION_MODES`. */

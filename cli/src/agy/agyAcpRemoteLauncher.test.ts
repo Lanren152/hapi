@@ -18,7 +18,7 @@ import {
     addAgyUsage,
     agyAcpModeForPermission,
     agyRoundSummary,
-    resolveAgyAcpModelId,
+    resolveAgyAcpModelBase,
     resolveAgyHapiMcpAutoApproval
 } from './agyAcpRemoteLauncher';
 import { generationTimeMs } from '@/agent/generationClock';
@@ -116,6 +116,28 @@ class FakeAgyBackend {
         if (this.setModelGate) await this.setModelGate;
         if (this.setModelError) throw this.setModelError;
         this.setModelCalls.push(modelId);
+    }
+    /** Mirrors agy: Orchestrator variants advertise no thinking level at all. */
+    thoughtLevelOffered: Array<{ value: string; name?: string }> | null = [
+        { value: 'low' }, { value: 'medium' }, { value: 'high' }, { value: 'xhigh' }
+    ];
+    thoughtLevelCurrent: string | null = null;
+    readonly setConfigCalls: Array<{ configId: string; value: string }> = [];
+    getConfigOptionByCategory(): undefined {
+        return undefined;
+    }
+    getThoughtLevelConfigOption() {
+        if (!this.thoughtLevelOffered) return undefined;
+        return {
+            id: 'thought_level',
+            category: 'thought_level',
+            currentValue: this.thoughtLevelCurrent ?? undefined,
+            options: this.thoughtLevelOffered
+        };
+    }
+    async setConfigOption(_sessionId: string, configId: string, value: string): Promise<void> {
+        if (configId === 'thought_level') this.thoughtLevelCurrent = value;
+        this.setConfigCalls.push({ configId, value });
     }
     promptInFlight = false;
     // Like AcpSdkBackend: prompt() waits for the previous turn's output before
@@ -470,8 +492,14 @@ describe('AgyAcpRemoteLauncher', () => {
 
         expect(backend.prompts).toHaveLength(5);
         expect(backend.setModeCalls).toEqual(['default', 'default', 'default', 'default', 'default']);
-        expect(backend.setModelCalls).toContain('gemini-3.8-flash-low');
-        expect(backend.setModelCalls).toContain('gemini-3.8-flash-high');
+        // The model travels as a bare id; the thinking level is its own option.
+        expect(backend.setModelCalls).toEqual(['gemini-3.8-flash', 'gemini-3.8-pro']);
+        expect(backend.setConfigCalls).toEqual([
+            { configId: 'thought_level', value: 'low' },
+            { configId: 'thought_level', value: 'high' },
+            { configId: 'thought_level', value: 'xhigh' },
+            { configId: 'thought_level', value: 'high' }
+        ]);
     });
 
     it('switches back to agy default model when the selection is cleared', async () => {
@@ -483,7 +511,41 @@ describe('AgyAcpRemoteLauncher', () => {
 
         await launch(session, [backend]).run;
 
-        expect(backend.setModelCalls).toEqual(['gemini-3.8-flash-low', 'gemini-4-argon-medium']);
+        expect(backend.setModelCalls).toEqual(['gemini-3.8-flash', 'gemini-4-argon']);
+    });
+
+    it('drops the thinking level for a model that advertises none', async () => {
+        const { session, queue } = makeSession();
+        const backend = new FakeAgyBackend();
+        // agy's Orchestrator variants carry no thought_level config option.
+        backend.thoughtLevelOffered = null;
+        queue.push('one', {
+            permissionMode: 'request-review',
+            model: 'gemini-pro-orchestrator-neon',
+            effort: 'high'
+        }, 'a');
+        queue.close();
+
+        await launch(session, [backend]).run;
+
+        expect(backend.setModelCalls).toEqual(['gemini-pro-orchestrator-neon']);
+        expect(backend.setConfigCalls).toEqual([]);
+    });
+
+    it('keeps the current level when the model does not offer the requested one', async () => {
+        const { session, queue } = makeSession();
+        const backend = new FakeAgyBackend();
+        // Carbon stops at high; agy's own list is the authority, not ours.
+        backend.thoughtLevelOffered = [{ value: 'low' }, { value: 'medium' }, { value: 'high' }];
+        backend.thoughtLevelCurrent = 'medium';
+        queue.push('one', { permissionMode: 'request-review', model: 'gemini-4-carbon', effort: 'xhigh' }, 'a');
+        queue.close();
+
+        await launch(session, [backend]).run;
+
+        expect(backend.setModelCalls).toEqual(['gemini-4-carbon']);
+        expect(backend.setConfigCalls).toEqual([]);
+        expect(backend.thoughtLevelCurrent).toBe('medium');
     });
 
     it('restores the prompt instead of running it on the wrong model', async () => {
@@ -1800,16 +1862,18 @@ describe('agy ACP helpers', () => {
     it('maps HAPI permission modes to agy ACP modes', () => {
         expect(agyAcpModeForPermission('request-review')).toBe('default');
         expect(agyAcpModeForPermission('always-proceed')).toBe('default');
+        expect(agyAcpModeForPermission('acceptEdits')).toBe('accept-edits');
+        expect(agyAcpModeForPermission('auto')).toBe('auto');
+        expect(agyAcpModeForPermission('plan')).toBe('plan');
         expect(agyAcpModeForPermission(undefined)).toBe('default');
     });
 
-    it('builds agy model ids from the stored model and effort', () => {
-        expect(resolveAgyAcpModelId('gemini-3.8-flash', 'low', null)).toBe('gemini-3.8-flash-low');
-        expect(resolveAgyAcpModelId('gpt-oss-120b-medium', null, null)).toBe('gpt-oss-120b-medium');
-        expect(resolveAgyAcpModelId('gemini-3.8-flash-high', 'low', null)).toBe('gemini-3.8-flash-high');
-        expect(resolveAgyAcpModelId(null, null, 'gemini-4-argon-medium')).toBe('gemini-4-argon-medium');
-        expect(resolveAgyAcpModelId(null, 'high', 'gemini-4-argon-medium')).toBe('gemini-4-argon-high');
-        expect(resolveAgyAcpModelId(undefined, undefined, null)).toBeNull();
+    it('resolves the bare agy model id; the thinking level travels separately', () => {
+        expect(resolveAgyAcpModelBase('gemini-3.8-flash', null)).toBe('gemini-3.8-flash');
+        expect(resolveAgyAcpModelBase('gemini-3.8-flash-high', null)).toBe('gemini-3.8-flash');
+        expect(resolveAgyAcpModelBase('gpt-oss-120b-medium', null)).toBe('gpt-oss-120b');
+        expect(resolveAgyAcpModelBase(null, 'gemini-4-argon-high')).toBe('gemini-4-argon');
+        expect(resolveAgyAcpModelBase(undefined, null)).toBeNull();
     });
 
     it('takes tool runs and waits for the user out of the generation time', () => {

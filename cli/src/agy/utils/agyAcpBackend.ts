@@ -28,6 +28,11 @@ export function createAgyAcpBackend(): AcpSdkBackend {
         // a repeated character at a chunk boundary (73-8 + 800 -> 73-800).
         textChunkMode: 'delta',
         // agy then asks its ask_question questions as form elicitations.
-        elicitationForm: true
+        elicitationForm: true,
+        // agy exposes the model picker as a `model` config option whose
+        // response carries the new model's own `thought_level` options. Without
+        // this, switching to a model that has no matching suffixed id (the
+        // Orchestrator variants) sends an id agy does not know.
+        acpModelSwitchViaConfigOption: true
     });
 }
