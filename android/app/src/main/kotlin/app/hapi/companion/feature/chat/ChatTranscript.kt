@@ -339,59 +339,6 @@ private fun FreeCopyScope(enabled: Boolean, content: @Composable () -> Unit) {
 }
 
 /**
- * 长按检测（2026-10-10，2026-11-30 改为只观察）：回合片和用户消息都装。
- *
- * 刻意不用 `clickable`/`combinedClickable`——它们会给容器加可见语义并合并后代，
- * 正文的「一个自然段 = 一个焦点」契约会当场破掉。
- *
- * 也不能用 `detectTapGestures`：它会在 Initial 阶段消费 down/up，把正文里
- * `LinkAnnotation.Clickable` 的普通点击一起吞掉（275 真机裸 URL 点不开）。
- * 这里只观察、不消费任何指针事件；移动超过 touchSlop 或被滚动/子节点消费就取消，
- * 长按成立后只回调菜单，后续事件仍归子节点。
- *
- * [enabled] = false 时必须整条让出去：自由复制下长按要用系统文本选择。
- */
-private fun Modifier.rowLongPressOrNothing(
-    row: TranscriptItem,
-    enabled: Boolean = true,
-    onLongPress: (TranscriptItem) -> Unit,
-): Modifier {
-    if (!enabled) return this
-    if (row !is TurnPieceItem && row !is SingleItem) return this
-    return pointerInput(row.id) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            var canceled = false
-            var lifted = false
-            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change == null) {
-                        canceled = true
-                        return@withTimeoutOrNull
-                    }
-                    if (!change.pressed) {
-                        lifted = true
-                        return@withTimeoutOrNull
-                    }
-                    if (change.isConsumed ||
-                        (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                    ) {
-                        canceled = true
-                        return@withTimeoutOrNull
-                    }
-                }
-            }
-            if (canceled || lifted) return@awaitEachGesture
-            TapProbe.record("FIRE longpress:" + probeShort(row.id))
-            onLongPress(row)
-            // 不消费事件：长按菜单打开后，子文本/链接仍按自己的规则处理后续指针。
-        }
-    }
-}
-
-/**
  * 行 → 操作菜单载荷。回合片取**这一片**的纯文本（缓存没命中就没有引用项）；用户
  * 消息取整条 + 它的 localId（分叉落点）。
  */
@@ -457,11 +404,10 @@ internal fun ChatTranscript(
     var expandedGroups by rememberSaveable(state.sessionId) { mutableStateOf(emptyList<String>()) }
     // 长按 / 点尾部「⋯」打开的操作菜单：记住对着哪一片（2026-10-10）。
     var actionTarget by remember(state.sessionId) { mutableStateOf<MessageActionTarget?>(null) }
-    // 自由复制（2026-10-11）：整个转录区包进一个 SelectionContainer，所有段落归同
-    // 一个选择域 → **能跨段拖选**。探针实测过：SelectionContainer 不合并后代语义，
-    // 「一个自然段 = 一个焦点」的契约不破（只多一层可聚焦容器）。
-    // 只在开着的时候挂载，平时正文路径一点都不动。
-    var freeCopyActive by remember(state.sessionId) { mutableStateOf(false) }
+    // 文本选择（2026-10-11 引入，2026-12-04 改为常驻）：整个转录区包进一个
+    // SelectionContainer，所有段落归同一个选择域 → **能跨段拖选**。探针实测过：
+    // SelectionContainer 不合并后代语义，「一个自然段 = 一个焦点」的契约不破。
+    // 长按正文现在直接落到系统选择，操作菜单只留尾部「⋯」。
     // 分叉确认（不可逆 + 会开新会话，按网页版的做法先问一句）。
     var forkConfirm by remember(state.sessionId) { mutableStateOf<(() -> Unit)?>(null) }
     // 图片查看器（2026-10-18）：**记在这里，不记在行里**。原来开关长在
@@ -878,9 +824,8 @@ internal fun ChatTranscript(
         app.hapi.companion.feature.chat.blocks.LocalImageGalleryOpener provides
             { imageId: String -> galleryImageId = imageId },
     ) {
-    // 自由复制开的时候，整块转录区（含行与浮层）归一个系统选择域——跨段拖选靠它。
-    // 关着时 [FreeCopyScope] 原样透传，一个节点都不加。
-    FreeCopyScope(enabled = freeCopyActive) {
+    // 整个转录区（含行与浮层）归一个系统选择域，长按正文即选字，跨段拖选靠它。
+    FreeCopyScope(enabled = true) {
     Box(
         modifier
             .fillMaxSize()
@@ -955,15 +900,8 @@ internal fun ChatTranscript(
                         .testTag("chat-row-" + row.id)
                         .probeBounds("row:" + probeShort(row.id))
                         .probeTouch("row:" + probeShort(row.id))
-                        // 长按正文 → 操作菜单（2026-10-10）。用指针检测而不是
-                        // clickable：后者会合并后代语义，违反「一个自然段 = 一个
-                        // 焦点」的契约。检测器只在长按真的触发时才消费事件，拖动
-                        // 滚动、链接、复制按钮都不受影响（同 clickable 行的既有行为）。
-                        .then(
-                            Modifier.rowLongPressOrNothing(row, enabled = !freeCopyActive) {
-                                actionTarget = it.toActionTarget(markdownCache)
-                            },
-                        )
+                        // 长按不再弹菜单（2026-12-04）：正文常驻在同一个选择容器里，
+                        // 长按直接落到系统文字选择。操作统一走尾部「⋯」。
                     app.hapi.companion.ui.theme.ReadingColumn(modifier = rowModifier) {
                         when (row) {
                             is SingleItem -> Column(Modifier.fillMaxWidth()) {
@@ -1003,7 +941,7 @@ internal fun ChatTranscript(
                 }
             }
         }
-        // 长按 / 尾部「⋯」打开的操作菜单（2026-10-10）。
+        // 尾部「⋯」打开的操作菜单（2026-10-10；长按入口 2026-12-04 取消）。
         actionTarget?.let { target ->
             val actions = when (target) {
                 is MessageActionTarget.Turn -> turnMessageActions(
@@ -1012,9 +950,7 @@ internal fun ChatTranscript(
                     // 挂在中间某段上语义就是错的（网页版同样只在最新的回合边界给）。
                     canForkHere = state.forkCurrent && lastTurnId == target.turnId,
                     onCopyReply = { copyText(target.replyText) },
-                    onCopyParagraph = { copyText(it) },
                     onQuote = onQuote,
-                    onFreeCopy = { freeCopyActive = true },
                     onFork = { forkConfirm = { onFork(null) } },
                     // 详情入口收进菜单（2026-11-23）：只有摘要存在时才出现。
                     onViewDetails = state.agentSummaries[target.turnId]
@@ -1030,27 +966,6 @@ internal fun ChatTranscript(
             }
             MessageActionSheet(actions = actions, onDismiss = { actionTarget = null })
         }
-        // 自由复制提示条：明说现在能拖选文字，以及怎么退出（返回键也能退）。
-        if (freeCopyActive) {
-            PlainSurface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(MaterialTheme.radii.card),
-                modifier = Modifier.align(Alignment.BottomStart).padding(MaterialTheme.spacing.xl),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.chat_selection_hint),
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(start = 14.dp),
-                    )
-                    TextButton(onClick = { freeCopyActive = false }) {
-                        Text(stringResource(R.string.chat_selection_exit))
-                    }
-                }
-            }
-        }
-        BackHandler(enabled = freeCopyActive) { freeCopyActive = false }
         // 分叉不可逆、会开新会话：先确认一句（网页版也是先弹确认）。
         forkConfirm?.let { fork ->
             AlertDialog(

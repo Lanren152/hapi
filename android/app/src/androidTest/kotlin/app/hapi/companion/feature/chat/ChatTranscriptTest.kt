@@ -611,22 +611,34 @@ class ChatTranscriptTest {
     }
 
     /**
-     * 长按正文 → 操作菜单（2026-10-10）：三项动作都在，且「引用这一段」交出的是
-     * **被长按那一片**的纯文本，不是整条回复。
+     * 尾部「⋯」的菜单（2026-10-10 起；长按入口 2026-12-04 取消）：动作都在，
+     * 「引用」交出的是**被点那一片**的纯文本，不是整条回复；「复制这一段」和
+     * 「自由复制」已经删掉——长按正文直接进系统文字选择。
      */
-    @Test fun longPressQuotesOnlyTheTouchedParagraph() {
+    @Test fun moreMenuQuotesOnlyTheTouchedParagraph() {
         val labels = labels()
         val text = "第一段\n\n第二段\n\n第三段"
         markdown.prepare(setOf(text))
         mount(listOf(userMsg("u-1"), agentText("a-1", text)))
         // 第一个自然段 = 回合首片，行 id 就是 turnId。
-        compose.onNodeWithTag("chat-row-a-1").performTouchInput { longClick() }
+        compose.onAllNodesWithContentDescription(labels.getString(R.string.chat_message_actions))[0].performClick()
         compose.waitForIdle()
         compose.onNodeWithText(labels.getString(R.string.chat_action_copy_turn)).assertIsDisplayed()
-        compose.onNodeWithText(labels.getString(R.string.chat_action_select)).assertIsDisplayed()
+        compose.onNodeWithText(labels.getString(R.string.chat_action_select)).assertDoesNotExist()
         compose.onNodeWithText(labels.getString(R.string.chat_action_quote)).performClick()
         compose.waitForIdle()
         assertEquals("第一段", quoted.get())
+    }
+
+    /** 长按正文不再弹菜单（2026-12-04）：动作统一走尾部「⋯」。 */
+    @Test fun longPressNoLongerOpensTheActionMenu() {
+        val labels = labels()
+        val text = "只有一段正文"
+        markdown.prepare(setOf(text))
+        mount(listOf(agentText("a-longpress", text)))
+        compose.onNodeWithTag("chat-row-a-longpress").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText(labels.getString(R.string.chat_action_copy_turn)).assertDoesNotExist()
     }
 
     /**
@@ -716,33 +728,16 @@ class ChatTranscriptTest {
             }
         }
 
-    /** 菜单里选「自由复制」→ 进入自由复制（提示条出现）。 */
-    @Test fun freeCopyActionEntersFreeCopyMode() {
-        val labels = labels()
-        val text = "只有一段正文"
-        markdown.prepare(setOf(text))
-        mount(listOf(agentText("a-select", text)))
-        compose.onNodeWithTag("chat-row-a-select").performTouchInput { longClick() }
-        compose.waitForIdle()
-        compose.onNodeWithText(labels.getString(R.string.chat_action_select)).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText(labels.getString(R.string.chat_selection_hint)).assertIsDisplayed()
-    }
-
     /**
-     * 自由复制**不许**把段落语义合并掉（2026-10-11）。跨段拖选靠的是把整个转录区
-     * 包进一个 `SelectionContainer`；探针实测它不合并后代语义，这条就是那个结论的
-     * 回归——两个段落必须仍是**各自的节点**（合并了的话两次查询会命中同一个节点、
-     * bounds 相同）。
+     * 选择容器常驻后**不许**把段落语义合并掉（2026-10-11 的结论，2026-12-04
+     * 改为常驻）：跨段拖选靠的是把整个转录区包进一个 `SelectionContainer`；
+     * 探针实测它不合并后代语义，这条就是那个结论的回归——两个段落必须仍是
+     * **各自的节点**（合并了的话两次查询会命中同一个节点、bounds 相同）。
      */
     @Test fun freeCopyKeepsParagraphsAsSeparateNodes() {
-        val labels = labels()
         val text = "第一段\n\n第二段"
         markdown.prepare(setOf(text))
         mount(listOf(agentText("a-free", text)))
-        compose.onNodeWithTag("chat-row-a-free").performTouchInput { longClick() }
-        compose.waitForIdle()
-        compose.onNodeWithText(labels.getString(R.string.chat_action_select)).performClick()
         compose.waitForIdle()
 
         val first = compose.onNodeWithText("第一段").fetchSemanticsNode().boundsInRoot
