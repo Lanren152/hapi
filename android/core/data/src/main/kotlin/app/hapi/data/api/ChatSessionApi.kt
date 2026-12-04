@@ -1,5 +1,6 @@
 package app.hapi.data.api
 
+import app.hapi.protocol.wire.AgyModelsResponse
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.ClaudeModelsResponse
@@ -124,6 +125,9 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
 
     /** `GET /api/machines/:id/claude-models` (RPC-wrapped: check `success`). */
     suspend fun getMachineClaudeModels(machineId: String): ClaudeModelsResponse
+
+    /** `GET /api/machines/:id/agy-models` (RPC-wrapped: check `success`). */
+    suspend fun getMachineAgyModels(machineId: String): AgyModelsResponse
 
     /**
      * `GET /api/sessions/:id/slash-commands` (RPC-wrapped: check `success`) —

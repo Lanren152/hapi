@@ -2,6 +2,7 @@ package app.hapi.data.api
 
 import app.hapi.data.auth.HubUrls
 import app.hapi.protocol.wire.AgentAvailabilityResponse
+import app.hapi.protocol.wire.AgyModelsResponse
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AuthRequest
 import app.hapi.protocol.wire.AuthResponse
@@ -778,6 +779,10 @@ class HapiApi internal constructor(
      */
     override suspend fun getMachineClaudeModels(machineId: String): ClaudeModelsResponse =
         request("GET", url("api", "machines", machineId, "claude-models").build())
+
+    /** `GET /api/machines/:id/agy-models` — Antigravity model catalog (RPC-wrapped). */
+    override suspend fun getMachineAgyModels(machineId: String): AgyModelsResponse =
+        request("GET", url("api", "machines", machineId, "agy-models").build())
 
     // --------------------------------------------------------- git & files --
     // RAW-stdout contract (`docs/api/client-contract/rest.md` "Git & files"):

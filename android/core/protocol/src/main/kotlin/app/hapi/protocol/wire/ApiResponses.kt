@@ -325,6 +325,21 @@ data class ClaudeModelsResponse(
     val error: String? = null,
 )
 
+/** One row of `agy models` (`AgyModelSummary` in `shared/src/apiTypes.ts`). */
+@Serializable
+data class AgyModelSummary(
+    val modelId: String,
+    val name: String? = null,
+)
+
+/** `GET /api/machines/:id/agy-models` (RPC-wrapped: check [success]). */
+@Serializable
+data class AgyModelsResponse(
+    val success: Boolean,
+    val availableModels: List<AgyModelSummary>? = null,
+    val error: String? = null,
+)
+
 /** `POST /api/sessions/:id/upload` (RPC-wrapped: check [success]). */
 @Serializable
 data class UploadFileResponse(

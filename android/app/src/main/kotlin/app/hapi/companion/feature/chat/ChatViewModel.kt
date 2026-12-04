@@ -54,6 +54,7 @@ import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
+import app.hapi.protocol.wire.AgyModelSummary
 import app.hapi.protocol.wire.ClaudeModelSummary
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.HapiJson
@@ -699,6 +700,16 @@ class ChatViewModel(
 
     private val claudeModels = MutableStateFlow<ClaudeModelsState>(ClaudeModelsState.Idle)
 
+    /** The machine's Antigravity model catalog (via `agy models`). */
+    private sealed interface AgyModelsState {
+        data object Idle : AgyModelsState
+        data object Loading : AgyModelsState
+        data class Loaded(val models: List<AgyModelSummary>) : AgyModelsState
+        data object Failed : AgyModelsState
+    }
+
+    private val agyModels = MutableStateFlow<AgyModelsState>(AgyModelsState.Idle)
+
     private sealed interface SlashFetch {
         data object Idle : SlashFetch
         data object Loading : SlashFetch
@@ -795,15 +806,28 @@ class ChatViewModel(
     }.stateIn(scope, SharingStarted.Eagerly, CodexPlanActions())
 
     /** Session config sheet model. */
+    private val modelCatalogs = combine(codexModels, claudeModels, agyModels) { codex, claude, agy ->
+        Triple(codex, claude, agy)
+    }
+
     val config: StateFlow<SessionConfigUi> = combine(
         sessionStore.sessionDetail(sessionId),
         summaryFlow(),
-        codexModels,
-        claudeModels,
+        modelCatalogs,
         configOpPending,
-    ) { detail, summary, models, claude, _ ->
-        buildConfigUi(detail, summary, models, claude)
-    }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, CodexModels.Idle, ClaudeModelsState.Idle))
+    ) { detail, summary, catalogs, _ ->
+        buildConfigUi(detail, summary, catalogs.first, catalogs.second, catalogs.third)
+    }.stateIn(
+        scope,
+        SharingStarted.Eagerly,
+        buildConfigUi(
+            null,
+            null,
+            CodexModels.Idle,
+            ClaudeModelsState.Idle,
+            AgyModelsState.Idle,
+        ),
+    )
 
     /**
      * Slash-command dropdown rows (B-M3ce): non-empty only while the composer
@@ -2394,6 +2418,7 @@ class ChatViewModel(
         when (configFlavor()) {
             "codex" -> loadCodexModelOptions()
             "claude" -> loadClaudeModelOptions()
+            "agy" -> loadAgyModelOptions()
         }
     }
 
@@ -2415,6 +2440,36 @@ class ChatViewModel(
             } catch (error: Exception) {
                 _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelsLoadFailed(error.message)))
                 CodexModels.Failed
+            }
+        }
+    }
+
+    /**
+     * Antigravity's model catalog comes from the machine (`agy models`); the
+     * list already carries the thinking level in each model id
+     * (`gemini-4-neon-high`), so one picker changes both.
+     */
+    private fun loadAgyModelOptions() {
+        if (agyModels.value is AgyModelsState.Loading || agyModels.value is AgyModelsState.Loaded) return
+        val detail = sessionStore.currentDetail(sessionId)
+        val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+        val machineId = detail?.metadata?.machineId ?: summary?.metadata?.machineId ?: return
+        agyModels.value = AgyModelsState.Loading
+        scope.launch {
+            agyModels.value = try {
+                val response = api.getMachineAgyModels(machineId)
+                val models = response.availableModels
+                if (response.success && models != null) {
+                    AgyModelsState.Loaded(models)
+                } else {
+                    _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelsLoadFailed(response.error)))
+                    AgyModelsState.Failed
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelsLoadFailed(error.message)))
+                AgyModelsState.Failed
             }
         }
     }
@@ -2493,6 +2548,7 @@ class ChatViewModel(
         summary: SessionSummary?,
         models: CodexModels,
         claudeCatalog: ClaudeModelsState,
+        agyCatalog: AgyModelsState,
     ): SessionConfigUi {
         // Spawned child sessions are the rows whose detail can still be in
         // flight when the sheet opens; the list projection already carries
@@ -2517,6 +2573,7 @@ class ChatViewModel(
         var modelCatalogFailed = false
         var effort: String? = null
         var effortOptions: List<CatalogOption>? = null
+        var displayModel: String? = null
 
         when (flavor) {
             "claude" -> {
@@ -2570,6 +2627,35 @@ class ChatViewModel(
                     }
                 }
             }
+            "agy" -> {
+                effort = detail?.effort ?: summary?.effort
+                when (agyCatalog) {
+                    is AgyModelsState.Loaded -> {
+                        // `agy models` ids already carry the thinking level
+                        // (`gemini-4-neon-high`); joining model + effort keeps
+                        // the current row selected.
+                        displayModel = model?.let { base ->
+                            val level = effort
+                            if (level.isNullOrBlank() || base.endsWith("-$level")) base else "$base-$level"
+                        }
+                        modelOptions = buildList {
+                            add(CatalogOption(value = null, label = "Default"))
+                            agyCatalog.models.forEach { entry ->
+                                add(CatalogOption(value = entry.modelId, label = entry.name ?: entry.modelId))
+                            }
+                        }
+                    }
+                    is AgyModelsState.Loading -> {
+                        modelOptions = emptyList()
+                        modelOptionsLoading = true
+                        displayModel = model
+                    }
+                    else -> {
+                        modelOptions = emptyList()
+                        displayModel = model
+                    }
+                }
+            }
             else -> modelOptions = null // Generic fallback: hide the picker.
         }
 
@@ -2581,7 +2667,7 @@ class ChatViewModel(
             permissionModes = PermissionModes.forFlavor(flavor).filter {
                 detail?.metadata?.capabilities?.concurrentClients != true || it != PermissionMode.SafeYolo
             },
-            model = model,
+            model = displayModel ?: model,
             modelOptions = modelOptions,
             modelOptionsLoading = modelOptionsLoading,
             effort = effort,
