@@ -8,6 +8,7 @@ import { withSessionJobInstruction } from "@/modules/common/sessionJobInstructio
 import { withScheduleInstruction } from "@/modules/common/scheduleInstruction";
 import { withSessionSummaryInstruction } from "@/modules/common/sessionSummaryInstruction";
 import { withRichBlockInstruction } from "@/modules/common/richBlockInstruction";
+import { withQuestionGuidance } from "@/modules/common/questionPrompt";
 
 /**
  * Base system prompt shared across all configurations
@@ -52,5 +53,8 @@ export function getSystemPrompt(env: NodeJS.ProcessEnv = process.env): string {
     // Child-session identity or root dispatch mode, when the env says so.
     const orchestration = buildOrchestrationSteerInstruction(env);
     const prompt = orchestration ? `${base}\n\n${orchestration}` : base;
-    return withRichBlockInstruction(withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt))));
+    return withQuestionGuidance(
+        withRichBlockInstruction(withSessionSummaryInstruction(withSessionJobInstruction(withScheduleInstruction(prompt)))),
+        'AskUserQuestion'
+    );
 }
