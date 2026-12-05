@@ -827,6 +827,9 @@ class ChatViewModel(
     /** Provider quota, refreshed each time the config sheet opens. */
     private val providerUsage = MutableStateFlow<ProviderUsageState>(ProviderUsageState.Idle)
 
+    /** One pending retry after a failed quota read. */
+    private var usageRetryJob: Job? = null
+
     val config: StateFlow<SessionConfigUi> = combine(
         sessionStore.sessionDetail(sessionId),
         summaryFlow(),
@@ -2544,6 +2547,7 @@ class ChatViewModel(
         if (flavor.isNullOrBlank()) return
 
         val current = providerUsage.value
+        if (current is ProviderUsageState.Loading) return
         if (current is ProviderUsageState.Loaded &&
             System.currentTimeMillis() - current.fetchedAtMillis < 30_000
         ) {
@@ -2551,9 +2555,12 @@ class ChatViewModel(
         }
 
         val model = detail?.model ?: summary?.model
-        providerUsage.value = ProviderUsageState.Loading
+        // 已有一份读数时不要退回 Loading：刷新期间徽标不该凭空消失。
+        if (current !is ProviderUsageState.Loaded) {
+            providerUsage.value = ProviderUsageState.Loading
+        }
         scope.launch {
-            providerUsage.value = try {
+            val next = try {
                 val response = api.getMachineProviderUsage(machineId, flavor, model)
                 val windows = response.windows
                 if (response.success && !windows.isNullOrEmpty()) {
@@ -2569,6 +2576,15 @@ class ChatViewModel(
                 throw cancellation
             } catch (error: Exception) {
                 keepLastUsage()
+            }
+            providerUsage.value = next
+            // 一次网络抖动不该让徽标消失五分钟：失败后 30 秒补一次。
+            if (next !is ProviderUsageState.Loaded) {
+                usageRetryJob?.cancel()
+                usageRetryJob = scope.launch {
+                    delay(30_000)
+                    refreshProviderUsage()
+                }
             }
         }
     }
