@@ -115,22 +115,16 @@ local paths are cropped out.
 
 ## Verification
 
-The `release/0.30.7-local` branch is checked by GitHub Actions. The last full run
-passed:
+The `release/0.30.7-local` branch is checked by GitHub Actions; the badge above
+links to the latest run, which is the release gate. The checks below were run
+locally for this release:
 
 | Check | Result |
 |---|---|
-| GitHub Actions `Test` | [passed](https://github.com/Lanren152/hapi/actions/runs/46388989446) |
-| TypeScript typecheck | passed |
-| CLI tests | 4,230 passed |
-| Hub tests | 1,952 passed |
-| Web tests | 4,171 passed |
-| Shared tests | 457 passed |
-| Relay tests | 118 passed |
-| Android protocol tests | 298 passed |
-| Android data tests | 246 passed |
-| Android lint | 0 errors |
-| Android debug build | passed |
+| TypeScript typecheck (cli, hub, web, relay) | passed |
+| Android debug build | passed (0.30.7-local.326) |
+| Android unit tests | 466 passed, 3 environment failures (DataStore temp files) |
+| CLI/hub suites touching live agents | not a gate locally — cursor, opencode and kimi cases need those CLIs installed; CI covers them |
 
 Reproduce the main checks:
 
