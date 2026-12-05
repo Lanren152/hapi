@@ -41,24 +41,53 @@ export async function stageSharedFileOnHub(path: string, fileName?: string): Pro
 }
 
 let cachedTailscaleIp: string | null | undefined
+let cachedFunnelHost: string | null | undefined
 
-function tailscaleIpv4(): string | null {
-    if (cachedTailscaleIp !== undefined) return cachedTailscaleIp
-    const candidates = ['tailscale', 'C:/Program Files/Tailscale/tailscale.exe']
-    for (const bin of candidates) {
+const TAILSCALE_BINARIES = ['tailscale', 'C:/Program Files/Tailscale/tailscale.exe']
+
+function runTailscale(args: string[]): string | null {
+    for (const bin of TAILSCALE_BINARIES) {
         try {
-            const out = execFileSync(bin, ['ip', '-4'], { encoding: 'utf8', timeout: 3000 })
-            const ip = out.split(/\r?\n/).map((line) => line.trim()).find((line) => /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(line))
-            if (ip) {
-                cachedTailscaleIp = ip
-                return ip
-            }
+            return execFileSync(bin, args, { encoding: 'utf8', timeout: 3000 })
         } catch {
             // Try the next candidate; a missing Tailscale is not an error.
         }
     }
-    cachedTailscaleIp = null
     return null
+}
+
+/**
+ * Tailscale Funnel gives the hub a public https name. A phone that has another
+ * VPN active cannot reach the 100.x CGNAT address at all, so prefer Funnel.
+ */
+function tailscaleFunnelHost(): string | null {
+    if (cachedFunnelHost !== undefined) return cachedFunnelHost
+    const out = runTailscale(['funnel', 'status', '--json'])
+    if (out) {
+        try {
+            const config = JSON.parse(out) as { AllowFunnel?: Record<string, boolean> }
+            const host = Object.keys(config.AllowFunnel ?? {}).find((key) => config.AllowFunnel?.[key])
+            if (host) {
+                cachedFunnelHost = host.replace(/:443$/, '')
+                return cachedFunnelHost
+            }
+        } catch {
+            // Fall through to the direct address.
+        }
+    }
+    cachedFunnelHost = null
+    return null
+}
+
+function tailscaleIpv4(): string | null {
+    if (cachedTailscaleIp !== undefined) return cachedTailscaleIp
+    const out = runTailscale(['ip', '-4'])
+    const ip = out
+        ?.split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(line))
+    cachedTailscaleIp = ip ?? null
+    return cachedTailscaleIp
 }
 
 function isLoopbackHost(hostname: string): boolean {
@@ -66,13 +95,15 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 /**
- * The browser/phone must reach the hub over LAN/Tailscale, so `localhost` from
- * configuration.apiUrl is useless in a download link. Prefer the machine's
- * Tailscale address and fall back to the configured origin for remote hubs.
+ * The browser/phone must reach the hub, so `localhost` from configuration.apiUrl
+ * is useless in a download link. Prefer the public Funnel name (works on any
+ * phone network), then the Tailscale CGNAT address, then the configured origin.
  */
 export function sharedFileOrigin(): string {
     const api = new URL(configuration.apiUrl)
     if (!isLoopbackHost(api.hostname)) return api.origin
+    const funnel = tailscaleFunnelHost()
+    if (funnel) return `https://${funnel}`
     const ip = tailscaleIpv4()
     if (ip) return `http://${ip}:${api.port || '3006'}`
     return api.origin

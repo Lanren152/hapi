@@ -16,7 +16,9 @@ describe('sharedFileOrigin', () => {
 
     it('swaps a loopback hub for a phone-reachable host', () => {
         configuration._setApiUrl('http://localhost:3006')
-        // Tailscale when present, otherwise the original loopback origin.
-        expect(sharedFileOrigin()).toMatch(/^http:\/\/(100\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost):3006$/)
+        // Funnel when enabled, Tailscale when present, otherwise the loopback origin.
+        expect(sharedFileOrigin()).toMatch(
+            /^(https:\/\/[a-z0-9.-]+|http:\/\/(100\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost):3006)$/
+        )
     })
 })
