@@ -148,6 +148,16 @@ private fun DayTooltip(bar: UsageMath.DailyBar, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if ((bucket?.costUsd ?: 0.0) > 0.0) {
+                Text(
+                    text = stringResource(
+                        R.string.settings_usage_cost_line,
+                        UsageMath.formatUsd(bucket?.costUsd),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -215,6 +215,8 @@
     <string name="settings_usage_cache_creation">缓存创建</string>
     <string name="settings_usage_cache_hit_rate">缓存命中率</string>
     <string name="settings_usage_requests">请求数</string>
+    <string name="settings_usage_cost">估算花费</string>
+    <string name="settings_usage_cost_line">≈ %1$s</string>
     <string name="settings_usage_daily_title">每日 Token</string>
     <string name="settings_usage_tooltip">%1$s Token · %2$d 次请求 · 输入 %3$s / 输出 %4$s</string>
     <string name="settings_usage_tooltip_empty">0 Token</string>

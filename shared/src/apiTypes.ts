@@ -1156,6 +1156,11 @@ export type ProviderUsageWindow = {
     label: string
     /** Remaining share of the window, 0-100; `null` when the provider gives no number. */
     remainingPercent: number | null
+    /**
+     * Formatted money balance (e.g. `$12.34`) for balance-style providers that
+     * return an amount instead of a share. The client shows this verbatim.
+     */
+    remainingText?: string | null
     /** ISO timestamp of the next reset, when the provider reports one. */
     resetsAt: string | null
 }
@@ -1271,6 +1276,12 @@ export type UsageSummaryBucket = {
     totalTokens: number
     uncachedTokens: number
     requests: number
+    /**
+     * Estimated spend in USD, priced with the local model price table
+     * (CC Switch's `model_pricing`, synced from models.dev). Absent/0 when no
+     * price is known — the client then shows tokens only, never a fake cost.
+     */
+    costUsd?: number
 }
 
 export type UsageSummaryResponse = {

@@ -348,6 +348,8 @@ data class ProviderUsageWindow(
     val label: String,
     /** Remaining share of the window, 0-100. */
     val remainingPercent: Double? = null,
+    /** Formatted money balance (e.g. `$12.34`) for balance-style providers. */
+    val remainingText: String? = null,
     val resetsAt: String? = null,
 )
 

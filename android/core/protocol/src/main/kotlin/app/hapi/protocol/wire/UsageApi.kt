@@ -26,6 +26,8 @@ data class UsageSummaryBucket(
     /** Input that missed the cache: `inputTokens - cacheReadTokens`. */
     val uncachedTokens: Long,
     val requests: Long,
+    /** Estimated USD spend (local price table); 0 when the model is unpriced. */
+    val costUsd: Double = 0.0,
 )
 
 /** Epoch-ms window the summary covers; [from] is null for `range=all`. */
@@ -46,6 +48,7 @@ data class UsageSummaryTotals(
     val uncachedTokens: Long,
     val requests: Long,
     val sessions: Long,
+    val costUsd: Double = 0.0,
 )
 
 /**

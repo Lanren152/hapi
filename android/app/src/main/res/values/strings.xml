@@ -208,6 +208,8 @@
     <string name="settings_usage_cache_creation">Cache creation</string>
     <string name="settings_usage_cache_hit_rate">Cache hit rate</string>
     <string name="settings_usage_requests">Requests</string>
+    <string name="settings_usage_cost">Est. spend</string>
+    <string name="settings_usage_cost_line">≈ %1$s</string>
     <string name="settings_usage_daily_title">Daily tokens</string>
     <string name="settings_usage_tooltip">%1$s tokens · %2$d req · in %3$s / out %4$s</string>
     <string name="settings_usage_tooltip_empty">0 tokens</string>

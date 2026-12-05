@@ -261,10 +261,15 @@ internal fun SessionConfigSheetContent(
     }
 }
 
-/** 「5 小时 剩余 86%」——百分比缺失时只报窗口名。 */
+/** 「5 小时 剩余 86%」/「余额 $12.34」——没有数字时只报窗口名。 */
 private fun usageWindowLabel(window: ProviderUsageWindow): String {
     val percent = window.remainingPercent
-    return if (percent == null) window.label else "${window.label} 剩余 ${formatPercent(percent)}"
+    val amount = window.remainingText
+    return when {
+        percent != null -> "${window.label} 剩余 ${formatPercent(percent)}"
+        !amount.isNullOrBlank() -> "${window.label} $amount"
+        else -> window.label
+    }
 }
 
 private fun formatPercent(value: Double): String {
@@ -289,7 +294,9 @@ private fun UsageWindowRow(window: ProviderUsageWindow) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = window.remainingPercent?.let { formatPercent(it) } ?: "—",
+            text = window.remainingPercent?.let { formatPercent(it) }
+                ?: window.remainingText
+                ?: "—",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

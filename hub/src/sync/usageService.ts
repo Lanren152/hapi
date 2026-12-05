@@ -2,6 +2,7 @@ import type { UsageSummaryBucket, UsageSummaryResponse } from '@hapi/protocol/ap
 import type { StoredMessage, StoredSession } from '../store'
 import type { UsageEvent } from '../store/usage'
 import type { Store } from '../store'
+import { priceUsage, type ModelPrice } from './modelPricing'
 
 type RecordValue = Record<string, unknown>
 
@@ -274,11 +275,19 @@ function emptyTotals(): Totals {
         cacheCreationTokens: 0,
         totalTokens: 0,
         uncachedTokens: 0,
-        requests: 0
+        requests: 0,
+        costUsd: 0
     }
 }
 
-function addTotals(target: Totals, inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheCreationTokens: number): void {
+function addTotals(
+    target: Totals,
+    inputTokens: number,
+    outputTokens: number,
+    cacheReadTokens: number,
+    cacheCreationTokens: number,
+    costUsd = 0
+): void {
     target.inputTokens += inputTokens
     target.outputTokens += outputTokens
     target.cacheReadTokens += cacheReadTokens
@@ -288,6 +297,7 @@ function addTotals(target: Totals, inputTokens: number, outputTokens: number, ca
     target.totalTokens += inputTokens + outputTokens
     target.uncachedTokens += Math.max(0, inputTokens - cacheReadTokens) + outputTokens
     target.requests += 1
+    target.costUsd = (target.costUsd ?? 0) + costUsd
 }
 
 type UsageSnapshot = [number, number, number, number]
@@ -329,11 +339,33 @@ function dayKey(timestamp: number, formatter: Intl.DateTimeFormat): string {
     return `${year}-${month}-${day}`
 }
 
+/**
+ * Build the usage index ahead of the first dashboard request.
+ *
+ * `getUsageSummary` used to run the whole backfill inline: the first request
+ * after a restart scanned every session's new messages synchronously, which
+ * held the hub's event loop for ~12 s on this database and made mobile
+ * clients time out. Warming one session at a time, yielding between sessions,
+ * keeps requests at a few milliseconds.
+ */
+export async function warmUsageIndex(store: Store, namespace = 'default'): Promise<void> {
+    const sessions = store.sessions.getSessionsByNamespace(namespace)
+    for (const session of sessions) {
+        try {
+            collectUsageEvents(store, [session])
+        } catch {
+            // One unreadable session must not stop the warm-up.
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    }
+}
+
 export function getUsageSummary(
     store: Store,
     namespace: string,
     range: string | undefined,
-    timeZone: string = 'UTC'
+    timeZone: string = 'UTC',
+    prices: Map<string, ModelPrice> = new Map()
 ): UsageSummaryResponse {
     const sessions = store.sessions.getSessionsByNamespace(namespace)
     // This is intentionally lazy. Existing HAPI databases have no usage table;
@@ -417,17 +449,27 @@ export function getUsageSummary(
             cacheReadTokens = 0
             cacheCreationTokens = 0
         }
-        addTotals(totals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
+        // Money is priced here, not stored: the ledger keeps tokens, and the
+        // same history re-prices instantly when the local price table updates.
+        const costUsd = priceUsage(
+            prices,
+            event.model,
+            inputTokens,
+            outputTokens,
+            cacheReadTokens,
+            cacheCreationTokens
+        )
+        addTotals(totals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, costUsd)
         const eventDayKey = dayKey(event.createdAt, dayFormatter)
         const dailyTotals = daily.get(eventDayKey) ?? emptyTotals()
-        addTotals(dailyTotals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
+        addTotals(dailyTotals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, costUsd)
         daily.set(eventDayKey, dailyTotals)
         const agentTotals = byAgent.get(event.agent) ?? emptyTotals()
-        addTotals(agentTotals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
+        addTotals(agentTotals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, costUsd)
         byAgent.set(event.agent, agentTotals)
         const modelKey = event.model ?? 'unknown'
         const modelTotals = byModel.get(modelKey) ?? emptyTotals()
-        addTotals(modelTotals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
+        addTotals(modelTotals, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, costUsd)
         byModel.set(modelKey, modelTotals)
         sessionsWithUsage.add(event.sessionId)
     }

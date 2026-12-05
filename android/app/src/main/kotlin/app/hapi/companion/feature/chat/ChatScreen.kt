@@ -1160,7 +1160,11 @@ internal fun quotaBadge(usage: ProviderUsageState): Pair<String, String>? {
         ?: windows.first()
     // 带 `gemini:` / `claude/gpt:` 前缀说明模型不明，别拿错组的数据冒充。
     if (':' in headline.id) return null
-    val percent = headline.remainingPercent ?: return null
+    val percent = headline.remainingPercent
+    if (percent == null) {
+        val amount = headline.remainingText
+        return if (!amount.isNullOrBlank()) amount to "额度：${headline.label} $amount" else null
+    }
     val rounded = kotlin.math.round(percent).toInt()
     val short = when (headline.id) {
         "5h", "rolling" -> "5h"

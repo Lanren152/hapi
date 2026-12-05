@@ -215,6 +215,7 @@ internal fun UsageQuotaSection(quotas: List<ProviderQuota>) {
                             Text(
                                 text = window.remainingPercent
                                     ?.let { "${kotlin.math.round(it).toInt()}%" }
+                                    ?: window.remainingText
                                     ?: "—",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
@@ -283,6 +284,7 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
         R.string.settings_usage_cache_creation to UsageMath.formatTokens(totals.cacheCreationTokens),
         R.string.settings_usage_cache_hit_rate to UsageMath.cacheHitRate(totals),
         R.string.settings_usage_requests to UsageMath.formatTokens(totals.requests),
+        R.string.settings_usage_cost to UsageMath.formatUsd(totals.costUsd),
     )
     Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
         tiles.chunked(2).forEach { rowTiles ->

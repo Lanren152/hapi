@@ -52,6 +52,16 @@ object UsageMath {
             "0%"
         }
 
+    /**
+     * `0.1234` → `$0.12`, `1234.5` → `$1,234.50`, tiny spend → `<$0.01`.
+     * `null` means the hub had no price for any model in the window.
+     */
+    fun formatUsd(value: Double?): String {
+        if (value == null || value <= 0.0) return "—"
+        if (value < 0.01) return "<$0.01"
+        return "$" + String.format(Locale.US, "%,.2f", value)
+    }
+
     /** One bar of the daily chart; [bucket] is null for a zero-usage fill day. */
     data class DailyBar(
         /** `YYYY-MM-DD` in the summary's timeZone. */
