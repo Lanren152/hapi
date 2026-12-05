@@ -7,8 +7,9 @@ import java.util.Base64
  * Android types, so every decision is JVM-testable.
  *
  * Wire contract (`rest.md` uploads): `POST /api/sessions/:id/upload` is
- * JSON + base64 with a hard 100 MB decoded limit. The web sends originals
- * (`attachmentAdapter.ts`); on mobile data that is hostile for camera
+ * JSON + base64 with a hard decoded limit (300 MB in this build; the CLI/hub
+ * side must set `HAPI_MAX_UPLOAD_BYTES` to the same value). The web sends
+ * originals (`attachmentAdapter.ts`); on mobile data that is hostile for camera
  * photos, so images above [IMAGE_COMPRESS_THRESHOLD_BYTES] are downscaled
  * to [MAX_IMAGE_DIMENSION] px and re-encoded as JPEG ([COMPRESS_JPEG_QUALITY])
  * before upload. Non-image files always keep their original bytes.
@@ -17,11 +18,14 @@ object AttachmentPolicy {
 
     /**
      * Client upload ceiling (decoded bytes). Must stay in sync with
-     * `shared/src/attachmentLimits.ts` and `HAPI_MAX_UPLOAD_BYTES` in the Hub
-     * guard. Raising the guard to 300 MiB only requires changing this constant
-     * and the Android strings that advertise the limit.
+     * `shared/src/attachmentLimits.ts` (default 100 MiB, raised here through
+     * `HAPI_MAX_UPLOAD_BYTES`) and the Hub guard. Raising it on the server
+     * without changing this constant only makes the picker lie.
      */
-    const val MAX_UPLOAD_BYTES: Long = 100L * 1024 * 1024
+    const val MAX_UPLOAD_BYTES: Long = 300L * 1024 * 1024
+
+    /** Whole-MB label for the picker and the "too large" notices. */
+    const val MAX_UPLOAD_MB: Long = MAX_UPLOAD_BYTES / (1024L * 1024L)
 
     /** Sources above this size are copied to a cache file and streamed. */
     const val STREAM_SOURCE_THRESHOLD_BYTES: Long = 8L * 1024 * 1024
@@ -48,8 +52,8 @@ object AttachmentPolicy {
 
     /**
      * Heap guard for reading picked content whose provider reports no size:
-     * recompressible images may legitimately exceed 100 MB pre-compression,
-     * everything else stops at the wire cap (see [readCapFor]).
+     * recompressible images may legitimately exceed the wire cap
+     * pre-compression, everything else stops at the wire cap (see [readCapFor]).
      */
     const val MAX_IMAGE_SOURCE_BYTES: Long = 192L * 1024 * 1024
 
@@ -75,7 +79,7 @@ object AttachmentPolicy {
         /** Downscale to [MAX_IMAGE_DIMENSION] + JPEG-recompress, then upload. */
         data object CompressImage : Plan
 
-        /** Over the 100 MB wire cap and not recoverable by compression. */
+        /** Over the wire cap and not recoverable by compression. */
         data object Reject : Plan
     }
 
@@ -83,8 +87,8 @@ object AttachmentPolicy {
      * Decide the handling for a file of [mimeType] and [sizeBytes].
      *
      * Recompressible images over the threshold are compressed even when the
-     * original exceeds 100 MB — downscaling brings any camera photo far under
-     * the cap (the post-compression size is re-checked by the preparer).
+     * original exceeds the wire cap — downscaling brings any camera photo far
+     * under the cap (the post-compression size is re-checked by the preparer).
      */
     fun planFor(mimeType: String, sizeBytes: Long): Plan = when {
         isRecompressibleImageMime(mimeType) && sizeBytes > IMAGE_COMPRESS_THRESHOLD_BYTES ->

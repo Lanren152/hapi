@@ -284,7 +284,7 @@
     <string name="chat_notice_no_transcription">На хабе не настроен провайдер транскрипции</string>
     <string name="chat_notice_mic_permission">Для диктовки нужен доступ к микрофону</string>
     <string name="chat_notice_camera_permission">Для фото нужен доступ к камере</string>
-    <string name="chat_notice_attachment_too_large">%1$s превышает лимит загрузки 100 МБ</string>
+    <string name="chat_notice_attachment_too_large">%1$s превышает лимит загрузки %2$d МБ</string>
     <string name="chat_notice_attachment_unreadable">Не удалось прочитать %1$s</string>
     <string name="chat_notice_draft_parked">Черновик отложен в заметки</string>
     <string name="chat_notice_scratchlist_full">Заметки заполнены (200 записей)</string>
@@ -351,6 +351,10 @@
     <string name="chat_config_models_unavailable">Список моделей недоступен для этой сессии.</string>
     <string name="chat_config_models_fallback">Каталог недоступен, показаны встроенные пресеты.</string>
     <string name="chat_config_effort">Усилие</string>
+    <string name="chat_config_quota">Квота</string>
+    <string name="chat_config_quota_unreadable">Не удалось прочитать</string>
+    <string name="chat_config_quota_retry">Нажмите, чтобы повторить</string>
+    <string name="chat_config_quota_refresh">Обновить квоту</string>
 
     <!-- Chat blocks (B-M2c/d) -->
     <string name="chat_tool_awaiting_approval">Ожидает одобрения</string>
@@ -1091,7 +1095,7 @@
     <string name="sessions_share_next">Далее</string>
     <string name="sessions_share_message_hint">Добавить сообщение (необязательно)</string>
     <string name="sessions_share_files">Вложений: %1$d</string>
-    <string name="chat_share_file_too_large">«%1$s» превышает лимит загрузки 100 МБ.</string>
+    <string name="chat_share_file_too_large">«%1$s» превышает лимит загрузки %2$d МБ.</string>
     <string name="chat_share_file_failed">Не удалось прочитать переданный файл.</string>
     <string name="chat_share_upload_pending">Загрузка не завершена — содержимое осталось в поле ввода.</string>
     <string name="chat_share_nothing">Нечего отправлять.</string>

@@ -37,23 +37,28 @@ class AttachmentPolicyTest {
     @Test
     fun `oversized recompressible images are still compressed, not rejected`() {
         // Downscaling brings any camera photo far under the cap; the preparer
-        // re-checks the compressed size against the 100 MB contract.
+        // re-checks the compressed size against the upload contract.
         assertEquals(Plan.CompressImage, AttachmentPolicy.planFor("image/jpeg", 60 * MB))
     }
 
     @Test
     fun `oversized non-recompressible files are rejected`() {
+        val overCap = (AttachmentPolicy.MAX_UPLOAD_MB + 1) * MB
         assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("application/zip", 51 * MB))
-        assertEquals(Plan.Reject, AttachmentPolicy.planFor("application/zip", 101 * MB))
-        assertEquals(Plan.Reject, AttachmentPolicy.planFor("video/mp4", 200 * MB))
+        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("application/zip", 200 * MB))
+        assertEquals(Plan.Reject, AttachmentPolicy.planFor("application/zip", overCap))
+        assertEquals(Plan.Reject, AttachmentPolicy.planFor("video/mp4", overCap))
         // GIF recompression would drop animation — over-cap GIFs reject.
         assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("image/gif", 51 * MB))
-        assertEquals(Plan.Reject, AttachmentPolicy.planFor("image/gif", 101 * MB))
+        assertEquals(Plan.Reject, AttachmentPolicy.planFor("image/gif", overCap))
     }
 
     @Test
-    fun `files at exactly 100MB pass`() {
-        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("application/zip", 100 * MB))
+    fun `files at exactly the cap pass`() {
+        assertEquals(
+            Plan.KeepOriginal,
+            AttachmentPolicy.planFor("application/zip", AttachmentPolicy.MAX_UPLOAD_BYTES),
+        )
     }
 
     @Test

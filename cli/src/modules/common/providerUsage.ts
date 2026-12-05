@@ -31,6 +31,8 @@ export type ProviderUsageRequest = {
     flavor?: string
     /** Model the session runs, used to pick agy's quota group. */
     model?: string | null
+    /** Manual refresh: ignore the 60s cache and re-read the live config. */
+    force?: boolean
 }
 
 type CacheEntry = {
@@ -872,7 +874,7 @@ export async function listProviderUsage(request: ProviderUsageRequest): Promise<
 
     const key = cacheKey({ flavor, model: request.model })
     const cached = cache.get(key)
-    if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+    if (request.force !== true && cached && Date.now() - cached.at < CACHE_TTL_MS) {
         return cached.value
     }
 

@@ -76,6 +76,10 @@ fun DailyBarChart(
     val maxTokens = max(bars.maxOfOrNull { it.totalTokens } ?: 0L, 1L)
     val density = LocalDensity.current
     val labelRowPx = with(density) { LABEL_ROW_HEIGHT.toPx() }
+    // Y-axis value labels get their own gutter: bars start to the right of it,
+    // so a tall first bar can no longer paint over the scale (2026-12-05).
+    val maxLabelWidth = textMeasurer.measure(UsageMath.formatTokens(maxTokens), labelStyle).size.width
+    val plotLeftPx = maxLabelWidth + with(density) { 6.dp.toPx() }
 
     Box(modifier = modifier.fillMaxWidth()) {
         Canvas(
@@ -83,9 +87,14 @@ fun DailyBarChart(
                 .fillMaxWidth()
                 .height(chartHeight)
                 .onSizeChanged { plotSize = it }
-                .pointerInput(bars) {
+                .pointerInput(bars, plotLeftPx) {
                     detectTapGestures { offset ->
-                        val index = UsageMath.barIndexAt(offset.x, size.width.toFloat(), bars.size)
+                        val plotWidth = size.width.toFloat() - plotLeftPx
+                        val index = if (offset.x < plotLeftPx || plotWidth <= 0f) {
+                            null
+                        } else {
+                            UsageMath.barIndexAt(offset.x - plotLeftPx, plotWidth, bars.size)
+                        }
                         selectedIndex = if (index == selectedIndex) null else index
                     }
                 },
@@ -95,6 +104,7 @@ fun DailyBarChart(
                 maxTokens = maxTokens,
                 selectedIndex = selectedIndex,
                 plotBottomInset = labelRowPx,
+                plotLeftInset = plotLeftPx,
                 barColor = barColor,
                 gridColor = gridColor,
                 labelStyle = labelStyle,
@@ -105,10 +115,10 @@ fun DailyBarChart(
 
         val index = selectedIndex
         if (index != null && index < bars.size && plotSize.width > 0) {
-            val slot = plotSize.width.toFloat() / bars.size
-            val centerX = slot * (index + 0.5f)
+            val slot = (plotSize.width.toFloat() - plotLeftPx) / bars.size
+            val centerX = plotLeftPx + slot * (index + 0.5f)
             val offsetX = (centerX - tooltipSize.width / 2f)
-                .coerceIn(0f, max(0f, (plotSize.width - tooltipSize.width).toFloat()))
+                .coerceIn(plotLeftPx, max(plotLeftPx, plotSize.width - tooltipSize.width.toFloat()))
             DayTooltip(
                 bar = bars[index],
                 modifier = Modifier
@@ -167,6 +177,7 @@ private fun DrawScope.drawDailyBars(
     maxTokens: Long,
     selectedIndex: Int?,
     plotBottomInset: Float,
+    plotLeftInset: Float,
     barColor: Color,
     gridColor: Color,
     labelStyle: TextStyle,
@@ -177,13 +188,17 @@ private fun DrawScope.drawDailyBars(
     val plotHeight = size.height - plotBottomInset
     if (plotHeight <= 0f) return
     val baselineY = plotHeight
+    val plotLeft = plotLeftInset
+    val plotWidth = size.width - plotLeft
+    if (plotWidth <= 0f) return
 
-    // Recessive scale: hairline baseline + max/mid gridlines with value labels.
-    drawLine(gridColor, Offset(0f, baselineY), Offset(size.width, baselineY), strokeWidth = 1.dp.toPx())
+    // Recessive scale: hairline baseline + max/mid gridlines with value labels
+    // in the left gutter, clear of the bars.
+    drawLine(gridColor, Offset(plotLeft, baselineY), Offset(size.width, baselineY), strokeWidth = 1.dp.toPx())
     val topPad = 14.dp.toPx() // room for the max label above its gridline
     for ((fraction, value) in listOf(1f to maxTokens, 0.5f to maxTokens / 2)) {
         val y = baselineY - (plotHeight - topPad) * fraction
-        drawLine(gridColor.copy(alpha = 0.5f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        drawLine(gridColor.copy(alpha = 0.5f), Offset(plotLeft, y), Offset(size.width, y), strokeWidth = 1f)
         drawText(
             textMeasurer = textMeasurer,
             text = UsageMath.formatTokens(value),
@@ -192,7 +207,7 @@ private fun DrawScope.drawDailyBars(
         )
     }
 
-    val slot = size.width / bars.size
+    val slot = plotWidth / bars.size
     val gap = max(2.dp.toPx(), slot * 0.15f).coerceAtMost(slot / 2)
     val barWidth = max(slot - gap, 1f)
     val corner = CornerRadius(min(4.dp.toPx(), barWidth / 2f), min(4.dp.toPx(), barWidth / 2f))
@@ -203,7 +218,7 @@ private fun DrawScope.drawDailyBars(
             (plotHeight - topPad) * (bar.totalTokens.toFloat() / maxTokens) * growth,
             2.dp.toPx(),
         )
-        val left = slot * index + (slot - barWidth) / 2f
+        val left = plotLeft + slot * index + (slot - barWidth) / 2f
         val dimmed = selectedIndex != null && selectedIndex != index
         // Rounded data-end at the top, flat edge on the baseline.
         val path = Path().apply {
@@ -223,7 +238,7 @@ private fun DrawScope.drawDailyBars(
         drawPath(path, color = if (dimmed) barColor.copy(alpha = 0.45f) else barColor)
     }
 
-    // First / middle / last day labels, clamped into the canvas.
+    // First / middle / last day labels, clamped into the plot area.
     val labelIndexes = buildSet {
         add(0)
         add(bars.lastIndex)
@@ -232,9 +247,9 @@ private fun DrawScope.drawDailyBars(
     for (index in labelIndexes) {
         val text = UsageMath.shortDayLabel(bars[index].key)
         val measured = textMeasurer.measure(text, labelStyle)
-        val centerX = slot * (index + 0.5f)
+        val centerX = plotLeft + slot * (index + 0.5f)
         val x = (centerX - measured.size.width / 2f)
-            .coerceIn(0f, max(0f, size.width - measured.size.width))
+            .coerceIn(plotLeft, max(plotLeft, size.width - measured.size.width))
         drawText(
             textMeasurer = textMeasurer,
             text = text,

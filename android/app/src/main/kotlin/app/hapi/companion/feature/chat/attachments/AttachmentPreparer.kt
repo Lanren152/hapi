@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 sealed interface PrepareResult {
     data class Ready(val attachment: PreparedAttachment) : PrepareResult
 
-    /** Over the 100 MB wire cap (and not recoverable by image compression). */
+    /** Over the wire cap (and not recoverable by image compression). */
     data class TooLarge(val filename: String, val sizeBytes: Long) : PrepareResult
 
     /** The content provider would not give us the bytes. */

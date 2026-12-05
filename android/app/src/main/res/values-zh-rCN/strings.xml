@@ -203,6 +203,7 @@
 
     <!-- Usage dashboard -->
     <string name="settings_usage">用量统计</string>
+    <string name="settings_usage_refresh">刷新用量</string>
     <string name="settings_usage_providers">供应商额度</string>
     <string name="settings_usage_range_7d">近 7 天</string>
     <string name="settings_usage_range_30d">近 30 天</string>
@@ -356,7 +357,7 @@
     <string name="chat_notice_no_transcription">Hub 未配置转录提供商</string>
     <string name="chat_notice_mic_permission">语音输入需要麦克风权限</string>
     <string name="chat_notice_camera_permission">拍照需要相机权限</string>
-    <string name="chat_notice_attachment_too_large">%1$s 超过 100 MB 上传上限</string>
+    <string name="chat_notice_attachment_too_large">%1$s 超过 %2$d MB 上传上限</string>
     <string name="chat_notice_attachment_unreadable">无法读取 %1$s</string>
     <string name="chat_notice_draft_parked">草稿已存入草稿夹</string>
     <string name="chat_notice_scratchlist_full">草稿夹已满（200 条）</string>
@@ -426,6 +427,10 @@
     <string name="chat_config_models_unavailable">此会话暂无模型列表。</string>
     <string name="chat_config_models_fallback">模型目录读取失败，当前显示内置预设。</string>
     <string name="chat_config_effort">思考强度</string>
+    <string name="chat_config_quota">额度</string>
+    <string name="chat_config_quota_unreadable">读取失败</string>
+    <string name="chat_config_quota_retry">点按重试</string>
+    <string name="chat_config_quota_refresh">刷新额度</string>
 
     <!-- Chat blocks (B-M2c/d) -->
     <string name="chat_tool_awaiting_approval">等待审批</string>
@@ -978,7 +983,7 @@
     <string name="sessions_share_next">下一步</string>
     <string name="sessions_share_message_hint">说点什么…（可留空）</string>
     <string name="sessions_share_files">附件 %1$d 个</string>
-    <string name="chat_share_file_too_large">「%1$s」超过 100MB 上传上限，发不了。</string>
+    <string name="chat_share_file_too_large">「%1$s」超过 %2$d MB 上传上限，发不了。</string>
     <string name="chat_share_file_failed">分享的文件没读进来。</string>
     <string name="chat_share_upload_pending">附件还没传完，内容已留在输入框。</string>
     <string name="chat_share_nothing">没有可发送的内容。</string>

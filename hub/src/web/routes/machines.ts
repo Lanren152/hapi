@@ -347,12 +347,13 @@ export function createMachinesRoutes(
 
         const flavor = c.req.query('flavor') ?? ''
         const model = c.req.query('model') ?? null
+        const force = c.req.query('force') === 'true' || c.req.query('force') === '1'
         if (!flavor) {
             return c.json({ success: false, error: 'flavor is required' }, 400)
         }
 
         try {
-            const result = await engine.listProviderUsageForMachine(machineId, { flavor, model })
+            const result = await engine.listProviderUsageForMachine(machineId, { flavor, model, force })
             return c.json(result)
         } catch (error) {
             return c.json({

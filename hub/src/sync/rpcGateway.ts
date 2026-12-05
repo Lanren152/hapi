@@ -713,7 +713,7 @@ export class RpcGateway {
 
     async listProviderUsageForMachine(
         machineId: string,
-        params: { flavor?: string; model?: string | null }
+        params: { flavor?: string; model?: string | null; force?: boolean }
     ): Promise<RpcListProviderUsageResponse> {
         return await this.machineRpc(
             machineId,

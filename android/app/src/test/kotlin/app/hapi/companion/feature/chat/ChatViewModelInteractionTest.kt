@@ -295,6 +295,7 @@ private class RecordingChatApi : ChatSessionApi {
         machineId: String,
         flavor: String,
         model: String?,
+        force: Boolean,
     ): app.hapi.protocol.wire.ProviderUsageResponse =
         app.hapi.protocol.wire.ProviderUsageResponse(success = false, reason = "not-configured")
 

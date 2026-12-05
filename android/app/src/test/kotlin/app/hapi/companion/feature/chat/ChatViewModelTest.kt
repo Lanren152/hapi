@@ -219,6 +219,7 @@ private open class FakeMessagesApi : ChatSessionApi {
         machineId: String,
         flavor: String,
         model: String?,
+        force: Boolean,
     ): app.hapi.protocol.wire.ProviderUsageResponse =
         app.hapi.protocol.wire.ProviderUsageResponse(success = false, reason = "not-configured")
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse =

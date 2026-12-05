@@ -76,6 +76,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.attachments.AttachmentPickerSheet
+import app.hapi.companion.feature.chat.attachments.AttachmentPolicy
 import app.hapi.companion.feature.chat.LocalChatInspection
 import app.hapi.companion.feature.chat.attachments.AttachmentPreparer
 import app.hapi.companion.feature.chat.attachments.CameraCapture
@@ -230,7 +231,11 @@ internal fun ChatScreen(
             if (tooLargeName != null || unreadable) {
                 snackbarHostState.showSnackbar(
                     if (tooLargeName != null) {
-                        context.getString(R.string.chat_share_file_too_large, tooLargeName ?: "")
+                        context.getString(
+                            R.string.chat_share_file_too_large,
+                            tooLargeName ?: "",
+                            AttachmentPolicy.MAX_UPLOAD_MB,
+                        )
                     } else {
                         context.getString(R.string.chat_share_file_failed)
                     },
@@ -333,7 +338,11 @@ internal fun ChatScreen(
         when (val result = preparer.prepare(uri)) {
             is PrepareResult.Ready -> viewModel.attachments.add(result.attachment)
             is PrepareResult.TooLarge -> snackbarHostState.showSnackbar(
-                context.getString(R.string.chat_notice_attachment_too_large, result.filename),
+                context.getString(
+                    R.string.chat_notice_attachment_too_large,
+                    result.filename,
+                    AttachmentPolicy.MAX_UPLOAD_MB,
+                ),
             )
             is PrepareResult.Unreadable -> snackbarHostState.showSnackbar(
                 context.getString(R.string.chat_notice_attachment_unreadable, result.filename),
@@ -756,6 +765,7 @@ internal fun ChatScreen(
             onSetModel = viewModel::setModel,
             onSetEffort = viewModel::setEffort,
             onLoadModelOptions = viewModel::loadModelOptions,
+            onRefreshUsage = { viewModel.refreshProviderUsage(force = true) },
         )
     }
     if (scheduleOpen) {

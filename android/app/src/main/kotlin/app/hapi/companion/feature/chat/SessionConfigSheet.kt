@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -80,6 +81,7 @@ fun SessionConfigSheet(
     onSetModel: (String?) -> Unit,
     onSetEffort: (String?) -> Unit,
     onLoadModelOptions: () -> Unit,
+    onRefreshUsage: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onLoadModelOptions() }
 
@@ -98,6 +100,7 @@ fun SessionConfigSheet(
             onSetPermissionMode = onSetPermissionMode,
             onSetModel = onSetModel,
             onSetEffort = onSetEffort,
+            onRefreshUsage = onRefreshUsage,
         )
     }
 }
@@ -114,6 +117,7 @@ internal fun SessionConfigSheetContent(
     onSetPermissionMode: (PermissionMode) -> Unit,
     onSetModel: (String?) -> Unit,
     onSetEffort: (String?) -> Unit,
+    onRefreshUsage: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -235,13 +239,18 @@ internal fun SessionConfigSheetContent(
         }
 
         // 额度（2026-12-05）：默认显示 5 小时，点开展开全部窗口。
-        // CLI 读不到时不出现这一排——不摆占位数字。
+        // 配置了 provider 但这次没读出来时保留一排「读取失败 / 点按重试」，
+        // 不再整排消失（2026-12-05 曹大人：经常不出现，要手动刷新）。
         val usage = config.providerUsage
-        if (usage is ProviderUsageState.Loaded && usage.windows.isNotEmpty()) {
-            val headline = usage.windows.firstOrNull { it.id == "5h" || it.id == "rolling" }
-                ?: usage.windows.first()
+        val usageWindows = (usage as? ProviderUsageState.Loaded)?.windows.orEmpty()
+        val failed = usage as? ProviderUsageState.Unavailable
+        val failedConfigured = failed != null &&
+            (failed.reason == "auth-failed" || failed.reason == "unavailable")
+        if (usage is ProviderUsageState.Loaded && usageWindows.isNotEmpty()) {
+            val headline = usageWindows.firstOrNull { it.id == "5h" || it.id == "rolling" }
+                ?: usageWindows.first()
             ConfigPickerRow(
-                title = "额度",
+                title = stringResource(R.string.chat_config_quota),
                 value = usageWindowLabel(headline),
                 note = usage.providerName,
                 expanded = openSection == SECTION_USAGE,
@@ -251,11 +260,14 @@ internal fun SessionConfigSheetContent(
             )
             if (openSection == SECTION_USAGE) {
                 ConfigOptions {
-                    usage.windows.forEach { window ->
+                    UsageRefreshRow(onRefresh = onRefreshUsage)
+                    usageWindows.forEach { window ->
                         UsageWindowRow(window)
                     }
                 }
             }
+        } else if (failedConfigured) {
+            UsageRetryRow(note = failed.providerName, onRefresh = onRefreshUsage)
         }
 
     }
@@ -299,6 +311,94 @@ private fun UsageWindowRow(window: ProviderUsageWindow) {
                 ?: "—",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 「读取失败 / 点按重试」：整排可点，带刷新图标，不再整排消失。 */
+@Composable
+private fun UsageRetryRow(note: String?, onRefresh: () -> Unit) {
+    val title = stringResource(R.string.chat_config_quota)
+    val value = stringResource(R.string.chat_config_quota_unreadable)
+    val hint = stringResource(R.string.chat_config_quota_retry)
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(MaterialTheme.radii.small),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onRefresh)
+                .heightIn(min = 56.dp)
+                .clearAndSetSemantics {
+                    contentDescription = listOfNotNull(title, value, note, hint).joinToString("，")
+                    role = Role.Button
+                    onClick {
+                        onRefresh()
+                        true
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+/** 展开区里的刷新入口：44dp 命中区，按钮语义。 */
+@Composable
+private fun UsageRefreshRow(onRefresh: () -> Unit) {
+    val label = stringResource(R.string.chat_config_quota_refresh)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onRefresh)
+            .heightIn(min = 44.dp)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                onClick {
+                    onRefresh()
+                    true
+                }
+            }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Refresh,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp),
         )
     }
 }
@@ -506,6 +606,7 @@ private fun SessionConfigSheetPreview() {
                     onSetPermissionMode = {},
                     onSetModel = {},
                     onSetEffort = {},
+                    onRefreshUsage = {},
                 )
             }
         }

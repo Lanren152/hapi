@@ -151,11 +151,13 @@ class UsageViewModelTest {
             ),
         )
         var failQuota = false
+        val forceFlags = mutableListOf<Boolean>()
         val viewModel = UsageViewModel(
             gateway = { _, _ -> summary(emptyList()) },
             scope = newVmScope(),
             zone = zone,
-            providerQuotaGateway = {
+            providerQuotaGateway = { force ->
+                forceFlags += force
                 if (failQuota) throw RuntimeException("provider down") else listOf(quota)
             },
         )
@@ -169,6 +171,8 @@ class UsageViewModelTest {
         // A dead provider drops the section; the token dashboard still loads.
         assertTrue(viewModel.quotas.value.isEmpty())
         assertTrue(viewModel.state.value is UsageUiState.Data)
+        // Manual retry bypasses both the CLI and the client cache.
+        assertEquals(listOf(false, true), forceFlags)
     }
 
     // ------------------------------------------------------------ storage --

@@ -1322,7 +1322,7 @@ private class UsageViewModelHolder(hubGraph: HubGraph) : ViewModel() {
     val viewModel = UsageViewModel(
         gateway = hubGraph.session.api::getUsageSummary,
         scope = scope,
-        providerQuotaGateway = {
+        providerQuotaGateway = { force ->
             // Quota is per machine and per agent flavor. One machine is the
             // normal case; a second one only adds rows when it answers.
             val api = hubGraph.session.api
@@ -1334,7 +1334,7 @@ private class UsageViewModelHolder(hubGraph: HubGraph) : ViewModel() {
             for (machine in machines) {
                 for (flavor in listOf("claude", "codex", "agy")) {
                     val response = runCatching {
-                        api.getMachineProviderUsage(machine.id, flavor, model = null)
+                        api.getMachineProviderUsage(machine.id, flavor, model = null, force = force)
                     }.getOrNull() ?: continue
                     val windows = response.windows.orEmpty()
                     if (!response.success || windows.isEmpty()) continue

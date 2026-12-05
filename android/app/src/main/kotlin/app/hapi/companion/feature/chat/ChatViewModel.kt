@@ -346,7 +346,16 @@ sealed interface ProviderUsageState {
         val windows: List<app.hapi.protocol.wire.ProviderUsageWindow>,
         val fetchedAtMillis: Long,
     ) : ProviderUsageState
-    data object Unavailable : ProviderUsageState
+
+    /**
+     * Read failed. [reason] is the CLI's `not-configured` / `auth-failed` /
+     * `unavailable` / `unsupported-provider`; the sheet offers a retry only for
+     * a provider that is configured but could not be read.
+     */
+    data class Unavailable(
+        val reason: String?,
+        val providerName: String? = null,
+    ) : ProviderUsageState
 }
 
 /** One-shot side effects for the screen. */
@@ -2536,32 +2545,36 @@ class ChatViewModel(
     /**
      * Remaining quota of the provider this session is wired to, refreshed each
      * time the config sheet opens. The CLI caches for 60s, and this side skips
-     * a repeat within 30s. A provider we cannot read stays [ProviderUsageState.Unavailable]
-     * and the sheet hides the row — no placeholder numbers.
+     * a repeat within 30s. [force] is the manual refresh: it bypasses both
+     * caches so the CLI re-reads the live CC Switch / OAuth config.
      */
-    fun refreshProviderUsage() {
+    fun refreshProviderUsage(force: Boolean = false) {
         val detail = currentDetail()
         val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
         val flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor ?: configFlavor()
         val machineId = detail?.metadata?.machineId ?: summary?.metadata?.machineId ?: return
         if (flavor.isNullOrBlank()) return
 
-        val current = providerUsage.value
-        if (current is ProviderUsageState.Loading) return
-        if (current is ProviderUsageState.Loaded &&
-            System.currentTimeMillis() - current.fetchedAtMillis < 30_000
-        ) {
-            return
+        if (!force) {
+            val current = providerUsage.value
+            if (current is ProviderUsageState.Loading) return
+            if (current is ProviderUsageState.Loaded &&
+                System.currentTimeMillis() - current.fetchedAtMillis < 30_000
+            ) {
+                return
+            }
+        } else {
+            usageRetryJob?.cancel()
         }
 
         val model = detail?.model ?: summary?.model
         // 已有一份读数时不要退回 Loading：刷新期间徽标不该凭空消失。
-        if (current !is ProviderUsageState.Loaded) {
+        if (providerUsage.value !is ProviderUsageState.Loaded) {
             providerUsage.value = ProviderUsageState.Loading
         }
         scope.launch {
             val next = try {
-                val response = api.getMachineProviderUsage(machineId, flavor, model)
+                val response = api.getMachineProviderUsage(machineId, flavor, model, force)
                 val windows = response.windows
                 if (response.success && !windows.isNullOrEmpty()) {
                     ProviderUsageState.Loaded(
@@ -2570,12 +2583,12 @@ class ChatViewModel(
                         fetchedAtMillis = System.currentTimeMillis(),
                     )
                 } else {
-                    keepLastUsage()
+                    keepLastUsage(response.reason, response.providerName)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                keepLastUsage()
+                keepLastUsage("unavailable")
             }
             providerUsage.value = next
             // 一次网络抖动不该让徽标消失五分钟：失败后 30 秒补一次。
@@ -2590,8 +2603,12 @@ class ChatViewModel(
     }
 
     /** 读失败时保留上一次成功的数据：网络抖一下不该让整行消失。 */
-    private fun keepLastUsage(): ProviderUsageState =
-        providerUsage.value.takeIf { it is ProviderUsageState.Loaded } ?: ProviderUsageState.Unavailable
+    private fun keepLastUsage(
+        reason: String?,
+        providerName: String? = null,
+    ): ProviderUsageState =
+        providerUsage.value.takeIf { it is ProviderUsageState.Loaded }
+            ?: ProviderUsageState.Unavailable(reason, providerName)
 
     /**
      * Claude's real `/model` catalog comes from the machine, not the session.

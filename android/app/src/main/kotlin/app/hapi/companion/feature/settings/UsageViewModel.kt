@@ -39,9 +39,9 @@ data class ProviderQuota(
     val windows: List<ProviderUsageWindow>,
 )
 
-/** Transport seam: machines × flavors → readable quota windows. */
+/** Transport seam: machines × flavors → readable quota windows. [force] bypasses caches. */
 fun interface ProviderQuotaGateway {
-    suspend fun quotas(): List<ProviderQuota>
+    suspend fun quotas(force: Boolean): List<ProviderQuota>
 }
 
 sealed interface UsageUiState {
@@ -72,7 +72,7 @@ class UsageViewModel(
     /** Injectable for deterministic calendar-fill tests. */
     private val today: () -> LocalDate = { LocalDate.now(zone) },
     /** Provider quota rows; failures degrade to an empty section, never an error. */
-    private val providerQuotaGateway: ProviderQuotaGateway = ProviderQuotaGateway { emptyList() },
+    private val providerQuotaGateway: ProviderQuotaGateway = ProviderQuotaGateway { _ -> emptyList() },
 ) {
 
     private val mutableRange = MutableStateFlow(UsageRange.SEVEN_DAYS)
@@ -105,14 +105,20 @@ class UsageViewModel(
 
     fun retry() {
         load(mutableRange.value)
-        loadQuotas()
+        loadQuotas(force = true)
     }
 
-    private fun loadQuotas() {
+    /** Manual refresh from the top bar: summary and provider quota together. */
+    fun refresh() {
+        load(mutableRange.value)
+        loadQuotas(force = true)
+    }
+
+    private fun loadQuotas(force: Boolean = false) {
         quotaJob?.cancel()
         quotaJob = scope.launch {
             mutableQuotas.value = try {
-                providerQuotaGateway.quotas()
+                providerQuotaGateway.quotas(force)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

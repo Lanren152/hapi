@@ -147,6 +147,8 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
         machineId: String,
         flavor: String,
         model: String?,
+        /** Manual refresh: the CLI re-reads the live config instead of its 60s cache. */
+        force: Boolean,
     ): ProviderUsageResponse
 
     /**

@@ -196,6 +196,7 @@
 
     <!-- Usage dashboard -->
     <string name="settings_usage">Usage</string>
+    <string name="settings_usage_refresh">Refresh usage</string>
     <string name="settings_usage_providers">Provider quota</string>
     <string name="settings_usage_range_7d">7 days</string>
     <string name="settings_usage_range_30d">30 days</string>
@@ -351,7 +352,7 @@
     <string name="chat_notice_no_transcription">No transcription provider configured on hub</string>
     <string name="chat_notice_mic_permission">Microphone permission is needed for dictation</string>
     <string name="chat_notice_camera_permission">Camera permission is needed to take a photo</string>
-    <string name="chat_notice_attachment_too_large">%1$s is over the 100 MB upload limit</string>
+    <string name="chat_notice_attachment_too_large">%1$s is over the %2$d MB upload limit</string>
     <string name="chat_notice_attachment_unreadable">Couldn’t read %1$s</string>
     <string name="chat_notice_draft_parked">Draft parked to scratchlist</string>
     <string name="chat_notice_scratchlist_full">Scratchlist is full (200 entries)</string>
@@ -421,6 +422,10 @@
     <string name="chat_config_models_unavailable">Model list unavailable for this session.</string>
     <string name="chat_config_models_fallback">Catalog unavailable, showing built-in presets.</string>
     <string name="chat_config_effort">Effort</string>
+    <string name="chat_config_quota">Quota</string>
+    <string name="chat_config_quota_unreadable">Could not read</string>
+    <string name="chat_config_quota_retry">Tap to retry</string>
+    <string name="chat_config_quota_refresh">Refresh quota</string>
 
     <!-- Chat blocks (B-M2c/d) -->
     <string name="chat_tool_awaiting_approval">Awaiting approval</string>
@@ -977,7 +982,7 @@
     <string name="sessions_share_next">Next</string>
     <string name="sessions_share_message_hint">Add a message (optional)</string>
     <string name="sessions_share_files">%1$d attachment(s)</string>
-    <string name="chat_share_file_too_large">\"%1$s\" is over the 100 MB upload limit.</string>
+    <string name="chat_share_file_too_large">\"%1$s\" is over the %2$d MB upload limit.</string>
     <string name="chat_share_file_failed">Could not read the shared file.</string>
     <string name="chat_share_upload_pending">Upload not finished — the content is in the composer.</string>
     <string name="chat_share_nothing">Nothing to send.</string>

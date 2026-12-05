@@ -133,7 +133,7 @@ the schedule identity is not lost while scrolling.
 
 ## 5. Other Android additions
 
-- 100 MiB ordinary attachments; sources above 8 MiB stream instead of being held
+- 300 MiB ordinary attachments; sources above 8 MiB stream instead of being held
   in memory.
 - Background media prefetch on agent-ready and a 15-minute reconciliation pass.
 - Shared download progress with determinate and indeterminate states.

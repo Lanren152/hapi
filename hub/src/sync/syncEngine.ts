@@ -6486,7 +6486,7 @@ export class SyncEngine {
 
     async listProviderUsageForMachine(
         machineId: string,
-        params: { flavor?: string; model?: string | null }
+        params: { flavor?: string; model?: string | null; force?: boolean }
     ): Promise<RpcListProviderUsageResponse> {
         return await this.rpcGateway.listProviderUsageForMachine(machineId, params)
     }

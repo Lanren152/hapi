@@ -39,7 +39,7 @@ workflows that are awkward or missing in a browser:
   counts, archived child tasks, and a “open parent window” action from a child
   chat. Parent links come from `metadata.parentSessionId`; opening a window
   never wakes or messages it.
-- **Phone-sized attachment workflow** — 100 MiB ordinary attachments, streaming
+- **Phone-sized attachment workflow** — 300 MiB ordinary attachments, streaming
   upload above 8 MiB, image compression before upload, and a clear failure path
   instead of holding a whole file in memory.
 - **Offline media** — WorkManager prefetch on agent-ready and a 15-minute
@@ -91,7 +91,7 @@ status, child-session hierarchy and conversation passing.
 ## Screenshots
 
 These are sanitized captures from this fork's Android client. They show the
-theme system, settings map, 100 MiB attachment sheet, provider quota, the daily
+theme system, settings map, 300 MiB attachment sheet, provider quota, the daily
 usage dashboard and model/effort/permission controls. Private session names and
 local paths are cropped out.
 
@@ -101,7 +101,7 @@ local paths are cropped out.
     <td align="center"><img src="docs/assets/android/settings.png" width="230" alt="Android settings"><br><sub>Settings map</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/assets/android/attachments.png" width="420" alt="Android 100 MiB attachment sheet"><br><sub>100 MiB attachments and timed send</sub></td>
+    <td align="center"><img src="docs/assets/android/attachments.png" width="420" alt="Android attachment sheet"><br><sub>300 MiB attachments and timed send</sub></td>
     <td align="center"><img src="docs/assets/android/model-permissions.png" width="420" alt="Android model and permission controls"><br><sub>Model, effort and permission controls</sub></td>
   </tr>
   <tr>

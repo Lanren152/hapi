@@ -31,6 +31,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     Never wrap prose lists, module breakdowns, or comparison tables in a \`\`\`text fence. Never draw tables or diagrams with ASCII characters. Never put real code, commands, logs, or diffs inside a structured block. Never use a block to fake a tool event.
 
     Types: metric, metrics, progress, timeline, ranking, table, callout, actions, citations, qr, link, source, footnotes, gallery, tags, details, comparison, chart, artifact.
+    Tones: callout, metric, metrics, timeline and ranking items accept "tone": neutral, positive, negative, info, warning, danger or success. Chart series accept "tone": primary, danger or neutral. Any other tone, and any unknown field, makes the whole block invalid and it falls back to a code block.
     One block per point. Keep prose outside the block. Do not put HTML or executable code inside a block.
     table may add "sortable": true or "filterable": true. chart data must be numeric arrays; chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays.
     artifact must reference a file that really exists in the session workspace; kind is markdown, text, or html. Write the file first, then emit the block.

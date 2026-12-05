@@ -90,7 +90,7 @@ class ComposerAttachments(
     private val api: AttachmentUploadApi,
     private val sessionId: String,
     private val scope: CoroutineScope,
-    /** Base64 of up to 100 MB happens off the main thread. */
+    /** Base64 of a whole file happens off the main thread. */
     private val encodeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** [discardAllDetached] launch target; null ⇒ GlobalScope (production). */
     private val detachedCleanupScope: CoroutineScope? = null,
