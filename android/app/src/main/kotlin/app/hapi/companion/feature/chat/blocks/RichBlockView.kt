@@ -1143,21 +1143,36 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                     .semantics { heading() },
             )
         }
-        // 3 个横排时末行只剩半格，改成三行通栏；5 个用 2+2+1，末行通栏。
+        // 3 个横排时末行只剩半格，改成三行通栏、居中，行间加分隔线；
+        // 5 个用 2+2+1，末行通栏。
         val columns = if (block.items.size == 3) 1 else 2
+        val stacked = columns == 1
         val fullWidthLastRow = block.items.size == 5
         block.items.chunked(columns).forEachIndexed { rowIndex, row ->
-            if (rowIndex > 0) Spacer(Modifier.height(12.dp))
+            if (rowIndex > 0) {
+                if (stacked) {
+                    HorizontalDivider(
+                        color = MaterialTheme.hapi.divider,
+                        modifier = Modifier.padding(vertical = 10.dp),
+                    )
+                } else {
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 row.forEach { item ->
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = if (stacked) Alignment.CenterHorizontally else Alignment.Start,
+                    ) {
                         Text(
                             text = item.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.hapi.hint,
+                            textAlign = if (stacked) TextAlign.Center else null,
                         )
                         Text(
                             text = item.value,
@@ -1165,6 +1180,7 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = if (stacked) TextAlign.Center else null,
                         )
                         item.delta?.let {
                             Text(
@@ -1172,6 +1188,7 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                                 style = MaterialTheme.typography.labelSmall,
                                 color = item.tone?.let { tone -> directionColor(tone) } ?: MaterialTheme.hapi.hint,
                                 maxLines = 1,
+                                textAlign = if (stacked) TextAlign.Center else null,
                             )
                         }
                         item.spark?.let { spark ->
