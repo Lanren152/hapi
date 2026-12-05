@@ -39,6 +39,17 @@ describe('stageSharedFile', () => {
         expect((await stat(join(root, staged.name))).size).toBe(2048)
     })
 
+    it('reuses the live token when the same file is staged again', async () => {
+        const source = join(sourceDir, 'app.apk')
+        await writeFile(source, 'v1')
+
+        const first = await stageSharedFile({ path: source }, root)
+        const second = await stageSharedFile({ path: source }, root)
+
+        expect(second.urlPath).toBe(first.urlPath)
+        expect(second.expiresAt).toBe(first.expiresAt)
+    })
+
     it('keeps a new version instead of overwriting a staged file', async () => {
         const source = join(sourceDir, 'app.apk')
         await writeFile(source, 'v1')

@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { copyFile, link, mkdir, stat, writeFile } from 'node:fs/promises'
+import { copyFile, link, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { z } from 'zod'
@@ -78,15 +78,29 @@ export async function stageSharedFile(
         }
     }
 
+    // Reuse a live token for the same staged name: re-sending a file must not
+    // invalidate links already sitting in the chat (403 hit 2026-12-06).
+    const tokenDir = path.join(root, '.tokens')
+    const tokenPath = path.join(tokenDir, `${encodeURIComponent(name)}.json`)
+    const existingToken = await readFile(tokenPath, 'utf8')
+        .then((raw) => JSON.parse(raw) as { token?: unknown; expiresAt?: unknown })
+        .catch(() => null)
+    if (existingToken
+        && typeof existingToken.token === 'string'
+        && typeof existingToken.expiresAt === 'number'
+        && existingToken.expiresAt > Date.now()) {
+        return {
+            urlPath: `/api/shared-files/${existingToken.token}/${encodeURIComponent(name)}`,
+            name,
+            size: info.size,
+            expiresAt: existingToken.expiresAt
+        }
+    }
+
     const token = randomBytes(24).toString('base64url')
     const expiresAt = Date.now() + TOKEN_TTL_MS
-    const tokenDir = path.join(root, '.tokens')
     await mkdir(tokenDir, { recursive: true })
-    await writeFile(
-        path.join(tokenDir, `${encodeURIComponent(name)}.json`),
-        JSON.stringify({ token, expiresAt }),
-        { encoding: 'utf8', mode: 0o600 }
-    )
+    await writeFile(tokenPath, JSON.stringify({ token, expiresAt }), { encoding: 'utf8', mode: 0o600 })
 
     return {
         urlPath: `/api/shared-files/${token}/${encodeURIComponent(name)}`,
