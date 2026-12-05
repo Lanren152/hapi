@@ -32,6 +32,13 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
 
     Types: metric, metrics, progress, timeline, ranking, table, callout, actions, citations, qr, link, source, footnotes, gallery, tags, details, comparison, chart, artifact.
     Tones: callout, metric, metrics, timeline and ranking items accept "tone": neutral, positive, negative, info, warning, danger or success. Chart series accept "tone": primary, danger or neutral. Any other tone, and any unknown field, makes the whole block invalid and it falls back to a code block.
+    Field names are part of the contract. Minimal shapes:
+    - table: {"v":1,"type":"table","columns":[{"key":"id","label":"Name"}],"rows":[{"id":"value"}]} — rows are objects keyed by column key, never arrays. There is no "headers" field.
+    - callout: {"v":1,"type":"callout","tone":"info","title":"...","body":"..."}
+    - actions: {"v":1,"type":"actions","actions":[{"id":"a1","label":"...","message":"text sent when tapped"}]} — it is "actions", not "items"; each button carries "message", not "prompt".
+    - chart: {"v":1,"type":"chart","title":"...","chartType":"bar","xKey":"name","series":[{"key":"value","label":"Value"}],"data":[{"name":"A","value":1}]}
+    - metric: {"v":1,"type":"metric","title":"...","value":"..."}
+    Limits: the whole block is at most 32 KB, any text field at most 500 characters, table at most 50 rows and 8 columns. Split long tables into several blocks. The JSON must parse: escape inner double quotes, use no trailing commas and no comments.
     One block per point. Keep prose outside the block. Do not put HTML or executable code inside a block.
     table may add "sortable": true or "filterable": true. chart data must be numeric arrays; chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays.
     artifact must reference a file that really exists in the session workspace; kind is markdown, text, or html. Write the file first, then emit the block.

@@ -25,6 +25,46 @@ describe('parseRichBlock', () => {
         }
     )
 
+    it('accepts the legacy table shape', () => {
+        const parsed = parseRichBlock(JSON.stringify({
+            v: 1,
+            type: 'table',
+            title: 'legacy',
+            headers: ['A', 'B'],
+            rows: [['1', '2']]
+        }))
+        expect(parsed.ok).toBe(true)
+        if (parsed.ok && parsed.block.type === 'table') {
+            expect(parsed.block.columns.map((column) => column.label)).toEqual(['A', 'B'])
+            expect(parsed.block.rows[0]).toEqual({ c0: '1', c1: '2' })
+        }
+    })
+
+    it('accepts legacy actions with items and prompt', () => {
+        const parsed = parseRichBlock(JSON.stringify({
+            v: 1,
+            type: 'actions',
+            items: [{ label: 'Go', prompt: 'go now' }]
+        }))
+        expect(parsed.ok).toBe(true)
+        if (parsed.ok && parsed.block.type === 'actions') {
+            expect(parsed.block.actions[0]?.message).toBe('go now')
+            expect(parsed.block.actions[0]?.id).toBe('action-1')
+        }
+    })
+
+    it('accepts a legacy primary callout tone', () => {
+        const parsed = parseRichBlock(JSON.stringify({
+            v: 1,
+            type: 'callout',
+            tone: 'primary',
+            title: 'x',
+            body: 'y'
+        }))
+        expect(parsed.ok).toBe(true)
+        if (parsed.ok && parsed.block.type === 'callout') expect(parsed.block.tone).toBe('info')
+    })
+
     it('rejects an unknown type', () => {
         expect(parseRichBlock(read('invalid-unknown-type.json')).ok).toBe(false)
     })

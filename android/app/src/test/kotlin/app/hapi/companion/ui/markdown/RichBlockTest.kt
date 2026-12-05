@@ -270,6 +270,35 @@ class RichBlockTest {
     }
 
     @Test
+    fun `accepts the legacy table shape agents keep writing`() {
+        val legacy = """{"v":1,"type":"table","title":"t","headers":["A","B"],"rows":[["1","2"]]}"""
+        val table = assertIs<RichBlock.Table>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(legacy)).block,
+        )
+        assertEquals(listOf("A", "B"), table.columns.map { it.label })
+        assertEquals("1", table.rows.single().cells["c0"])
+    }
+
+    @Test
+    fun `accepts legacy actions with items and prompt`() {
+        val legacy = """{"v":1,"type":"actions","items":[{"label":"Go","prompt":"go now"}]}"""
+        val actions = assertIs<RichBlock.Actions>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(legacy)).block,
+        )
+        assertEquals("go now", actions.actions.single().message)
+        assertEquals("action-1", actions.actions.single().id)
+    }
+
+    @Test
+    fun `accepts a legacy primary callout tone`() {
+        val legacy = """{"v":1,"type":"callout","tone":"primary","title":"x","body":"y"}"""
+        val callout = assertIs<RichBlock.Callout>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(legacy)).block,
+        )
+        assertEquals(RichBlockTone.INFO, callout.tone)
+    }
+
+    @Test
     fun `splitter replaces only complete valid fences`() {
         val markdown = "before\n\n```hapi-block\n$metricJson\n```\n\nafter"
         val parts = splitRichBlockMarkdown(markdown)

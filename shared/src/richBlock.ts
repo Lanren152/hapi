@@ -9,7 +9,7 @@ import { z } from 'zod'
  */
 
 export const RICH_BLOCK_VERSION = 1
-export const RICH_BLOCK_MAX_BYTES = 16 * 1024
+export const RICH_BLOCK_MAX_BYTES = 32 * 1024
 export const RICH_BLOCK_MAX_TEXT = 500
 export const RICH_BLOCK_MAX_ROWS = 50
 export const RICH_BLOCK_MAX_COLUMNS = 8
@@ -405,6 +405,65 @@ export type RichBlockParseResult =
     | { ok: true; block: RichBlock; raw: string }
     | { ok: false; error: string; raw: string }
 
+/**
+ * Accept the two legacy mistakes agents keep making (2026-12-05): a table
+ * written with "headers" + array rows, and an actions block written with
+ * "items" + "prompt". Both are normalised into the contract shape before
+ * validation, so old messages still render. Anything else stays strict.
+ */
+const LEGACY_TONES: Record<string, RichBlockTone> = {
+    primary: 'info',
+    accent: 'info',
+    default: 'neutral'
+}
+
+function normaliseLegacyRichBlock(value: unknown): unknown {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+    const block = { ...(value as Record<string, unknown>) }
+    if (typeof block.tone === 'string' && LEGACY_TONES[block.tone]) {
+        block.tone = LEGACY_TONES[block.tone]
+    }
+    if (block.type === 'actions') {
+        const raw = block.actions ?? block.items
+        if (Array.isArray(raw)) {
+            block.actions = raw.map((item, index) => {
+                if (item === null || typeof item !== 'object' || Array.isArray(item)) return item
+                const next = { ...(item as Record<string, unknown>) }
+                if (next.message === undefined && typeof next.prompt === 'string') next.message = next.prompt
+                delete next.prompt
+                if (next.id === undefined) next.id = `action-${index + 1}`
+                return next
+            })
+            delete block.items
+        }
+    }
+    if (block.type === 'table') {
+        if (!Array.isArray(block.columns) && Array.isArray(block.headers)) {
+            block.columns = block.headers.map((header, index) => ({
+                key: `c${index}`,
+                label: typeof header === 'string' ? header : String(header ?? '')
+            }))
+            delete block.headers
+        }
+        if (Array.isArray(block.rows) && Array.isArray(block.columns)) {
+            const keys = block.columns.map((column) =>
+                column !== null && typeof column === 'object'
+                    ? String((column as Record<string, unknown>).key ?? '')
+                    : ''
+            )
+            block.rows = block.rows.map((row) => {
+                if (!Array.isArray(row)) return row
+                const cells: Record<string, unknown> = {}
+                keys.forEach((key, index) => {
+                    cells[key] = row[index] ?? ''
+                })
+                return cells
+            })
+        }
+    }
+    return block
+}
+
 /** Parse one fenced block body. Errors are data, not exceptions. */
 export function parseRichBlock(raw: string): RichBlockParseResult {
     const trimmed = raw.trim()
@@ -418,7 +477,7 @@ export function parseRichBlock(raw: string): RichBlockParseResult {
     } catch {
         return { ok: false, error: 'invalid JSON', raw }
     }
-    const parsed = RichBlockSchema.safeParse(value)
+    const parsed = RichBlockSchema.safeParse(normaliseLegacyRichBlock(value))
     if (!parsed.success) {
         return { ok: false, error: parsed.error.issues[0]?.message ?? 'invalid block', raw }
     }

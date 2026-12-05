@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * are values so the renderer can leave the original fenced block in Markdown.
  */
 const val RICH_BLOCK_VERSION: Int = 1
-const val RICH_BLOCK_MAX_BYTES: Int = 16 * 1024
+const val RICH_BLOCK_MAX_BYTES: Int = 32 * 1024
 const val RICH_BLOCK_MAX_TEXT: Int = 500
 const val RICH_BLOCK_MAX_ROWS: Int = 50
 const val RICH_BLOCK_MAX_COLUMNS: Int = 8
@@ -808,29 +808,58 @@ private val GALLERY_URL = Regex(
 )
 
 private fun parseTable(root: JsonObject): RichBlock.Table {
-    root.rejectUnknown(setOf("v", "type", "title", "columns", "rows", "sortable", "filterable"))
-    val columnElements = root["columns"] as? JsonArray ?: fail("columns must be an array")
-    if (columnElements.size !in 1..RICH_BLOCK_MAX_COLUMNS) fail("columns out of range")
-    val columns = columnElements.map { element ->
-        val column = element as? JsonObject ?: fail("column must be an object")
-        column.rejectUnknown(setOf("key", "label", "align"))
-        RichBlockColumn(
-            key = column.requiredString("key", max = RICH_BLOCK_MAX_ID),
-            label = column.requiredString("label", max = RICH_BLOCK_MAX_TEXT),
-            align = column.optionalAlign("align"),
-        )
+    root.rejectUnknown(setOf("v", "type", "title", "columns", "headers", "rows", "sortable", "filterable"))
+    val columnElements = root["columns"] as? JsonArray
+    val headerElements = root["headers"] as? JsonArray
+    val columns = when {
+        columnElements != null -> {
+            if (columnElements.size !in 1..RICH_BLOCK_MAX_COLUMNS) fail("columns out of range")
+            columnElements.map { element ->
+                val column = element as? JsonObject ?: fail("column must be an object")
+                column.rejectUnknown(setOf("key", "label", "align"))
+                RichBlockColumn(
+                    key = column.requiredString("key", max = RICH_BLOCK_MAX_ID),
+                    label = column.requiredString("label", max = RICH_BLOCK_MAX_TEXT),
+                    align = column.optionalAlign("align"),
+                )
+            }
+        }
+        // Legacy agent shape (2026-12-05): "headers": ["A","B"] with array rows.
+        // Normalise it instead of dropping the whole table to a code block.
+        headerElements != null -> {
+            if (headerElements.size !in 1..RICH_BLOCK_MAX_COLUMNS) fail("columns out of range")
+            headerElements.mapIndexed { index, element ->
+                val label = element.stringValue()?.trim()
+                    ?: fail("header must be a string")
+                if (label.isEmpty() || label.length > RICH_BLOCK_MAX_TEXT) fail("header is invalid")
+                RichBlockColumn(key = "c$index", label = label, align = RichBlockAlign.LEFT)
+            }
+        }
+        else -> fail("columns must be an array")
     }
     val rowElements = root["rows"] as? JsonArray ?: fail("rows must be an array")
     if (rowElements.size > RICH_BLOCK_MAX_ROWS) fail("rows out of range")
     val columnKeys = columns.map { it.key }.toSet()
     val rows = rowElements.mapIndexed { rowIndex, element ->
-        val row = element as? JsonObject ?: fail("row $rowIndex must be an object")
-        val unknown = row.keys - columnKeys
-        if (unknown.isNotEmpty()) fail("row $rowIndex has undeclared key ${unknown.first()}")
-        val cells = columns.associate { column ->
-            column.key to rowCell(row[column.key], rowIndex, column.key)
+        when (element) {
+            is JsonObject -> {
+                val unknown = element.keys - columnKeys
+                if (unknown.isNotEmpty()) fail("row $rowIndex has undeclared key ${unknown.first()}")
+                val cells = columns.associate { column ->
+                    column.key to rowCell(element[column.key], rowIndex, column.key)
+                }
+                RichBlockRow(cells)
+            }
+            is JsonArray -> {
+                if (columnElements != null) fail("row $rowIndex must be an object")
+                if (element.size > columns.size) fail("row $rowIndex has too many cells")
+                val cells = columns.mapIndexed { index, column ->
+                    column.key to rowCell(element.getOrNull(index), rowIndex, column.key)
+                }.toMap()
+                RichBlockRow(cells)
+            }
+            else -> fail("row $rowIndex must be an object")
         }
-        RichBlockRow(cells)
     }
     return RichBlock.Table(
         title = root.optionalText("title"),
@@ -851,16 +880,21 @@ private fun parseCallout(root: JsonObject): RichBlock.Callout {
 }
 
 private fun parseActions(root: JsonObject): RichBlock.Actions {
-    root.rejectUnknown(setOf("v", "type", "title", "actions"))
-    val actionElements = root["actions"] as? JsonArray ?: fail("actions must be an array")
+    root.rejectUnknown(setOf("v", "type", "title", "actions", "items"))
+    // Legacy agent shape (2026-12-05): "items" with {label, prompt} and no id.
+    val actionElements = (root["actions"] ?: root["items"]) as? JsonArray
+        ?: fail("actions must be an array")
     if (actionElements.size !in 1..RICH_BLOCK_MAX_ACTIONS) fail("actions out of range")
-    val actions = actionElements.map { element ->
+    val actions = actionElements.mapIndexed { index, element ->
         val action = element as? JsonObject ?: fail("action must be an object")
-        action.rejectUnknown(setOf("id", "label", "message", "style"))
+        action.rejectUnknown(setOf("id", "label", "message", "prompt", "style"))
+        val message = (action["message"] ?: action["prompt"])?.stringValue()?.trim()
+            ?: fail("message must be a string")
+        if (message.isEmpty() || message.length > RICH_BLOCK_MAX_TEXT) fail("message is invalid")
         RichBlockAction(
-            id = action.requiredString("id", max = RICH_BLOCK_MAX_ID),
+            id = action.optionalText("id", max = RICH_BLOCK_MAX_ID) ?: "action-${index + 1}",
             label = action.requiredString("label", max = RICH_BLOCK_MAX_ID),
-            message = action.requiredString("message", max = RICH_BLOCK_MAX_TEXT),
+            message = message,
             style = action.optionalActionStyle("style"),
         )
     }
@@ -1085,6 +1119,10 @@ private fun String.toTone(): RichBlockTone? = when (this) {
     "warning" -> RichBlockTone.WARNING
     "danger" -> RichBlockTone.DANGER
     "success" -> RichBlockTone.SUCCESS
+    // Legacy agent guesses (2026-12-05): "primary" is a chart-series tone that
+    // keeps showing up on callouts. Map it instead of dropping the whole block.
+    "primary", "accent" -> RichBlockTone.INFO
+    "default" -> RichBlockTone.NEUTRAL
     else -> null
 }
 
