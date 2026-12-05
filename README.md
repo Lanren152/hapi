@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.314](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.314) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.326](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.326) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
@@ -60,6 +60,19 @@ workflows that are awkward or missing in a browser:
   legend toggles, and a reading mode that drops card fills. Invalid blocks fall
   back to ordinary code blocks. See
   [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md).
+- **Provider quota where you type** — the 5-hour window of whatever plan the
+  session is wired to sits next to the model entry; tapping it opens the full
+  5-hour / weekly / monthly list. Official subscriptions (Claude, Codex,
+  Antigravity) are read from the CLI login, third-party coding plans from their
+  own quota endpoints, and any provider CC Switch can configure is read through
+  its `usage_script`. Balance-style providers show money instead of a share.
+- **Daily usage and estimated spend** — the hub prices its own token ledger
+  with the local model price table (CC Switch's `model_pricing`, synced from
+  models.dev), so the dashboard shows tokens per day plus what they cost.
+  Re-pricing history is instant; the ledger is never rewritten.
+- **Options instead of prose** — Claude and Codex are told to use the question
+  tool with 2–4 concrete options when a request is ambiguous, matching the
+  option cards Antigravity already produced.
 - **A real Android design system** — Material 3, light/dark/system themes,
   shared spacing and motion tokens, and a documented component map in
   [`android/DESIGN.md`](android/DESIGN.md) and
@@ -78,8 +91,9 @@ status, child-session hierarchy and conversation passing.
 ## Screenshots
 
 These are sanitized captures from this fork's Android client. They show the
-theme system, settings map, 100 MiB attachment sheet, and model/effort/permission
-controls. Private session names and local paths are cropped out.
+theme system, settings map, 100 MiB attachment sheet, provider quota, the daily
+usage dashboard and model/effort/permission controls. Private session names and
+local paths are cropped out.
 
 <table>
   <tr>
@@ -89,6 +103,13 @@ controls. Private session names and local paths are cropped out.
   <tr>
     <td align="center"><img src="docs/assets/android/attachments.png" width="420" alt="Android 100 MiB attachment sheet"><br><sub>100 MiB attachments and timed send</sub></td>
     <td align="center"><img src="docs/assets/android/model-permissions.png" width="420" alt="Android model and permission controls"><br><sub>Model, effort and permission controls</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/android/usage-quota.png" width="230" alt="Android provider quota"><br><sub>Provider quota</sub></td>
+    <td align="center"><img src="docs/assets/android/usage-spend.png" width="230" alt="Android daily tokens and estimated spend"><br><sub>Daily tokens and estimated spend</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/assets/android/composer-quota.png" width="420" alt="Quota next to the model entry"><br><sub>5-hour quota next to the model entry</sub></td>
   </tr>
 </table>
 
