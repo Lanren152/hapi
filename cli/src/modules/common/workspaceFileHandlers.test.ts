@@ -112,7 +112,8 @@ describe('workspace file RPC handlers', () => {
             cwd: rootDir,
             path: 'oversized.bin',
         })
-        expect(oversized).toEqual({ success: false, error: 'File is too large to display inline' })
+        expect(oversized.success).toBe(false)
+        if (!oversized.success) expect(oversized.error).toContain('file-share helper')
 
         const directoryPath = join(rootDir, 'not-a-file')
         await mkdir(directoryPath)

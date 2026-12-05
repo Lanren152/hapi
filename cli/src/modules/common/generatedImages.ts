@@ -26,7 +26,7 @@ export async function readBoundedRegularFile(path: string, maxBytes: number): Pr
             throw new Error('Path is not a regular file')
         }
         if (info.size > maxBytes) {
-            throw new Error('File is too large to display inline')
+            throw new Error(INLINE_LIMIT_ERROR)
         }
         const bytes = Buffer.alloc(info.size)
         for (let offset = 0; offset < bytes.length;) {
@@ -54,6 +54,14 @@ export type GeneratedImageMetadata = {
 }
 
 export const MAX_GENERATED_IMAGE_BYTES = 25 * 1024 * 1024
+
+/**
+ * The inline media cap is 25 MiB. Say what to do instead in the error itself:
+ * agents otherwise retry compression or give up, even though the system prompt
+ * already names the share helper (seen 2026-12-05).
+ */
+const INLINE_LIMIT_ERROR =
+    'File is too large to display inline (over the 25 MiB limit). Do not shrink it. Publish it with the file-share helper: node D:/rain/dev/file-share/share.js "<absolute path>" and send the returned download link.'
 /** Reject base64 strings that cannot fit under MAX_GENERATED_IMAGE_BYTES once decoded (+ padding). */
 export const MAX_GENERATED_IMAGE_BASE64_CHARS = Math.ceil(MAX_GENERATED_IMAGE_BYTES * 4 / 3) + 4
 const MAX_GENERATED_IMAGE_TOTAL_BYTES = 100 * 1024 * 1024
@@ -316,7 +324,7 @@ function ascii(bytes: Uint8Array, start: number, end: number): string {
 export function registerGeneratedImage(args: { id: string; path: string; mimeType: string; bytes: Uint8Array; fileName?: string | null }): GeneratedImageMetadata {
     const content = Buffer.from(args.bytes)
     if (content.byteLength > MAX_GENERATED_IMAGE_BYTES) {
-        throw new Error('File is too large to display inline')
+        throw new Error(INLINE_LIMIT_ERROR)
     }
 
     if (!isInlineMediaMimeType(args.mimeType) && args.mimeType !== 'application/octet-stream') {

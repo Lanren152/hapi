@@ -157,7 +157,7 @@ describe('generatedImages', () => {
             path: '/tmp/large.png',
             mimeType: 'image/png',
             bytes: new Uint8Array(25 * 1024 * 1024 + 1)
-        })).toThrow('File is too large to display inline')
+        })).toThrow('file-share helper')
         clearGeneratedImages()
     })
 
