@@ -3,6 +3,7 @@ import {
     MACHINE_CAPABILITIES,
     SpawnChildSessionRequestSchema,
     getAllowAllPermissionModeForFlavor,
+    getPermissionModesForFlavor,
     isPermissionModeAllowedForFlavor,
     type AgentFlavor,
     type PermissionMode
@@ -100,6 +101,20 @@ export function createOrchestrationRoutes(
         // current mode when the child flavor supports it.
         const policy = await resolvePermissionPolicy()
         let permissionMode: PermissionMode | undefined = parsed.data.permissionMode
+        if (permissionMode && !isPermissionModeAllowedForFlavor(permissionMode, agent)) {
+            // `yolo` is the hub-level name for "run without prompts"; Claude and
+            // Grok call it bypassPermissions, agy calls it always-proceed. Passing
+            // an unknown name straight to the agent CLI kills it at startup.
+            const requested = permissionMode
+            const allowAll = requested === 'yolo' || requested === 'bypassPermissions' || requested === 'always-proceed'
+            permissionMode = allowAll ? getAllowAllPermissionModeForFlavor(agent) : undefined
+            if (!permissionMode) {
+                return c.json({
+                    error: `Permission mode "${requested}" is not supported for ${agent}`,
+                    allowed: getPermissionModesForFlavor(agent)
+                }, 400)
+            }
+        }
         if (!permissionMode) {
             if (policy === 'allow') {
                 permissionMode = getAllowAllPermissionModeForFlavor(agent)

@@ -310,9 +310,12 @@ function MetricsBlock({ block }: { block: Extract<RichBlock, { type: 'metrics' }
             {block.title ? (
                 <div className="mb-2 text-xs text-[var(--app-hint)]">{block.title}</div>
             ) : null}
-            <div className="grid grid-cols-2 gap-3">
+            <div className={cn('grid gap-3', block.items.length === 3 ? 'grid-cols-1' : 'grid-cols-2')}>
                 {block.items.map((item, index) => (
-                    <div key={`${item.label}-${index}`} className="min-w-0">
+                    <div
+                        key={`${item.label}-${index}`}
+                        className={cn('min-w-0', block.items.length === 5 && index === 4 && 'col-span-2')}
+                    >
                         <div className="truncate text-[11px] text-[var(--app-hint)]">{item.label}</div>
                         <div className="truncate text-lg font-semibold text-[var(--app-fg)]">{item.value}</div>
                         {item.delta ? (

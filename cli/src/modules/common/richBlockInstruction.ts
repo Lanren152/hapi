@@ -36,7 +36,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     Field names are part of the contract. Minimal shapes:
     - table: {"v":1,"type":"table","columns":[{"key":"id","label":"Name"}],"rows":[{"id":"value"}]} — rows are objects keyed ONLY by column key (never arrays, no "headers", cell values string|number|boolean|null).
     - comparison: {"v":1,"type":"comparison","columns":["A","B"],"rows":[{"label":"Latency","values":["1s","0.5s"]}]} — columns is 2-3 strings, not objects.
-    - metrics: {"v":1,"type":"metrics","items":[{"label":"...","value":"...","delta":"...","tone":"positive"}]} — 1-4 items (optional "spark": 2-12 numbers).
+    - metrics: {"v":1,"type":"metrics","items":[{"label":"...","value":"...","delta":"...","tone":"positive"}]} — 1-6 items (optional "spark": 2-12 numbers).
     - callout: {"v":1,"type":"callout","tone":"info","title":"...","body":"..."}
     - actions: {"v":1,"type":"actions","actions":[{"id":"a1","label":"...","message":"text sent when tapped"}]} — root key is "actions" (1-4), not "items"; each button carries "id" and "message", not "prompt".
     - chart: {"v":1,"type":"chart","title":"...","chartType":"bar","xKey":"name","series":[{"key":"value","label":"Value"}],"data":[{"name":"A","value":1}]}

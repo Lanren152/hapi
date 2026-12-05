@@ -150,6 +150,31 @@ describe('orchestration spawn-child route', () => {
         expect(calls[0]?.[10]).toBe('acceptEdits')
     })
 
+    it('translates the hub-level yolo mode to the agent native allow-all mode', async () => {
+        const { app, calls } = createApp({ parent: createParent() })
+
+        await app.request('/api/sessions/parent-1/spawn-child', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agent: 'claude', permissionMode: 'yolo' })
+        })
+
+        expect(calls[0]?.[10]).toBe('bypassPermissions')
+    })
+
+    it('rejects a permission mode the agent does not support instead of crashing the child', async () => {
+        const { app, calls } = createApp({ parent: createParent() })
+
+        const response = await app.request('/api/sessions/parent-1/spawn-child', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agent: 'claude', permissionMode: 'read-only' })
+        })
+
+        expect(response.status).toBe(400)
+        expect(calls).toHaveLength(0)
+    })
+
     it('inherits the parent permission mode under the inherit policy', async () => {
         const { app, calls } = createApp({
             parent: createParent({ permissionMode: 'default' }),

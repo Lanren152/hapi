@@ -93,10 +93,13 @@ export const claudeCommand: CommandDefinition = {
                 options.startingMode = z.enum(['local', 'remote']).parse(args[++i])
             } else if (arg === '--permission-mode') {
                 const mode = args[++i]
-                if (!mode || !(CLAUDE_PERMISSION_MODES as readonly string[]).includes(mode)) {
+                // Hub-level allow-all name; not a Claude native mode. Older hub
+                // rows and spawn callers may still carry it (issue: child exited 1).
+                const nativeMode = mode === 'yolo' ? 'bypassPermissions' : mode
+                if (!nativeMode || !(CLAUDE_PERMISSION_MODES as readonly string[]).includes(nativeMode)) {
                     throw new Error(`Invalid --permission-mode value: ${mode ?? '(missing)'}`)
                 }
-                options.permissionMode = mode as StartOptions['permissionMode']
+                options.permissionMode = nativeMode as StartOptions['permissionMode']
                 hasExplicitPermissionMode = true
             } else if (arg === '--yolo' || arg === '--dangerously-skip-permissions') {
                 // Not forwarded: Claude lets this flag override --permission-mode,

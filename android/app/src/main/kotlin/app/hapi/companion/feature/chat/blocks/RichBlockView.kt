@@ -1143,7 +1143,10 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                     .semantics { heading() },
             )
         }
-        block.items.chunked(2).forEachIndexed { rowIndex, row ->
+        // 3 个横排时末行只剩半格，改成三行通栏；5 个用 2+2+1，末行通栏。
+        val columns = if (block.items.size == 3) 1 else 2
+        val fullWidthLastRow = block.items.size == 5
+        block.items.chunked(columns).forEachIndexed { rowIndex, row ->
             if (rowIndex > 0) Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1182,7 +1185,7 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                         }
                     }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                if (row.size == 1 && !fullWidthLastRow) Spacer(Modifier.weight(1f))
             }
         }
     }

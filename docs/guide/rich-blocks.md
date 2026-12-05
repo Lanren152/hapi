@@ -45,7 +45,7 @@ code blocks and `render_block` rejects with a field path error.
 ### Core block shapes (minimal valid JSON)
 
 - `metric`: `{"v":1,"type":"metric","value":"12.8 亿","title":"营业收入","delta":"+18.6%","tone":"positive"}` (`value` required; `title` / `delta` / `tone` optional)
-- `metrics`: `{"v":1,"type":"metrics","items":[{"label":"延迟","value":"0.65s","delta":"-55%","tone":"positive","spark":[1.4,0.9,0.65]}]}` (`items` 1–4; `label` ≤120; optional `spark` 2–12 numbers)
+- `metrics`: `{"v":1,"type":"metrics","items":[{"label":"延迟","value":"0.65s","delta":"-55%","tone":"positive","spark":[1.4,0.9,0.65]}]}` (`items` 1–6; `label` ≤120; optional `spark` 2–12 numbers)
 - `table`: `{"v":1,"type":"table","columns":[{"key":"id","label":"Name","align":"left"}],"rows":[{"id":"value"}],"sortable":true,"filterable":false}`
   - `columns` 1–8 (`key` ≤80, `label` ≤500, optional `align`: `left` | `center` | `right`).
   - `rows` 0–50 objects keyed ONLY by declared `columns[].key` (any undeclared row key fails the block); cell values must be `string | number | boolean | null`. Never use `headers` or array rows.

@@ -97,6 +97,12 @@ describe('claudeCommand arguments', () => {
         expect(runClaudeMock).toHaveBeenCalledWith({ permissionMode: 'bypassPermissions' })
     })
 
+    it('maps a hub-level yolo permission mode onto bypassPermissions', async () => {
+        await claudeCommand.run(createCommandContext(['--permission-mode', 'yolo']))
+
+        expect(runClaudeMock).toHaveBeenCalledWith({ permissionMode: 'bypassPermissions' })
+    })
+
     it('keeps an explicit --permission-mode over a later --dangerously-skip-permissions', async () => {
         await claudeCommand.run(createCommandContext(['--permission-mode', 'default', '--dangerously-skip-permissions']))
 
