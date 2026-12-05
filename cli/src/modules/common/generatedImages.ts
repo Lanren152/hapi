@@ -12,7 +12,11 @@ import { fileUrlToPathPortable } from '@/utils/fileUrlPath'
  * force an unbounded `readFile` allocation. Non-blocking open prevents a FIFO
  * or other special file from hanging the caller before its type can be checked.
  */
-export async function readBoundedRegularFile(path: string, maxBytes: number): Promise<Buffer> {
+export async function readBoundedRegularFile(
+    path: string,
+    maxBytes: number,
+    oversizeMessage = 'File is too large to read'
+): Promise<Buffer> {
     // O_NONBLOCK prevents opening a POSIX FIFO without a writer from hanging
     // the session file RPC before the regular-file check can run. Windows does
     // not expose the same FIFO open semantics, so retain its normal read flag.
@@ -26,7 +30,7 @@ export async function readBoundedRegularFile(path: string, maxBytes: number): Pr
             throw new Error('Path is not a regular file')
         }
         if (info.size > maxBytes) {
-            throw new Error(INLINE_LIMIT_ERROR)
+            throw new Error(oversizeMessage)
         }
         const bytes = Buffer.alloc(info.size)
         for (let offset = 0; offset < bytes.length;) {
@@ -60,8 +64,8 @@ export const MAX_GENERATED_IMAGE_BYTES = 25 * 1024 * 1024
  * agents otherwise retry compression or give up, even though the system prompt
  * already names the share helper (seen 2026-12-05).
  */
-const INLINE_LIMIT_ERROR =
-    'File is too large to display inline (over the 25 MiB limit). Do not shrink it. Publish it with the file-share helper: node D:/rain/dev/file-share/share.js "<absolute path>" and send the returned download link.'
+export const INLINE_LIMIT_ERROR =
+    'File is too large to display inline (over the 25 MiB limit). Do not shrink it. Call send_file with the absolute path to post a download card instead.'
 /** Reject base64 strings that cannot fit under MAX_GENERATED_IMAGE_BYTES once decoded (+ padding). */
 export const MAX_GENERATED_IMAGE_BASE64_CHARS = Math.ceil(MAX_GENERATED_IMAGE_BYTES * 4 / 3) + 4
 const MAX_GENERATED_IMAGE_TOTAL_BYTES = 100 * 1024 * 1024

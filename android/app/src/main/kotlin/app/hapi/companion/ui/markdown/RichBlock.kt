@@ -688,10 +688,24 @@ private fun parseQr(root: JsonObject): RichBlock.Qr {
     )
 }
 
+/** Hub download cards ride Loopback/LAN/Tailscale over http; public links stay https. */
+private val privateHttpHost = Regex(
+    "^(localhost|127(?:\\.\\d{1,3}){3}|10(?:\\.\\d{1,3}){3}|192\\.168(?:\\.\\d{1,3}){2}|172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])(?:\\.\\d{1,3}){2})$",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun isAllowedLinkUrl(url: String): Boolean {
+    if (url.startsWith("https://")) return true
+    if (!url.startsWith("http://")) return false
+    val authority = url.removePrefix("http://").substringBefore('/').substringBefore('?').substringBefore('#')
+    val host = authority.substringBeforeLast(':', authority)
+    return privateHttpHost.matches(host)
+}
+
 private fun parseLink(root: JsonObject): RichBlock.Link {
     root.rejectUnknown(setOf("v", "type", "title", "url", "description", "site"))
     val url = root.requiredString("url", max = 2048)
-    if (!url.startsWith("https://")) fail("link url must be https")
+    if (!isAllowedLinkUrl(url)) fail("link url must be https or a private http address")
     return RichBlock.Link(
         title = root.requiredString("title", max = 200),
         url = url,

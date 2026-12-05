@@ -65,6 +65,26 @@ describe('parseRichBlock', () => {
         if (parsed.ok && parsed.block.type === 'callout') expect(parsed.block.tone).toBe('info')
     })
 
+    it('accepts a download link on a private http host', () => {
+        const parsed = parseRichBlock(JSON.stringify({
+            v: 1,
+            type: 'link',
+            title: '剪辑-0.2.15.apk',
+            url: 'http://100.94.162.30:3006/api/shared-files/abc/剪辑.apk'
+        }))
+        expect(parsed.ok).toBe(true)
+    })
+
+    it('rejects a public http link', () => {
+        const parsed = parseRichBlock(JSON.stringify({
+            v: 1,
+            type: 'link',
+            title: 'x',
+            url: 'http://example.com/a'
+        }))
+        expect(parsed.ok).toBe(false)
+    })
+
     it('rejects an unknown type', () => {
         expect(parseRichBlock(read('invalid-unknown-type.json')).ok).toBe(false)
     })

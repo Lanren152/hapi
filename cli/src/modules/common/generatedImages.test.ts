@@ -157,7 +157,7 @@ describe('generatedImages', () => {
             path: '/tmp/large.png',
             mimeType: 'image/png',
             bytes: new Uint8Array(25 * 1024 * 1024 + 1)
-        })).toThrow('file-share helper')
+        })).toThrow('send_file')
         clearGeneratedImages()
     })
 

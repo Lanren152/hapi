@@ -68,7 +68,7 @@ code blocks and `render_block` rejects with a field path error.
 - `details`: `{"v":1,"type":"details","title":"...","body":"..."}` — both `title` (≤200) and `body` (≤2000) required.
 - `artifact`: `{"v":1,"type":"artifact","title":"...","kind":"markdown","path":"reports/a.md","summary":"..."}` — `title`, `kind` (`markdown` | `text` | `html`), and `path` (≤1024, existing workspace file) required; optional `summary`.
 - `qr`: `{"v":1,"type":"qr","text":"...","label":"..."}` — `text` (≤2000) required; optional `label` (≤200).
-- `link`: `{"v":1,"type":"link","url":"https://...","title":"...","description":"...","site":"..."}` — `url` (`https://`, ≤2048) and `title` (≤200) required; optional `description`, `site` (≤80).
+- `link`: `{"v":1,"type":"link","url":"https://...","title":"...","description":"...","site":"..."}` — `url` (`https://`, or `http://` on loopback/LAN/Tailscale/private addresses such as `100.64.0.0/10`, ≤2048) and `title` (≤200) required; optional `description`, `site` (≤80). The private-http exception exists so hub download cards work.
 - `citations`: `{"v":1,"type":"citations","items":[{"title":"...","url":"https://...","snippet":"..."}]}` — 1–8 items; `title` (≤200) required; optional `url` (`https://` or `""`).
 - `source`: `{"v":1,"type":"source","text":"...","url":"https://..."}` — `text` required; optional `url` (`https://` or `""`).
 - `footnotes`: `{"v":1,"type":"footnotes","items":[{"text":"...","url":"https://..."}]}` — 1–8 items; optional `url` (`https://` or `""`).

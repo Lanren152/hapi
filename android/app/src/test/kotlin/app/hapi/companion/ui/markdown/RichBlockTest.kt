@@ -198,6 +198,20 @@ class RichBlockTest {
     }
 
     @Test
+    fun `accepts a private http download link and rejects a public one`() {
+        val private = """{"v":1,"type":"link","title":"剪辑-0.2.15.apk","url":"http://100.94.162.30:3006/api/shared-files/abc/%E5%89%AA%E8%BE%91.apk"}"""
+        assertEquals(
+            "http://100.94.162.30:3006/api/shared-files/abc/%E5%89%AA%E8%BE%91.apk",
+            assertIs<RichBlock.Link>(
+                assertIs<RichBlockParseResult.Success>(parseRichBlock(private)).block,
+            ).url,
+        )
+
+        val public = """{"v":1,"type":"link","title":"x","url":"http://example.com/a"}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(public))
+    }
+
+    @Test
     fun `rejects invalid new blocks`() {
         val httpCitation =
             """{"v":1,"type":"citations","items":[{"title":"x","url":"http://example.com"}]}"""

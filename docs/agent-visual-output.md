@@ -62,19 +62,23 @@ agent 调工具
   base64 `image` 块，会被 `ClaudeToolResultImages` 自动注册成 `generated-image`，并把
   base64 从镜像日志里删掉。其他 flavor 想做到同样效果，要在自己的 tool-result 处理里接这一步。
 
-### 1.4 超过 25 MiB：不要硬发
+### 1.4 超过 25 MiB：走 send_file
 
 工具描述里已经写死这条（`FILE_SHARE_SIZE_NOTE`）：
 
-> Files larger than 25 MiB cannot be displayed inline. Do not call display_image,
-> display_video, or display_media for them; publish the file with the machine's
-> file-share helper and send the returned download link instead.
+> Files larger than 25 MiB cannot be displayed inline. Call send_file with the
+> absolute path instead: it posts a download card and the hub streams the file
+> from disk at any size.
 
-本机分享命令：
+`send_file` 调 hub 的 `POST /cli/shared-files`：硬链接（跨盘复制）进
+`HAPI_SHARED_FILES_DIR`、发 7 天令牌，然后把一张 `link` 卡片直接发进会话。链接指向 hub
+自身的 `/api/shared-files/<token>/<name>`，手机走 Tailscale 直连，Range 流式读取。
+
+兜底（send_file 不可用时）：
 
 ```bash
 node "D:/rain/dev/file-share/share.js" "<绝对路径>"
-# 输出 http://198.84.127.62:18093/<name>?token=<token>，7 天有效
+# stdout 输出 Tailscale hub 链接，stderr 给 VPS 隧道兜底
 ```
 
 ---

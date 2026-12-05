@@ -5,7 +5,7 @@ import { trimIdent } from '@/utils/trimIdent';
  * Inject into flavor system prompts and first-prompt bridge instructions.
  */
 const FILE_SHARE_SIZE_NOTE = trimIdent(`
-    Files larger than 25 MiB cannot be displayed inline. Do not call display_image, display_video, or display_media for them; publish the file with the machine's file-share helper (this machine: node D:/rain/dev/file-share/share.js "<absolute path>") and send the returned download link instead.
+    Files larger than 25 MiB cannot be displayed inline. Call send_file with the absolute path instead: it posts a download card and the hub streams the file from disk at any size. Only if send_file is unavailable, fall back to node D:/rain/dev/file-share/share.js "<absolute path>" and send the returned link.
 `);
 
 function withFileShareNote(prompt: string): string {

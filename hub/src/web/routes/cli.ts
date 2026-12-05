@@ -13,6 +13,7 @@ import { constantTimeEquals } from '../../utils/crypto'
 import { parseAccessToken } from '../../utils/accessToken'
 import { ScheduleTimingError } from '../../sync/scheduleTime'
 import { WindowsScheduleSnapshotSchema } from '../../sync/scheduleSchemas'
+import { StageSharedFileRequestSchema, stageSharedFile } from './sharedFileStaging'
 import type { Machine, Session, SyncEngine } from '../../sync/syncEngine'
 import { SessionIdentityConflictError, SessionNotAdoptableError } from '../../store/sessions'
 
@@ -121,6 +122,28 @@ export function createCliRoutes(getSyncEngine: () => SyncEngine | null): Hono<Cl
 
         c.set('namespace', parsedToken.namespace)
         return await next()
+    })
+
+    /**
+     * Stage a machine-local file for phone download. The CLI token already
+     * proves this caller can read the workspace; this only exposes the file
+     * through a 7-day capability URL on the existing shared-files route.
+     */
+    app.post('/shared-files', async (c) => {
+        const json = await c.req.json().catch(() => null)
+        const parsed = StageSharedFileRequestSchema.safeParse(json)
+        if (!parsed.success) {
+            return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400)
+        }
+        try {
+            const staged = await stageSharedFile(parsed.data)
+            return c.json({ success: true, ...staged })
+        } catch (error) {
+            return c.json({
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to stage file'
+            }, 400)
+        }
     })
 
     /**

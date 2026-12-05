@@ -188,10 +188,27 @@ const qrSchema = z.object({
     label: z.string().trim().max(200).optional()
 }).strict()
 
+// Download cards point at the hub over Loopback/LAN/Tailscale, which are
+// http. Public links must still be https so a block cannot smuggle a
+// cleartext external URL past the client.
+const PRIVATE_HTTP_HOSTS =
+    /^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})$/i
+
+export function isAllowedLinkUrl(value: string): boolean {
+    if (value.startsWith('https://')) return true
+    if (!value.startsWith('http://')) return false
+    try {
+        return PRIVATE_HTTP_HOSTS.test(new URL(value).hostname)
+    } catch {
+        return false
+    }
+}
+
 const linkSchema = z.object({
     ...base,
     type: z.literal('link'),
-    url: z.string().trim().min(1).max(2048).refine((value) => value.startsWith('https://'), 'link url must be https'),
+    url: z.string().trim().min(1).max(2048)
+        .refine(isAllowedLinkUrl, 'link url must be https or a private http address'),
     title: z.string().trim().min(1).max(200),
     description: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
     site: z.string().trim().max(80).optional()

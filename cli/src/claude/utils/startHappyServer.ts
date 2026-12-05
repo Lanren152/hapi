@@ -16,10 +16,12 @@ import {
     detectDisplayMediaMimeType,
     detectImageMimeType,
     detectVideoMimeType,
+    INLINE_LIMIT_ERROR,
     readBoundedRegularFile,
     registerGeneratedImage,
 } from "@/modules/common/generatedImages";
 import type { InlineMediaSource } from "@/modules/common/inlineMediaSource";
+import { sharedFileOrigin, stageSharedFileOnHub } from "@/modules/common/sharedFile";
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from "@/modules/common/displayImagePrompt";
 import { resolveSkill } from "@/modules/common/skills";
 import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, parseRichBlock, toSessionSummaryMetadata } from '@hapi/protocol'
@@ -106,6 +108,8 @@ export function resolveMcpSpawnPeerCwd(options: {
 const CLAUDE_MANUAL_APPROVAL_HAPI_TOOLS = new Set([
     'display_media',
     'display_video',
+    // Reads an arbitrary local path and publishes it to the phone.
+    'send_file',
     'ping_peer',
     'inspect_peer',
     // Spawning a session starts a new agent process: keep it prompt-required
@@ -124,6 +128,14 @@ export function toClaudeAllowedHapiMcpTools(toolNames: string[]): string[] {
     return toolNames
         .filter((toolName) => !CLAUDE_MANUAL_APPROVAL_HAPI_TOOLS.has(toolName))
         .map((toolName) => `mcp__hapi__${toolName}`);
+}
+
+/** Compact byte size for download cards. */
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function createHapiMcpServer(
@@ -193,6 +205,11 @@ function createHapiMcpServer(
     const displayMediaInputSchema: z.ZodTypeAny = z.object({
         path: z.string().describe('Local filesystem path of the media or file to send to the user'),
         title: z.string().trim().min(1).max(255).optional().describe('Optional display title or filename'),
+    });
+
+    const sendFileInputSchema: z.ZodTypeAny = z.object({
+        path: z.string().describe('Absolute local filesystem path of the file to send to the user'),
+        title: z.string().trim().min(1).max(255).optional().describe('Optional display filename; defaults to the source file name'),
     });
 
     const renderBlockInputSchema: z.ZodTypeAny = z.object({
@@ -294,7 +311,7 @@ function createHapiMcpServer(
         mediaKind: 'image' | 'video' | 'media',
         toolName: 'display_image' | 'display_video' | 'display_media'
     ) {
-        const bytes = await readBoundedRegularFile(args.path, maxInlineMediaBytes);
+        const bytes = await readBoundedRegularFile(args.path, maxInlineMediaBytes, INLINE_LIMIT_ERROR);
         const mimeType = mediaKind === 'video'
             ? detectVideoMimeType(bytes)
             : mediaKind === 'image'
@@ -449,6 +466,48 @@ function createHapiMcpServer(
             logger.debug('[hapiMCP] Failed to display media:', message);
             return {
                 content: [{ type: 'text' as const, text: `Failed to display media: ${message}` }],
+                isError: true,
+            };
+        }
+    });
+
+    mcp.registerTool<any, any>('send_file', {
+        description: 'Send a local file to the user\'s phone as a download card. Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, videos, archives, or anything over 25 MiB.',
+        title: 'Send File',
+        inputSchema: sendFileInputSchema,
+    }, async (args: { path: string; title?: string }) => {
+        logger.debug('[hapiMCP] Send file:', args.path);
+
+        try {
+            const staged = await stageSharedFileOnHub(args.path, args.title);
+            const url = sharedFileOrigin() + staged.urlPath;
+            const title = args.title?.trim() || staged.name;
+            const size = formatFileSize(staged.size);
+            const message = richBlocksEnabled
+                ? '```hapi-block\n' + JSON.stringify({
+                    v: 1,
+                    type: 'link',
+                    url,
+                    title,
+                    description: `${size} · 点按下载`,
+                    site: 'HAPI 文件'
+                }) + '\n```'
+                : `[${title}（${size}）](${url})`;
+
+            client.sendAgentMessage({ type: 'message', id: randomUUID(), message });
+
+            return {
+                content: [{
+                    type: 'text' as const,
+                    text: `Posted a download card for ${staged.name} (${size}). The card is already in the chat; do not paste the raw URL again.`
+                }],
+                isError: false,
+            };
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            logger.debug('[hapiMCP] Failed to send file:', message);
+            return {
+                content: [{ type: 'text' as const, text: `Failed to send file: ${message}` }],
                 isError: true,
             };
         }
@@ -913,6 +972,7 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
         'display_image',
         'display_video',
         'display_media',
+        'send_file',
         ...(richBlocksEnabled ? ['render_block'] : []),
         SESSION_JOB_TOOL_NAME,
         SCHEDULE_TOOL_NAME,

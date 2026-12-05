@@ -67,9 +67,13 @@ function parseRange(header: string | undefined, size: number): { start: number; 
     return { start, end: Math.min(end, size - 1) }
 }
 
+export function sharedFilesRoot(): string {
+    return path.resolve(process.env.HAPI_SHARED_FILES_DIR || DEFAULT_ROOT)
+}
+
 export function createSharedFilesRoutes(): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
-    const root = path.resolve(process.env.HAPI_SHARED_FILES_DIR || DEFAULT_ROOT)
+    const root = sharedFilesRoot()
 
     app.on(['GET', 'HEAD'], '/shared-files/:token/:name', async (c) => {
         const name = safeName(c.req.param('name'))
