@@ -479,7 +479,9 @@ export function parseRichBlock(raw: string): RichBlockParseResult {
     }
     const parsed = RichBlockSchema.safeParse(normaliseLegacyRichBlock(value))
     if (!parsed.success) {
-        return { ok: false, error: parsed.error.issues[0]?.message ?? 'invalid block', raw }
+        const issue = parsed.error.issues[0]
+        const issuePath = issue?.path?.length ? `${issue.path.join('.')}: ` : ''
+        return { ok: false, error: issue ? `${issuePath}${issue.message}` : 'invalid block', raw }
     }
     return { ok: true, block: parsed.data, raw }
 }

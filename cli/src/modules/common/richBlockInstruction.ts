@@ -31,19 +31,22 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     Never wrap prose lists, module breakdowns, or comparison tables in a \`\`\`text fence. Never draw tables or diagrams with ASCII characters. Never put real code, commands, logs, or diffs inside a structured block. Never use a block to fake a tool event.
 
     Types: metric, metrics, progress, timeline, ranking, table, callout, actions, citations, qr, link, source, footnotes, gallery, tags, details, comparison, chart, artifact.
-    Tones: callout, metric, metrics, timeline and ranking items accept "tone": neutral, positive, negative, info, warning, danger or success. Chart series accept "tone": primary, danger or neutral. Any other tone, and any unknown field, makes the whole block invalid and it falls back to a code block.
+    Every block MUST include "v":1 (never "version").
+    Tones: callout, metric, metrics, timeline and ranking items accept "tone": neutral, positive, negative, info, warning, danger or success. Chart series accept "tone": primary, danger or neutral. Action items accept "style": default, primary or danger. Any other tone, and any unknown field, makes the whole block invalid and it falls back to a code block.
     Field names are part of the contract. Minimal shapes:
-    - table: {"v":1,"type":"table","columns":[{"key":"id","label":"Name"}],"rows":[{"id":"value"}]} — rows are objects keyed by column key, never arrays. There is no "headers" field.
+    - table: {"v":1,"type":"table","columns":[{"key":"id","label":"Name"}],"rows":[{"id":"value"}]} — rows are objects keyed ONLY by column key (never arrays, no "headers", cell values string|number|boolean|null).
+    - comparison: {"v":1,"type":"comparison","columns":["A","B"],"rows":[{"label":"Latency","values":["1s","0.5s"]}]} — columns is 2-3 strings, not objects.
+    - metrics: {"v":1,"type":"metrics","items":[{"label":"...","value":"...","delta":"...","tone":"positive"}]} — 1-4 items (optional "spark": 2-12 numbers).
     - callout: {"v":1,"type":"callout","tone":"info","title":"...","body":"..."}
-    - actions: {"v":1,"type":"actions","actions":[{"id":"a1","label":"...","message":"text sent when tapped"}]} — it is "actions", not "items"; each button carries "message", not "prompt".
+    - actions: {"v":1,"type":"actions","actions":[{"id":"a1","label":"...","message":"text sent when tapped"}]} — root key is "actions" (1-4), not "items"; each button carries "id" and "message", not "prompt".
     - chart: {"v":1,"type":"chart","title":"...","chartType":"bar","xKey":"name","series":[{"key":"value","label":"Value"}],"data":[{"name":"A","value":1}]}
     - metric: {"v":1,"type":"metric","title":"...","value":"..."}
-    Limits: the whole block is at most 32 KB, any text field at most 500 characters, table at most 50 rows and 8 columns. Split long tables into several blocks. The JSON must parse: escape inner double quotes, use no trailing commas and no comments.
+    Limits: whole block <=32 KB; general text <=500 chars (short IDs/keys/action labels <=80, tags <=40, unit <=20; details.body/qr.text <=2000); table <=50 rows and <=8 columns. Split long tables into several blocks. The JSON must parse: escape inner double quotes, use no trailing commas and no comments.
     One block per point. Keep prose outside the block. Do not put HTML or executable code inside a block.
-    table may add "sortable": true or "filterable": true. chart data must be numeric arrays; chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays.
+    table may add "sortable": true or "filterable": true. chart data is 1-12 row objects with numeric series values (pie/donut: 1 non-negative series; scatter: numeric xKey); chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays (2-12).
     artifact must reference a file that really exists in the session workspace; kind is markdown, text, or html. Write the file first, then emit the block.
     Math uses a \`\`\`math or \`\`\`latex fence. Diagrams use a \`\`\`mermaid fence.
-    If a render_block tool is available, call it with one block object instead of writing the raw hapi-block fence. After it succeeds, do not repeat the same JSON in your final prose.
+    If a render_block tool is available, pass one raw JSON object string with "v":1 (no markdown fence) instead of writing the raw hapi-block fence. Full field contract: C:/hapi-pub/docs/guide/rich-blocks.md. After render_block succeeds, do not repeat the same JSON in your final prose.
     If unsure about fields or limits, use ordinary Markdown instead of guessing.
 `)
 

@@ -13,7 +13,7 @@ cards, charts, tables and controls instead of code blocks.
 | `progress` | percentage or step state |
 | `timeline` | ordered stages |
 | `ranking` | ranked values |
-| `table` | two or more columns of rows |
+| `table` | one or more columns of rows |
 | `comparison` | two or three option columns |
 | `chart` | line, bar, pie, donut, area, stacked bar, scatter, heatmap, gauge |
 | `callout` | one takeaway or warning |
@@ -21,10 +21,66 @@ cards, charts, tables and controls instead of code blocks.
 | `citations` / `source` / `footnotes` | references |
 | `qr` | pairing or link QR |
 | `link` | one link card |
-| `gallery` | two to six images |
+| `gallery` | one to six images |
 | `tags` | labels |
 | `details` | long collapsible appendix |
 | `artifact` | a produced file |
+
+## Contract (v1)
+
+Every block MUST include `"v": 1` (exact key `v`, never `version`). All block
+schemas are `.strict()`: unknown root or item fields, wrong types, or missing
+required fields make the whole block invalid; clients keep raw fences as ordinary
+code blocks and `render_block` rejects with a field path error.
+
+- Calling `render_block` MCP tool: pass **one raw JSON object string** (do NOT
+  wrap in ```` ```hapi-block ```` fences).
+- Without `render_block`: emit a ```` ```hapi-block ```` Markdown fence
+  containing valid JSON.
+- Legacy compatibility note: `parseRichBlock` temporarily normalizes legacy
+  `table` (`headers` + array rows), legacy `actions` (`items` + `prompt` +
+  missing `id`), and legacy top-level tones (`primary` / `accent` / `default`)
+  so older transcripts still render; new outputs must follow the v1 shapes below.
+
+### Core block shapes (minimal valid JSON)
+
+- `metric`: `{"v":1,"type":"metric","value":"12.8 亿","title":"营业收入","delta":"+18.6%","tone":"positive"}` (`value` required; `title` / `delta` / `tone` optional)
+- `metrics`: `{"v":1,"type":"metrics","items":[{"label":"延迟","value":"0.65s","delta":"-55%","tone":"positive","spark":[1.4,0.9,0.65]}]}` (`items` 1–4; `label` ≤120; optional `spark` 2–12 numbers)
+- `table`: `{"v":1,"type":"table","columns":[{"key":"id","label":"Name","align":"left"}],"rows":[{"id":"value"}],"sortable":true,"filterable":false}`
+  - `columns` 1–8 (`key` ≤80, `label` ≤500, optional `align`: `left` | `center` | `right`).
+  - `rows` 0–50 objects keyed ONLY by declared `columns[].key` (any undeclared row key fails the block); cell values must be `string | number | boolean | null`. Never use `headers` or array rows.
+- `comparison`: `{"v":1,"type":"comparison","columns":["A","B"],"rows":[{"label":"延迟","values":["1.4s","0.6s"]}]}`
+  - `columns` is 2–3 plain strings (≤80), unlike `table.columns`; `rows` 1–8 (`label` ≤200, `values.length === columns.length`).
+- `callout`: `{"v":1,"type":"callout","tone":"info","title":"...","body":"..."}` (`tone` and `body` required; `title` optional)
+- `actions`: `{"v":1,"type":"actions","actions":[{"id":"a1","label":"...","message":"...","style":"primary"}]}`
+  - Root field is `actions` (1–4 items), never `items`; each item requires `id` (≤80), `label` (≤80), and `message` (≤500, never `prompt`); optional `style`: `default` | `primary` | `danger` (never `tone`).
+- `chart`: `{"v":1,"type":"chart","title":"...","chartType":"bar","xKey":"name","series":[{"key":"value","label":"Value","tone":"primary"}],"data":[{"name":"A","value":1}],"unit":"ms"}`
+  - `title` required; `chartType`: `bar` | `line` | `pie` | `donut` | `area` | `stackedBar` | `scatter` | `heatmap` | `gauge`.
+  - `series` 1–4 with unique `key`s (`!== xKey`); `data` 1–12 row objects allowing only `xKey` + declared `series[].key`.
+  - `series` values must be `number | null`; `pie` / `donut` require exactly 1 series; `pie` / `donut` / `stackedBar` forbid negative numbers; `scatter` requires numeric `xKey`. Optional `unit` (≤20), `compact`, `min`, `max`, `annotations` (≤6 `{x, label}`).
+
+### Remaining 12 block shapes (single-line contracts)
+
+- `progress`: `{"v":1,"type":"progress","percent":60,"steps":[{"label":"Step 1","status":"done"}]}` — requires `percent` (0–100) or non-empty `steps` (≤8, `status`: `pending` | `active` | `done` | `error`); optional `label`, `detail`.
+- `timeline`: `{"v":1,"type":"timeline","items":[{"time":"10:00","title":"...","body":"...","tone":"info"}]}` — 1–12 items; `title` ≤200 required, optional `time` ≤80, `body`, `tone`.
+- `ranking`: `{"v":1,"type":"ranking","items":[{"label":"...","value":"98","delta":"+4","tone":"positive"}],"unit":"分"}` — 1–10 items; `value` is a string; `label` ≤200; optional `unit` ≤20.
+- `tags`: `{"v":1,"type":"tags","items":[{"label":"Tag","tone":"info"}]}` — 1–12 objects (`label` ≤40), never a string array.
+- `details`: `{"v":1,"type":"details","title":"...","body":"..."}` — both `title` (≤200) and `body` (≤2000) required.
+- `artifact`: `{"v":1,"type":"artifact","title":"...","kind":"markdown","path":"reports/a.md","summary":"..."}` — `title`, `kind` (`markdown` | `text` | `html`), and `path` (≤1024, existing workspace file) required; optional `summary`.
+- `qr`: `{"v":1,"type":"qr","text":"...","label":"..."}` — `text` (≤2000) required; optional `label` (≤200).
+- `link`: `{"v":1,"type":"link","url":"https://...","title":"...","description":"...","site":"..."}` — `url` (`https://`, ≤2048) and `title` (≤200) required; optional `description`, `site` (≤80).
+- `citations`: `{"v":1,"type":"citations","items":[{"title":"...","url":"https://...","snippet":"..."}]}` — 1–8 items; `title` (≤200) required; optional `url` (`https://` or `""`).
+- `source`: `{"v":1,"type":"source","text":"...","url":"https://..."}` — `text` required; optional `url` (`https://` or `""`).
+- `footnotes`: `{"v":1,"type":"footnotes","items":[{"text":"...","url":"https://..."}]}` — 1–8 items; optional `url` (`https://` or `""`).
+- `gallery`: `{"v":1,"type":"gallery","items":[{"url":"https://...","alt":"...","caption":"..."}]}` — 1–6 items; `url` must be `https://` or bitmap `data:image/(png|jpe?g|gif|webp|avif);base64,` (SVG rejected); optional `alt` (≤200), `caption`.
+
+### Tones & Limits
+
+- Block / item `tone`: `neutral`, `positive`, `negative`, `info`, `warning`, `danger`, `success`.
+- Chart `series[].tone`: `primary`, `danger`, `neutral`. Action `style`: `default`, `primary`, `danger`.
+- Limits: **32 KB** max per block; general text **500** chars; short fields (`unit` **20**, `tags[].label` **40**, keys/`id`/`actions[].label`/`time`/`site`/`comparison.columns[]` **80**, `metrics[].label`/`annotations[].label` **120**, card `title` / item labels **200**); long fields (`artifact.path` **1024**, `details.body`/`qr.text` **2000**, `url` **2048**); `table` max **50 rows × 8 columns**. Split long tables. JSON must parse cleanly (no comments or trailing commas).
+
+`shared/src/richBlock.ts` is the source of truth if this document disagrees.
 
 ## Rendering details
 

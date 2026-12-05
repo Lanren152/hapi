@@ -89,6 +89,17 @@ describe('parseRichBlock', () => {
             rows: [{ a: 'ok', b: 'extra' }]
         }))
         expect(parsed.ok).toBe(false)
+        if (!parsed.ok) expect(parsed.error).toContain('rows.0.b:')
+    })
+
+    it('includes field path when required "v" is missing', () => {
+        const parsed = parseRichBlock(JSON.stringify({
+            type: 'callout',
+            tone: 'info',
+            body: 'missing version literal'
+        }))
+        expect(parsed.ok).toBe(false)
+        if (!parsed.ok) expect(parsed.error).toContain('v:')
     })
 
     it('rejects invalid JSON and oversized blocks', () => {

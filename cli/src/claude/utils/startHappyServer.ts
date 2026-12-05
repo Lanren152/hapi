@@ -455,7 +455,7 @@ function createHapiMcpServer(
     });
 
     if (richBlocksEnabled) mcp.registerTool<any, any>('render_block', {
-        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Prefer it for parallel modules, comparisons, metrics, charts, rankings, timelines, sources, QR payloads, and produced files; call this instead of writing the raw hapi-block fence yourself. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
+        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Pass one raw JSON object string with required "v":1 (no markdown fence). Prefer it for parallel modules, comparisons, metrics, charts, rankings, timelines, sources, QR payloads, and produced files; call this instead of writing the raw hapi-block fence yourself. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
         title: 'Render Structured Block',
         inputSchema: renderBlockInputSchema,
     }, async (args: { block: string }) => {
