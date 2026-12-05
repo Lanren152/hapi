@@ -64,6 +64,7 @@ import app.hapi.companion.ui.theme.radii
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import app.hapi.companion.feature.chat.ChatMedia
 import app.hapi.companion.feature.chat.rememberMessageTimestamp
 import app.hapi.companion.ui.components.ChoiceOption
@@ -916,11 +917,15 @@ private fun TextPreviewDialog(text: String, title: String, onDismiss: () -> Unit
                     }
                 }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    // 预览里的长按归系统选字：不给选取域时，长按会被上层/系统手势接走，
+                    // 表现为预览甚至整个 App 被关掉（2026-12-05）。
+                    SelectionContainer {
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }
