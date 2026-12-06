@@ -121,8 +121,8 @@
     <string name="settings_ambient_motion">Движение фона</string>
     <string name="settings_ambient_motion_description">Фоновые огни медленно дрейфуют и меняют форму. Выкл. оставляет только дыхание яркости.</string>
     <string name="settings_palette">Палитра</string>
-    <string name="settings_palette_graphite">Графит</string>
-    <string name="settings_palette_graphite_description">Нейтральный холодный серый, по умолчанию</string>
+    <string name="settings_palette_graphite">Глазурь</string>
+    <string name="settings_palette_graphite_description">Чёрный холст, холодный синий свет, полупрозрачное стекло; по умолчанию</string>
     <string name="settings_palette_study">Кабинет</string>
     <string name="settings_palette_study_description">Тёплая бумага и настольная лампа</string>
     <string name="settings_palette_sky">Небо</string>

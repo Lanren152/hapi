@@ -128,8 +128,8 @@
     <string name="settings_ambient_motion">背景流动</string>
     <string name="settings_ambient_motion_description">背景光影随时间缓慢漂移和形变；关闭后只保留明暗呼吸。</string>
     <string name="settings_palette">配色</string>
-    <string name="settings_palette_graphite">石墨</string>
-    <string name="settings_palette_graphite_description">中性冷灰，默认</string>
+    <string name="settings_palette_graphite">琉璃</string>
+    <string name="settings_palette_graphite_description">纯黑底、冷蓝光、半透玻璃，默认</string>
     <string name="settings_palette_study">书斋</string>
     <string name="settings_palette_study_description">暖纸和台灯</string>
     <string name="settings_palette_sky">晴空</string>

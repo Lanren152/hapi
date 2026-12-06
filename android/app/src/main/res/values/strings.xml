@@ -121,8 +121,8 @@
     <string name="settings_ambient_motion">Ambient motion</string>
     <string name="settings_ambient_motion_description">Background lights drift and shift slowly over time. Off keeps only the brightness breathing.</string>
     <string name="settings_palette">Palette</string>
-    <string name="settings_palette_graphite">Graphite</string>
-    <string name="settings_palette_graphite_description">Neutral cool grey, the default</string>
+    <string name="settings_palette_graphite">Glaze</string>
+    <string name="settings_palette_graphite_description">Black canvas, cool blue light, translucent glass; the default</string>
     <string name="settings_palette_study">Study</string>
     <string name="settings_palette_study_description">Warm paper and a desk lamp</string>
     <string name="settings_palette_sky">Sky</string>

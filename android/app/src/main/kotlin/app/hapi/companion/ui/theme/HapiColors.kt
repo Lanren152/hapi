@@ -61,6 +61,11 @@ data class HapiExtendedColors(
      * null = 这套主题不用签名线，全部走中性描边。
      */
     val signature: Color? = null,
+    /**
+     * 浮层玻璃的底色（2026-12-07）。null = 沿用纸张时代的 94% 纸面；
+     * 玻璃家族给近黑/奶白的深色半透值，浮层文字对比不靠背景模糊。
+     */
+    val glassSurface: Color? = null,
 )
 
 /** Mirrors `:root` (light) tokens in web/src/index.css. */

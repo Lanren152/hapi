@@ -26,8 +26,8 @@ import androidx.compose.ui.unit.dp
 /**
  * 卡片底色。
  *
- * 合并后卡片是**不透明白**（深色是 `#191919`），靠细线和页面灰分开。
- * 保留函数是为了以后要改回半透明时只动一处。
+ * 纸张家族是不透明白；琉璃家族传入的本来就是半透玻璃色，原样返回即可。
+ * 保留函数是为了以后要改卡面时只动一处。
  */
 @Composable
 fun hapiCardColor(base: Color): Color = base
@@ -59,8 +59,12 @@ fun hapiTopBarColors(): TopAppBarColors =
         scrolledContainerColor = Color.Transparent,
     )
 
-/** 弹层顶部圆角，和 DESIGN §4 的「弹层 28」一致。 */
-private val HapiSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+/** 弹层顶部圆角，跟家族圆角档走（纸张 28 / 琉璃 30）。 */
+@Composable
+private fun hapiSheetShape(): RoundedCornerShape = RoundedCornerShape(
+    topStart = MaterialTheme.radii.sheet,
+    topEnd = MaterialTheme.radii.sheet,
+)
 
 /** 92–95% 不透明；文字对比度不靠背后模糊。 */
 private const val HAPI_GLASS_SURFACE_ALPHA = 0.94f
@@ -71,7 +75,8 @@ private const val HAPI_GLASS_BORDER_WIDTH_DP = 0.5f
 /**
  * 假玻璃浮层（GlassSurface 的 faux 版，2026-11-23）。
  *
- * `surfaceContainerHigh` 94% + 0.5dp 描边 + 顶部 1px 高光 + 3% 静态颗粒。
+ * 纸张家族：`surfaceContainerHigh` 94%；琉璃：`glassSurface`（深 90% 近黑 /
+ * 浅 91% 奶白）。统一加 0.5dp 描边 + 顶部 1px 高光 + 3% 静态颗粒。
  * 不承诺折射、不用 RenderEffect/Blur，API 26 全支持。只给底部浮层的容器用，
  * 不铺卡片/页面。真玻璃的 backdrop blur 需要 API 31+ 离屏合成，本版不做。
  */
@@ -79,11 +84,13 @@ private const val HAPI_GLASS_BORDER_WIDTH_DP = 0.5f
 fun Modifier.hapiGlassSurface(): Modifier {
     val fallbackOutline = MaterialTheme.hapi.signature?.copy(alpha = 0.28f)
         ?: MaterialTheme.colorScheme.outlineVariant
-    val container = MaterialTheme.colorScheme.surfaceContainerHigh
-        .copy(alpha = HAPI_GLASS_SURFACE_ALPHA)
+    // 玻璃家族给的是近黑/奶白的深色半透层；纸张家族继续用 94% 容器色。
+    val container = MaterialTheme.hapi.glassSurface
+        ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = HAPI_GLASS_SURFACE_ALPHA)
+    val shape = hapiSheetShape()
     return this
-        .clip(HapiSheetShape)
-        .background(container, HapiSheetShape)
+        .clip(shape)
+        .background(container, shape)
         .drawWithContent {
             // 颗粒压在底色上、文字下；SrcOver + 逐像素 alpha，API 26 稳定。
             drawRect(
@@ -99,5 +106,5 @@ fun Modifier.hapiGlassSurface(): Modifier {
             )
             drawContent()
         }
-        .border(HAPI_GLASS_BORDER_WIDTH_DP.dp, SolidColor(fallbackOutline), HapiSheetShape)
+        .border(HAPI_GLASS_BORDER_WIDTH_DP.dp, SolidColor(fallbackOutline), shape)
 }

@@ -23,12 +23,12 @@ class HapiPaletteContrastTest {
     private fun ratios(tokens: HapiThemeTokens): List<Pair> = with(tokens) {
         listOf(
             Pair("onBackground/background", scheme.onBackground, scheme.background, 4.5),
-            Pair("onSurface/surfaceContainerHighest", scheme.onSurface, scheme.surfaceContainerHighest, 4.5),
-            Pair("onSurfaceVariant/surfaceVariant", scheme.onSurfaceVariant, scheme.surfaceVariant, 4.5),
+            Pair("onSurface/surfaceContainerHighest", scheme.onSurface, over(scheme.surfaceContainerHighest, scheme.background), 4.5),
+            Pair("onSurfaceVariant/surfaceVariant", scheme.onSurfaceVariant, over(scheme.surfaceVariant, scheme.background), 4.5),
             Pair("onSurfaceVariant/background", scheme.onSurfaceVariant, scheme.background, 4.5),
             Pair("hint/background", extended.hint, scheme.background, 4.5),
-            Pair("onUserBubble/userBubble", extended.onUserBubble, extended.userBubble, 4.5),
-            Pair("onAgentBubble/agentBubble", extended.onAgentBubble, extended.agentBubble, 4.5),
+            Pair("onUserBubble/userBubble", extended.onUserBubble, over(extended.userBubble, scheme.background), 4.5),
+            Pair("onAgentBubble/agentBubble", extended.onAgentBubble, over(extended.agentBubble, scheme.background), 4.5),
             Pair("link/background", extended.link, scheme.background, 4.5),
             Pair("inlineCode", extended.inlineCodeForeground, extended.inlineCodeBackground, 4.5),
             Pair("codeHeader", extended.codeHeaderForeground, extended.codeHeaderBackground, 4.5),
@@ -75,6 +75,18 @@ class HapiPaletteContrastTest {
         val darkBackgrounds = HapiPalette.entries
             .map { hapiThemeTokens(it, dark = true).scheme.background }
         assertTrue(darkBackgrounds.toSet().size == darkBackgrounds.size)
+    }
+
+    /** 半透玻璃色先按 SrcOver 压到页面底上，再算真实对比度。 */
+    private fun over(fg: Color, bg: Color): Color {
+        val a = fg.alpha.toDouble()
+        if (a >= 1.0) return fg
+        return Color(
+            red = (fg.red * a + bg.red * (1 - a)).toFloat(),
+            green = (fg.green * a + bg.green * (1 - a)).toFloat(),
+            blue = (fg.blue * a + bg.blue * (1 - a)).toFloat(),
+            alpha = 1f,
+        )
     }
 
     private fun contrast(a: Color, b: Color): Double {
