@@ -1143,16 +1143,16 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                     .semantics { heading() },
             )
         }
-        // 3 个横排时末行只剩半格，改成三行通栏、居中，行间加分隔线；
-        // 5 个用 2+2+1，末行通栏。
-        val columns = if (block.items.size == 3) 1 else 2
-        val stacked = columns == 1
+        // 1 个和 3 个都做成通栏居中；3 个纵排、行间加分隔线；
+        // 5 个用 2+2+1，末行通栏；其余按两列排。
+        val stacked = block.items.size == 1 || block.items.size == 3
+        val columns = if (stacked) 1 else 2
         val fullWidthLastRow = block.items.size == 5
         block.items.chunked(columns).forEachIndexed { rowIndex, row ->
             if (rowIndex > 0) {
                 if (stacked) {
                     HorizontalDivider(
-                        color = MaterialTheme.hapi.divider,
+                        color = MaterialTheme.hapi.hint.copy(alpha = 0.30f),
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                 } else {
@@ -1202,7 +1202,7 @@ private fun RichMetrics(block: RichBlock.Metrics) {
                         }
                     }
                 }
-                if (row.size == 1 && !fullWidthLastRow) Spacer(Modifier.weight(1f))
+                if (!stacked && row.size == 1 && !fullWidthLastRow) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -1260,12 +1260,13 @@ private fun RichProgress(block: RichBlock.Progress) {
                     text = "${formatPercent(percent)}%",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.hapi.progress,
                 )
             }
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
                 progress = { (percent / 100.0).toFloat() },
+                color = MaterialTheme.hapi.progress,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp),

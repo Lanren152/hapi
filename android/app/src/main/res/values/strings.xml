@@ -298,6 +298,7 @@
     <string name="sessions_error_protect">Protection update failed</string>
     <string name="session_mark_protected">Protected</string>
     <string name="sessions_error_archive">Archive failed</string>
+    <string name="sessions_error_archive_active">Archive failed: the session is still running, try again when this turn ends</string>
     <string name="sessions_error_rename">Rename failed</string>
     <string name="sessions_error_delete">Delete failed</string>
     <string name="sessions_error_reopen">Reopen failed</string>

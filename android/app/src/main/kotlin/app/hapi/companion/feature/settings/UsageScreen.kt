@@ -42,7 +42,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.shared.InlineLoading
+import app.hapi.companion.feature.shared.QuotaWindowProgress
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.wire.UsageSummaryBucket
 import app.hapi.protocol.wire.UsageSummaryResponse
 import app.hapi.companion.ui.theme.hapiTopBarColors
@@ -88,6 +90,7 @@ fun UsageScreen(
                         Icon(
                             Icons.Filled.Refresh,
                             contentDescription = stringResource(R.string.settings_usage_refresh),
+                            tint = MaterialTheme.hapi.progress,
                         )
                     }
                 },
@@ -214,21 +217,8 @@ internal fun UsageQuotaSection(quotas: List<ProviderQuota>) {
                         }
                     }
                     quota.windows.forEach { window ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = window.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = window.remainingPercent
-                                    ?.let { "${kotlin.math.round(it).toInt()}%" }
-                                    ?: window.remainingText
-                                    ?: "—",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
+                        // 配额条 + 蓝色时间条 + 重置倒计时，与会话配置面板同一份组件。
+                        QuotaWindowProgress(window = window)
                     }
                 }
             }
@@ -423,7 +413,7 @@ private fun ShareTrack(fraction: Float) {
             modifier = Modifier
                 .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
                 .height(6.dp)
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
+                .background(MaterialTheme.hapi.progress, RoundedCornerShape(3.dp)),
         )
     }
 }

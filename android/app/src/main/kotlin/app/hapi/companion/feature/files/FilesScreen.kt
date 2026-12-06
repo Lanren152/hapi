@@ -135,7 +135,11 @@ fun FilesScreen(
                             }
                         },
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.files_refresh))
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.files_refresh),
+                            tint = MaterialTheme.hapi.progress,
+                        )
                     }
                 },
             )

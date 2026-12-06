@@ -41,6 +41,12 @@ data class HapiExtendedColors(
     val diffHunkBackground: Color,
     /** 正文链接。蓝只服务「可以跳过去看」的文本，不参与任何控件。见 DESIGN §2.7。 */
     val link: Color,
+    /**
+     * 进度/度量条（配额、上下文、CPU/内存、用量图、存储环）。
+     * 蓝=数据，绿=动作/成功，红=危险（2026-12-06 曹大人定）。
+     * 默认沿用 [link]，整套主题换色时只改这一处。
+     */
+    val progress: Color = link,
     val hint: Color,
     /** 用户气泡底（「我说的话」）。唯一保留的高饱和色，见 DESIGN §6。 */
     val userBubble: Color,

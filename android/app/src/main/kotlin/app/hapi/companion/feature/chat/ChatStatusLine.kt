@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.StatusDot
 import app.hapi.protocol.chat.ContextUsage
+import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
@@ -222,9 +223,9 @@ private fun ContextUsageButton(
     val usedPercent = ContextUsage.usedPercent(contextSize, contextBudget)
     val tone = when {
         usedPercent == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        // 蓝=度量，红=危险；取消中间的橙色档（2026-12-06 统一进度配色）。
         usedPercent >= ContextUsage.DANGER_PERCENT -> MaterialTheme.colorScheme.error
-        usedPercent >= ContextUsage.WARNING_PERCENT -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.hapi.progress
     }
     val tokens = ContextUsage.formatTokens(contextSize)
     // 显示剩余而不是已用（2026-11-05 吸收上游口径）：问「还剩多少」比问「用了多少」

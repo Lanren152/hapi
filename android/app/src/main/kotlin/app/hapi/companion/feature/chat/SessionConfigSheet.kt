@@ -44,6 +44,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
+import app.hapi.companion.feature.shared.QuotaWindowProgress
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.text.catalogDefaultLabel
 import app.hapi.companion.ui.text.CatalogDefaultKind
@@ -289,30 +290,13 @@ private fun formatPercent(value: Double): String {
     return "$rounded%"
 }
 
-/** 展开后的一行：窗口名 + 剩余百分比（同一行读屏一次读完）。 */
+/** 展开后的一个额度窗口；样式与用量统计共用 [QuotaWindowProgress]。 */
 @Composable
 private fun UsageWindowRow(window: ProviderUsageWindow) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = window.label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = window.remainingPercent?.let { formatPercent(it) }
-                ?: window.remainingText
-                ?: "—",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    QuotaWindowProgress(
+        window = window,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 0.dp),
+    )
 }
 
 /** 「读取失败 / 点按重试」：整排可点，带刷新图标，不再整排消失。 */
@@ -363,7 +347,7 @@ private fun UsageRetryRow(note: String?, onRefresh: () -> Unit) {
             Icon(
                 imageVector = Icons.Filled.Refresh,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.hapi.progress,
             )
         }
     }
@@ -392,12 +376,12 @@ private fun UsageRefreshRow(onRefresh: () -> Unit) {
         Icon(
             imageVector = Icons.Filled.Refresh,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.hapi.progress,
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.hapi.progress,
             modifier = Modifier.padding(start = 8.dp),
         )
     }

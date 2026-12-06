@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.shared.InlineLoading
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
@@ -134,18 +136,26 @@ fun StorageScreen(
                     }
 
                     StoragePhase.Data -> (state as? StorageUiState.Data)?.let { data ->
-                        StorageUsageCard(usage = data.usage)
-                        Button(
-                            onClick = viewModel::refresh,
-                            enabled = !data.isRefreshing,
-                            modifier = Modifier.align(Alignment.End),
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (data.isRefreshing) R.string.settings_storage_refreshing
-                                    else R.string.settings_storage_refresh
+                        // Crossfade 的内容是 Box 叠放：卡和按钮必须包一层 Column，
+                        // 否则刷新按钮会浮在说明文字/卡片上面（2026-12-06 报）。
+                        Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl)) {
+                            StorageUsageCard(usage = data.usage)
+                            Button(
+                                onClick = viewModel::refresh,
+                                enabled = !data.isRefreshing,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.hapi.progress,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
                                 ),
-                            )
+                                modifier = Modifier.align(Alignment.End),
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (data.isRefreshing) R.string.settings_storage_refreshing
+                                        else R.string.settings_storage_refresh
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -302,11 +312,12 @@ private enum class StoragePhase { Loading, Error, Data }
 
 @Composable
 private fun sliceColor(key: StorageMath.SliceKey): Color = when (key) {
-    StorageMath.SliceKey.DATABASE -> MaterialTheme.colorScheme.primary
+    // 蓝→蓝灰→灰的深浅阶梯（2026-12-06 统一进度配色），多段环不外借第二种色相。
+    StorageMath.SliceKey.DATABASE -> MaterialTheme.hapi.progress
     StorageMath.SliceKey.WAL -> lerp(
-        MaterialTheme.colorScheme.primary,
+        MaterialTheme.hapi.progress,
         MaterialTheme.colorScheme.onSurfaceVariant,
-        0.45f,
+        0.55f,
     )
     StorageMath.SliceKey.SHM -> MaterialTheme.colorScheme.onSurfaceVariant
 }

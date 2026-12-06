@@ -304,6 +304,9 @@ class SessionStore(
 
     override suspend fun archiveSession(sessionId: String) {
         val removed = _sessions.value.firstOrNull { it.id == sessionId }
+        // 已归档的会话再归档是空操作。以前照样从缓存里删掉，归档视图会凭空
+        // 少一行，看起来像会话丢了（2026-12-06 曹大人报）。
+        if (removed != null && removed.metadata?.lifecycleState == "archived") return
         updateSummaries { list -> list.filter { it.id != sessionId } }
         try {
             api.archiveSession(sessionId)

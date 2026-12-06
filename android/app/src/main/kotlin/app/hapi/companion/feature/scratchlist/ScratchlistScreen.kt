@@ -227,7 +227,10 @@ fun ScratchlistScreen(
                 .padding(top = padding.calculateTopPadding()),
         ) {
             if (state.uploadsInFlight.isNotEmpty()) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.hapi.progress,
+                )
             }
             when {
                 state.isLoading -> Box(

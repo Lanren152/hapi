@@ -472,11 +472,16 @@ class LocalNotifyService : Service() {
                     timeout -> getString(R.string.schedule_run_status_timeout)
                     else -> getString(R.string.schedule_status_failed)
                 }
-                val summary = event.summary
+                val detail = event.summary
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
                     ?.let(::truncateReply)
-                    ?: statusLabel
+                // 没有细节时别再拼一遍状态：以前会显示「失败：失败」。
+                val text = if (detail != null) {
+                    getString(R.string.notif_schedule_run_body, statusLabel, detail)
+                } else {
+                    statusLabel
+                }
                 PushNotifications.showSchedule(
                     context = this,
                     tag = "schedule-run-$scheduleId",
@@ -484,7 +489,7 @@ class LocalNotifyService : Service() {
                     title = schedule?.displayTitle()
                         ?: event.title
                         ?: getString(R.string.home_schedule),
-                    text = getString(R.string.notif_schedule_run_body, statusLabel, summary),
+                    text = text,
                     severity = when {
                         success -> PushSeverity.SUCCESS
                         timeout -> PushSeverity.WARNING

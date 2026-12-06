@@ -752,12 +752,17 @@ class SessionListViewModel(
     fun archiveSession(sessionId: String, includeChildren: Boolean = false) {
         scope.launch {
             if (!includeChildren) {
+                // 先记下状态：store 会先乐观移除这一行，失败回滚前已经查不到了。
+                val wasActive = sessionStore.sessions.value
+                    .firstOrNull { it.id == sessionId }?.active == true
                 try {
                     sessionStore.archiveSession(sessionId)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Exception) {
-                    _errors.tryEmit(SessionListError.ArchiveFailed(sessionId, error.message))
+                    _errors.tryEmit(
+                        SessionListError.ArchiveFailed(sessionId, error.message, stillActive = wasActive),
+                    )
                 }
                 return@launch
             }
@@ -1268,7 +1273,12 @@ sealed interface SessionListError {
 
     data class PinFailed(override val sessionId: String, override val message: String?) : SessionListError
     data class ProtectFailed(override val sessionId: String, override val message: String?) : SessionListError
-    data class ArchiveFailed(override val sessionId: String, override val message: String?) : SessionListError
+    data class ArchiveFailed(
+        override val sessionId: String,
+        override val message: String?,
+        /** 归档时会话仍在运行：失败多半是做不到“先停再归档”，给一句话说清楚。 */
+        val stillActive: Boolean = false,
+    ) : SessionListError
 
     /** 批量归档中途失败：已完成 [done]/[total]，卡在 [failedTitle]（2026-11-15）。 */
     data class ArchiveCascadeFailed(

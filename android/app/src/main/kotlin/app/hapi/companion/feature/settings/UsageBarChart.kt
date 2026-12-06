@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.settings
 
 import androidx.compose.foundation.Canvas
+import app.hapi.companion.ui.theme.hapi
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +68,7 @@ fun DailyBarChart(
         growth.animateTo(1f, app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Page))
     }
 
-    val barColor = MaterialTheme.colorScheme.primary
+    val barColor = MaterialTheme.hapi.progress
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val labelStyle = TextStyle(color = labelColor, fontSize = 10.sp)

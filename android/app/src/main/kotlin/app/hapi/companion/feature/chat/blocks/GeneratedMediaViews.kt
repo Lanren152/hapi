@@ -1126,14 +1126,14 @@ internal fun MediaDownloadProgress(percent: Int?) {
     if (value == null) {
         LinearProgressIndicator(
             modifier = modifier,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.hapi.progress,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
     } else {
         LinearProgressIndicator(
             progress = { value / 100f },
             modifier = modifier,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.hapi.progress,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
     }

@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -107,7 +108,7 @@ fun InlineLoading(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.hapi.progress,
                 trackColor = MaterialTheme.colorScheme.outlineVariant,
             )
             Spacer(Modifier.height(8.dp))

@@ -284,6 +284,29 @@ class SessionStoreTest {
         assertEquals(listOf("s1"), store.sessions.value.map { it.id }, "failed archive restores the row")
     }
 
+    @Test
+    fun `archiving an already archived session keeps the row`() = runStoreTest { store, server ->
+        server.enqueueJson(sessionsResponseJson(
+            summary(
+                "archived",
+                updatedAt = 900,
+                metadata = app.hapi.protocol.wire.SessionSummaryMetadata(
+                    path = "/repo/archived",
+                    lifecycleState = "archived",
+                ),
+            ),
+            summary("s2", updatedAt = 100),
+        ))
+        store.refresh()
+
+        store.archiveSession("archived")
+        assertEquals(
+            listOf("archived", "s2"),
+            store.sessions.value.map { it.id },
+            "re-archiving must not drop the archived row from the cache",
+        )
+    }
+
     // ------------------------------------------- rename / delete / reopen --
 
     private fun namedSummary(id: String, name: String? = null, active: Boolean = false) = summary(

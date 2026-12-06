@@ -336,7 +336,11 @@ fun SessionListScreen(
                     when (error) {
                         is SessionListError.PinFailed -> R.string.sessions_error_pin
                         is SessionListError.ProtectFailed -> R.string.sessions_error_protect
-                        is SessionListError.ArchiveFailed -> R.string.sessions_error_archive
+                        is SessionListError.ArchiveFailed -> if (error.stillActive) {
+                            R.string.sessions_error_archive_active
+                        } else {
+                            R.string.sessions_error_archive
+                        }
                         is SessionListError.RenameFailed -> R.string.sessions_error_rename
                         is SessionListError.DeleteFailed -> R.string.sessions_error_delete
                         is SessionListError.ReopenFailed -> R.string.sessions_error_reopen
@@ -351,6 +355,8 @@ fun SessionListScreen(
             val message = when {
                 error is SessionListError.DeleteFailed && error.stillActive ->
                     context.getString(R.string.sessions_error_delete_active)
+                // 运行中的归档失败已经换成了人话，不再拼服务端原文。
+                error is SessionListError.ArchiveFailed && error.stillActive -> null
                 else -> error.message
             }
             snackbarHostState.showSnackbar(message?.let { "$label: $it" } ?: label)
@@ -608,7 +614,9 @@ fun SessionListScreen(
             if (!summary.active) {
                 add(PressMenuOption(pressLabels.reopen) { viewModel.reopenSession(row.id) })
             }
-            add(PressMenuOption(pressLabels.archive, destructive = true) { archiveRowNow(row) })
+            if (!row.isArchived()) {
+                add(PressMenuOption(pressLabels.archive, destructive = true) { archiveRowNow(row) })
+            }
             add(PressMenuOption(pressLabels.delete, destructive = true) { deleteRow = row })
         }
     }
@@ -3594,7 +3602,11 @@ private fun SessionActionsSheet(
         if (!summary.active) {
             SheetAction(stringResource(R.string.sessions_action_reopen), onClick = onReopen)
         }
-        SheetAction(stringResource(R.string.sessions_action_archive), destructive = true, onClick = onArchive)
+        // 已归档的行不再给「归档」：菜单里出现一个点了没意义的动作，
+        // 还容易让人以为会话被删了（2026-12-06 曹大人报）。
+        if (!row.isArchived()) {
+            SheetAction(stringResource(R.string.sessions_action_archive), destructive = true, onClick = onArchive)
+        }
         SheetAction(stringResource(R.string.sessions_action_delete), destructive = true, onClick = onDelete)
         Spacer(modifier = Modifier.size(16.dp))
     }
@@ -3692,8 +3704,7 @@ private fun MachineHealthCard(machine: MachineFilterUi) {
     val worst = maxOf(cpu ?: 0.0, memory ?: 0.0)
     val dotColor = when {
         worst >= 90 -> MaterialTheme.colorScheme.error
-        worst >= 75 -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.hapi.progress
     }
     val spoken = buildList {
         add(machineFilterLabel(machine))
@@ -3751,8 +3762,7 @@ private fun HealthBar(label: String, value: Double?, modifier: Modifier = Modifi
     val fillPercent = if (animationsEnabled) animatedPercent else targetPercent.toFloat()
     val fill = when {
         percent >= 90 -> MaterialTheme.colorScheme.error
-        percent >= 75 -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.hapi.progress
     }
     Row(
         modifier = modifier,

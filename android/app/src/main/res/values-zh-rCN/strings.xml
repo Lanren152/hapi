@@ -305,6 +305,7 @@
     <string name="sessions_error_protect">保护操作失败</string>
     <string name="session_mark_protected">已保护</string>
     <string name="sessions_error_archive">归档失败</string>
+    <string name="sessions_error_archive_active">归档失败：会话还在运行，等这一回合结束再试</string>
     <string name="sessions_error_rename">重命名失败</string>
     <string name="sessions_error_delete">删除失败</string>
     <string name="sessions_error_reopen">重新打开失败</string>
