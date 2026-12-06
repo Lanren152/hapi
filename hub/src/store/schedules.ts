@@ -25,6 +25,24 @@ export type ManualRunMode = Exclude<ScheduleRunMode, 'mirror'>
 export type ScheduleNotifyMode = 'silent' | 'failure' | 'always' | 'digest'
 export type ScheduleTriggerType = 'time' | 'after'
 
+/**
+ * Windows Task Scheduler reports 0x4130x state codes in LastTaskResult, not
+ * only process exit codes. 0x41301 (running) was being read as a failure, so a
+ * polling collector that sampled a long task mid-run raised a false alarm on
+ * the phone. Treat state codes as "not finished yet", not as errors.
+ */
+const WINDOWS_TASK_RUNNING = 0x41301
+const WINDOWS_TASK_PENDING = new Set([0x41300, 0x41302, 0x41303])
+
+function windowsTaskOutcome(
+    lastResult: number | null | undefined
+): 'success' | 'failed' | 'pending' | null {
+    if (lastResult == null) return null
+    if (lastResult === 0) return 'success'
+    if (lastResult === WINDOWS_TASK_RUNNING || WINDOWS_TASK_PENDING.has(lastResult)) return 'pending'
+    return 'failed'
+}
+
 type ScheduleInputBase = {
     title: string
     alias?: string | null
@@ -820,18 +838,29 @@ export function upsertWindowsSnapshot(
                 now
             )
             const currentLastRunAt = item.lastRunAt ?? null
+            const previousLastResult = existingStored?.lastResult ?? null
+            const outcome = windowsTaskOutcome(item.lastResult)
             // A brand-new collector row has no baseline; recording its
             // historical lastRunAt would fabricate a run on every fresh hub.
-            if (existingStored != null
+            const isNewRun = existingStored != null
                 && currentLastRunAt != null
-                && (previousLastRunAt == null || currentLastRunAt > previousLastRunAt)) {
-                const status = item.lastResult === 0 ? 'success' : 'failed'
+                && (previousLastRunAt == null || currentLastRunAt > previousLastRunAt)
+            // Sampled while running (0x41301) and then finished under the same
+            // lastRunAt: the first sample was skipped, this one is the result.
+            const finishedAfterRunning = existingStored != null
+                && currentLastRunAt != null
+                && currentLastRunAt === previousLastRunAt
+                && previousLastResult === WINDOWS_TASK_RUNNING
+                && outcome != null
+                && outcome !== 'pending'
+            if ((isNewRun || finishedAfterRunning) && outcome != null && outcome !== 'pending') {
+                const status = outcome
                 const run = insertFinishedScheduleRun(db, {
                     scheduleId: id,
                     namespace,
                     trigger: 'schedule',
                     status,
-                    startedAt: currentLastRunAt,
+                    startedAt: currentLastRunAt ?? now,
                     finishedAt: now,
                     sessionId: null,
                     summary: null,

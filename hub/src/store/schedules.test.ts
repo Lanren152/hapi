@@ -364,6 +364,57 @@ describe('schedules store', () => {
         store.close()
     })
 
+    it('treats a running Windows task (0x41301) as pending, then records the finished result', () => {
+        const store = createStore()
+        const item = {
+            externalId: '\\XrayProxy',
+            title: 'XrayProxy',
+            kind: 'daily' as const,
+            atTime: '09:17',
+            timezone: SHANGHAI,
+            nextAt: NOW + 60_000
+        }
+        const first = store.schedules.upsertWindows('ns', [{
+            ...item,
+            lastRunAt: NOW - 60_000,
+            lastResult: 0
+        }], NOW)
+        expect(first.finishedRuns).toHaveLength(0)
+        const id = first.changedIds[0]!
+
+        // The collector sampled the task mid-run. 0x41301 is a scheduler
+        // state, not an exit code: this must not become a failed run.
+        const running = store.schedules.upsertWindows('ns', [{
+            ...item,
+            lastRunAt: NOW,
+            lastResult: 0x41301
+        }], NOW + 10)
+        expect(running.finishedRuns).toHaveLength(0)
+
+        const stillRunning = store.schedules.upsertWindows('ns', [{
+            ...item,
+            lastRunAt: NOW,
+            lastResult: 0x41301
+        }], NOW + 20)
+        expect(stillRunning.finishedRuns).toHaveLength(0)
+        expect(store.scheduleRuns.list(id)).toHaveLength(0)
+
+        // Finished under the same lastRunAt: the skipped sample resolves now.
+        const done = store.schedules.upsertWindows('ns', [{
+            ...item,
+            lastRunAt: NOW,
+            lastResult: 0
+        }], NOW + 30)
+        expect(done.finishedRuns).toHaveLength(1)
+        expect(done.finishedRuns[0]).toMatchObject({
+            status: 'success',
+            startedAt: NOW,
+            error: null
+        })
+        expect(store.scheduleRuns.list(id)).toHaveLength(1)
+        store.close()
+    })
+
     it('defaults notify/trigger fields and validates after-chain targets', () => {
         const store = createStore()
         const manual = store.schedules.createManual('ns', {
