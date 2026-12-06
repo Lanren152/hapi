@@ -26,6 +26,10 @@ cards, charts, tables and controls instead of code blocks.
 | `details` | long collapsible appendix |
 | `artifact` | a produced file |
 
+Any other type is invalid and the block renders as a code block. In particular
+`list` does not exist: emit one `callout` per bullet, or a `table` when the rows
+share fields.
+
 ## Contract (v1)
 
 Every block MUST include `"v": 1` (exact key `v`, never `version`). All block

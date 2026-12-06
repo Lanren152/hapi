@@ -31,6 +31,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     Never wrap prose lists, module breakdowns, or comparison tables in a \`\`\`text fence. Never draw tables or diagrams with ASCII characters. Never put real code, commands, logs, or diffs inside a structured block. Never use a block to fake a tool event.
 
     Types: metric, metrics, progress, timeline, ranking, table, callout, actions, citations, qr, link, source, footnotes, gallery, tags, details, comparison, chart, artifact.
+    Any other type is invalid and renders as raw JSON. \`list\` does not exist — a plain bullet list is one \`callout\` per item, or a \`table\` when the rows share fields.
     Every block MUST include "v":1 (never "version").
     Tones: callout, metric, metrics, timeline and ranking items accept "tone": neutral, positive, negative, info, warning, danger or success. Chart series accept "tone": primary, danger or neutral. Action items accept "style": default, primary or danger. Any other tone, and any unknown field, makes the whole block invalid and it falls back to a code block.
     Field names are part of the contract. Minimal shapes:
