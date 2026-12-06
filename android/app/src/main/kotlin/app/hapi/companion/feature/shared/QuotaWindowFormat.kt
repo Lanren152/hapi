@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.protocol.wire.ProviderUsageWindow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -37,10 +38,10 @@ import kotlinx.coroutines.delay
 internal const val LOW_QUOTA_PERCENT = 15.0
 
 /**
- * 一个额度窗口：名字 + 剩余百分比 + 配额条 + 蓝色时间条 + 距重置时间。
+ * 一个额度窗口：名字 + 剩余百分比 + 蓝色配额条 + 绿色时间条 + 距重置时间。
  * 会话配置面板和用量统计共用这一份，避免两处样式慢慢走散。
- * 两条各管一件事：主色条是「还剩多少额度」，等粗的淡蓝条是「距离重置还有多久」。
- * 读屏整行一次读完。
+ * 两条等粗、各管一件事：蓝条=还剩多少额度，绿条=距离重置还有多久。
+ * 只画填充段，不铺底轨。读屏整行一次读完。
  */
 @Composable
 internal fun QuotaWindowProgress(
@@ -84,20 +85,19 @@ internal fun QuotaWindowProgress(
             Spacer(Modifier.height(6.dp))
             // 自绘 6dp 圆角条：不用 LinearProgressIndicator，避免它自带的
             // 端点圆点和轨道读成「第二条进度条」（2026-12-06 曹大人报）。
+            // 只画已用进度，不铺底轨容器。
             QuotaBar(
                 fraction = (percent.coerceIn(0.0, 100.0) / 100.0).toFloat(),
                 color = quotaColor,
-                track = MaterialTheme.hapi.divider,
             )
         }
         if (timeFraction != null) {
             Spacer(Modifier.height(5.dp))
-            // 时间和额度等粗（6dp），只靠深浅区分；时间条不画整条轨道，
-            // 只剩「还有多久」这一段，不再叠一条满宽的空条。
+            // 时间和额度等粗（6dp）：绿=距重置还有多久，蓝=还剩多少额度。
+            // 两条都只画填充段，不再铺满宽空轨。
             QuotaBar(
                 fraction = timeFraction,
-                color = MaterialTheme.hapi.progress.copy(alpha = 0.45f),
-                track = null,
+                color = MaterialTheme.hapiSemantic.success,
             )
         }
         if (reset != null) {
@@ -111,15 +111,14 @@ internal fun QuotaWindowProgress(
     }
 }
 
-/** 自绘的 6dp 圆角条，无端点圆点；track 传 null 就只画填充段。 */
+/** 自绘的 6dp 圆角条，只画填充段，不带轨道容器和端点圆点。 */
 @Composable
-private fun QuotaBar(fraction: Float, color: Color, track: Color?) {
+private fun QuotaBar(fraction: Float, color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(6.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(track ?: Color.Transparent),
+            .clip(RoundedCornerShape(3.dp)),
     ) {
         Box(
             modifier = Modifier
