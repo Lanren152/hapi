@@ -5,7 +5,7 @@
  * bridge Windows command shims without requiring a separate Node runtime.
  */
 
-import { type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import spawn from 'cross-spawn';
 import { windowsSystemTool } from '@/utils/windowsSystemTools';
