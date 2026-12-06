@@ -13,7 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 
@@ -33,17 +35,62 @@ import androidx.compose.ui.unit.dp
 fun hapiCardColor(base: Color): Color = base
 
 /**
- * 卡片描边：0.5dp 细线。
+ * 卡片描边。
  *
- * 白卡压在页底上只有 1.2:1 的对比，不画线就分不出「这是一张卡」。
- * 细线比阴影安静，也扛得住深色主题。曜夜用 28% 金线代替中性细线，
- * 其他主题走 `outlineVariant`。
+ * 纸张家族 0.5dp 细线；曜夜用 28% 金线。琉璃深色换成玻璃高光边：
+ * 顶部 55% 白往下收到 7%，这就是玻璃沿口最亮的那一圈光。
  */
 @Composable
 fun hapiCardBorder(): BorderStroke {
-    val signature = MaterialTheme.hapi.signature
+    val hapi = MaterialTheme.hapi
+    if (hapi.glassSurface != null && hapi.isDark) return hapiGlassRim()
+    val signature = hapi.signature
     val color = signature?.copy(alpha = 0.28f) ?: MaterialTheme.colorScheme.outlineVariant
     return BorderStroke(0.5.dp, color)
+}
+
+/** 琉璃的玻璃沿口：一束自上而下的白光。浅色版退回普通细线。 */
+@Composable
+fun hapiGlassRim(): BorderStroke {
+    if (!MaterialTheme.hapi.isDark) {
+        return BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
+    return BorderStroke(
+        0.7.dp,
+        Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.55f),
+            0.45f to Color.White.copy(alpha = 0.18f),
+            1.0f to Color.White.copy(alpha = 0.07f),
+        ),
+    )
+}
+
+/**
+ * 卡面里的一层反光罩：顶部 12% 白 → 中段透明 → 底部 12% 黑。
+ *
+ * 这一层把「半透明填充」变成「有厚度的玻璃」：上沿吃光、下沿积影。
+ * 只给琉璃深色用；浅色白卡不需要，纸张家族完全不叠。
+ */
+@Composable
+fun Modifier.hapiGlassSheen(shape: Shape): Modifier {
+    val hapi = MaterialTheme.hapi
+    if (hapi.glassSurface == null || !hapi.isDark) return this
+    return background(
+        // 斜向眩光：光从左上来，扫过上半张卡面。
+        Brush.linearGradient(
+            0.0f to Color.White.copy(alpha = 0.07f),
+            0.42f to Color.Transparent,
+        ),
+        shape,
+    ).background(
+        Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.14f),
+            0.22f to Color.White.copy(alpha = 0.03f),
+            0.65f to Color.Transparent,
+            1.0f to Color.Black.copy(alpha = 0.14f),
+        ),
+        shape,
+    )
 }
 
 /**

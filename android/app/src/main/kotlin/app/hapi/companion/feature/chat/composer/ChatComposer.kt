@@ -224,7 +224,7 @@ fun ChatComposer(
             PlainSurface(
                 color = cardFill,
                 shape = fieldShape,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = app.hapi.companion.ui.theme.hapiCardBorder(),
                 // A12（2026-11-22）：Material elevation 的底边暗影改成 iOS 式均匀投影；
                 // 深色不投影，靠面色差 + 描边立住（§4 材质）。
                 modifier = Modifier

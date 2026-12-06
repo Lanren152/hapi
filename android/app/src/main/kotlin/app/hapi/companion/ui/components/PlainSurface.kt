@@ -5,12 +5,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiGlassRim
+import app.hapi.companion.ui.theme.hapiGlassSheen
 
 /**
  * 无障碍安全的「表面」——用来替代 Material3 的 `Surface`。
@@ -42,11 +46,16 @@ fun PlainSurface(
     border: BorderStroke? = null,
     content: @Composable () -> Unit,
 ) {
+    val glass = MaterialTheme.hapi.glassSurface != null
+    // 琉璃深色：底色之上再压一层上下反光罩，沿口默认用玻璃高光边。
+    // 仍只走 background/border 的路径绘制，不建裁剪层，不影响命中测试。
+    val effectiveBorder = border ?: if (glass) hapiGlassRim() else null
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Box(
             modifier = modifier
                 .background(color, shape)
-                .then(if (border != null) Modifier.border(border, shape) else Modifier),
+                .hapiGlassSheen(shape)
+                .then(if (effectiveBorder != null) Modifier.border(effectiveBorder, shape) else Modifier),
             propagateMinConstraints = true,
         ) {
             content()

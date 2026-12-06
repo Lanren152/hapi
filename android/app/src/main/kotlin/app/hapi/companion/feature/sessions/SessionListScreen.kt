@@ -202,6 +202,7 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiGlassSheen
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.protocol.wire.AttachedJob
@@ -2437,7 +2438,8 @@ internal fun SessionRow(
                         )
                         .clip(cardShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                        .hapiGlassSheen(cardShape)
+                        .border(hapiCardBorder(), cardShape)
                 } else {
                     Modifier
                 },

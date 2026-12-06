@@ -153,27 +153,6 @@ internal val DarkSemantic = HapiSemantic(
     idle = Color(0xFF6F7780),
 )
 
-/**
- * 琉璃的语义色：绿只留给成功/执行，红只留给失败，暖色只留给「等你处理」。
- * 蓝是这套家族的主色，不参与状态；运行中的转圈继续用绿，和纸张家族一致。
- */
-internal val GlassLightSemantic = HapiSemantic(
-    success = Color(0xFF1E7A4F),
-    running = Color(0xFF1E7A4F),
-    attention = Color(0xFFA65A00),
-    onAttention = Color(0xFFFFFFFF),
-    danger = Color(0xFFC62828),
-    idle = Color(0xFF8A929C),
-)
-
-internal val GlassDarkSemantic = HapiSemantic(
-    success = Color(0xFF3ECF8E),
-    running = Color(0xFF3ECF8E),
-    attention = Color(0xFFE8B269),
-    onAttention = Color(0xFF2E1C00),
-    danger = Color(0xFFFF7A7A),
-    idle = Color(0xFF6E7885),
-)
 
 val LocalHapiSemantic = staticCompositionLocalOf { LightSemantic }
 
