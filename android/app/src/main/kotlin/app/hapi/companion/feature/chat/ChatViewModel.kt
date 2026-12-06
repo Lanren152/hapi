@@ -12,6 +12,7 @@ import app.hapi.companion.feature.chat.composer.SkillSuggestions
 import app.hapi.companion.feature.chat.composer.SlashCommands
 import app.hapi.companion.feature.chat.composer.insertTranscript
 import app.hapi.companion.feature.chat.composer.skillNameKey
+import app.hapi.companion.feature.chat.share.ShareTurnSessionInfo
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
@@ -254,6 +255,8 @@ data class ChatUiState(
      * 不在这个集合里的消息不是原生落点，不能拿去当 `messageLocalId`。
      */
     val historyPoints: Set<String> = emptySet(),
+    /** 分享回合卡片头部引用的会话信息；null 时卡片只带标题与正文。 */
+    val shareTurnInfo: ShareTurnSessionInfo? = null,
 )
 
 /** Composer bar state (M3a). */
@@ -3193,6 +3196,7 @@ class ChatViewModel(
             forkAtMessage = history?.forkAtMessage == true,
             historyPoints = detailMetadata?.conversationHistoryPoints
                 ?.filterValues { it }?.keys.orEmpty(),
+            shareTurnInfo = buildShareTurnInfo(inputs),
         )
     }
 
@@ -3209,6 +3213,43 @@ class ChatViewModel(
         val stale = overrides.keys.filter { it !in pendingIds }
         if (stale.isEmpty()) return
         permissionOverrides.update { current -> current - stale.toSet() }
+    }
+
+    /**
+     * 分享卡片头部的会话事实：标题沿用顶栏级联，其余缺失项直接不显示。
+     */
+    private fun buildShareTurnInfo(inputs: PipelineInputs): ShareTurnSessionInfo {
+        val detail = inputs.detail
+        val summary = inputs.summary
+        return ShareTurnSessionInfo(
+            title = detail?.let(::detailTitle)
+                ?: summary?.let(SessionListViewModel::sessionTitle)
+                ?: sessionId.take(8),
+            flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor,
+            machineLabel = machineDisplayName(inputs),
+            lastActiveAtMs = positiveTimestamp(
+                detail?.activeAt ?: detail?.updatedAt ?: detail?.createdAt,
+            ) ?: positiveTimestamp(summary?.activeAt ?: summary?.updatedAt),
+            modelId = detail?.model ?: summary?.model,
+            modelReasoningEffort = detail?.modelReasoningEffort ?: summary?.modelReasoningEffort,
+            effort = detail?.effort ?: summary?.effort,
+            serviceTier = detail?.serviceTier,
+            createdAtMs = positiveTimestamp(detail?.createdAt),
+            updatedAtMs = positiveTimestamp(detail?.updatedAt),
+            worktreeBranch = (detail?.metadata?.worktree ?: summary?.metadata?.worktree)
+                ?.let { it.name.ifBlank { it.branch } },
+        )
+    }
+
+    private fun positiveTimestamp(value: Long?): Long? = value?.takeIf { it > 0 }
+
+    /** Display name of the machine a session runs on; null when unknown. */
+    private fun machineDisplayName(inputs: PipelineInputs): String? {
+        val machineId = inputs.detail?.metadata?.machineId ?: inputs.summary?.metadata?.machineId
+        return machineId?.let { id ->
+            val metadata = inputs.machines.firstOrNull { it.id == id }?.metadata
+            metadata?.displayName?.takeIf { it.isNotBlank() } ?: metadata?.host ?: id.take(8)
+        }
     }
 
     private fun buildHeader(inputs: PipelineInputs): ChatHeaderUi {

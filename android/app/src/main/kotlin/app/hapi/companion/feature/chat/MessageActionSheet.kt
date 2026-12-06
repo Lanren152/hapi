@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
+import app.hapi.protocol.chat.VisibleChatBlock
 
 /**
  * 长按菜单对着谁。
@@ -36,6 +37,8 @@ internal sealed interface MessageActionTarget {
         val turnId: String,
         val replyText: String,
         val paragraph: String?,
+        /** 打开菜单时按下的块；分享回合图片要从它反查整轮。 */
+        val anchor: VisibleChatBlock,
     ) : MessageActionTarget
 
     data class User(
@@ -121,6 +124,8 @@ internal fun turnMessageActions(
     onFork: () -> Unit,
     /** 非空 = 这一回合有回复摘要，菜单里给「查看回复详情」。 */
     onViewDetails: (() -> Unit)? = null,
+    /** 非空 = 这一回合能画成分享图，菜单里给「分享为图片」。 */
+    onShareImage: (() -> Unit)? = null,
 ): List<MessageActionItem> = buildList {
     if (target.replyText.isNotBlank()) {
         add(MessageActionItem(stringResource(R.string.chat_action_copy_turn)) { onCopyReply() })
@@ -131,6 +136,9 @@ internal fun turnMessageActions(
     val quotable = target.paragraph?.takeIf { it.isNotBlank() } ?: target.replyText
     if (quotable.isNotBlank()) {
         add(MessageActionItem(stringResource(R.string.chat_action_quote)) { onQuote(quotable) })
+    }
+    onShareImage?.let { share ->
+        add(MessageActionItem(stringResource(R.string.chat_share_turn)) { share() })
     }
     if (canForkHere) {
         add(MessageActionItem(stringResource(R.string.chat_action_fork_here)) { onFork() })

@@ -67,6 +67,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.share.ShareTurnDialog
+import app.hapi.companion.feature.chat.share.ShareTurnSelection
 import app.hapi.companion.ui.components.CLIPBOARD_TEXT_LIMIT
 import app.hapi.companion.ui.components.FullTextActionResult
 import app.hapi.companion.ui.components.PlainSurface
@@ -351,6 +353,7 @@ private fun TranscriptItem.toActionTarget(
         paragraph = (block as? AgentTextBlock)?.let { text ->
             markdownPiece?.let { piece -> app.hapi.companion.ui.markdown.markdownPieceText(cache, text.text, piece) }
         },
+        anchor = block,
     )
     is SingleItem -> (block as? UserTextBlock)?.let { MessageActionTarget.User(localId = it.localId, text = it.text) }
     else -> null
@@ -404,6 +407,7 @@ internal fun ChatTranscript(
     var expandedGroups by rememberSaveable(state.sessionId) { mutableStateOf(emptyList<String>()) }
     // 长按 / 点尾部「⋯」打开的操作菜单：记住对着哪一片（2026-10-10）。
     var actionTarget by remember(state.sessionId) { mutableStateOf<MessageActionTarget?>(null) }
+    var shareTurnBlock by remember(state.sessionId) { mutableStateOf<VisibleChatBlock?>(null) }
     // 文本选择（2026-10-11 引入，2026-12-04 改为常驻）：整个转录区包进一个
     // SelectionContainer，所有段落归同一个选择域 → **能跨段拖选**。探针实测过：
     // SelectionContainer 不合并后代语义，「一个自然段 = 一个焦点」的契约不破。
@@ -955,6 +959,11 @@ internal fun ChatTranscript(
                     // 详情入口收进菜单（2026-11-23）：只有摘要存在时才出现。
                     onViewDetails = state.agentSummaries[target.turnId]
                         ?.let { summary -> { onOpenAgentSummary(summary.id) } },
+                    onShareImage = if (ShareTurnSelection.canAnchorShareTurn(target.anchor)) {
+                        { shareTurnBlock = target.anchor }
+                    } else {
+                        null
+                    },
                 )
                 is MessageActionTarget.User -> userMessageActions(
                     target = target,
@@ -965,6 +974,15 @@ internal fun ChatTranscript(
                 )
             }
             MessageActionSheet(actions = actions, onDismiss = { actionTarget = null })
+        }
+        // 分享回合图：菜单选中后弹预览对话框，图片由纯 Kotlin 排版绘制。
+        shareTurnBlock?.let { block ->
+            ShareTurnDialog(
+                target = block,
+                blocks = state.blocks,
+                info = state.shareTurnInfo,
+                onDismiss = { shareTurnBlock = null },
+            )
         }
         // 分叉不可逆、会开新会话：先确认一句（网页版也是先弹确认）。
         forkConfirm?.let { fork ->

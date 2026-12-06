@@ -84,6 +84,38 @@ internal suspend fun exportFullText(context: Context, source: String) {
 }
 
 /**
+ * The ACTION_SEND intent for a text: inline up to [CLIPBOARD_TEXT_LIMIT], as a
+ * UTF-8 file beyond it (Binder cannot carry a megabyte extra).
+ */
+internal suspend fun textShareIntent(context: Context, text: String): Intent =
+    if (text.length > CLIPBOARD_TEXT_LIMIT) {
+        textFileSendIntent(context, text)
+    } else {
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+    }
+
+/** ACTION_SEND of [source] as a UTF-8 file in the app's text-export cache. */
+private suspend fun textFileSendIntent(context: Context, source: String): Intent {
+    val file = withContext(Dispatchers.IO) {
+        val directory = File(context.cacheDir, "text-exports").apply { mkdirs() }
+        directory.listFiles()
+            ?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }
+            ?.forEach { it.delete() }
+        File.createTempFile("hapi-", ".txt", directory).apply { writeText(source, Charsets.UTF_8) }
+    }
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".attachments", file)
+    return Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri("HAPI", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
+/**
  * 复制文本的状态机。[revertAfterMs] 非空时，复制成功后过这么久退回未复制态
  * （网页/iOS 的瞬时对勾）；null 则一直保持「已复制」直到文本变化。
  */

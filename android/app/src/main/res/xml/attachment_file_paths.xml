@@ -16,4 +16,8 @@
     <files-path
         name="diagnostics"
         path="diagnostics/" />
+    <!-- 分享回合卡片（cache/share-images/），经 FileProvider 交给系统分享面板。 -->
+    <cache-path
+        name="share_images"
+        path="share-images/" />
 </paths>
