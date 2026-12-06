@@ -124,20 +124,20 @@ class HapiThemePaletteTest {
         assertEquals(Color(0xFF050505), HapiPalette.OBSIDIAN.previewBackground(dark = true))
         assertEquals(Color(0xFF8C6F32), HapiPalette.OBSIDIAN.signatureColor(dark = false))
         assertEquals(Color(0xFFC9A96E), HapiPalette.OBSIDIAN.signatureColor(dark = true))
-        assertEquals(Color(0xFFEDF1F7), HapiPalette.GRAPHITE.previewBackground(dark = false))
+        assertEquals(Color(0xFFF1F3F6), HapiPalette.GRAPHITE.previewBackground(dark = false))
         assertEquals(Color(0xFF000000), HapiPalette.GRAPHITE.previewBackground(dark = true))
     }
 
     @Test
     fun `existing palette anchors remain unchanged`() {
-        assertEquals(Color(0xFFEDF1F7), hapiThemeTokens(HapiPalette.GRAPHITE, false).scheme.background)
+        assertEquals(Color(0xFFF1F3F6), hapiThemeTokens(HapiPalette.GRAPHITE, false).scheme.background)
         assertEquals(Color(0xFF000000), hapiThemeTokens(HapiPalette.GRAPHITE, true).scheme.background)
         assertEquals(Color(0xFFF5E9D6), hapiThemeTokens(HapiPalette.STUDY, false).scheme.background)
         assertEquals(Color(0xFF1B140D), hapiThemeTokens(HapiPalette.STUDY, true).scheme.background)
         assertEquals(Color(0xFFD9EAF7), hapiThemeTokens(HapiPalette.SKY, false).scheme.background)
         assertEquals(Color(0xFF0E1A27), hapiThemeTokens(HapiPalette.SKY, true).scheme.background)
 
-        assertEquals(Color(0xFFCFE2FF), hapiThemeTokens(HapiPalette.GRAPHITE, false).extended.userBubble)
+        assertEquals(Color(0xFFD8E7FF), hapiThemeTokens(HapiPalette.GRAPHITE, false).extended.userBubble)
         assertEquals(Color(0xCC2B5DA8), hapiThemeTokens(HapiPalette.GRAPHITE, true).extended.userBubble)
         assertEquals(Color(0xFFEAD7B4), hapiThemeTokens(HapiPalette.STUDY, false).extended.userBubble)
         assertEquals(Color(0xFF45351F), hapiThemeTokens(HapiPalette.STUDY, true).extended.userBubble)

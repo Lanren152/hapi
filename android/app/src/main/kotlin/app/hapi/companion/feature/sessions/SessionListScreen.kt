@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -2076,6 +2077,8 @@ private fun SessionRows(
     } else {
         emptyList()
     }
+    val pinnedRows = rows.take(pinnedCount)
+    val glassRows = MaterialTheme.hapi.glassSurface != null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2090,9 +2093,12 @@ private fun SessionRows(
         if (pinnedCount > 0) {
             stickyHeader(key = "header-pinned") { SectionHeader(stringResource(R.string.sessions_section_pinned)) }
         }
-        items(rows.take(pinnedCount), key = { it.id }) { row ->
+        itemsIndexed(pinnedRows, key = { _, row -> row.id }) { index, row ->
             SessionRow(
                 row, onOpen = onOpen, onLongPress = onLongPress,
+                carded = glassRows,
+                cardedTop = index == 0,
+                cardedBottom = index == pinnedRows.lastIndex,
                 modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
                 onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
@@ -2121,9 +2127,12 @@ private fun SessionRows(
                 stickyHeader(key = "header-${group.key}") {
                     SectionHeader(stringResource(group.labelRes))
                 }
-                items(group.rows, key = { it.id }) { row ->
+                itemsIndexed(group.rows, key = { _, row -> row.id }) { index, row ->
                     SessionRow(
                         row, onOpen = onOpen, onLongPress = onLongPress,
+                        carded = glassRows,
+                        cardedTop = index == 0,
+                        cardedBottom = index == group.rows.lastIndex,
                         modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
                         onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
@@ -2142,9 +2151,12 @@ private fun SessionRows(
                 }
             }
         } else {
-            items(rest, key = { it.id }) { row ->
+            itemsIndexed(rest, key = { _, row -> row.id }) { index, row ->
                 SessionRow(
                     row, onOpen = onOpen, onLongPress = onLongPress,
+                    carded = glassRows,
+                    cardedTop = index == 0,
+                    cardedBottom = index == rest.lastIndex,
                     modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
                     onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
@@ -2166,9 +2178,12 @@ private fun SessionRows(
             stickyHeader(key = "header-archived-results") {
                 SectionHeader(stringResource(R.string.sessions_section_archived))
             }
-            items(archivedRows, key = { "archived-${it.id}" }) { row ->
+            itemsIndexed(archivedRows, key = { _, row -> "archived-${row.id}" }) { index, row ->
                 SessionRow(
                     row, onOpen = onOpen, onLongPress = onLongPress,
+                    carded = glassRows,
+                    cardedTop = index == 0,
+                    cardedBottom = index == archivedRows.lastIndex,
                     modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
                     onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
@@ -2259,6 +2274,10 @@ internal fun SessionRow(
     foldedResultCount: Int = 0,
     /** 归档视图：扁平行，不缩进、不显示折叠箭头。 */
     flat: Boolean = false,
+    /** 玻璃家族：这一行属于一张分组玻璃卡（首尾行负责圆角与外部间距）。 */
+    carded: Boolean = false,
+    cardedTop: Boolean = false,
+    cardedBottom: Boolean = false,
     onToggleChildren: (() -> Unit)? = null,
     /** 任务管家 / 任务目标会话标记（2026-11-25）。 */
     tag: SessionTag? = null,
@@ -2393,12 +2412,36 @@ internal fun SessionRow(
         label = "session-row-lift",
     )
     val liftTint = MaterialTheme.colorScheme.onSurface
+    // 玻璃家族的分组卡：首尾行各带一半圆角，中间行直角；同组行之间不留缝，
+    // 只留组与组之间的 4/6dp。纸张家族不进这条分支，布局原样。
+    val rowCarded = carded && MaterialTheme.hapi.glassSurface != null
+    val cardShape = RoundedCornerShape(
+        topStart = if (cardedTop) MaterialTheme.radii.card else 0.dp,
+        topEnd = if (cardedTop) MaterialTheme.radii.card else 0.dp,
+        bottomStart = if (cardedBottom) MaterialTheme.radii.card else 0.dp,
+        bottomEnd = if (cardedBottom) MaterialTheme.radii.card else 0.dp,
+    )
     // 文字区和箭头拆成两个语义节点（2026-11-10 曹大人实测「折叠不动了」）：
     // 整行 clearAndSetSemantics 会把箭头一起清掉，读屏摸不到它。现在文字区
     // 一句话读完，箭头留在外面独立成按钮，停上去双击就是折叠/展开。
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (rowCarded) {
+                    Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(
+                            top = if (cardedTop) 4.dp else 0.dp,
+                            bottom = if (cardedBottom) 6.dp else 0.dp,
+                        )
+                        .clip(cardShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                } else {
+                    Modifier
+                },
+            )
             // M-21：新行从 55% 高度长到 100%，锚在顶部，下面的行由 placement 接住。
             // 长按提起态只叠在同一 graphicsLayer 上，不参与测量。
             .graphicsLayer {
