@@ -157,4 +157,10 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
      * session's `metadata.slashCommands` names.
      */
     suspend fun getSlashCommands(sessionId: String): SlashCommandsResponse
+
+    /**
+     * `GET /api/sessions/:id/skills` (RPC-wrapped: check `success`) — the
+     * composer's `$` autocomplete catalogue. Fetched once per picker opening.
+     */
+    suspend fun getSkills(sessionId: String): app.hapi.protocol.wire.SkillsResponse
 }

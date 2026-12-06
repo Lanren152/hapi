@@ -376,6 +376,14 @@ class HubGraph(
     /** Per-session composer drafts, keyed under this hub (process-wide DataStore). */
     val chatDrafts: ChatDrafts = DataStoreChatDrafts(context.chatDraftsDataStore, hubKey = session.hubUrl)
 
+    /** `$` 补全的最近使用：按 hub 隔离，个人 Hub 用固定 namespace。 */
+    val recentSkills: app.hapi.companion.feature.chat.composer.RecentSkills =
+        app.hapi.companion.feature.chat.composer.DataStoreRecentSkills(
+            dataStore = context.chatDraftsDataStore,
+            hubUrl = session.hubUrl,
+            namespace = kotlinx.coroutines.flow.flowOf("default"),
+        )
+
     /** 「例程管家」固定会话 id（按 hub，DataStore）。 */
     val scheduleButler: ScheduleButlerStore =
         ScheduleButlerStore(context.scheduleButlerDataStore, hubKey = session.hubUrl, scope = scope)

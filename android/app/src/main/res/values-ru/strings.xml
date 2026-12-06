@@ -1570,4 +1570,5 @@
     <string name="sessions_delete_confirm_again">Всё равно удалить</string>
     <string name="files_dir_expanded_desc">Папка %1$s, раскрыта</string>
     <string name="files_dir_collapsed_desc">Папка %1$s, свёрнута</string>
+    <string name="chat_skill_suggestions">Подсказки навыков</string>
 </resources>

@@ -1557,4 +1557,5 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="sessions_delete_confirm_again">Delete anyway</string>
     <string name="files_dir_expanded_desc">Folder %1$s, expanded</string>
     <string name="files_dir_collapsed_desc">Folder %1$s, collapsed</string>
+    <string name="chat_skill_suggestions">Skill suggestions</string>
 </resources>

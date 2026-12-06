@@ -228,6 +228,8 @@ private open class FakeMessagesApi : ChatSessionApi {
         app.hapi.protocol.wire.ClaudeModelsResponse(success = false, error = "not scripted")
     override suspend fun getSlashCommands(sessionId: String): app.hapi.protocol.wire.SlashCommandsResponse =
         app.hapi.protocol.wire.SlashCommandsResponse(success = false, error = "not scripted")
+    override suspend fun getSkills(sessionId: String): app.hapi.protocol.wire.SkillsResponse =
+        app.hapi.protocol.wire.SkillsResponse(success = false, error = "not scripted")
     override suspend fun uploadFile(
         sessionId: String,
         filename: String,

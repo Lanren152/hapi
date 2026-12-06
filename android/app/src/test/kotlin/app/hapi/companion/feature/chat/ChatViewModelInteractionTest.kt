@@ -310,6 +310,14 @@ private class RecordingChatApi : ChatSessionApi {
         return slashCommandsResult
     }
 
+    var skillsResult: app.hapi.protocol.wire.SkillsResponse =
+        app.hapi.protocol.wire.SkillsResponse(success = false, error = "not scripted")
+    val skillsCalls = MutableStateFlow(0)
+    override suspend fun getSkills(sessionId: String): app.hapi.protocol.wire.SkillsResponse {
+        skillsCalls.value += 1
+        return skillsResult
+    }
+
     var uploadResult: UploadFileResponse = UploadFileResponse(success = true, path = "/uploads/ok")
 
     /** When set, uploads park here (in-flight chip tests). */

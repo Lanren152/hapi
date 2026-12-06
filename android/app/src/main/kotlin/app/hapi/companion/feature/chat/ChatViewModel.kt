@@ -6,8 +6,12 @@ import app.hapi.companion.feature.chat.blocks.planProposalMarkdown
 import app.hapi.companion.feature.chat.composer.ChatDrafts
 import app.hapi.companion.feature.chat.composer.SessionMentionUi
 import app.hapi.companion.feature.chat.composer.SessionMentions
+import app.hapi.companion.feature.chat.composer.RecentSkills
+import app.hapi.companion.feature.chat.composer.SkillSuggestion
+import app.hapi.companion.feature.chat.composer.SkillSuggestions
 import app.hapi.companion.feature.chat.composer.SlashCommands
 import app.hapi.companion.feature.chat.composer.insertTranscript
+import app.hapi.companion.feature.chat.composer.skillNameKey
 import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
@@ -524,6 +528,8 @@ class ChatViewModel(
     private val drafts: ChatDrafts? = null,
     /** null ⇒ scratchlist UI hidden (badge, park) — tests/previews without a store. */
     private val scratchlist: SessionScratchlist? = null,
+    /** 最近用过的技能（`$` 补全排序）；null = 测试/预览，不记忆。 */
+    private val recentSkills: RecentSkills? = null,
     /** 聊天记录索引的落盘；null = 测试/预览，只在内存里。 */
     private val historyIndexStore: ChatHistoryIndexStore? = null,
     /** 大附件流式上传的临时目录；null = 测试/预览，走整份 base64。 */
@@ -873,6 +879,35 @@ class ChatViewModel(
         val query = SlashCommands.queryOf(text) ?: return@combine emptyList()
         val fetched = (fetch as? SlashFetch.Loaded)?.commands
         SlashCommands.filter(SlashCommands.merge(detail?.metadata?.slashCommands, fetched), query)
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** `$` 技能目录：打开补全时拉一次，失败下次再拉。 */
+    private val skillCatalogue = MutableStateFlow<List<app.hapi.protocol.wire.SkillSummary>?>(null)
+    private var skillLoadInFlight = false
+
+    /**
+     * `$` 技能候选（2026-12-06，上游 #2594 手接）：光标前是 `$token` 时
+     * 按名字前缀/包含过滤，最近用过的排前面；选中插入 `$名字 `。
+     */
+    val skillSuggestions: StateFlow<List<SkillSuggestion>> = combine(
+        composerText,
+        composerCaret,
+        skillCatalogue,
+        recentSkills?.names ?: flowOf(emptyList()),
+    ) { text, caret, catalogue, recent ->
+        val token = SkillSuggestions.token(text, caret, caret) ?: return@combine emptyList()
+        val skills = catalogue ?: return@combine emptyList()
+        if (skills.isEmpty()) return@combine emptyList()
+        val known = skills.map { skillNameKey(it.name) }.toSet()
+        val maxNameLength = known.maxOf { it.length }
+        SkillSuggestions.filter(skills, token.query, recent).map { skill ->
+            SkillSuggestion(
+                skill = skill,
+                token = token,
+                opening = 0L,
+                replacementEnd = SkillSuggestions.replacementEnd(token, skill, known, maxNameLength),
+            )
+        }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /**
@@ -1415,8 +1450,13 @@ class ChatViewModel(
         // wedged CLI cannot be hammered while the user types a command.
         val enteredSlashMode = SlashCommands.queryOf(text) != null &&
             SlashCommands.queryOf(composerText.value) == null
+        // `$` 进入补全时拉一次技能目录；纯打字不重复请求。
+        val caret = composerCaret.value
+        val enteredSkillMode = SkillSuggestions.token(text, caret, caret) != null &&
+            SkillSuggestions.token(composerText.value, caret, caret) == null
         composerText.value = text
         if (enteredSlashMode) loadSlashCommands()
+        if (enteredSkillMode) loadSkills()
         draftJob?.cancel()
         val store = drafts ?: return
         draftJob = scope.launch {
@@ -1501,6 +1541,14 @@ class ChatViewModel(
         setComposerText("/${command.name} ")
     }
 
+    /** `$` 候选点选：按 token 范围整体替换，保留后文与标点。 */
+    fun selectSkill(suggestion: SkillSuggestion) {
+        val edit = SkillSuggestions.insert(composerText.value, suggestion)
+        composerCaret.value = edit.caret.coerceIn(0, edit.text.length)
+        publishComposerText(edit.text)
+        recentSkills?.let { store -> scope.launch { runCatching { store.record(suggestion.skill.name) } } }
+    }
+
     /** `@` 候选点选：把光标前的 `@token` 换成会话 markdown 链接，保留后文。 */
     fun selectSessionMention(mention: SessionMentionUi) {
         val (text, caret) = SessionMentions.insertMention(
@@ -1530,6 +1578,24 @@ class ChatViewModel(
                 throw cancellation
             } catch (_: Exception) {
                 SlashFetch.Failed
+            }
+        }
+    }
+
+    /** `GET /skills` once per opening；失败下次重新拉，不影响打字。 */
+    private fun loadSkills() {
+        if (skillLoadInFlight || skillCatalogue.value != null) return
+        skillLoadInFlight = true
+        scope.launch {
+            skillCatalogue.value = try {
+                val response = api.getSkills(sessionId)
+                if (response.success) response.skills.orEmpty().distinctBy { it.name } else emptyList()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                skillLoadInFlight = false
             }
         }
     }

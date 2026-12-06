@@ -326,6 +326,7 @@ internal fun ChatScreen(
         }
     }
     val slashSuggestions by viewModel.slashSuggestions.collectAsState()
+    val skillSuggestions by viewModel.skillSuggestions.collectAsState()
     val mentionSuggestions by viewModel.mentionSuggestions.collectAsState()
 
     // --------------------------------------------------------- attachments --
@@ -555,6 +556,8 @@ internal fun ChatScreen(
                         onExpandEditor = { expandEditorOpen = true },
                         slashSuggestions = slashSuggestions,
                         onSlashCommandSelected = viewModel::selectSlashCommand,
+                        skillSuggestions = skillSuggestions,
+                        onSkillSelected = viewModel::selectSkill,
                         mentionSuggestions = mentionSuggestions,
                         onSessionMentionSelected = viewModel::selectSessionMention,
                         dictation = if (dictationAvailable) dictationState else null,

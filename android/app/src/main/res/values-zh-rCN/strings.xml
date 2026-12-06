@@ -1552,4 +1552,5 @@
     <string name="sessions_delete_confirm_again">确认删除</string>
     <string name="files_dir_expanded_desc">文件夹 %1$s，已展开</string>
     <string name="files_dir_collapsed_desc">文件夹 %1$s，已收起</string>
+    <string name="chat_skill_suggestions">技能建议</string>
 </resources>

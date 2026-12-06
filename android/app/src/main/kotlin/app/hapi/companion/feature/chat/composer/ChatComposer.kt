@@ -159,6 +159,9 @@ fun ChatComposer(
     onExpandEditor: (() -> Unit)? = null,
     slashSuggestions: List<SlashCommand> = emptyList(),
     onSlashCommandSelected: (SlashCommand) -> Unit = {},
+    /** `$` 技能候选（2026-12-06）；与斜杠候选互斥出现。 */
+    skillSuggestions: List<SkillSuggestion> = emptyList(),
+    onSkillSelected: (SkillSuggestion) -> Unit = {},
     /** `@` 会话提及候选；非空时优先于斜杠候选显示。 */
     mentionSuggestions: List<SessionMentionUi> = emptyList(),
     onSessionMentionSelected: (SessionMentionUi) -> Unit = {},
@@ -205,6 +208,12 @@ fun ChatComposer(
                 SlashCommandDropdown(
                     suggestions = slashSuggestions,
                     onSelect = onSlashCommandSelected,
+                    modifier = Modifier.padding(bottom = MaterialTheme.spacing.sm),
+                )
+            } else if (skillSuggestions.isNotEmpty()) {
+                SkillDropdown(
+                    suggestions = skillSuggestions,
+                    onSelect = onSkillSelected,
                     modifier = Modifier.padding(bottom = MaterialTheme.spacing.sm),
                 )
             }
@@ -870,6 +879,67 @@ private fun SlashCommandDropdown(
                     SlashCommands.localizedDescription(command, chineseUi)
                         ?.takeIf { it.isNotBlank() }
                         ?.let { description ->
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+            }
+        }
+    }
+}
+
+/**
+ * `$` 技能候选：名字 + 描述，行高 48dp；选中插入 `$名字 `。
+ * 与斜杠候选共用同一套弹层观感，不合并组件以免动到现有 `/` 路径。
+ */
+@Composable
+private fun SkillDropdown(
+    suggestions: List<SkillSuggestion>,
+    onSelect: (SkillSuggestion) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val popupFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val popupRadius = MaterialTheme.radii.block
+    val popupShadow = MaterialTheme.colorScheme.scrim.copy(alpha = 0.06f)
+    val label = stringResource(R.string.chat_skill_suggestions)
+    PlainSurface(
+        color = popupFill,
+        shape = RoundedCornerShape(popupRadius),
+        modifier = modifier.fillMaxWidth()
+            .semantics { contentDescription = label }
+            .then(
+                if (MaterialTheme.hapi.isDark) {
+                    Modifier
+                } else {
+                    Modifier.drawWithCache {
+                        softShadow(popupFill, popupRadius, popupShadow, blur = 6.dp)
+                    }
+                },
+            ),
+    ) {
+        LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
+            items(suggestions, key = { it.skill.name }) { suggestion ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .combinedClickable(onClick = { onSelect(suggestion) })
+                        .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
+                ) {
+                    Text(
+                        text = "\$" + suggestion.skill.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    suggestion.skill.description?.takeIf { it.isNotBlank() }?.let { description ->
                         Text(
                             text = description,
                             style = MaterialTheme.typography.labelSmall,
