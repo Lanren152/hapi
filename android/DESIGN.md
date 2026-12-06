@@ -525,6 +525,14 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 
 只记「改了什么、为什么」，不记过程。最近在上。
 
+### 2026-12-06
+
+- **上游第一批修复（S1–S6）**：空 Bash 允许前缀不再等于全放行（`4627a70a`）；缺 ack 的 update/ping 不再打挂 hub（`59faec2c`）；`hapi doctor` 只显示白名单字段（`0fefcc87`）；runner 持续读子进程 stdout（`1303ee03`）；Windows 系统工具走绝对路径（`f54c455d`）；Activity 重建后保留已打开的会话页（`fe6de3d2`，`HandleActiveHubNavigation` + 5 个 Robolectric 测试）。服务端改动只落源码，未部署。
+- **Codex patch 分块（`18883ed9`）**：工具卡按文件显示 patch；对象与数组两种 `changes` 形状都走 `codexPatchFiles`，本地原有的 `FileChangeRow` 回退保留。
+- **机器磁盘与 job 过期标记（`5732105a`、`b95e8d1e`）**：磁盘占用只进协议与 web；session job 列表新增 `stale` / `staleMs`。安卓界面本轮未画。
+- **agy 修复**：稀疏元数据写入保住会话 id（`54f71b12`）；ACP 停止与启动失败都收回 `hapiMcpUrl`（`925e64f5` 的意图，按本地桥接实现手接）。
+- **第二批暂缓**：技能补全、文件页动作、分享回合图、按 flavor 选模型、Queue/Steer 默认与本地定制的 composer/会话列表冲突面过大，改为逐项手接。
+
 ### 2026-11-29
 
 - **token 收口**：新增 `HapiSpacing`（4dp 网格 + 6/10 半档）与 `Motion.Springs`（Press/Odometer/Settle）、组件级时长（CountUp/CountPop/Shimmer/RowExit/HoldToDelete/DeleteComplete/Loading*）与 `bannerEnter/bannerExit` 统一配方。两波改造共 483 处 padding/spacedBy 收进 `MaterialTheme.spacing.*`；三处弹簧、四组本地时长常量、六处横幅配方全部改引 token。
