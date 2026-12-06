@@ -104,6 +104,10 @@ class AppGraph(context: Context) {
     /** Chat display choices (bubble color, session time groups); Settings writes them. */
     val chatDisplayPrefs: ChatDisplayPrefs = ChatDisplayPrefs(appContext.hapiDataStore)
 
+    /** 文件页浏览/搜索排序（2026-12-06）；对齐 web `hapi-directory-sort`，应用级。 */
+    val directorySortPrefs: app.hapi.companion.feature.files.DirectorySortPrefs =
+        app.hapi.companion.feature.files.DirectorySortPrefs(appContext.hapiDataStore)
+
     /** 会话树展开/收起记忆（2026-11-11）；按 hub 隔离，冷启动不丢。 */
     val sessionTreePrefs: app.hapi.companion.feature.sessions.SessionTreePrefs =
         app.hapi.companion.feature.sessions.SessionTreePrefs(appContext.hapiDataStore)

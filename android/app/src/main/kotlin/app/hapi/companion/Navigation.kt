@@ -64,6 +64,8 @@ import app.hapi.companion.feature.files.ApiFilesGateway
 import app.hapi.companion.feature.files.FileViewerScreen
 import app.hapi.companion.feature.files.FileViewerStrings
 import app.hapi.companion.feature.files.FileViewerViewModel
+import app.hapi.companion.feature.files.DirectorySortPrefs
+import app.hapi.companion.feature.files.FilePaths
 import app.hapi.companion.feature.files.FilesScreen
 import app.hapi.companion.feature.files.FilesStrings
 import app.hapi.companion.feature.files.FilesViewModel
@@ -781,9 +783,35 @@ fun HapiNavigation() {
             val holder = viewModel<FilesViewModelHolder>(
                 key = "files:${hubGraph.hubUrl}:$sessionId",
                 factory = viewModelFactory {
-                    FilesViewModelHolder(hubGraph, sessionId, filesStrings(filesContext))
+                    FilesViewModelHolder(
+                        hubGraph,
+                        sessionId,
+                        filesStrings(filesContext),
+                        graph.directorySortPrefs,
+                    )
                 },
             )
+            // 绝对路径跟着会话 metadata 走；聊天页已经加载过详情时同步就有值。
+            val sessionDetail by hubGraph.sessionStore
+                .sessionDetail(sessionId)
+                .collectAsState(initial = hubGraph.sessionStore.currentDetail(sessionId))
+            LaunchedEffect(sessionId) {
+                if (hubGraph.sessionStore.currentDetail(sessionId) == null) {
+                    runCatching { hubGraph.sessionStore.loadSessionDetail(sessionId) }
+                }
+            }
+            // 「添加到对话框」复用下面聊天页的 ViewModel，引用直接落进当前草稿。
+            val chatEntry = remember(entry) {
+                runCatching { navController.getBackStackEntry(Routes.CHAT) }.getOrNull()
+            }
+            val appContext = filesContext.applicationContext
+            val chatHolder = chatEntry?.let { owner ->
+                viewModel<ChatViewModelHolder>(
+                    viewModelStoreOwner = owner,
+                    key = "chat:${hubGraph.hubUrl}:$sessionId",
+                    factory = viewModelFactory { ChatViewModelHolder(hubGraph, sessionId, appContext) },
+                )
+            }
             FilesScreen(
                 viewModel = holder.viewModel,
                 offline = remember(hubGraph.sseEngine) {
@@ -795,6 +823,13 @@ fun HapiNavigation() {
                 onBack = { navController.popBackStack() },
                 onOpenFile = { path, staged ->
                     navController.navigate(Routes.fileViewer(sessionId, path, staged = staged))
+                },
+                workspacePath = sessionDetail?.metadata?.path,
+                onAddFileToComposer = chatHolder?.let { chat ->
+                    { path ->
+                        chat.viewModel.insertComposerText(FilePaths.formatFileReference(path))
+                        navController.popBackStack()
+                    }
                 },
             )
         }
@@ -1216,6 +1251,7 @@ private class FilesViewModelHolder(
     hubGraph: HubGraph,
     sessionId: String,
     strings: FilesStrings,
+    sortPrefs: DirectorySortPrefs,
 ) : ViewModel() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -1224,6 +1260,8 @@ private class FilesViewModelHolder(
         gateway = ApiFilesGateway(hubGraph.session.api),
         scope = scope,
         strings = strings,
+        sortSource = sortPrefs.sort,
+        onSortChanged = { sort -> sortPrefs.setSort(sort) },
     )
 
     override fun onCleared() {

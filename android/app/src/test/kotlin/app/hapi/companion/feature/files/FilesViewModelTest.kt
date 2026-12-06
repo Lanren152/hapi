@@ -15,6 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -288,6 +289,70 @@ class FilesViewModelTest {
         assertEquals(1, gateway.searchCalls.size)
         assertTrue(viewModel.search.value.results.isEmpty())
         assertEquals(false, viewModel.search.value.searched)
+    }
+
+    // --------------------------------------------------------------- sort --
+
+    @Test
+    fun `stored sort applies to the browse tree on start`() = runTest {
+        val gateway = FakeFilesGateway().apply {
+            directories[null] = ListDirectoryResponse(
+                success = true,
+                entries = listOf(
+                    file("small.txt", size = 10L),
+                    file("large.txt", size = 500L),
+                    dir("src"),
+                ),
+            )
+        }
+        val viewModel = FilesViewModel(
+            sessionId = "s1",
+            gateway = gateway,
+            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
+            sortSource = flowOf(DirectorySort(DirectorySortField.SIZE, DirectorySortDirection.DESC)),
+        )
+        viewModel.start()
+        advanceUntilIdle()
+
+        // 目录仍排最前（目录没有有意义的体积），文件按体积从大到小。
+        assertEquals(listOf("src", "large.txt", "small.txt"), viewModel.browse.value.rows.map { rowName(it) })
+    }
+
+    @Test
+    fun `sort choice reorders tree and search then persists once`() = runTest {
+        val gateway = FakeFilesGateway().apply {
+            directories[null] = ListDirectoryResponse(
+                success = true,
+                entries = listOf(file("b.txt", size = 10L), file("a.txt", size = 500L)),
+            )
+            searchResult = FileSearchResponse(
+                success = true,
+                files = listOf(
+                    FileSearchItem(fileName = "b.txt", filePath = "", fullPath = "b.txt", fileType = "file", size = 10L, modified = 20L),
+                    FileSearchItem(fileName = "a.txt", filePath = "", fullPath = "a.txt", fileType = "file", size = 500L, modified = 10L),
+                ),
+            )
+        }
+        val persisted = mutableListOf<DirectorySort>()
+        val viewModel = FilesViewModel(
+            sessionId = "s1",
+            gateway = gateway,
+            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
+            onSortChanged = { persisted += it },
+        )
+        viewModel.start()
+        advanceUntilIdle()
+        viewModel.setSearchQuery("txt")
+        advanceUntilIdle()
+
+        val chosen = DirectorySort(DirectorySortField.SIZE, DirectorySortDirection.DESC)
+        viewModel.setSort(chosen)
+        advanceUntilIdle()
+
+        assertEquals(chosen, viewModel.sort.value)
+        assertEquals(listOf("a.txt", "b.txt"), viewModel.browse.value.rows.map { rowName(it) })
+        assertEquals(listOf("a.txt", "b.txt"), viewModel.search.value.results.map { it.fullPath })
+        assertEquals(listOf(chosen), persisted)
     }
 
     @Test

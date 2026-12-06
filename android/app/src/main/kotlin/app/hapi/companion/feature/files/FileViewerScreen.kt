@@ -118,7 +118,7 @@ private val DownloadIcon: ImageVector by lazy {
  * 分块解码 base64 写进 [out]：hub 只能给 JSON+base64，这里避免再整段
  * decode 出第二个 ByteArray；每 64KB 报一次进度，协程取消在块间生效。
  */
-private suspend fun writeBase64(
+internal suspend fun writeBase64(
     encoded: String,
     out: OutputStream,
     sizeHint: Long?,
@@ -147,7 +147,7 @@ private suspend fun writeBase64(
     }
 }
 
-private fun mimeTypeFor(fileName: String): String {
+internal fun mimeTypeFor(fileName: String): String {
     val ext = fileName.substringAfterLast('.', "").lowercase()
     return if (ext.isEmpty()) {
         "application/octet-stream"

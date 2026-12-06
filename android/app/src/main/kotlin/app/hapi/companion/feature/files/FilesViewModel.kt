@@ -10,10 +10,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -99,6 +101,10 @@ class FilesViewModel(
     private val scope: CoroutineScope,
     private val strings: FilesStrings = FilesStrings(),
     private val searchDebounceMs: Long = SEARCH_DEBOUNCE_MS,
+    /** 持久化的浏览/搜索排序（DataStore）；默认名称升序。 */
+    private val sortSource: Flow<DirectorySort> = flowOf(DirectorySort.DEFAULT),
+    /** 用户改了排序后写回；测试默认不落盘。 */
+    private val onSortChanged: suspend (DirectorySort) -> Unit = {},
 ) {
     private val changesState = MutableStateFlow(ChangesUiState())
     val changes: StateFlow<ChangesUiState> = changesState.asStateFlow()
@@ -108,6 +114,11 @@ class FilesViewModel(
 
     private val searchState = MutableStateFlow(SearchUiState())
     val search: StateFlow<SearchUiState> = searchState.asStateFlow()
+
+    private val sortState = MutableStateFlow(DirectorySort.DEFAULT)
+
+    /** 当前浏览/搜索排序；改值后目录树与搜索结果立即重排。 */
+    val sort: StateFlow<DirectorySort> = sortState.asStateFlow()
 
     /** null = never requested; entries null while loading. */
     private data class DirNode(val entries: List<DirectoryEntry>? = null, val error: String? = null) {
@@ -124,6 +135,7 @@ class FilesViewModel(
         started = true
         refreshChanges()
         loadDirectory(ROOT)
+        scope.launch { sortSource.collect { next -> applySort(next) } }
         scope.launch {
             queryInput.collectLatest { query ->
                 if (query.isBlank()) {
@@ -135,6 +147,17 @@ class FilesViewModel(
             }
         }
     }
+
+    /** 列表行直接下载：读原文，失败返回 null，不打断浏览。 */
+    suspend fun readFileForDownload(path: String): app.hapi.protocol.wire.FileReadResponse? =
+        try {
+            gateway.readFile(sessionId, path).takeIf { it.success }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            android.util.Log.w("FilesViewModel", "read for download failed", error)
+            null
+        }
 
     // ------------------------------------------------------------- changes --
 
@@ -215,6 +238,23 @@ class FilesViewModel(
         }
     }
 
+    /** 用户选的排序：先重排，再异步落盘；同一选择不重复写。 */
+    fun setSort(next: DirectorySort) {
+        if (next == sortState.value) return
+        applySort(next)
+        scope.launch { onSortChanged(next) }
+    }
+
+    private fun applySort(next: DirectorySort) {
+        if (next == sortState.value) return
+        sortState.value = next
+        rebuildBrowse()
+        searchState.update { state ->
+            if (state.results.isEmpty()) state
+            else state.copy(results = DirectorySortLogic.sortSearchItems(state.results, next))
+        }
+    }
+
     fun setShowHidden(showHidden: Boolean) {
         browseState.update { it.copy(showHidden = showHidden) }
         rebuildBrowse()
@@ -262,7 +302,7 @@ class FilesViewModel(
                 val showHidden = browseState.value.showHidden
                 val visible = node.entries.orEmpty()
                     .filter { showHidden || !it.name.startsWith(".") }
-                    .sortedWith(DIRS_FIRST_BY_NAME)
+                    .let { DirectorySortLogic.sortEntries(it, sortState.value) }
                 for (entry in visible) {
                     val childPath = if (path.isEmpty()) entry.name else "$path/${entry.name}"
                     when (entry.type) {
@@ -298,7 +338,15 @@ class FilesViewModel(
             val response = gateway.searchFiles(sessionId, query, SEARCH_LIMIT)
             searchState.update {
                 if (response.success) {
-                    it.copy(loading = false, results = response.files.orEmpty(), error = null, searched = true)
+                    it.copy(
+                        loading = false,
+                        results = DirectorySortLogic.sortSearchItems(
+                            response.files.orEmpty(),
+                            sortState.value,
+                        ),
+                        error = null,
+                        searched = true,
+                    )
                 } else {
                     it.copy(
                         loading = false,
@@ -328,10 +376,5 @@ class FilesViewModel(
 
         /** Web default limit (`useSessionFileSearch`). */
         const val SEARCH_LIMIT = 200
-
-        /** Dirs first, then case-insensitive name — web `sortDirectoryEntries` default. */
-        val DIRS_FIRST_BY_NAME: Comparator<DirectoryEntry> =
-            compareBy<DirectoryEntry> { it.type != "directory" }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     }
 }
