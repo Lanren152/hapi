@@ -468,3 +468,19 @@ data class SessionContentSearchResponse(
     val results: List<SessionContentSearchResult> = emptyList(),
     val hasPotentiallyIncompleteResults: Boolean = false,
 )
+
+/**
+ * `GET /api/sessions/:id/cursor-models` (`CursorModelsResponse` in
+ * `shared/src/apiTypes.ts`). RPC-wrapped: check [success].
+ */
+@Serializable
+data class CursorModelsResponse(
+    val success: Boolean,
+    val availableModels: List<CursorModelSummary>? = null,
+    /** CLI `agent --list-models` skus; variant rows under the ACP bases. */
+    val cliModelSkus: List<CursorModelSummary>? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class CursorModelSummary(val modelId: String, val name: String? = null)

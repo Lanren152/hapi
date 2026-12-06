@@ -186,6 +186,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.titleRes
 import app.hapi.companion.ui.theme.LocalAmbientMotion
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.di.LocalAppGraph
@@ -2589,6 +2590,18 @@ internal fun SessionRow(
                             },
                         )
                     }
+                    // 未确认的模型错误：列表先给一行提示，处理入口在聊天页横幅。
+                    summary.metadata?.lastModelError
+                        ?.takeIf { it.acknowledgedAt == null && !it.recovered }
+                        ?.let { error ->
+                            Text(
+                                text = stringResource(error.titleRes, error.kind),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     MetaLine(row, showSessionPath)
                     job?.let { AttachedJobLine(it, jobNow) }
                 }

@@ -224,6 +224,10 @@ private open class FakeMessagesApi : ChatSessionApi {
         app.hapi.protocol.wire.ProviderUsageResponse(success = false, reason = "not-configured")
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse =
         CodexModelsResponse(success = false, error = "not scripted")
+    override suspend fun getSessionCursorModels(sessionId: String): app.hapi.protocol.wire.CursorModelsResponse =
+        app.hapi.protocol.wire.CursorModelsResponse(success = false, error = "not scripted")
+
+    override suspend fun resolveModelError(sessionId: String, eventId: String, bridge: Boolean) {}
     override suspend fun getMachineClaudeModels(machineId: String): app.hapi.protocol.wire.ClaudeModelsResponse =
         app.hapi.protocol.wire.ClaudeModelsResponse(success = false, error = "not scripted")
     override suspend fun getSlashCommands(sessionId: String): app.hapi.protocol.wire.SlashCommandsResponse =
@@ -449,6 +453,9 @@ class ChatViewModelTest {
         val gate = CompletableDeferred<Unit>()
         // Model an HTTP response already crossing the cancellation boundary.
         val api = object : FakeMessagesApi() {
+            override suspend fun getSessionCursorModels(sessionId: String): app.hapi.protocol.wire.CursorModelsResponse =
+                app.hapi.protocol.wire.CursorModelsResponse(success = false, error = "not scripted")
+
             override suspend fun getMessages(sessionId: String, query: MessagesQuery): MessagesResponse =
                 if (query is MessagesQuery.Before) withContext(kotlinx.coroutines.NonCancellable) {
                     super.getMessages(sessionId, query)
@@ -506,6 +513,9 @@ class ChatViewModelTest {
                     val uiThread = withContext(ui) { Thread.currentThread() }
                     val requestThreads = CopyOnWriteArrayList<Thread>()
                     val api = object : FakeMessagesApi() {
+            override suspend fun getSessionCursorModels(sessionId: String): app.hapi.protocol.wire.CursorModelsResponse =
+                app.hapi.protocol.wire.CursorModelsResponse(success = false, error = "not scripted")
+
                         override suspend fun getMessages(sessionId: String, query: MessagesQuery): MessagesResponse {
                             requestThreads += Thread.currentThread()
                             if (query is MessagesQuery.Before) {

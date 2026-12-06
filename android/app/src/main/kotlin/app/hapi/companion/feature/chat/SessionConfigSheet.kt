@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
@@ -53,6 +55,8 @@ import app.hapi.companion.ui.text.permissionModeLabel
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.protocol.catalog.CursorModelCatalog
+import app.hapi.protocol.catalog.CursorModelGroup
 import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
@@ -136,14 +140,22 @@ internal fun SessionConfigSheetContent(
         // 点开哪排哪排在下方就地展开，一次只开一排。
         var openSection by rememberSaveable { mutableStateOf(SECTION_NONE) }
         val modelOptions = config.modelOptions
-        val modelsReady = !modelOptions.isNullOrEmpty()
+        val cursorGroups = config.cursorModelGroups
+        val modelsReady = !modelOptions.isNullOrEmpty() || cursorGroups != null
         val modelNote = modelCatalogNote(config)
         val currentModel = normalizedCurrentModel(config)
+        val cursorLabel = cursorGroups?.let { groups ->
+            groups.firstNotNullOfOrNull { group ->
+                group.variants.firstOrNull { it.value == currentModel }?.label
+                    ?: group.base.takeIf { group.holds(currentModel) }
+            }
+        }
         val currentLabel = modelOptions?.firstOrNull { it.value == currentModel }
             ?.let { option ->
                 option.value?.let { option.label }
                     ?: catalogDefaultLabel(CatalogDefaultKind.Model)
             }
+            ?: cursorLabel
             ?: currentModel
             ?: catalogDefaultLabel(CatalogDefaultKind.Model)
 
@@ -171,16 +183,25 @@ internal fun SessionConfigSheetContent(
         )
         if (openSection == SECTION_MODEL && modelsReady) {
             ConfigOptions {
-                modelOptions?.forEach { option ->
-                    ColumnChoice(
-                        label = option.value?.let { option.label }
-                            ?: catalogDefaultLabel(CatalogDefaultKind.Model),
-                        selected = option.value == currentModel,
-                        onClick = {
-                            onSetModel(option.value)
-                            openSection = SECTION_NONE
-                        },
+                if (cursorGroups != null) {
+                    CursorModelChoices(
+                        groups = cursorGroups,
+                        model = currentModel,
+                        onSetModel = onSetModel,
+                        onPicked = { openSection = SECTION_NONE },
                     )
+                } else {
+                    modelOptions?.forEach { option ->
+                        ColumnChoice(
+                            label = option.value?.let { option.label }
+                                ?: catalogDefaultLabel(CatalogDefaultKind.Model),
+                            selected = option.value == currentModel,
+                            onClick = {
+                                onSetModel(option.value)
+                                openSection = SECTION_NONE
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -507,12 +528,64 @@ private fun normalizedCurrentEffort(config: SessionConfigUi): String? =
     if (config.flavor == "claude") ModelCatalog.normalizeClaudeEffort(config.effort) else config.effort
 
 /** 栏内一行：标签（最多 3 行）+ 选中绿勾；选中整行浅绿底。 */
+/**
+ * Cursor 双段选择（web 同款）：多档 base 先展开变体，只有选中完整变体 id 才发请求。
+ */
+@Composable
+private fun CursorModelChoices(
+    groups: List<CursorModelGroup>,
+    model: String?,
+    onSetModel: (String?) -> Unit,
+    onPicked: () -> Unit,
+) {
+    var openedBase by remember(model, groups) {
+        mutableStateOf(groups.firstOrNull { it.holds(model) }?.base)
+    }
+    ColumnChoice(
+        label = "Auto",
+        selected = CursorModelCatalog.isAuto(model),
+        onClick = {
+            onSetModel("auto")
+            onPicked()
+        },
+    )
+    groups.forEach { group ->
+        val single = group.variants.singleOrNull()
+        ColumnChoice(
+            label = group.base,
+            selected = group.holds(model),
+            onClick = {
+                if (single != null) {
+                    onSetModel(single.value)
+                    onPicked()
+                } else {
+                    openedBase = group.base
+                }
+            },
+        )
+        if (single == null && openedBase == group.base) {
+            group.variants.forEach { variant ->
+                ColumnChoice(
+                    label = variant.label,
+                    selected = variant.value == model,
+                    onClick = {
+                        onSetModel(variant.value)
+                        onPicked()
+                    },
+                    indent = 20.dp,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ColumnChoice(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
     tone: PermissionModeTone? = null,
+    indent: Dp = 0.dp,
 ) {
     val toneColor = when (tone) {
         PermissionModeTone.Danger -> MaterialTheme.colorScheme.error
@@ -523,6 +596,7 @@ private fun ColumnChoice(
         modifier = Modifier
             .fillMaxWidth()
             .selectable(selected = selected, onClick = onClick)
+            .padding(start = indent)
             .heightIn(min = 48.dp)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -6,6 +6,7 @@ import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.ClaudeModelsResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
 import app.hapi.protocol.wire.CodexModelsResponse
+import app.hapi.protocol.wire.CursorModelsResponse
 import app.hapi.protocol.wire.DeleteUploadResponse
 import app.hapi.protocol.wire.ForkConversationResponse
 import app.hapi.protocol.wire.ProviderUsageResponse
@@ -130,6 +131,12 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
 
     /** `GET /api/sessions/:id/codex-models` (RPC-wrapped: check `success`). */
     suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse
+
+    /** `GET /api/sessions/:id/cursor-models` (RPC-wrapped: check `success`). */
+    suspend fun getSessionCursorModels(sessionId: String): CursorModelsResponse
+
+    /** `POST /model-error/bridge|acknowledge`；hub/CLI 拒绝时抛错。 */
+    suspend fun resolveModelError(sessionId: String, eventId: String, bridge: Boolean)
 
     /** `GET /api/machines/:id/claude-models` (RPC-wrapped: check `success`). */
     suspend fun getMachineClaudeModels(machineId: String): ClaudeModelsResponse

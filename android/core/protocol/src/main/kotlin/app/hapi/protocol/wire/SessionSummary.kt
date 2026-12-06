@@ -81,6 +81,8 @@ data class SessionSummaryMetadata(
     val routineScheduleId: String? = null,
     /** 手动保护（2026-12-01）；旧 Hub 不返回时为 null。 */
     val protectedAt: Long? = null,
+    /** 未确认的模型错误；列表行据此给一行提示。 */
+    val lastModelError: ModelError? = null,
 )
 
 @Serializable

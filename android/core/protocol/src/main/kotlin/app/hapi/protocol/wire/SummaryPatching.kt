@@ -152,6 +152,7 @@ object SummaryPatching {
             lifecycleState = metadata.lifecycleState,
             hapiMcpUrl = metadata.hapiMcpUrl,
             protectedAt = metadata.protectedAt,
+            lastModelError = metadata.lastModelError,
         )
     }
 
@@ -306,6 +307,7 @@ object SummaryPatching {
             && current.worktree?.name == next.worktree?.name
             && current.worktree?.worktreePath == next.worktree?.worktreePath
             && current.worktree?.createdAt == next.worktree?.createdAt
+            && current.lastModelError == next.lastModelError
     }
 
     /**

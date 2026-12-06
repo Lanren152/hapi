@@ -10,6 +10,7 @@ import app.hapi.protocol.wire.CancelMessageResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
 import app.hapi.protocol.wire.ClaudeModelsResponse
 import app.hapi.protocol.wire.CodexModelsResponse
+import app.hapi.protocol.wire.CursorModelsResponse
 import app.hapi.protocol.wire.DeleteUploadRequest
 import app.hapi.protocol.wire.DeleteUploadResponse
 import app.hapi.protocol.wire.ForkConversationResponse
@@ -721,6 +722,18 @@ class HapiApi internal constructor(
      */
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse =
         request("GET", url("api", "sessions", sessionId, "codex-models").build())
+
+    override suspend fun getSessionCursorModels(sessionId: String): CursorModelsResponse =
+        request("GET", url("api", "sessions", sessionId, "cursor-models").build())
+
+    override suspend fun resolveModelError(sessionId: String, eventId: String, bridge: Boolean) {
+        val action = if (bridge) "bridge" else "acknowledge"
+        request<Unit>(
+            "POST",
+            url("api", "sessions", sessionId, "model-error", action).build(),
+            jsonBody(buildJsonObject { put("eventId", eventId) }),
+        )
+    }
 
     // ------------------------------------------------- commands & skills --
 

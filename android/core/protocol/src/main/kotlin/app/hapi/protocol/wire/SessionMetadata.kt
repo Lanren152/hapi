@@ -43,6 +43,9 @@ data class SessionMetadata(
      * 从当前状态分叉。
      */
     val conversationHistoryPoints: Map<String, Boolean>? = null,
+    /** 未确认的模型错误（Cursor）；hub 负责恢复提示与 bridge。 */
+    val lastModelError: ModelError? = null,
+
     /** Loopback MCP URL when the session's CLI happy server is running. */
     val hapiMcpUrl: String? = null,
     val slashCommands: List<String>? = null,

@@ -34,6 +34,8 @@ import app.hapi.data.store.ScratchlistCreateResult
 import app.hapi.data.store.SessionDetailStore
 import app.hapi.data.store.SessionScratchlist
 import app.hapi.protocol.catalog.CatalogOption
+import app.hapi.protocol.catalog.CursorModelCatalog
+import app.hapi.protocol.catalog.CursorModelGroup
 import app.hapi.protocol.catalog.ClaudeModels
 import app.hapi.protocol.catalog.Flavors
 import app.hapi.protocol.catalog.ModelCatalog
@@ -63,6 +65,7 @@ import app.hapi.protocol.wire.AgyModelSummary
 import app.hapi.protocol.wire.ClaudeModelSummary
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.ModelError
 import app.hapi.protocol.wire.Machine
 import app.hapi.protocol.wire.SendMessageRequest
 import app.hapi.protocol.wire.Session
@@ -330,8 +333,10 @@ data class SessionConfigUi(
     val model: String?,
     /** null → hide the model section (flavor without a known catalog). */
     val modelOptions: List<CatalogOption>?,
-    /** True while the codex model catalog loads (sheet shows a spinner row). */
+    /** True while the codex/cursor model catalog loads (sheet shows a spinner row). */
     val modelOptionsLoading: Boolean,
+    /** Cursor base → variant rows; rendered instead of [modelOptions]. */
+    val cursorModelGroups: List<CursorModelGroup>? = null,
     /** Claude `effort` or codex `modelReasoningEffort`, whichever applies. */
     val effort: String?,
     /** null → hide the effort section. */
@@ -419,6 +424,9 @@ sealed interface ChatNotice {
     data object DeleteConflictActive : ChatNotice
 
     data class AbortFailed(val detail: String?) : ChatNotice
+
+    /** 模型错误的桥接/确认失败。 */
+    data class ModelErrorFailed(val detail: String?) : ChatNotice
     data class RenameFailed(val detail: String?) : ChatNotice
     data class DeleteFailed(val detail: String?) : ChatNotice
     data class ReopenFailed(val detail: String?) : ChatNotice
@@ -717,6 +725,7 @@ class ChatViewModel(
         data object Idle : CodexModels
         data object Loading : CodexModels
         data class Loaded(val models: List<CodexModelSummary>) : CodexModels
+        data class CursorLoaded(val groups: List<CursorModelGroup>) : CodexModels
         data object Failed : CodexModels
     }
 
@@ -1885,11 +1894,54 @@ class ChatViewModel(
         return sent
     }
 
+    private val modelErrorBusy = MutableStateFlow(false)
+
+    // 已接受的 bridge 在 hub 回报结果或本机中止前保持「桥接中」。
+    private val bridgedEventId = MutableStateFlow<String?>(null)
+
+    /** 未确认的 `metadata.lastModelError`，给 [ModelErrorBanner] 用。 */
+    internal val modelError: StateFlow<ModelErrorUi?> = combine(
+        sessionStore.sessionDetail(sessionId),
+        modelErrorBusy,
+        bridgedEventId,
+    ) { detail, busy, bridged ->
+        val error = detail?.metadata?.lastModelError?.takeIf { it.acknowledgedAt == null }
+            ?: return@combine null
+        val bridging = bridged == error.eventId && detail.active && !error.recovered &&
+            error.retriedAndFailed != true && error.supersededByUserTurn != true
+        ModelErrorUi(
+            error = error,
+            // 只有 Cursor 的活跃会话能通过 CLI 桥接重试。
+            canBridge = error.canBridge && !bridging && detail.active && !detail.thinking &&
+                detail.metadata?.flavor == "cursor",
+            bridging = bridging,
+            busy = busy,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** 桥接（重发上一条）或确认掉当前模型错误。 */
+    fun resolveModelError(eventId: String, bridge: Boolean) {
+        if (!modelErrorBusy.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                api.resolveModelError(sessionId, eventId, bridge)
+                if (bridge) bridgedEventId.value = eventId
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelErrorFailed(error.message)))
+            } finally {
+                modelErrorBusy.value = false
+            }
+        }
+    }
+
     /** `POST /abort` — confirm-free stop of the active turn. */
     fun abortSession() {
         scope.launch {
             try {
                 api.abortSession(sessionId)
+                bridgedEventId.value = null
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -2311,7 +2363,10 @@ class ChatViewModel(
             try {
                 when (action) {
                     PermissionAction.Deny -> api.denyPermission(sessionId, requestId)
-                    PermissionAction.Abort -> api.denyPermission(sessionId, requestId, decision = "abort")
+                    PermissionAction.Abort -> {
+                        api.denyPermission(sessionId, requestId, decision = "abort")
+                        bridgedEventId.value = null
+                    }
                     else -> api.approvePermission(sessionId, requestId, approveBody(requestId, action))
                 }
                 // Success: stay `Resolving`; the agentState patch clears the
@@ -2554,8 +2609,37 @@ class ChatViewModel(
     fun loadModelOptions() {
         when (configFlavor()) {
             "codex" -> loadCodexModelOptions()
+            "cursor" -> loadCursorModelOptions()
             "claude" -> loadClaudeModelOptions()
             "agy" -> loadAgyModelOptions()
+        }
+    }
+
+    /**
+     * Cursor 的目录按 base 分组：只点开某一档变体时才发请求，避免把半截
+     * base id 当成模型写给 runner（web 选择器同款规则）。
+     */
+    private fun loadCursorModelOptions() {
+        if (codexModels.value is CodexModels.Loading || codexModels.value is CodexModels.CursorLoaded) return
+        codexModels.value = CodexModels.Loading
+        scope.launch {
+            codexModels.value = try {
+                val response = api.getSessionCursorModels(sessionId)
+                val available = response.availableModels
+                if (response.success && available != null) {
+                    CodexModels.CursorLoaded(
+                        CursorModelCatalog.groups(available, response.cliModelSkus.orEmpty()),
+                    )
+                } else {
+                    _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelsLoadFailed(response.error)))
+                    CodexModels.Failed
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelsLoadFailed(error.message)))
+                CodexModels.Failed
+            }
         }
     }
 
@@ -2775,6 +2859,7 @@ class ChatViewModel(
         val model = detail?.model ?: summary?.model
         val modelOptions: List<CatalogOption>?
         var modelOptionsLoading = false
+        var cursorModelGroups: List<CursorModelGroup>? = null
         var modelCatalogLoading = false
         var modelCatalogFailed = false
         var effort: String? = null
@@ -2832,6 +2917,11 @@ class ChatViewModel(
                         effortOptions = codexEffortOptions(effort, null)
                     }
                 }
+            }
+            "cursor" -> {
+                modelOptions = emptyList()
+                modelOptionsLoading = models is CodexModels.Loading
+                cursorModelGroups = (models as? CodexModels.CursorLoaded)?.groups
             }
             "agy" -> {
                 when (agyCatalog) {
@@ -2898,6 +2988,7 @@ class ChatViewModel(
             model = displayModel ?: model,
             modelOptions = modelOptions,
             modelOptionsLoading = modelOptionsLoading,
+            cursorModelGroups = cursorModelGroups,
             effort = effort,
             effortOptions = effortOptions,
             modelCatalogLoading = modelCatalogLoading,

@@ -169,6 +169,7 @@ internal fun ChatScreen(
     val titleFocus = rememberPageTitleFocus()
     val historyPaging by viewModel.historyPaging.collectAsState()
     val jumpToken by viewModel.jumpToken.collectAsState()
+    val modelError by viewModel.modelError.collectAsState()
     val jumpingLatest by viewModel.jumpingLatest.collectAsState()
     val composerState by viewModel.composer.collectAsState()
     val codexPlanActions by viewModel.codexPlanActions.collectAsState()
@@ -661,6 +662,7 @@ internal fun ChatScreen(
                         routineHeader()
                     }
                 }
+                modelError?.let { ModelErrorBanner(it, viewModel::resolveModelError) }
                 Box(modifier = Modifier.weight(1f)) {
                     // 加载 → 内容 / 空 / 出错之间淡换（2026-11-04）。之前是
                     // 一帧硬切：首屏加载完「啪」地换成一片消息，看着像闪屏。
@@ -1127,6 +1129,7 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
     ChatNotice.QueuedMergeBusy -> context.getString(R.string.chat_notice_merge_busy)
     ChatNotice.PermissionAlreadyHandled -> context.getString(R.string.chat_notice_request_already_handled)
     ChatNotice.DeleteConflictActive -> context.getString(R.string.sessions_error_delete_active)
+    is ChatNotice.ModelErrorFailed -> notice.detail ?: context.getString(R.string.chat_model_error_failed)
     is ChatNotice.AbortFailed -> notice.detail ?: context.getString(R.string.chat_notice_abort_failed)
     is ChatNotice.RenameFailed -> notice.detail ?: context.getString(R.string.chat_notice_rename_failed)
     is ChatNotice.DeleteFailed -> notice.detail ?: context.getString(R.string.chat_notice_delete_failed)

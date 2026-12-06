@@ -41,6 +41,8 @@ import app.hapi.protocol.wire.ReopenSessionResponse
 import app.hapi.protocol.wire.ResumeSessionResponse
 import app.hapi.protocol.wire.RetryIndeterminateMessageResponse
 import app.hapi.protocol.wire.SendMessageRequest
+import app.hapi.protocol.wire.ModelError
+import java.io.IOException
 import app.hapi.protocol.wire.Session
 import app.hapi.protocol.wire.SessionMetadata
 import app.hapi.protocol.wire.SessionCapabilities
@@ -233,6 +235,12 @@ private class RecordingChatApi : ChatSessionApi {
         configCalls.value = configCalls.value + "abort:$sessionId"
     }
 
+    var modelErrorFailure: Exception? = null
+    override suspend fun resolveModelError(sessionId: String, eventId: String, bridge: Boolean) {
+        configCalls.value = configCalls.value + "modelError:$eventId:$bridge"
+        modelErrorFailure?.let { throw it }
+    }
+
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse = error("Unexpected clear")
 
     override suspend fun forkConversation(
@@ -300,6 +308,9 @@ private class RecordingChatApi : ChatSessionApi {
         app.hapi.protocol.wire.ProviderUsageResponse(success = false, reason = "not-configured")
 
     override suspend fun getSessionCodexModels(sessionId: String): CodexModelsResponse = codexModelsResult
+    var cursorModelsResult =
+        app.hapi.protocol.wire.CursorModelsResponse(success = false, error = "not scripted")
+    override suspend fun getSessionCursorModels(sessionId: String) = cursorModelsResult
     override suspend fun getMachineClaudeModels(machineId: String): app.hapi.protocol.wire.ClaudeModelsResponse =
         app.hapi.protocol.wire.ClaudeModelsResponse(success = false, error = "not scripted")
 
@@ -1165,6 +1176,31 @@ class ChatViewModelInteractionTest {
         assertEquals(listOf(null, "low", "medium", "high"), config.effortOptions?.map { it.value })
     }
 
+    @Test
+    fun `cursor catalog load sends nothing and a variant pick sends its complete id once`() = runTest {
+        val harness = InteractionHarness(this, detail(flavor = "cursor", model = "composer-2.5"))
+        harness.api.cursorModelsResult = app.hapi.protocol.wire.CursorModelsResponse(
+            success = true,
+            availableModels = listOf("composer-2.5", "gpt-5.5")
+                .map { app.hapi.protocol.wire.CursorModelSummary(it) },
+            cliModelSkus = listOf("gpt-5.5-medium", "gpt-5.5-high-fast")
+                .map { app.hapi.protocol.wire.CursorModelSummary(it) },
+        )
+        harness.viewModel.start()
+
+        harness.viewModel.loadModelOptions()
+        val groups = harness.viewModel.config.first { it.cursorModelGroups != null }
+            .cursorModelGroups.orEmpty()
+        assertEquals(
+            listOf("gpt-5.5", "gpt-5.5-medium", "gpt-5.5-high-fast"),
+            groups.last().variants.map { it.value },
+        )
+        assertTrue(harness.api.configCalls.value.isEmpty())
+
+        harness.viewModel.setModel("gpt-5.5-high-fast")
+        assertEquals(listOf("model:gpt-5.5-high-fast"), harness.api.configCalls.first { it.isNotEmpty() })
+    }
+
     // --------------------------------------------------------------- misc --
 
     @Test
@@ -1188,6 +1224,63 @@ class ChatViewModelInteractionTest {
         harness.viewModel.start()
         harness.viewModel.abortSession()
         harness.api.configCalls.first { "abort:$IX_SESSION" in it }
+    }
+
+    @Test
+    fun `model error bridges once on an idle Cursor session and reports a refusal`() = runTest {
+        val error = ModelError("e1", "timeout", transient = true)
+        val session = detail(flavor = "cursor")
+            .let { it.copy(metadata = it.metadata?.copy(lastModelError = error)) }
+        val harness = InteractionHarness(this, session)
+        harness.viewModel.start()
+        assertTrue(harness.viewModel.modelError.first { it != null }!!.canBridge)
+
+        harness.viewModel.resolveModelError("e1", bridge = true)
+        harness.viewModel.resolveModelError("e1", bridge = true) // double tap
+        val bridging = harness.viewModel.modelError.first { it?.bridging == true }!!
+        assertFalse(bridging.canBridge)
+        assertEquals(
+            listOf("modelError:e1:true"),
+            harness.api.configCalls.value.filter { it.startsWith("modelError") },
+        )
+
+        // Cursor 在重试开始时就把 bridgeable 置 false；已接受的桥接要一直显示到落地。
+        harness.sessionStore.setDetail(
+            session.copy(metadata = session.metadata?.copy(
+                lastModelError = error.copy(bridgeable = false),
+            )),
+        )
+        assertTrue(harness.viewModel.modelError.first { it?.error?.bridgeable == false }!!.bridging)
+        harness.viewModel.resolvePermission("r1", PermissionAction.Abort)
+        harness.viewModel.modelError.first { it?.bridging == false }
+        harness.viewModel.resolveModelError("e1", bridge = true)
+        harness.viewModel.modelError.first { it?.bridging == true }
+
+        // hub 的结果结束桥接；被拒绝的确认走 notice。
+        harness.sessionStore.setDetail(
+            session.copy(metadata = session.metadata?.copy(
+                lastModelError = error.copy(retriedAndFailed = true),
+            )),
+        )
+        harness.viewModel.modelError.first { it?.bridging == false }
+        harness.api.modelErrorFailure = IOException("Model error changed")
+        val notice = async(start = CoroutineStart.UNDISPATCHED) {
+            harness.viewModel.events.first { it is ChatEvent.Notice }
+        }
+        harness.viewModel.resolveModelError("e1", bridge = false)
+        assertEquals(ChatEvent.Notice(ChatNotice.ModelErrorFailed("Model error changed")), notice.await())
+
+        // 别的 flavor、运行中的回合、已确认的错误都不给桥接。
+        harness.sessionStore.setDetail(
+            detail().let { it.copy(metadata = it.metadata?.copy(lastModelError = error)) },
+        )
+        assertFalse(harness.viewModel.modelError.first { it?.error == error }!!.canBridge)
+        harness.sessionStore.setDetail(
+            session.copy(metadata = session.metadata?.copy(
+                lastModelError = error.copy(acknowledgedAt = 5),
+            )),
+        )
+        harness.viewModel.modelError.first { it == null }
     }
 
     // -------------------------------------------------------- session ops --
