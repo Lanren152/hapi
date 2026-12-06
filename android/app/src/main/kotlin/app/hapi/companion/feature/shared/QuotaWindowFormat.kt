@@ -1,14 +1,17 @@
 package app.hapi.companion.feature.shared
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +39,7 @@ internal const val LOW_QUOTA_PERCENT = 15.0
 /**
  * 一个额度窗口：名字 + 剩余百分比 + 配额条 + 蓝色时间条 + 距重置时间。
  * 会话配置面板和用量统计共用这一份，避免两处样式慢慢走散。
- * 两条各管一件事：主色条是「还剩多少额度」，3dp 淡蓝条是「距离重置还有多久」。
+ * 两条各管一件事：主色条是「还剩多少额度」，等粗的淡蓝条是「距离重置还有多久」。
  * 读屏整行一次读完。
  */
 @Composable
@@ -77,24 +82,22 @@ internal fun QuotaWindowProgress(
         }
         if (percent != null) {
             Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { (percent.coerceIn(0.0, 100.0) / 100.0).toFloat() },
+            // 自绘 6dp 圆角条：不用 LinearProgressIndicator，避免它自带的
+            // 端点圆点和轨道读成「第二条进度条」（2026-12-06 曹大人报）。
+            QuotaBar(
+                fraction = (percent.coerceIn(0.0, 100.0) / 100.0).toFloat(),
                 color = quotaColor,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp),
+                track = MaterialTheme.hapi.divider,
             )
         }
         if (timeFraction != null) {
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { timeFraction },
-                // 同一条蓝，时间和额度靠粗细、透明度区分，不再借第二种色相。
+            Spacer(Modifier.height(5.dp))
+            // 时间和额度等粗（6dp），只靠深浅区分；时间条不画整条轨道，
+            // 只剩「还有多久」这一段，不再叠一条满宽的空条。
+            QuotaBar(
+                fraction = timeFraction,
                 color = MaterialTheme.hapi.progress.copy(alpha = 0.45f),
-                trackColor = MaterialTheme.hapi.divider,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp),
+                track = null,
             )
         }
         if (reset != null) {
@@ -105,6 +108,25 @@ internal fun QuotaWindowProgress(
                 color = MaterialTheme.hapi.hint,
             )
         }
+    }
+}
+
+/** 自绘的 6dp 圆角条，无端点圆点；track 传 null 就只画填充段。 */
+@Composable
+private fun QuotaBar(fraction: Float, color: Color, track: Color?) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(track ?: Color.Transparent),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxHeight()
+                .background(color),
+        )
     }
 }
 
