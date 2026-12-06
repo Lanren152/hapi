@@ -531,7 +531,11 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 - **Codex patch 分块（`18883ed9`）**：工具卡按文件显示 patch；对象与数组两种 `changes` 形状都走 `codexPatchFiles`，本地原有的 `FileChangeRow` 回退保留。
 - **机器磁盘与 job 过期标记（`5732105a`、`b95e8d1e`）**：磁盘占用只进协议与 web；session job 列表新增 `stale` / `staleMs`。安卓界面本轮未画。
 - **agy 修复**：稀疏元数据写入保住会话 id（`54f71b12`）；ACP 停止与启动失败都收回 `hapiMcpUrl`（`925e64f5` 的意图，按本地桥接实现手接）。
-- **第二批暂缓**：技能补全、文件页动作、分享回合图、按 flavor 选模型、Queue/Steer 默认与本地定制的 composer/会话列表冲突面过大，改为逐项手接。
+- **技能自动补全（`fc2c060d`）**：composer 输入 `$` 拉会话技能目录，按近期使用排序；选中后整段替换 token。
+- **文件页动作（`06f32058`）**：浏览行直接下载（MediaStore，单飞 + snackbar）；长按行复制相对/绝对路径、添加到对话框；目录与搜索结果按名称/修改时间/大小排序并持久化（`DirectorySortPrefs`）。
+- **分享回合图（`149c5d56`）**：消息菜单「将本轮对话分享为图片」，纯 Kotlin 排版绘制，卡片头带会话/机器/模型/相对时间；FileProvider 交给系统分享面板，无图片目标时退回纯文本。
+- **Cursor 变体与模型错误（`5146f7b2`、`f3529a63`）**：配置面板按 base 展开变体；模型错误横幅支持桥接/确认，列表行给提示。本机 hub 尚无 model-error 路由，横幅要等 hub 升级后才点亮。
+- **仍暂缓**：按 flavor 选模型（需重接 NewSession 表单，3669 行）、Queue/Steer 默认（hub 设置字段）、fork+rewind、owner 设置、waiting 计 live work。与本地 composer/会话树冲突面大，逐项评估后再接。
 
 ### 2026-11-29
 
