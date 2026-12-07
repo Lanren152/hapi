@@ -823,3 +823,13 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 - 工具卡容器：`surfaceContainerLow` + `hapiCardBorder()` + `radii.block`。
 - 信息卡容器：`surfaceContainerLow` + `hapiCardBorder()` + `radii.card`。
 - 嵌套卡片最多两层；内层用 `radii.small`，不再叠加边框。
+
+### 11.6 openui/v0.1 生成式界面通道（2026-12-08）
+
+- 新围栏 ` ```openui `，与 `hapi-block` 并行，历史消息不受影响。协议真源 `shared/src/openui.ts`，Android 同构实现 `ui/markdown/OpenUi.kt`。
+- 一行一条语句 `name = expression`；组件位置参数按注册表顺序，也接受 `name: value`。模型把多行压成一行时，解析器按顶层 `name =` 边界重新切开；字面量 `\n` 也会还原。
+- 组件白名单第一批：`Stack / Row / Card / Text / Heading / Badge / Callout / Button`。不在清单里的组件画「暂不支持的组件」占位，不整块失效。
+- 动作：`@ToAssistant(msg)` 走现有发送链路；`@OpenUrl(url)` 只放行 http(s)/hapi；`@Set/@Reset` 改本地状态后重绘，不重新请求模型。
+- 渲染入口两处：分片 Markdown 路径用 `LocalOpenUiRenderer`（`ChatScreen` 注入 `OpenUiBlockView`）；整段渲染路径 `RichBlockMarkdown` 直接出 `OpenUiBlockView`。两处都要覆盖，否则真机只看到源码。
+- 失败态：解析不出 `root` 的围栏退回普通代码块，源码可读，不留空白。
+- 布局：`Row` 里的 `Button` 均分宽度，不吃满行；`Stack`/`Card` 里的 `Button` 仍整行。

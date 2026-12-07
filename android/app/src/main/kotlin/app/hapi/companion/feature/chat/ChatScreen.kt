@@ -107,6 +107,8 @@ import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
 import app.hapi.companion.ui.markdown.LocalRichBlockRenderer
+import app.hapi.companion.ui.markdown.LocalOpenUiRenderer
+import app.hapi.companion.feature.chat.blocks.OpenUiBlockView
 import app.hapi.companion.feature.chat.blocks.RichBlockView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -629,6 +631,12 @@ internal fun ChatScreen(
                     onOpenArtifact = interactions?.openArtifact,
                     onDownloadArtifact = interactions?.downloadArtifact,
                     onShareArtifact = interactions?.shareArtifact,
+                )
+            },
+            LocalOpenUiRenderer provides { source ->
+                OpenUiBlockView(
+                    source = source,
+                    onAction = interactions?.submitAction,
                 )
             },
             app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,

@@ -168,6 +168,12 @@ val LocalMarkdownLinkHandler = staticCompositionLocalOf<MarkdownLinkHandler> { N
  */
 val LocalRichBlockRenderer = compositionLocalOf<(@Composable (RichBlock, String) -> Unit)?> { null }
 
+/**
+ * 分片渲染路径上的 openui/v0.1 渲染器。与 [LocalRichBlockRenderer] 同一条注入
+ * 链：`openui` 代码围栏在这里换成组件树，而不是显示源码。
+ */
+val LocalOpenUiRenderer = compositionLocalOf<(@Composable (String) -> Unit)?> { null }
+
 // ── Entry point ──────────────────────────────────────────────────────────────
 
 /**
@@ -393,11 +399,20 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
             val rich = remember(code, language) {
                 if (language.equals("hapi-block", ignoreCase = true)) parseRichBlock(code) else null
             }
+            val openUi = remember(code, language) {
+                if (language.equals("openui", ignoreCase = true)) {
+                    renderOpenUi(code).takeIf { it.root != null }
+                } else {
+                    null
+                }
+            }
             val prose = remember(code, language) { proseFenceGroups(code, language) }
             val richRenderer = LocalRichBlockRenderer.current
+            val openUiRenderer = LocalOpenUiRenderer.current
             when {
                 rich is RichBlockParseResult.Success && richRenderer != null ->
                     richRenderer(rich.block, code)
+                openUi != null && openUiRenderer != null -> openUiRenderer(code)
                 prose != null -> ProseFenceGroups(prose)
                 else -> MarkdownCodeBlock(code = code, language = language)
             }

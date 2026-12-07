@@ -160,6 +160,12 @@ fun RichBlockMarkdown(
                     onDownloadArtifact = onDownloadArtifact,
                     onShareArtifact = onShareArtifact,
                 )
+
+                is RichBlockDocumentPart.Ui -> OpenUiBlockView(
+                    source = part.source,
+                    onAction = onAction,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -2659,7 +2665,7 @@ private fun RichToneTag(tone: RichBlockTone) {
 }
 
 @Composable
-private fun RichCard(
+internal fun RichCard(
     mergeSemantics: Boolean = false,
     border: BorderStroke? = null,
     modifier: Modifier = Modifier,
@@ -2714,7 +2720,7 @@ private fun directionColor(tone: RichBlockTone): Color = when (tone) {
 }
 
 @Composable
-private fun richToneColor(tone: RichBlockTone): Color = when (tone) {
+internal fun richToneColor(tone: RichBlockTone): Color = when (tone) {
     RichBlockTone.NEUTRAL,
     RichBlockTone.INFO,
     -> MaterialTheme.colorScheme.onSurfaceVariant

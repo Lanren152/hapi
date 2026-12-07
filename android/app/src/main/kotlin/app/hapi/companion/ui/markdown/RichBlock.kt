@@ -339,6 +339,9 @@ sealed interface RichBlockDocumentPart {
     data class Markdown(val text: String) : RichBlockDocumentPart
 
     data class Rich(val block: RichBlock, val raw: String) : RichBlockDocumentPart
+
+    /** openui/v0.1 program, rendered by OpenUiBlockView. */
+    data class Ui(val source: String, val raw: String) : RichBlockDocumentPart
 }
 
 /** Parse one fenced hapi-block body. Never throws on malformed input. */
@@ -372,6 +375,7 @@ fun richBlockCopyText(text: String): String =
         when (part) {
             is RichBlockDocumentPart.Markdown -> part.text
             is RichBlockDocumentPart.Rich -> richBlockSummary(part.block)
+            is RichBlockDocumentPart.Ui -> openUiCopyText(part.source)
         }
     }.trimEnd()
 
@@ -540,6 +544,18 @@ fun splitRichBlockMarkdown(text: String): List<RichBlockDocumentPart> {
                         is RichBlockParseResult.Failure -> Unit
                     }
                 }
+                if (opening.openUi) {
+                    val body = lines.subList(index + 1, closing).joinToString("\n")
+                    // Only take the fence when it yields a drawable tree; a broken
+                    // program stays visible as a code block instead of a blank gap.
+                    val preview = renderOpenUi(body)
+                    if (preview.root != null) {
+                        flushMarkdown()
+                        parts += RichBlockDocumentPart.Ui(source = body, raw = rawFence)
+                        index = closing + 1
+                        continue
+                    }
+                }
                 // Ordinary fences, and invalid hapi-block fences, stay Markdown.
                 // Consuming the whole fence also prevents a nested hapi-block
                 // line inside a normal code sample from being interpreted.
@@ -555,7 +571,7 @@ fun splitRichBlockMarkdown(text: String): List<RichBlockDocumentPart> {
     return parts.ifEmpty { listOf(RichBlockDocumentPart.Markdown(text)) }
 }
 
-private data class Fence(val char: Char, val length: Int, val hapiBlock: Boolean)
+private data class Fence(val char: Char, val length: Int, val hapiBlock: Boolean, val openUi: Boolean)
 
 private val OPENING_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
 private val CLOSING_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})[ \t]*$""")
@@ -568,6 +584,7 @@ private fun openingFence(line: String): Fence? {
         char = run.first(),
         length = run.length,
         hapiBlock = info.equals("hapi-block", ignoreCase = true),
+        openUi = info.equals("openui", ignoreCase = true),
     )
 }
 
