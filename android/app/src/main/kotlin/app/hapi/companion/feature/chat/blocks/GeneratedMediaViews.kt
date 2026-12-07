@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +78,7 @@ import java.io.File
 import java.io.OutputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -550,6 +553,8 @@ internal fun VideoBlockView(
         trailingPercent = actions.percent ?: localState.percent,
         showProgress = localState.downloading || actions.downloading,
         onMore = actions::openMenu,
+        onSave = actions::save,
+        onShare = actions::share,
         onClick = { playerOpen = true },
         modifier = modifier,
     )
@@ -563,6 +568,8 @@ internal fun VideoBlockView(
         )
     }
     if (playerOpen) {
+        val savedText = stringResource(R.string.media_saved_to_downloads)
+        val failedText = stringResource(R.string.media_download_failed)
         VideoPlayerDialog(
             // 本地有副本就播本地的：断网也看得了。
             uri = localFile?.let(Uri::fromFile) ?: Uri.parse(url),
@@ -570,6 +577,28 @@ internal fun VideoBlockView(
             media = media,
             fileName = block.fileName,
             onDismiss = { playerOpen = false },
+            onSave = {
+                scope.launch {
+                    val ok = runCatching {
+                        saveMediaToDownloads(context, media, block, mime, localFile) { _, _ -> }
+                    }.getOrDefault(false)
+                    android.widget.Toast.makeText(
+                        context,
+                        if (ok) savedText else failedText,
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            onShare = {
+                scope.launch {
+                    val ok = runCatching {
+                        shareMedia(context, media, block, mime, localFile) { _, _ -> }
+                    }.getOrDefault(false)
+                    if (!ok) {
+                        android.widget.Toast.makeText(context, failedText, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
         )
     }
 }
@@ -582,6 +611,8 @@ private fun VideoPlayerDialog(
     media: ChatMedia,
     fileName: String,
     onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val context = LocalContext.current
     // 鉴权头要先拿到再建播放器（VideoView 走不了 OkHttp 拦截器）；本地文件不需要。
@@ -626,26 +657,45 @@ private fun VideoPlayerDialog(
                         .testTag("media-video-player"),
                 )
             }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.media_close),
-                    tint = Color.White,
-                )
-            }
-            Text(
-                text = fileName,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.8f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // 顶栏：文件名 + 下载 / 分享 / 关闭。播放器全屏时这是用户唯一够得着的动作区。
+            Row(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(16.dp),
-            )
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .systemBarsPadding()
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = fileName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onSave, modifier = Modifier.testTag("media-video-save")) {
+                    Icon(
+                        imageVector = app.hapi.companion.ui.components.HapiDownloadIcon,
+                        contentDescription = stringResource(R.string.media_action_save),
+                        tint = Color.White,
+                    )
+                }
+                IconButton(onClick = onShare, modifier = Modifier.testTag("media-video-share")) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = stringResource(R.string.media_action_share),
+                        tint = Color.White,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.media_close),
+                        tint = Color.White,
+                    )
+                }
+            }
         }
     }
 }
@@ -666,6 +716,9 @@ internal fun AudioBlockView(
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var durationMs by remember { mutableStateOf(0L) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var scrubbing by remember { mutableStateOf(false) }
     val localState = rememberLocalMedia(block, media)
     val localFile = localState.file
     val mime = block.mimeType.orEmpty()
@@ -680,6 +733,59 @@ internal fun AudioBlockView(
         }
     }
 
+    fun togglePlayback() {
+        if (playing) {
+            player?.pause()
+            playing = false
+            return
+        }
+        val existing = player
+        if (existing != null) {
+            existing.start()
+            playing = true
+            return
+        }
+        loading = true
+        val headers = media.streamHeaders
+        // headers 是 suspend：先拿好再起播。本地副本不需要鉴权头。
+        scope.launch {
+            val map = if (localFile == null) headers?.invoke() ?: emptyMap() else emptyMap()
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val mp = MediaPlayer()
+                    if (localFile != null) {
+                        mp.setDataSource(localFile.absolutePath)
+                    } else {
+                        mp.setDataSource(context, Uri.parse(url), map)
+                    }
+                    mp.setOnPreparedListener {
+                        loading = false
+                        durationMs = it.duration.toLong().coerceAtLeast(0)
+                        it.start()
+                        playing = true
+                    }
+                    mp.setOnCompletionListener {
+                        playing = false
+                        positionMs = durationMs
+                    }
+                    mp.setOnErrorListener { _, _, _ -> loading = false; playing = false; true }
+                    mp.prepareAsync()
+                    player = mp
+                }.onFailure { loading = false }
+            }
+        }
+    }
+
+    // 播放中每 400ms 取一次进度；拖动时暂停轮询，松手 seek 后再跟上。
+    LaunchedEffect(player, playing, scrubbing) {
+        val mp = player ?: return@LaunchedEffect
+        while (playing && !scrubbing) {
+            positionMs = mp.currentPosition.toLong()
+            if (durationMs <= 0) durationMs = mp.duration.toLong().coerceAtLeast(0)
+            delay(400)
+        }
+    }
+
     MediaCardRow(
         fileName = block.fileName,
         style = fileTypeStyle(block.fileName, block.mimeType.orEmpty()),
@@ -690,42 +796,24 @@ internal fun AudioBlockView(
         trailingPercent = actions.percent ?: localState.percent,
         showProgress = localState.downloading || actions.downloading,
         onMore = actions::openMenu,
-        onClick = {
-            if (playing) {
-                player?.pause()
-                playing = false
-                return@MediaCardRow
-            }
-            val existing = player
-            if (existing != null) {
-                existing.start()
-                playing = true
-                return@MediaCardRow
-            }
-            loading = true
-            val headers = media.streamHeaders
-            // headers 是 suspend：先拿好再起播。本地副本不需要鉴权头。
-            scope.launch {
-                val map = if (localFile == null) headers?.invoke() ?: emptyMap() else emptyMap()
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val mp = MediaPlayer()
-                        if (localFile != null) {
-                            mp.setDataSource(localFile.absolutePath)
-                        } else {
-                            mp.setDataSource(context, Uri.parse(url), map)
-                        }
-                        mp.setOnPreparedListener {
-                            loading = false
-                            it.start()
-                            playing = true
-                        }
-                        mp.setOnCompletionListener { playing = false }
-                        mp.setOnErrorListener { _, _, _ -> loading = false; playing = false; true }
-                        mp.prepareAsync()
-                        player = mp
-                    }.onFailure { loading = false }
-                }
+        onSave = actions::save,
+        onShare = actions::share,
+        onClick = { togglePlayback() },
+        footer = {
+            if (player != null || loading) {
+                AudioSeekBar(
+                    playing = playing,
+                    loading = loading,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onToggle = { togglePlayback() },
+                    onScrub = { positionMs = it; scrubbing = true },
+                    onScrubFinished = {
+                        scrubbing = false
+                        val max = durationMs.coerceAtLeast(1L)
+                        player?.seekTo(positionMs.coerceIn(0L, max).toInt())
+                    },
+                )
             }
         },
         modifier = modifier,
@@ -739,6 +827,68 @@ internal fun AudioBlockView(
             onOpen = actions::openWith,
         )
     }
+}
+
+/** 卡片内的播放/暂停 + 可拖动进度条 + 时间（2026-12-07）。 */
+@Composable
+private fun AudioSeekBar(
+    playing: Boolean,
+    loading: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onToggle: () -> Unit,
+    onScrub: (Long) -> Unit,
+    onScrubFinished: () -> Unit,
+) {
+    val span = durationMs.coerceAtLeast(1L)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 12.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onToggle, enabled = !loading, modifier = Modifier.size(36.dp)) {
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = if (playing) {
+                        app.hapi.companion.ui.components.HapiPauseIcon
+                    } else {
+                        Icons.Filled.PlayArrow
+                    },
+                    contentDescription = stringResource(
+                        if (playing) R.string.media_pause else R.string.media_play,
+                    ),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        androidx.compose.material3.Slider(
+            value = positionMs.coerceIn(0L, span).toFloat(),
+            onValueChange = { onScrub(it.toLong()) },
+            onValueChangeFinished = onScrubFinished,
+            valueRange = 0f..span.toFloat(),
+            modifier = Modifier
+                .weight(1f)
+                .height(32.dp)
+                .testTag("media-audio-seek"),
+        )
+        Text(
+            text = "${formatClock(positionMs)} / ${formatClock(durationMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.hapi.hint,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun formatClock(ms: Long): String {
+    val total = (ms.coerceAtLeast(0L) / 1000L)
+    val minutes = total / 60
+    val seconds = total % 60
+    return "%d:%02d".format(minutes, seconds)
 }
 
 // -------------------------------------------------------------------- file --
@@ -799,6 +949,18 @@ internal fun FileBlockView(
         }
     }
 
+    fun saveDirectly() {
+        withFile { file ->
+            message = if (
+                saveMediaToDownloads(context, media, block, mime, file, ::updateProgress)
+            ) {
+                savedText
+            } else {
+                failedText
+            }
+        }
+    }
+
     MediaCardRow(
         fileName = block.fileName,
         style = fileTypeStyle(block.fileName, mime),
@@ -811,6 +973,12 @@ internal fun FileBlockView(
         showProgress = localState.downloading || (busy && localFile == null),
         onClick = { openDirectly() },
         onMore = { menuOpen = true },
+        onSave = { saveDirectly() },
+        onShare = {
+            withFile { file ->
+                shareFile(context, file, openMimeFor(block.fileName, mime))
+            }
+        },
         modifier = modifier,
     )
 
@@ -1006,6 +1174,11 @@ private fun MediaCardRow(
     showProgress: Boolean = false,
     /** 非空 = 右侧多一个「⋯」打开操作菜单（点整行是直接打开）。 */
     onMore: (() -> Unit)? = null,
+    /** 常显的下载/分享小图标（2026-12-07）；非空时「⋯」收进长按，不再占位置。 */
+    onSave: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
+    /** 行内的附加控件（音频进度条）。 */
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val sizeText by produceState<String?>(null, fileName) {
         value = sizeProvider?.invoke()?.let { app.hapi.companion.feature.files.formatFileSize(it) }
@@ -1019,6 +1192,9 @@ private fun MediaCardRow(
             .fillMaxWidth()
             .padding(vertical = 6.dp),
     ) {
+        // PlainSurface 的内容是 Box：行、进度条、footer 要竖直排，必须自己套 Column，
+        // 否则进度条和音频进度条会叠在文件名上（2026-12-07 真机发现）。
+        Column {
         val rowClick = if (onMore != null) {
             Modifier.combinedClickable(onClick = onClick, onLongClick = onMore)
         } else {
@@ -1098,7 +1274,35 @@ private fun MediaCardRow(
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
-            if (onMore != null) {
+            if (onSave != null) {
+                IconButton(
+                    onClick = onSave,
+                    enabled = !trailingSpinner,
+                    modifier = Modifier.size(40.dp).testTag("media-save"),
+                ) {
+                    Icon(
+                        imageVector = app.hapi.companion.ui.components.HapiDownloadIcon,
+                        contentDescription = stringResource(R.string.media_action_save),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (onShare != null) {
+                IconButton(
+                    onClick = onShare,
+                    enabled = !trailingSpinner,
+                    modifier = Modifier.size(40.dp).testTag("media-share"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = stringResource(R.string.media_action_share),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (onMore != null && onSave == null) {
                 IconButton(onClick = onMore, modifier = Modifier.testTag("media-more")) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
@@ -1110,6 +1314,8 @@ private fun MediaCardRow(
         }
         if (showProgress) {
             MediaDownloadProgress(percent = trailingPercent)
+        }
+        footer?.invoke()
         }
     }
 }

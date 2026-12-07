@@ -1,5 +1,6 @@
 package app.hapi.companion.ui.markdown
 
+import app.hapi.companion.feature.chat.blocks.tableCsv
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,6 +72,21 @@ class RichBlockTest {
         assertEquals(2, actions.actions.size)
         assertEquals("刷新最新数据", actions.actions[1].message)
         assertEquals(RichBlockActionStyle.PRIMARY, actions.actions[1].style)
+
+        val choice = assertIs<RichBlock.Choice>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("choice.json"))).block,
+        )
+        assertEquals(3, choice.options.size)
+        assertEquals("现在发", choice.options[0].label)
+        assertEquals("现在发，按原计划出发版包", choice.options[0].message)
+        assertEquals(RichBlockActionStyle.PRIMARY, choice.options[0].style)
+
+        val confirm = assertIs<RichBlock.Confirm>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("confirm.json"))).block,
+        )
+        assertTrue(confirm.danger)
+        assertEquals("确认丢弃", confirm.confirmLabel)
+        assertEquals("取消", confirm.cancelLabel)
 
         val artifact = assertIs<RichBlock.Artifact>(
             assertIs<RichBlockParseResult.Success>(parseRichBlock(artifactJson)).block,
@@ -212,6 +228,44 @@ class RichBlockTest {
     }
 
     @Test
+    fun `parses a file download card and keeps size optional`() {
+        val file = assertIs<RichBlock.File>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(fixture("file.json"))).block,
+        )
+        assertEquals("表盘工坊_基础版.face", file.fileName)
+        assertEquals(1258291L, file.size)
+        assertTrue(file.url.startsWith("https://"))
+
+        val minimal = """{"v":1,"type":"file","fileName":"a.apk","url":"https://hub.example.com/api/shared-files/x/a.apk"}"""
+        val parsed = assertIs<RichBlock.File>(
+            assertIs<RichBlockParseResult.Success>(parseRichBlock(minimal)).block,
+        )
+        assertEquals(null, parsed.size)
+
+        val missingName = """{"v":1,"type":"file","url":"https://hub.example.com/a.apk"}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(missingName))
+
+        val publicHttp = """{"v":1,"type":"file","fileName":"a.apk","url":"http://example.com/a.apk"}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(publicHttp))
+    }
+
+    @Test
+    fun `exports a table as RFC4180 csv`() {
+        val columns = listOf(
+            RichBlockColumn("name", "名称"),
+            RichBlockColumn("note", "说明"),
+        )
+        val rows = listOf(
+            RichBlockRow(mapOf("name" to "含,逗号", "note" to "say \"hi\"")),
+            RichBlockRow(mapOf("name" to "换\n行", "note" to "")),
+        )
+        assertEquals(
+            "名称,说明\r\n\"含,逗号\",\"say \"\"hi\"\"\"\r\n\"换\n行\",\r\n",
+            tableCsv(columns, rows),
+        )
+    }
+
+    @Test
     fun `rejects invalid new blocks`() {
         val httpCitation =
             """{"v":1,"type":"citations","items":[{"title":"x","url":"http://example.com"}]}"""
@@ -220,6 +274,18 @@ class RichBlockTest {
         val badComparison =
             """{"v":1,"type":"comparison","columns":["A","B"],"rows":[{"label":"x","values":["one"]}]}"""
         assertIs<RichBlockParseResult.Failure>(parseRichBlock(badComparison))
+
+        val tooFewOptions =
+            """{"v":1,"type":"choice","question":"x","options":[{"id":"a","label":"A"}]}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(tooFewOptions))
+
+        val duplicateIds =
+            """{"v":1,"type":"choice","question":"x","options":[{"id":"a","label":"A"},{"id":"a","label":"B"}]}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(duplicateIds))
+
+        val missingConfirmMessage =
+            """{"v":1,"type":"confirm","question":"x","confirmLabel":"Y"}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(missingConfirmMessage))
     }
 
     @Test

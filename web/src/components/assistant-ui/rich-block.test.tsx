@@ -264,6 +264,43 @@ describe('RichBlockCard — artifact', () => {
     })
 })
 
+describe('RichBlockCard — choice', () => {
+    it('sends the picked option message through the chat context', async () => {
+        const onSendMessage = vi.fn().mockResolvedValue(undefined)
+        renderCard('choice.json', chatContext({ onSendMessage }))
+
+        fireEvent.click(screen.getByRole('button', { name: '现在发' }))
+
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledWith('现在发，按原计划出发版包'))
+        await waitFor(() => expect(screen.getByText('Sent: 现在发，按原计划出发版包')).toBeInTheDocument())
+    })
+
+    it('stays read-only without a send context', () => {
+        renderCard('choice.json')
+        expect(screen.getByRole('button', { name: '现在发' })).toBeDisabled()
+    })
+})
+
+describe('RichBlockCard — confirm', () => {
+    it('sends the cancel message from the first button', async () => {
+        const onSendMessage = vi.fn().mockResolvedValue(undefined)
+        renderCard('confirm.json', chatContext({ onSendMessage }))
+
+        fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledWith('取消，不要重置'))
+    })
+
+    it('sends the confirm message', async () => {
+        const onSendMessage = vi.fn().mockResolvedValue(undefined)
+        renderCard('confirm.json', chatContext({ onSendMessage }))
+
+        fireEvent.click(screen.getByRole('button', { name: '确认丢弃' }))
+
+        await waitFor(() => expect(onSendMessage).toHaveBeenCalledWith('确认执行强制重置，丢弃未提交改动'))
+    })
+})
+
 describe('MarkdownRenderer standalone — hapi-block fences', () => {
     const fence = (json: string) => `\`\`\`hapi-block\n${json}\n\`\`\``
 

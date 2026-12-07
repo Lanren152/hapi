@@ -88,6 +88,8 @@ fun AgentTextBlockView(
             text = fullText,
             onAction = interactions?.submitAction,
             onOpenArtifact = interactions?.openArtifact,
+            onDownloadArtifact = interactions?.downloadArtifact,
+            onShareArtifact = interactions?.shareArtifact,
             modifier = Modifier.fillMaxWidth(),
         )
         if (showFullTextEntry && preview.end < block.text.length) {

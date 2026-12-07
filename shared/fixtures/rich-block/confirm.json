@@ -1,0 +1,1 @@
+{"v":1,"type":"confirm","title":"危险操作","question":"要执行强制重置到远端 main 吗？","detail":"会丢弃当前 4 个未提交文件的改动，无法通过回收站恢复。","confirmLabel":"确认丢弃","confirmMessage":"确认执行强制重置，丢弃未提交改动","cancelLabel":"取消","cancelMessage":"取消，不要重置","danger":true}

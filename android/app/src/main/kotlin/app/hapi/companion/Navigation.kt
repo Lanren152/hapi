@@ -1223,6 +1223,7 @@ private class ChatViewModelHolder(
         recentSkills = hubGraph.recentSkills,
         historyIndexStore = hubGraph.chatHistoryIndex,
         uploadTempDir = File(appContext.cacheDir, "uploads"),
+        readSessionFile = { path -> hubGraph.session.api.readSessionFile(sessionId, path) },
     )
 
     /**

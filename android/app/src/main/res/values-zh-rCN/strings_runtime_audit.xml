@@ -4,6 +4,7 @@
     <string name="runtime_retry">重试</string>
     <string name="runtime_files_error">读取文件失败，请检查电脑连接后重试。</string>
     <string name="runtime_file_error">文件读取失败，请检查电脑连接后重试。</string>
+    <string name="files_viewer_missing">文件不存在，可能已被移动或删除。</string>
     <string name="runtime_offline_cached">电脑离线，显示上次同步</string>
     <string name="runtime_reconnected">连接已恢复</string>
     <string name="runtime_schedule_deleted_many">已删除 %1$d 个任务</string>

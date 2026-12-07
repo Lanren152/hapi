@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiActionGlow
 
 /**
  * 「新建」主入口（2026-11-25 抽出）。材质与首页悬浮球一致：
@@ -68,6 +69,7 @@ fun HapiNewFab(
                 Modifier
             },
         )
+        .hapiActionGlow(colors.primary, shape)
         .clearAndSetSemantics {
             this.contentDescription = spoken
             role = Role.Button

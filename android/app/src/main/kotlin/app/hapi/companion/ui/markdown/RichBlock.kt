@@ -29,6 +29,7 @@ const val RICH_BLOCK_MAX_GALLERY_ITEMS: Int = 6
 const val RICH_BLOCK_MAX_TAGS: Int = 12
 const val RICH_BLOCK_MAX_COMPARISON_ROWS: Int = 8
 const val RICH_BLOCK_MAX_FOOTNOTES: Int = 8
+const val RICH_BLOCK_MAX_CHOICE_OPTIONS: Int = 6
 
 sealed interface RichBlock {
     val title: String?
@@ -57,6 +58,25 @@ sealed interface RichBlock {
     data class Actions(
         override val title: String?,
         val actions: List<RichBlockAction>,
+    ) : RichBlock
+
+    data class Choice(
+        override val title: String?,
+        val question: String,
+        val options: List<RichBlockChoiceOption>,
+        val freeText: Boolean,
+        val freeTextLabel: String?,
+    ) : RichBlock
+
+    data class Confirm(
+        override val title: String?,
+        val question: String,
+        val detail: String?,
+        val confirmLabel: String,
+        val confirmMessage: String,
+        val cancelLabel: String?,
+        val cancelMessage: String?,
+        val danger: Boolean,
     ) : RichBlock
 
     data class Artifact(
@@ -119,6 +139,15 @@ sealed interface RichBlock {
         val url: String,
         val description: String?,
         val site: String?,
+    ) : RichBlock
+
+    /** A downloadable file (hub capability URL). Rendered as a native download card. */
+    data class File(
+        override val title: String?,
+        val url: String,
+        val fileName: String,
+        val size: Long?,
+        val description: String?,
     ) : RichBlock
 
     data class Source(
@@ -285,6 +314,14 @@ data class RichBlockColumn(
 
 data class RichBlockRow(val cells: Map<String, String>)
 
+data class RichBlockChoiceOption(
+    val id: String,
+    val label: String,
+    val message: String,
+    val description: String?,
+    val style: RichBlockActionStyle,
+)
+
 data class RichBlockAction(
     val id: String,
     val label: String,
@@ -357,6 +394,17 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
         block.title,
         block.actions.joinToString(" / ") { it.label },
     ).joinToString("：")
+    is RichBlock.Choice -> listOfNotNull(
+        block.title,
+        block.question,
+        block.options.joinToString(" / ") { it.label },
+    ).joinToString("：")
+    is RichBlock.Confirm -> listOfNotNull(
+        block.title,
+        block.question,
+        block.detail,
+        (block.cancelLabel ?: "取消") + " / " + block.confirmLabel,
+    ).joinToString("：")
     is RichBlock.Artifact -> listOfNotNull(
         block.title,
         block.summary,
@@ -420,6 +468,7 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
     is RichBlock.Source -> listOfNotNull(block.title, block.text, block.url).joinToString("：")
     is RichBlock.Qr -> listOfNotNull(block.title, block.label, block.text).joinToString("：")
     is RichBlock.Link -> listOfNotNull(block.title, block.site, block.url).joinToString(" · ")
+    is RichBlock.File -> listOfNotNull(block.title, block.fileName, block.description).joinToString(" · ")
     is RichBlock.Footnotes -> buildString {
         block.title?.let { append(it).append('\n') }
         block.items.forEachIndexed { index, item ->
@@ -544,9 +593,12 @@ private fun parseObject(root: JsonObject): RichBlock {
         "table" -> parseTable(root)
         "callout" -> parseCallout(root)
         "actions" -> parseActions(root)
+        "choice" -> parseChoice(root)
+        "confirm" -> parseConfirm(root)
         "citations" -> parseCitations(root)
         "qr" -> parseQr(root)
         "link" -> parseLink(root)
+        "file" -> parseFile(root)
         "source" -> parseSource(root)
         "footnotes" -> parseFootnotes(root)
         "gallery" -> parseGallery(root)
@@ -711,6 +763,19 @@ private fun parseLink(root: JsonObject): RichBlock.Link {
         url = url,
         description = root.optionalText("description"),
         site = root.optionalText("site", max = 80),
+    )
+}
+
+private fun parseFile(root: JsonObject): RichBlock.File {
+    root.rejectUnknown(setOf("v", "type", "title", "url", "fileName", "size", "description"))
+    val url = root.requiredString("url", max = 2048)
+    if (!isAllowedLinkUrl(url)) fail("file url must be https or a private http address")
+    return RichBlock.File(
+        title = root.optionalText("title", max = 200),
+        url = url,
+        fileName = root.requiredString("fileName", max = 200),
+        size = root.optionalNumber("size", min = 0.0, max = 1.0e15)?.toLong(),
+        description = root.optionalText("description"),
     )
 }
 
@@ -913,6 +978,63 @@ private fun parseActions(root: JsonObject): RichBlock.Actions {
         )
     }
     return RichBlock.Actions(title = root.optionalText("title"), actions = actions)
+}
+
+private fun parseChoice(root: JsonObject): RichBlock.Choice {
+    root.rejectUnknown(setOf("v", "type", "title", "question", "options", "freeText", "freeTextLabel"))
+    val elements = root["options"] as? JsonArray ?: fail("options must be an array")
+    if (elements.size !in 2..RICH_BLOCK_MAX_CHOICE_OPTIONS) fail("options out of range")
+    val ids = HashSet<String>()
+    val options = elements.mapIndexed { index, element ->
+        val option = element as? JsonObject ?: fail("option must be an object")
+        option.rejectUnknown(setOf("id", "label", "message", "description", "style"))
+        val id = option.optionalText("id", max = RICH_BLOCK_MAX_ID) ?: "option-${index + 1}"
+        if (!ids.add(id)) fail("duplicate option id")
+        val label = option.requiredString("label", max = RICH_BLOCK_MAX_ID)
+        RichBlockChoiceOption(
+            id = id,
+            label = label,
+            message = option.optionalText("message") ?: label,
+            description = option.optionalText("description", max = 200),
+            style = option.optionalChoiceStyle("style"),
+        )
+    }
+    return RichBlock.Choice(
+        title = root.optionalText("title"),
+        question = root.requiredString("question", max = RICH_BLOCK_MAX_TEXT),
+        options = options,
+        freeText = root.optionalBoolean("freeText"),
+        freeTextLabel = root.optionalText("freeTextLabel", max = RICH_BLOCK_MAX_ID),
+    )
+}
+
+private fun parseConfirm(root: JsonObject): RichBlock.Confirm {
+    root.rejectUnknown(
+        setOf(
+            "v", "type", "title", "question", "detail",
+            "confirmLabel", "confirmMessage", "cancelLabel", "cancelMessage", "danger",
+        ),
+    )
+    val danger = if (root.containsKey("danger")) root.optionalBoolean("danger") else true
+    return RichBlock.Confirm(
+        title = root.optionalText("title"),
+        question = root.requiredString("question", max = RICH_BLOCK_MAX_TEXT),
+        detail = root.optionalText("detail"),
+        confirmLabel = root.requiredString("confirmLabel", max = RICH_BLOCK_MAX_ID),
+        confirmMessage = root.requiredString("confirmMessage", max = RICH_BLOCK_MAX_TEXT),
+        cancelLabel = root.optionalText("cancelLabel", max = RICH_BLOCK_MAX_ID),
+        cancelMessage = root.optionalText("cancelMessage"),
+        danger = danger,
+    )
+}
+
+private fun JsonObject.optionalChoiceStyle(key: String): RichBlockActionStyle {
+    val element = this[key] ?: return RichBlockActionStyle.DEFAULT
+    return when (element.stringValue() ?: fail("$key must be a string")) {
+        "default" -> RichBlockActionStyle.DEFAULT
+        "primary" -> RichBlockActionStyle.PRIMARY
+        else -> fail("$key must be default or primary")
+    }
 }
 
 private fun parseChart(root: JsonObject): RichBlock.Chart {

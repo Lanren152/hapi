@@ -306,6 +306,7 @@
     <!-- Composer (B-M3a/ce/f) -->
     <string name="chat_composer_placeholder">Сообщение агенту…</string>
     <string name="chat_attachment_uploading">Загрузка…</string>
+    <string name="chat_attachment_uploading_percent">Загрузка %1$d%%</string>
     <string name="chat_attachment_failed_retry">Ошибка — нажмите, чтобы повторить</string>
     <string name="chat_recording">● Запись…  %1$s</string>
     <string name="chat_cancel">Отмена</string>
@@ -1000,6 +1001,7 @@
     <string name="image_viewer_hint">Двойное касание — масштаб · удержание — сохранить</string>
     <string name="image_more_actions">Ещё действия</string>
     <string name="image_save_to_device">Сохранить на устройство</string>
+    <string name="image_share">Поделиться изображением</string>
     <string name="table_preview_open">Предпросмотр таблицы</string>
     <string name="sessions_delete_local_records">Также удалить локальную запись Claude на этом компьютере</string>
     <string name="table_copy_content">Скопировать таблицу</string>
@@ -1048,6 +1050,7 @@
     <string name="media_tap_to_play">нажмите, чтобы воспроизвести</string>
     <string name="media_tap_for_actions">нажмите для действий</string>
     <string name="media_pause">нажмите, чтобы приостановить</string>
+    <string name="media_play">нажмите, чтобы воспроизвести</string>
     <string name="media_close">Закрыть</string>
     <string name="media_action_preview">Открыть в приложении</string>
     <string name="media_action_open">Открыть в другом приложении</string>
@@ -1059,6 +1062,7 @@
     <string name="media_share_failed">Не удалось поделиться</string>
     <string name="media_open_failed">Не удалось открыть</string>
     <string name="files_download">Скачать</string>
+    <string name="files_share">Поделиться</string>
     <string name="files_download_saved">Сохранено в «Загрузки»</string>
     <string name="files_download_failed">Не удалось скачать</string>
     <string name="files_download_named">Скачать %1$s</string>

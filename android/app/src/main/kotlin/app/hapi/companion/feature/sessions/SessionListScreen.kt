@@ -202,7 +202,9 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.theme.hapiCardBorder
-import app.hapi.companion.ui.theme.hapiGlassSheen
+import app.hapi.companion.ui.theme.hapiActionGlow
+import app.hapi.companion.ui.theme.hapiFloatingChipBorder
+import app.hapi.companion.ui.theme.hapiFloatingChipColor
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.protocol.wire.AttachedJob
@@ -964,6 +966,7 @@ fun SessionListScreen(
                         pressedElevation = 6.dp,
                     ),
                     modifier = Modifier
+                        .hapiActionGlow(MaterialTheme.colorScheme.primary, ballShape)
                         .then(
                             if (darkCanvas || MaterialTheme.hapi.signature != null) {
                                 // 曜夜（明暗两版）给球加一圈金边；其他主题没有签名色。
@@ -2438,8 +2441,7 @@ internal fun SessionRow(
                         )
                         .clip(cardShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .hapiGlassSheen(cardShape)
-                        .border(hapiCardBorder(), cardShape)
+                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
                 } else {
                     Modifier
                 },
@@ -3691,13 +3693,10 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
         stringResource(R.string.sessions_archived_a11y_open, count)
     }
     PlainSurface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = hapiFloatingChipColor(),
         contentColor = contentColor,
         shape = CircleShape,
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant,
-        ),
+        border = hapiFloatingChipBorder(),
         modifier = Modifier
             .heightIn(min = 48.dp)
             // 「已归档 · 28 个」↔「返回全部会话」文案变长时宽度平滑过渡。

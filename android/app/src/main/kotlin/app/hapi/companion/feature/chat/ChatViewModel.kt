@@ -545,6 +545,8 @@ class ChatViewModel(
     private val historyIndexStore: ChatHistoryIndexStore? = null,
     /** 大附件流式上传的临时目录；null = 测试/预览，走整份 base64。 */
     private val uploadTempDir: java.io.File? = null,
+    /** 读会话工作区文件（artifact 卡片的下载按钮）；null = 测试/预览。 */
+    private val readSessionFile: (suspend (String) -> app.hapi.protocol.wire.FileReadResponse?)? = null,
     private val pipelineDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val pipelineIntervalMs: Long = PIPELINE_INTERVAL_MS,
     private val draftSaveDebounceMs: Long = DRAFT_SAVE_DEBOUNCE_MS,
@@ -1445,6 +1447,16 @@ class ChatViewModel(
     // ------------------------------------------------------------- composer --
 
     /** 程序化替换输入框文本（斜杠命令、编辑队列消息、清空…）：光标归末尾。 */
+    /** artifact 下载：读工作区文件内容；失败返回 null。 */
+    suspend fun readArtifactFile(path: String): app.hapi.protocol.wire.FileReadResponse? =
+        try {
+            readSessionFile?.invoke(path)?.takeIf { it.success }
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            null
+        }
+
     fun setComposerText(text: String) {
         composerCaret.value = text.length
         publishComposerText(text)

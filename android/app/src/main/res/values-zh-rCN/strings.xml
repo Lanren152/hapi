@@ -129,7 +129,7 @@
     <string name="settings_ambient_motion_description">背景光影随时间缓慢漂移和形变；关闭后只保留明暗呼吸。</string>
     <string name="settings_palette">配色</string>
     <string name="settings_palette_graphite">琉璃</string>
-    <string name="settings_palette_graphite_description">纯黑底、冷蓝光、半透玻璃，默认</string>
+    <string name="settings_palette_graphite_description">纯黑底、暖绿光、半透玻璃，默认</string>
     <string name="settings_palette_study">书斋</string>
     <string name="settings_palette_study_description">暖纸和台灯</string>
     <string name="settings_palette_sky">晴空</string>
@@ -380,6 +380,7 @@
     <!-- Composer (B-M3a/ce/f) -->
     <string name="chat_composer_placeholder">输入消息…</string>
     <string name="chat_attachment_uploading">上传中…</string>
+    <string name="chat_attachment_uploading_percent">上传中 %1$d%%</string>
     <string name="chat_attachment_failed_retry">失败 — 点按重试</string>
     <string name="chat_attachment_remove">移除附件</string>
     <string name="chat_recording">● 录音中…  %1$s</string>
@@ -854,6 +855,7 @@
     <string name="image_viewer_hint">双击放大 · 长按保存</string>
     <string name="image_more_actions">更多操作</string>
     <string name="image_save_to_device">保存到本地</string>
+    <string name="image_share">分享图片</string>
     <string name="table_preview_open">预览表格</string>
     <string name="sessions_delete_local_records">同时删除本机 Claude 本地记录（释放磁盘）</string>
     <string name="table_copy_content">复制表格</string>
@@ -937,6 +939,7 @@
     <string name="media_tap_to_play">点击播放</string>
     <string name="media_tap_for_actions">点击操作</string>
     <string name="media_pause">点击暂停</string>
+    <string name="media_play">点击播放</string>
     <string name="media_close">关闭</string>
     <string name="media_action_preview">在应用内预览</string>
     <string name="media_action_open">用其他应用打开</string>
@@ -948,6 +951,7 @@
     <string name="media_share_failed">分享失败</string>
     <string name="media_open_failed">打开失败</string>
     <string name="files_download">下载</string>
+    <string name="files_share">分享</string>
     <string name="files_download_saved">已保存到下载</string>
     <string name="files_download_failed">下载失败</string>
     <string name="files_download_named">下载 %1$s</string>

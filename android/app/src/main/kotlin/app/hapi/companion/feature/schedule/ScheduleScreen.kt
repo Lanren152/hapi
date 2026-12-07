@@ -181,6 +181,7 @@ import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.EmptyView
 import app.hapi.companion.ui.components.HapiCalendarDay
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiListGroupHeader
 import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.HapiMonthDayPicker
@@ -867,7 +868,8 @@ fun ScheduleScreen(
                                 )
                             }
                         }
-                        Box {
+                        val menuAnchor = rememberHapiMenuAnchor()
+                        Box(menuAnchor.modifier) {
                             IconButton(
                                 onClick = { overflowOpen = true },
                                 modifier = Modifier.size(48.dp),
@@ -880,6 +882,7 @@ fun ScheduleScreen(
                             HapiDropdownMenu(
                                 expanded = overflowOpen,
                                 onDismissRequest = { overflowOpen = false },
+                                anchor = menuAnchor.bounds,
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.schedule_butler_entry)) },

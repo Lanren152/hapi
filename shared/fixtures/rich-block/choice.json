@@ -1,0 +1,1 @@
+{"v":1,"type":"choice","title":"发版确认","question":"0.30.7-local.80 要现在发出去吗？","options":[{"id":"now","label":"现在发","message":"现在发，按原计划出发版包","style":"primary"},{"id":"wait","label":"等一会儿","message":"先别发，等我通知"},{"id":"review","label":"先看差异","message":"先把和上一版的差异列出来","description":"只列改动，不发包"}]}

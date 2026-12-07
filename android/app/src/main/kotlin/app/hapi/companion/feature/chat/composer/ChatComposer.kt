@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -50,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.hapiPressScale
 import app.hapi.companion.ui.components.softShadow
@@ -72,6 +75,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -110,12 +114,14 @@ import app.hapi.companion.feature.chat.attachments.rememberChipThumbnail
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiActionGlow
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.protocol.wire.SlashCommand
 import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
+import kotlin.math.roundToInt
 
 /**
  * The chat input card (B-M3a, extended in B-M3ce/B-M3f): attachments and the
@@ -224,7 +230,7 @@ fun ChatComposer(
             PlainSurface(
                 color = cardFill,
                 shape = fieldShape,
-                border = app.hapi.companion.ui.theme.hapiCardBorder(),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 // A12（2026-11-22）：Material elevation 的底边暗影改成 iOS 式均匀投影；
                 // 深色不投影，靠面色差 + 描边立住（§4 材质）。
                 modifier = Modifier
@@ -495,9 +501,15 @@ private fun ComposerAttachmentChip(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val uploadPercent = attachment.progress
+                    ?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
                 Text(
                     text = when (attachment.status) {
-                        ComposerAttachmentStatus.Uploading -> stringResource(R.string.chat_attachment_uploading)
+                        ComposerAttachmentStatus.Uploading -> if (uploadPercent != null) {
+                            stringResource(R.string.chat_attachment_uploading_percent, uploadPercent)
+                        } else {
+                            stringResource(R.string.chat_attachment_uploading)
+                        }
                         ComposerAttachmentStatus.Failed -> stringResource(R.string.chat_attachment_failed_retry)
                         ComposerAttachmentStatus.Ready -> formatChipSize(attachment.sizeBytes)
                     },
@@ -506,6 +518,17 @@ private fun ComposerAttachmentChip(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // 大文件上传给一条真实进度：20 个点的条纹看不出还要等多久。
+                if (attachment.status == ComposerAttachmentStatus.Uploading && attachment.progress != null) {
+                    LinearProgressIndicator(
+                        progress = { attachment.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .height(2.dp),
+                        strokeCap = StrokeCap.Round,
+                    )
+                }
             }
             // 44dp 触摸目标（原来只有 ~34dp，读屏容易漏触）；显式按钮角色 +
             // 「移除附件」描述，不然读屏只会念一个「✕」。
@@ -662,6 +685,8 @@ private fun ComposerActionButton(
     enabled: Boolean = true,
     /** 主操作（发送/停止）才开按压光斑；附件/麦克风等普通按钮保持安静。 */
     spotlight: Boolean = false,
+    /** 主操作外圈光晕（琉璃家族）。 */
+    glow: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -693,7 +718,9 @@ private fun ComposerActionButton(
             color = color,
             contentColor = contentColor,
             shape = CircleShape,
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier
+                .size(38.dp)
+                .then(if (glow && enabled) Modifier.hapiActionGlow(color) else Modifier),
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1065,7 +1092,8 @@ private fun PrimaryActionButton(
         else -> ComposerPrimaryAction.Send
     }
 
-    Box(modifier = modifier.probeBounds("send")) {
+    val menuAnchor = rememberHapiMenuAnchor()
+    Box(modifier = modifier.probeBounds("send").then(menuAnchor.modifier)) {
         AnimatedContent(
             targetState = action,
             transitionSpec = {
@@ -1100,6 +1128,7 @@ private fun PrimaryActionButton(
                 color = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError,
                 spotlight = true,
+                glow = true,
             ) {
                 Icon(StopGlyph, contentDescription = null, modifier = Modifier.size(19.dp))
             }
@@ -1132,13 +1161,18 @@ private fun PrimaryActionButton(
                     MaterialTheme.hapi.hint
                 },
                 spotlight = true,
+                glow = canSubmit,
             ) {
                 Icon(ArrowUpGlyph, contentDescription = null, modifier = Modifier.size(20.dp))
             }
         }
         }
         if (action == ComposerPrimaryAction.Send) {
-            HapiDropdownMenu(expanded = steerMenuOpen, onDismissRequest = { steerMenuOpen = false }) {
+            HapiDropdownMenu(
+                expanded = steerMenuOpen,
+                onDismissRequest = { steerMenuOpen = false },
+                anchor = menuAnchor.bounds,
+            ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_send_steer)) },
                     onClick = {

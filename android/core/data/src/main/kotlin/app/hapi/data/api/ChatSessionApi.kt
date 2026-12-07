@@ -43,13 +43,20 @@ interface AttachmentUploadApi {
         filename: String,
         file: java.io.File,
         mimeType: String,
-    ): UploadFileResponse =
-        uploadFile(
+        /** 已上传字节 / 总字节；默认实现只有开头和结尾两条。 */
+        onProgress: ((Long, Long) -> Unit)? = null,
+    ): UploadFileResponse {
+        val total = file.length()
+        onProgress?.invoke(0L, total)
+        val response = uploadFile(
             sessionId,
             filename,
             java.util.Base64.getEncoder().encodeToString(file.readBytes()),
             mimeType,
         )
+        onProgress?.invoke(total, total)
+        return response
+    }
 
     /** `POST /api/sessions/:id/upload/delete` — best-effort orphan cleanup. */
     suspend fun deleteUpload(sessionId: String, path: String): DeleteUploadResponse

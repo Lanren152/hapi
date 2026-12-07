@@ -27,7 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,11 +44,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -54,13 +60,19 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
@@ -76,7 +88,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.feature.files.SharedFileFetch
+import app.hapi.companion.feature.files.formatFileSize
+import app.hapi.companion.feature.files.mimeTypeFor
+import app.hapi.companion.feature.files.saveToDownloads
 import app.hapi.companion.di.LocalChatDisplay
+import app.hapi.companion.ui.components.HapiDownloadIcon
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.components.PlainSurface
@@ -88,8 +105,10 @@ import app.hapi.companion.ui.markdown.RichBlockActionStyle
 import app.hapi.companion.ui.markdown.RichBlockAlign
 import app.hapi.companion.ui.markdown.RichBlockChartTone
 import app.hapi.companion.ui.markdown.RichBlockChartType
+import app.hapi.companion.ui.markdown.RichBlockColumn
 import app.hapi.companion.ui.markdown.RichBlockDocumentPart
 import app.hapi.companion.ui.markdown.RichBlockProgressStatus
+import app.hapi.companion.ui.markdown.RichBlockRow
 import app.hapi.companion.ui.markdown.RichBlockTone
 import app.hapi.companion.ui.markdown.splitRichBlockMarkdown
 import app.hapi.companion.ui.theme.hapi
@@ -101,6 +120,7 @@ import coil.compose.SubcomposeAsyncImage
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 /**
  * Render an assistant Markdown message, replacing valid `hapi-block` fences with
@@ -113,6 +133,8 @@ fun RichBlockMarkdown(
     onAction: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
     onOpenArtifact: ((String) -> Unit)? = null,
+    onDownloadArtifact: (suspend (String, String) -> Boolean)? = null,
+    onShareArtifact: (suspend (String, String) -> Boolean)? = null,
 ) {
     val parts = remember(text) { splitRichBlockMarkdown(text) }
     if (parts.size == 1 && parts[0] is RichBlockDocumentPart.Markdown) {
@@ -135,6 +157,8 @@ fun RichBlockMarkdown(
                     block = part.block,
                     onAction = onAction,
                     onOpenArtifact = onOpenArtifact,
+                    onDownloadArtifact = onDownloadArtifact,
+                    onShareArtifact = onShareArtifact,
                 )
             }
         }
@@ -161,6 +185,8 @@ internal fun RichBlockView(
     block: RichBlock,
     onAction: ((String) -> Unit)?,
     onOpenArtifact: ((String) -> Unit)?,
+    onDownloadArtifact: (suspend (String, String) -> Boolean)? = null,
+    onShareArtifact: (suspend (String, String) -> Boolean)? = null,
 ) {
     when (block) {
         is RichBlock.Metric -> RichMetric(block)
@@ -171,9 +197,12 @@ internal fun RichBlockView(
         is RichBlock.Table -> RichTable(block)
         is RichBlock.Callout -> RichCallout(block)
         is RichBlock.Actions -> RichActions(block, onAction)
+        is RichBlock.Choice -> RichChoice(block, onAction)
+        is RichBlock.Confirm -> RichConfirm(block, onAction)
         is RichBlock.Citations -> RichCitations(block)
         is RichBlock.Qr -> RichQr(block)
         is RichBlock.Link -> RichLink(block)
+        is RichBlock.File -> RichFileCard(block)
         is RichBlock.Source -> RichSource(block)
         is RichBlock.Footnotes -> RichFootnotes(block)
         is RichBlock.Gallery -> RichGallery(block)
@@ -181,7 +210,7 @@ internal fun RichBlockView(
         is RichBlock.Details -> RichDetails(block)
         is RichBlock.Comparison -> RichComparison(block)
         is RichBlock.Chart -> RichChart(block)
-        is RichBlock.Artifact -> RichArtifact(block, onOpenArtifact)
+        is RichBlock.Artifact -> RichArtifact(block, onOpenArtifact, onDownloadArtifact, onShareArtifact)
     }
 }
 
@@ -273,6 +302,14 @@ private fun RichTable(block: RichBlock.Table) {
                 TableActionButtons(
                     onPreview = { previewOpen = true },
                     copyText = remember(block) { block.toTsv() },
+                )
+                val csv = remember(block, visibleRows) { tableCsv(block.columns, visibleRows) }
+                ExportActions(
+                    fileName = (block.title?.takeIf { it.isNotBlank() } ?: "表格") + ".csv",
+                    mime = "text/csv",
+                    downloadLabel = stringResource(R.string.rich_table_download),
+                    shareLabel = stringResource(R.string.rich_table_share),
+                    produce = { csv.toByteArray(Charsets.UTF_8) },
                 )
             }
         }
@@ -566,551 +603,630 @@ private fun RichChart(block: RichBlock.Chart) {
     val span = (maxValue - minValue).takeIf { it > 0.0 } ?: 1.0
     val description = remember(block) { chartDescription(block) }
 
+    // 图表导出（2026-12-07）：绘制时把整张卡片录进 GraphicsLayer，导出时直接取图，
+    // 不受卡片是否滚动出屏幕影响。注意必须用 DrawScope.record 的成员形式，
+    // 它会临时把外层 DrawScope 的画布切到图层上，drawContent 才画得进图层。
+    val captureLayer = rememberGraphicsLayer()
+    val captureBackground = MaterialTheme.colorScheme.background
+    // 平时正常绘制，只有导出那一两帧才录图层：图层里垫了不透明底色，
+    // 常开会把深色底块画到卡片上，所以按需录制。
+    var capturing by remember { mutableStateOf(false) }
+    val captureModifier = Modifier.drawWithContent {
+        if (capturing) {
+            captureLayer.record {
+                drawRect(captureBackground)
+                this@drawWithContent.drawContent()
+            }
+            drawLayer(captureLayer)
+        } else {
+            this@drawWithContent.drawContent()
+        }
+    }
+    val chartFileName = remember(block.title) {
+        val base = block.title.takeIf { it.isNotBlank() } ?: "图表"
+        base.replace(Regex("[/\\\\:*?\"<>|]"), "_") + ".png"
+    }
+    val chartBytes: suspend () -> ByteArray? = {
+        runCatching {
+            capturing = true
+            // 等两帧：第一帧重绘并把内容录进图层，第二帧保证录制已完成。
+            withFrameNanos {}
+            withFrameNanos {}
+            val bitmap = captureLayer.toImageBitmap().asAndroidBitmap()
+            capturing = false
+            java.io.ByteArrayOutputStream().use { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                out.toByteArray()
+            }
+        }.also { capturing = false }.getOrNull()
+    }
+    val chartActions: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.End) {
+            ExportActions(
+                fileName = chartFileName,
+                mime = "image/png",
+                downloadLabel = stringResource(R.string.rich_chart_download),
+                shareLabel = stringResource(R.string.rich_chart_share),
+                produce = chartBytes,
+            )
+        }
+    }
+
     if (block.chartType == RichBlockChartType.HEATMAP) {
         val heatValues = block.data.flatMap { point -> point.values.values.filterNotNull() }
         val heatMax = heatValues.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
         RichCard {
-            Text(
-                text = block.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.height(8.dp))
-            block.series.forEach { series ->
+            Box(Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().then(captureModifier)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 2.dp),
+                        .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = series.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.hapi.hint,
-                        modifier = Modifier.width(64.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    block.data.forEach { point ->
-                        val value = point.values[series.key]
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(1.dp)
-                                .height(30.dp)
-                                .background(
-                                    primary.copy(alpha = if (value == null) 0.04f else (0.08f + 0.82f * (value / heatMax).coerceIn(0.0, 1.0)).toFloat()),
-                                    RoundedCornerShape(4.dp),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = value?.let(::formatChartValue) ?: "—",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (value != null && value / heatMax > 0.55) Color.White else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 64.dp)) {
-                block.data.forEach { point ->
-                    Text(
-                        text = point.x,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.hapi.hint,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    RichCard {
-        Text(
-            text = block.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { heading() },
-        )
-        Spacer(Modifier.height(10.dp))
-        val chartHeight = if (compact) 64.dp else 168.dp
-        val showAxis = block.chartType != RichBlockChartType.PIE &&
-            block.chartType != RichBlockChartType.DONUT &&
-            block.chartType != RichBlockChartType.GAUGE
-        Row(Modifier.fillMaxWidth().height(chartHeight)) {
-            if (showAxis) {
-                Column(
-                    modifier = Modifier
-                        .width(46.dp)
-                        .fillMaxHeight()
-                        .padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    repeat(4) { index ->
-                        Text(
-                            text = formatChartValue(maxValue - span * index / 3.0),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.hapi.hint,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            // 刻度是公用信息，数值已在每个柱子的播报里。
-                            modifier = Modifier.clearAndSetSemantics {},
-                        )
-                    }
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-            Canvas(
-                modifier = Modifier.fillMaxSize(),
-            ) {
-            val left = 4.dp.toPx()
-            val right = 4.dp.toPx()
-            val top = 8.dp.toPx()
-            val bottom = 8.dp.toPx()
-            val plotWidth = (size.width - left - right).coerceAtLeast(1f)
-            val plotHeight = (size.height - top - bottom).coerceAtLeast(1f)
-            fun yFor(value: Double): Float =
-                top + ((maxValue - value) / span * plotHeight).toFloat()
-
-            repeat(4) { index ->
-                if (block.chartType != RichBlockChartType.PIE &&
-                    block.chartType != RichBlockChartType.DONUT
-                ) {
-                    val y = top + plotHeight * index / 3f
-                    drawLine(
-                        color = gridColor.copy(alpha = 0.55f),
-                        start = Offset(left, y),
-                        end = Offset(left + plotWidth, y),
-                        strokeWidth = 1f,
-                    )
-                }
-            }
-
-            val zeroY = yFor(0.0).coerceIn(top, top + plotHeight)
-            if (block.chartType != RichBlockChartType.PIE &&
-                block.chartType != RichBlockChartType.DONUT &&
-                minValue <= 0.0 && maxValue >= 0.0
-            ) {
-                drawLine(
-                    color = gridColor,
-                    start = Offset(left, zeroY),
-                    end = Offset(left + plotWidth, zeroY),
-                    strokeWidth = 1.5f,
-                )
-            }
-
-            val groupWidth = plotWidth / block.data.size
-            block.annotations.forEach { annotation ->
-                val index = block.data.indexOfFirst { it.x == annotation.x }
-                if (index >= 0) {
-                    val x = left + groupWidth * (index + 0.5f)
-                    drawLine(
-                        color = danger.copy(alpha = 0.55f),
-                        start = Offset(x, top),
-                        end = Offset(x, top + plotHeight),
-                        strokeWidth = 1.5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
-                    )
-                }
-            }
-            when (block.chartType) {
-                RichBlockChartType.BAR -> {
-                    val barWidth = (groupWidth * 0.68f / block.series.size).coerceAtLeast(2f)
-                    val totalWidth = barWidth * block.series.size
-                    block.data.forEachIndexed { index, point ->
-                        val center = left + groupWidth * (index + 0.5f)
-                        val start = center - totalWidth / 2f
-                        block.series.forEachIndexed { seriesIndex, series ->
-                            if (series.key in hiddenSeries) return@forEachIndexed
-                            val value = point.values[series.key] ?: return@forEachIndexed
-                            val y = yFor(value)
-                            drawRect(
-                                color = colors[seriesIndex],
-                                topLeft = Offset(start + seriesIndex * barWidth, minOf(y, zeroY)),
-                                size = Size(
-                                    width = (barWidth * 0.82f).coerceAtLeast(1f),
-                                    height = abs(zeroY - y).coerceAtLeast(1f),
-                                ),
-                            )
-                        }
-                    }
-                }
-
-                RichBlockChartType.GAUGE -> {
-                    val value = block.data.firstOrNull()?.values?.values?.firstOrNull { it != null } ?: 0.0
-                    val gaugeMin = block.min ?: 0.0
-                    val gaugeMax = block.max ?: 100.0
-                    val gaugeRange = (gaugeMax - gaugeMin).takeIf { it != 0.0 } ?: 1.0
-                    val fraction = ((value - gaugeMin) / gaugeRange).coerceIn(0.0, 1.0)
-                    val radius = minOf(size.width, size.height) * 0.38f
-                    val center = Offset(size.width / 2f, size.height * 0.55f)
-                    drawArc(
-                        color = gridColor,
-                        startAngle = 135f,
-                        sweepAngle = 270f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - radius, center.y - radius),
-                        size = Size(radius * 2f, radius * 2f),
-                        style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                    drawArc(
-                        color = primary,
-                        startAngle = 135f,
-                        sweepAngle = (270f * fraction).toFloat(),
-                        useCenter = false,
-                        topLeft = Offset(center.x - radius, center.y - radius),
-                        size = Size(radius * 2f, radius * 2f),
-                        style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                }
-
-                RichBlockChartType.SCATTER -> {
-                    val xs = block.data.mapNotNull { it.x.toDoubleOrNull() }
-                    val minX = xs.minOrNull() ?: 0.0
-                    val maxX = xs.maxOrNull() ?: 1.0
-                    val xSpan = (maxX - minX).takeIf { it > 0.0 } ?: 1.0
-                    block.series.forEachIndexed { seriesIndex, series ->
-                        if (series.key in hiddenSeries) return@forEachIndexed
-                        block.data.forEach { point ->
-                            val xValue = point.x.toDoubleOrNull() ?: return@forEach
-                            val yValue = point.values[series.key] ?: return@forEach
-                            val px = left + ((xValue - minX) / xSpan * plotWidth).toFloat()
-                            val py = yFor(yValue)
-                            drawCircle(
-                                color = colors[seriesIndex],
-                                radius = 5.dp.toPx(),
-                                center = Offset(px, py),
-                            )
-                        }
-                    }
-                }
-
-                RichBlockChartType.HEATMAP -> Unit
-
-                RichBlockChartType.PIE,
-                RichBlockChartType.DONUT -> {
-                    val series = block.series.firstOrNull()
-                    val total = block.data.sumOf { point -> point.values[series?.key] ?: 0.0 }
-                    val radius = minOf(size.width, size.height) * 0.42f
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    var startAngle = -90f
-                    if (total <= 0.0) {
-                        drawCircle(
-                            color = gridColor,
-                            radius = radius,
-                            center = center,
-                            style = Stroke(width = radius * 0.45f),
-                        )
-                    } else {
-                        block.data.forEachIndexed { index, point ->
-                            val value = point.values[series?.key] ?: 0.0
-                            if (value <= 0.0) return@forEachIndexed
-                            val sweep = (value / total * 360.0).toFloat()
-                            val arcColor = sliceColors[index % sliceColors.size]
-                            if (block.chartType == RichBlockChartType.PIE) {
-                                drawArc(
-                                    color = arcColor,
-                                    startAngle = startAngle,
-                                    sweepAngle = sweep,
-                                    useCenter = true,
-                                    topLeft = Offset(center.x - radius, center.y - radius),
-                                    size = Size(radius * 2f, radius * 2f),
-                                )
-                            } else {
-                                drawArc(
-                                    color = arcColor,
-                                    startAngle = startAngle,
-                                    sweepAngle = sweep,
-                                    useCenter = false,
-                                    topLeft = Offset(center.x - radius, center.y - radius),
-                                    size = Size(radius * 2f, radius * 2f),
-                                    style = Stroke(width = radius * 0.45f),
-                                )
-                            }
-                            startAngle += sweep
-                        }
-                    }
-                }
-
-                RichBlockChartType.STACKED_BAR -> {
-                    val barWidth = (groupWidth * 0.56f).coerceAtLeast(2f)
-                    block.data.forEachIndexed { index, point ->
-                        val start = left + groupWidth * (index + 0.5f) - barWidth / 2f
-                        var cursor = 0.0
-                        block.series.forEachIndexed { seriesIndex, series ->
-                            if (series.key in hiddenSeries) return@forEachIndexed
-                            val value = point.values[series.key] ?: return@forEachIndexed
-                            if (value <= 0.0) return@forEachIndexed
-                            val from = yFor(cursor)
-                            cursor += value
-                            val to = yFor(cursor)
-                            drawRect(
-                                color = colors[seriesIndex],
-                                topLeft = Offset(start, minOf(from, to)),
-                                size = Size(barWidth, abs(to - from).coerceAtLeast(1f)),
-                            )
-                        }
-                    }
-                }
-
-                RichBlockChartType.AREA -> {
-                    block.series.forEachIndexed { seriesIndex, series ->
-                        if (series.key in hiddenSeries) return@forEachIndexed
-                        val points = block.data.mapIndexedNotNull { index, point ->
-                            val value = point.values[series.key] ?: return@mapIndexedNotNull null
-                            Offset(left + groupWidth * (index + 0.5f), yFor(value))
-                        }
-                        if (points.isNotEmpty()) {
-                            val fill = Path().apply {
-                                moveTo(points.first().x, zeroY)
-                                points.forEach { lineTo(it.x, it.y) }
-                                lineTo(points.last().x, zeroY)
-                                close()
-                            }
-                            drawPath(fill, colors[seriesIndex].copy(alpha = 0.16f))
-                            val line = Path().apply {
-                                moveTo(points.first().x, points.first().y)
-                                points.drop(1).forEach { lineTo(it.x, it.y) }
-                            }
-                            drawPath(
-                                path = line,
-                                color = colors[seriesIndex],
-                                style = Stroke(width = (if (seriesIndex == 0) 2.5.dp else 2.dp).toPx(), cap = StrokeCap.Round),
-                            )
-                            points.forEach { point ->
-                                drawCircle(
-                                    color = colors[seriesIndex],
-                                    radius = 3.dp.toPx(),
-                                    center = point,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                RichBlockChartType.LINE -> {
-                    block.series.forEachIndexed { seriesIndex, series ->
-                        if (series.key in hiddenSeries) return@forEachIndexed
-                        val path = Path()
-                        var started = false
-                        block.data.forEachIndexed { index, point ->
-                            val value = point.values[series.key] ?: return@forEachIndexed
-                            val x = left + groupWidth * (index + 0.5f)
-                            val y = yFor(value)
-                            if (started) path.lineTo(x, y) else {
-                                path.moveTo(x, y)
-                                started = true
-                            }
-                        }
-                        if (started) {
-                            drawPath(
-                                path = path,
-                                color = colors[seriesIndex],
-                                style = Stroke(width = (if (seriesIndex == 0) 2.5.dp else 2.dp).toPx(), cap = StrokeCap.Round),
-                            )
-                        }
-                        block.data.forEachIndexed { index, point ->
-                            val value = point.values[series.key] ?: return@forEachIndexed
-                            drawCircle(
-                                color = colors[seriesIndex],
-                                radius = 3.dp.toPx(),
-                                center = Offset(left + groupWidth * (index + 0.5f), yFor(value)),
-                            )
-                        }
-                    }
-                }
-            }
-            }
-            // 每个柱子一个焦点：读「横坐标，系列，数值」；坐标轴和图例不重复播报。
-            Row(Modifier.fillMaxSize()) {
-                block.data.forEach { point ->
-                    Row(Modifier.weight(1f).fillMaxHeight()) {
-                        block.series.forEach { series ->
-                            if (series.key in hiddenSeries) return@forEach
-                            val value = point.values[series.key]
-                            val label = buildString {
-                                append(point.x)
-                                if (block.series.size > 1) append("，").append(series.label)
-                                value?.let {
-                                    append("，").append(formatChartValue(it)).append(block.unit.orEmpty())
-                                }
-                            }
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clearAndSetSemantics { contentDescription = label },
-                            )
-                        }
-                    }
-                }
-            }
-            }
-        }
-        if (!compact) {
-            if (block.chartType == RichBlockChartType.GAUGE) {
-                val value = block.data.firstOrNull()?.values?.values?.firstOrNull { it != null }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = buildString {
-                            value?.let { append(formatChartValue(it)) }
-                            block.unit?.let { append(it) }
-                        },
-                        style = MaterialTheme.typography.titleLarge,
+                        text = block.title,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 96.dp)
+                            .semantics { heading() },
                     )
-                    block.series.firstOrNull()?.label?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.hapi.hint,
-                        )
-                    }
                 }
-            } else if (block.chartType == RichBlockChartType.PIE ||
-                block.chartType == RichBlockChartType.DONUT
-            ) {
-                val series = block.series.firstOrNull()
-                val total = block.data.sumOf { point -> point.values[series?.key] ?: 0.0 }
                 Spacer(Modifier.height(8.dp))
-                block.data.forEachIndexed { index, point ->
-                    val value = point.values[series?.key] ?: 0.0
+                block.series.forEach { series ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .background(sliceColors[index % sliceColors.size], CircleShape),
-                        )
-                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = point.x,
+                            text = series.label,
                             style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.hapi.hint,
+                            modifier = Modifier.width(64.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = buildString {
-                                append(formatChartValue(value))
-                                block.unit?.let { append(it) }
-                                if (total > 0.0) append(" · ").append("%.1f".format(value / total * 100)).append('%')
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.hapi.hint,
-                        )
-                    }
-                }
-            } else {
-                // 点太多时逐点标会全部被截成「12-…」。最多保留 4 个标签，
-                // 按等距抽首、中、尾，让每个标签有足够宽度显示完整时间。
-                val labelStep = if (block.data.size <= 4) {
-                    1
-                } else {
-                    ((block.data.size - 1) / 3.0).let { Math.ceil(it).toInt() }.coerceAtLeast(1)
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    block.data.forEachIndexed { index, point ->
-                        if (index % labelStep == 0 || index == block.data.lastIndex) {
-                            Text(
-                                text = point.x,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.hapi.hint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                // 横坐标已并入每个柱子的播报，避免再念一遍。
-                                modifier = Modifier.weight(1f).clearAndSetSemantics {},
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
+                        block.data.forEach { point ->
+                            val value = point.values[series.key]
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(1.dp)
+                                    .height(30.dp)
+                                    .background(
+                                        primary.copy(alpha = if (value == null) 0.04f else (0.08f + 0.82f * (value / heatMax).coerceIn(0.0, 1.0)).toFloat()),
+                                        RoundedCornerShape(4.dp),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = value?.let(::formatChartValue) ?: "—",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (value != null && value / heatMax > 0.55) Color.White else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    block.series.forEachIndexed { index, series ->
-                        val visible = series.key !in hiddenSeries
-                        val multi = block.series.size > 1
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clickable(enabled = multi, role = Role.Button) {
-                                    if (!multi) return@clickable
-                                    hiddenRaw = if (visible) {
-                                        // 至少保留一条可见曲线，避免出现空图。
-                                        if (block.series.size - hiddenSeries.size <= 1) hiddenRaw
-                                        else (hiddenSeries + series.key).joinToString("|")
-                                    } else {
-                                        (hiddenSeries - series.key).joinToString("|")
-                                    }
-                                }
-                                .semantics {
-                                    contentDescription = if (multi) {
-                                        "${series.label}，${if (visible) "已显示" else "已隐藏"}，双击切换"
-                                    } else {
-                                        series.label
-                                    }
-                                },
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .background(
-                                        colors[index].copy(alpha = if (visible) 1f else 0.35f),
-                                        CircleShape,
-                                    ),
-                            )
-                            Spacer(Modifier.width(4.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 64.dp)) {
+                    block.data.forEach { point ->
+                        Text(
+                            text = point.x,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+                Box(Modifier.align(Alignment.TopEnd)) { chartActions() }
+            }
+        }
+        return
+    }
+
+    RichCard {
+        Box(Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().then(captureModifier)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = block.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 96.dp)
+                        .semantics { heading() },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            val chartHeight = if (compact) 64.dp else 168.dp
+            val showAxis = block.chartType != RichBlockChartType.PIE &&
+                block.chartType != RichBlockChartType.DONUT &&
+                block.chartType != RichBlockChartType.GAUGE
+            Row(Modifier.fillMaxWidth().height(chartHeight)) {
+                if (showAxis) {
+                    Column(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        repeat(4) { index ->
                             Text(
-                                text = series.label,
+                                text = formatChartValue(maxValue - span * index / 3.0),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (visible) {
-                                    MaterialTheme.hapi.hint
-                                } else {
-                                    MaterialTheme.hapi.hint.copy(alpha = 0.4f)
-                                },
+                                color = MaterialTheme.hapi.hint,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                // 刻度是公用信息，数值已在每个柱子的播报里。
                                 modifier = Modifier.clearAndSetSemantics {},
                             )
                         }
                     }
                 }
-                block.unit?.let {
-                    Spacer(Modifier.height(4.dp))
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                Canvas(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                val left = 4.dp.toPx()
+                val right = 4.dp.toPx()
+                val top = 8.dp.toPx()
+                val bottom = 8.dp.toPx()
+                val plotWidth = (size.width - left - right).coerceAtLeast(1f)
+                val plotHeight = (size.height - top - bottom).coerceAtLeast(1f)
+                fun yFor(value: Double): Float =
+                    top + ((maxValue - value) / span * plotHeight).toFloat()
+
+                repeat(4) { index ->
+                    if (block.chartType != RichBlockChartType.PIE &&
+                        block.chartType != RichBlockChartType.DONUT
+                    ) {
+                        val y = top + plotHeight * index / 3f
+                        drawLine(
+                            color = gridColor.copy(alpha = 0.55f),
+                            start = Offset(left, y),
+                            end = Offset(left + plotWidth, y),
+                            strokeWidth = 1f,
+                        )
+                    }
+                }
+
+                val zeroY = yFor(0.0).coerceIn(top, top + plotHeight)
+                if (block.chartType != RichBlockChartType.PIE &&
+                    block.chartType != RichBlockChartType.DONUT &&
+                    minValue <= 0.0 && maxValue >= 0.0
+                ) {
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(left, zeroY),
+                        end = Offset(left + plotWidth, zeroY),
+                        strokeWidth = 1.5f,
+                    )
+                }
+
+                val groupWidth = plotWidth / block.data.size
+                block.annotations.forEach { annotation ->
+                    val index = block.data.indexOfFirst { it.x == annotation.x }
+                    if (index >= 0) {
+                        val x = left + groupWidth * (index + 0.5f)
+                        drawLine(
+                            color = danger.copy(alpha = 0.55f),
+                            start = Offset(x, top),
+                            end = Offset(x, top + plotHeight),
+                            strokeWidth = 1.5f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                        )
+                    }
+                }
+                when (block.chartType) {
+                    RichBlockChartType.BAR -> {
+                        val barWidth = (groupWidth * 0.68f / block.series.size).coerceAtLeast(2f)
+                        val totalWidth = barWidth * block.series.size
+                        block.data.forEachIndexed { index, point ->
+                            val center = left + groupWidth * (index + 0.5f)
+                            val start = center - totalWidth / 2f
+                            block.series.forEachIndexed { seriesIndex, series ->
+                                if (series.key in hiddenSeries) return@forEachIndexed
+                                val value = point.values[series.key] ?: return@forEachIndexed
+                                val y = yFor(value)
+                                drawRect(
+                                    color = colors[seriesIndex],
+                                    topLeft = Offset(start + seriesIndex * barWidth, minOf(y, zeroY)),
+                                    size = Size(
+                                        width = (barWidth * 0.82f).coerceAtLeast(1f),
+                                        height = abs(zeroY - y).coerceAtLeast(1f),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    RichBlockChartType.GAUGE -> {
+                        val value = block.data.firstOrNull()?.values?.values?.firstOrNull { it != null } ?: 0.0
+                        val gaugeMin = block.min ?: 0.0
+                        val gaugeMax = block.max ?: 100.0
+                        val gaugeRange = (gaugeMax - gaugeMin).takeIf { it != 0.0 } ?: 1.0
+                        val fraction = ((value - gaugeMin) / gaugeRange).coerceIn(0.0, 1.0)
+                        val radius = minOf(size.width, size.height) * 0.38f
+                        val center = Offset(size.width / 2f, size.height * 0.55f)
+                        drawArc(
+                            color = gridColor,
+                            startAngle = 135f,
+                            sweepAngle = 270f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - radius, center.y - radius),
+                            size = Size(radius * 2f, radius * 2f),
+                            style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                        drawArc(
+                            color = primary,
+                            startAngle = 135f,
+                            sweepAngle = (270f * fraction).toFloat(),
+                            useCenter = false,
+                            topLeft = Offset(center.x - radius, center.y - radius),
+                            size = Size(radius * 2f, radius * 2f),
+                            style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
+
+                    RichBlockChartType.SCATTER -> {
+                        val xs = block.data.mapNotNull { it.x.toDoubleOrNull() }
+                        val minX = xs.minOrNull() ?: 0.0
+                        val maxX = xs.maxOrNull() ?: 1.0
+                        val xSpan = (maxX - minX).takeIf { it > 0.0 } ?: 1.0
+                        block.series.forEachIndexed { seriesIndex, series ->
+                            if (series.key in hiddenSeries) return@forEachIndexed
+                            block.data.forEach { point ->
+                                val xValue = point.x.toDoubleOrNull() ?: return@forEach
+                                val yValue = point.values[series.key] ?: return@forEach
+                                val px = left + ((xValue - minX) / xSpan * plotWidth).toFloat()
+                                val py = yFor(yValue)
+                                drawCircle(
+                                    color = colors[seriesIndex],
+                                    radius = 5.dp.toPx(),
+                                    center = Offset(px, py),
+                                )
+                            }
+                        }
+                    }
+
+                    RichBlockChartType.HEATMAP -> Unit
+
+                    RichBlockChartType.PIE,
+                    RichBlockChartType.DONUT -> {
+                        val series = block.series.firstOrNull()
+                        val total = block.data.sumOf { point -> point.values[series?.key] ?: 0.0 }
+                        val radius = minOf(size.width, size.height) * 0.42f
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        var startAngle = -90f
+                        if (total <= 0.0) {
+                            drawCircle(
+                                color = gridColor,
+                                radius = radius,
+                                center = center,
+                                style = Stroke(width = radius * 0.45f),
+                            )
+                        } else {
+                            block.data.forEachIndexed { index, point ->
+                                val value = point.values[series?.key] ?: 0.0
+                                if (value <= 0.0) return@forEachIndexed
+                                val sweep = (value / total * 360.0).toFloat()
+                                val arcColor = sliceColors[index % sliceColors.size]
+                                if (block.chartType == RichBlockChartType.PIE) {
+                                    drawArc(
+                                        color = arcColor,
+                                        startAngle = startAngle,
+                                        sweepAngle = sweep,
+                                        useCenter = true,
+                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                        size = Size(radius * 2f, radius * 2f),
+                                    )
+                                } else {
+                                    drawArc(
+                                        color = arcColor,
+                                        startAngle = startAngle,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        topLeft = Offset(center.x - radius, center.y - radius),
+                                        size = Size(radius * 2f, radius * 2f),
+                                        style = Stroke(width = radius * 0.45f),
+                                    )
+                                }
+                                startAngle += sweep
+                            }
+                        }
+                    }
+
+                    RichBlockChartType.STACKED_BAR -> {
+                        val barWidth = (groupWidth * 0.56f).coerceAtLeast(2f)
+                        block.data.forEachIndexed { index, point ->
+                            val start = left + groupWidth * (index + 0.5f) - barWidth / 2f
+                            var cursor = 0.0
+                            block.series.forEachIndexed { seriesIndex, series ->
+                                if (series.key in hiddenSeries) return@forEachIndexed
+                                val value = point.values[series.key] ?: return@forEachIndexed
+                                if (value <= 0.0) return@forEachIndexed
+                                val from = yFor(cursor)
+                                cursor += value
+                                val to = yFor(cursor)
+                                drawRect(
+                                    color = colors[seriesIndex],
+                                    topLeft = Offset(start, minOf(from, to)),
+                                    size = Size(barWidth, abs(to - from).coerceAtLeast(1f)),
+                                )
+                            }
+                        }
+                    }
+
+                    RichBlockChartType.AREA -> {
+                        block.series.forEachIndexed { seriesIndex, series ->
+                            if (series.key in hiddenSeries) return@forEachIndexed
+                            val points = block.data.mapIndexedNotNull { index, point ->
+                                val value = point.values[series.key] ?: return@mapIndexedNotNull null
+                                Offset(left + groupWidth * (index + 0.5f), yFor(value))
+                            }
+                            if (points.isNotEmpty()) {
+                                val fill = Path().apply {
+                                    moveTo(points.first().x, zeroY)
+                                    points.forEach { lineTo(it.x, it.y) }
+                                    lineTo(points.last().x, zeroY)
+                                    close()
+                                }
+                                drawPath(fill, colors[seriesIndex].copy(alpha = 0.16f))
+                                val line = Path().apply {
+                                    moveTo(points.first().x, points.first().y)
+                                    points.drop(1).forEach { lineTo(it.x, it.y) }
+                                }
+                                drawPath(
+                                    path = line,
+                                    color = colors[seriesIndex],
+                                    style = Stroke(width = (if (seriesIndex == 0) 2.5.dp else 2.dp).toPx(), cap = StrokeCap.Round),
+                                )
+                                points.forEach { point ->
+                                    drawCircle(
+                                        color = colors[seriesIndex],
+                                        radius = 3.dp.toPx(),
+                                        center = point,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    RichBlockChartType.LINE -> {
+                        block.series.forEachIndexed { seriesIndex, series ->
+                            if (series.key in hiddenSeries) return@forEachIndexed
+                            val path = Path()
+                            var started = false
+                            block.data.forEachIndexed { index, point ->
+                                val value = point.values[series.key] ?: return@forEachIndexed
+                                val x = left + groupWidth * (index + 0.5f)
+                                val y = yFor(value)
+                                if (started) path.lineTo(x, y) else {
+                                    path.moveTo(x, y)
+                                    started = true
+                                }
+                            }
+                            if (started) {
+                                drawPath(
+                                    path = path,
+                                    color = colors[seriesIndex],
+                                    style = Stroke(width = (if (seriesIndex == 0) 2.5.dp else 2.dp).toPx(), cap = StrokeCap.Round),
+                                )
+                            }
+                            block.data.forEachIndexed { index, point ->
+                                val value = point.values[series.key] ?: return@forEachIndexed
+                                drawCircle(
+                                    color = colors[seriesIndex],
+                                    radius = 3.dp.toPx(),
+                                    center = Offset(left + groupWidth * (index + 0.5f), yFor(value)),
+                                )
+                            }
+                        }
+                    }
+                }
+                }
+                // 每个柱子一个焦点：读「横坐标，系列，数值」；坐标轴和图例不重复播报。
+                Row(Modifier.fillMaxSize()) {
+                    block.data.forEach { point ->
+                        Row(Modifier.weight(1f).fillMaxHeight()) {
+                            block.series.forEach { series ->
+                                if (series.key in hiddenSeries) return@forEach
+                                val value = point.values[series.key]
+                                val label = buildString {
+                                    append(point.x)
+                                    if (block.series.size > 1) append("，").append(series.label)
+                                    value?.let {
+                                        append("，").append(formatChartValue(it)).append(block.unit.orEmpty())
+                                    }
+                                }
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clearAndSetSemantics { contentDescription = label },
+                                )
+                            }
+                        }
+                    }
+                }
+                }
+            }
+            if (!compact) {
+                if (block.chartType == RichBlockChartType.GAUGE) {
+                    val value = block.data.firstOrNull()?.values?.values?.firstOrNull { it != null }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = buildString {
+                                value?.let { append(formatChartValue(it)) }
+                                block.unit?.let { append(it) }
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        block.series.firstOrNull()?.label?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.hapi.hint,
+                            )
+                        }
+                    }
+                } else if (block.chartType == RichBlockChartType.PIE ||
+                    block.chartType == RichBlockChartType.DONUT
+                ) {
+                    val series = block.series.firstOrNull()
+                    val total = block.data.sumOf { point -> point.values[series?.key] ?: 0.0 }
+                    Spacer(Modifier.height(8.dp))
+                    block.data.forEachIndexed { index, point ->
+                        val value = point.values[series?.key] ?: 0.0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .background(sliceColors[index % sliceColors.size], CircleShape),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = point.x,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = buildString {
+                                    append(formatChartValue(value))
+                                    block.unit?.let { append(it) }
+                                    if (total > 0.0) append(" · ").append("%.1f".format(value / total * 100)).append('%')
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.hapi.hint,
+                            )
+                        }
+                    }
+                } else {
+                    // 点太多时逐点标会全部被截成「12-…」。最多保留 4 个标签，
+                    // 按等距抽首、中、尾，让每个标签有足够宽度显示完整时间。
+                    val labelStep = if (block.data.size <= 4) {
+                        1
+                    } else {
+                        ((block.data.size - 1) / 3.0).let { Math.ceil(it).toInt() }.coerceAtLeast(1)
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        block.data.forEachIndexed { index, point ->
+                            if (index % labelStep == 0 || index == block.data.lastIndex) {
+                                Text(
+                                    text = point.x,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.hapi.hint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    // 横坐标已并入每个柱子的播报，避免再念一遍。
+                                    modifier = Modifier.weight(1f).clearAndSetSemantics {},
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        block.series.forEachIndexed { index, series ->
+                            val visible = series.key !in hiddenSeries
+                            val multi = block.series.size > 1
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable(enabled = multi, role = Role.Button) {
+                                        if (!multi) return@clickable
+                                        hiddenRaw = if (visible) {
+                                            // 至少保留一条可见曲线，避免出现空图。
+                                            if (block.series.size - hiddenSeries.size <= 1) hiddenRaw
+                                            else (hiddenSeries + series.key).joinToString("|")
+                                        } else {
+                                            (hiddenSeries - series.key).joinToString("|")
+                                        }
+                                    }
+                                    .semantics {
+                                        contentDescription = if (multi) {
+                                            "${series.label}，${if (visible) "已显示" else "已隐藏"}，双击切换"
+                                        } else {
+                                            series.label
+                                        }
+                                    },
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .background(
+                                            colors[index].copy(alpha = if (visible) 1f else 0.35f),
+                                            CircleShape,
+                                        ),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = series.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (visible) {
+                                        MaterialTheme.hapi.hint
+                                    } else {
+                                        MaterialTheme.hapi.hint.copy(alpha = 0.4f)
+                                    },
+                                    modifier = Modifier.clearAndSetSemantics {},
+                                )
+                            }
+                        }
+                    }
+                    block.unit?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.rich_chart_unit, it),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                        )
+                    }
+                }
+            }
+            if (block.annotations.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.hapi.divider)
+                block.annotations.forEach { annotation ->
                     Text(
-                        text = stringResource(R.string.rich_chart_unit, it),
+                        text = "${annotation.x} · ${annotation.label}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.hapi.hint,
+                        modifier = Modifier.padding(top = 3.dp),
                     )
                 }
             }
-        }
-        if (block.annotations.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = MaterialTheme.hapi.divider)
-            block.annotations.forEach { annotation ->
-                Text(
-                    text = "${annotation.x} · ${annotation.label}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.hapi.hint,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
             }
+            Box(Modifier.align(Alignment.TopEnd)) { chartActions() }
         }
     }
 }
@@ -1478,20 +1594,49 @@ private fun RichCitations(block: RichBlock.Citations) {
 private fun RichQr(block: RichBlock.Qr) {
     val bitmap = remember(block.text) {
         runCatching {
-            BarcodeEncoder().encodeBitmap(block.text, BarcodeFormat.QR_CODE, 240, 240)
+            // 720px 编码：屏幕上缩到 200dp 显示，导出时二维码仍够清晰。
+            BarcodeEncoder().encodeBitmap(block.text, BarcodeFormat.QR_CODE, 720, 720)
         }.getOrNull()
     }
+    val qrFileName = remember(block.title, block.label) {
+        val base = block.title?.takeIf { it.isNotBlank() }
+            ?: block.label?.takeIf { it.isNotBlank() }
+            ?: "二维码"
+        base.replace(Regex("[/\\\\:*?\"<>|]"), "_") + ".png"
+    }
     RichCard {
-        block.title?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.hapi.hint,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp)
-                    .semantics { heading() },
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            block.title?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+            } ?: Spacer(Modifier.weight(1f))
+            if (bitmap != null) {
+                ExportActions(
+                    fileName = qrFileName,
+                    mime = "image/png",
+                    downloadLabel = stringResource(R.string.rich_qr_download),
+                    shareLabel = stringResource(R.string.rich_qr_share),
+                    produce = {
+                        runCatching {
+                            java.io.ByteArrayOutputStream().use { out ->
+                                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                                out.toByteArray()
+                            }
+                        }.getOrNull()
+                    },
+                )
+            }
         }
         if (bitmap == null) {
             Text(
@@ -1561,6 +1706,148 @@ private fun RichLink(block: RichBlock.Link) {
                 overflow = TextOverflow.MiddleEllipsis,
                 modifier = Modifier.padding(top = 4.dp),
             )
+        }
+    }
+}
+
+private enum class FileTransfer { IDLE, RUNNING, DONE, FAILED }
+
+/**
+ * 文件下载卡片（2026-12-07）：hub 能力链接直接下到手机，不再跳浏览器。
+ * 整行点按 = 下载；右侧两个图标是下载/分享，视觉 22dp、命中区 48dp。
+ */
+@Composable
+private fun RichFileCard(block: RichBlock.File) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalChatSnackbar.current
+    val mime = remember(block.fileName) { mimeTypeFor(block.fileName) }
+    val style = fileTypeStyle(block.fileName, mime)
+    var download by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
+    var share by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
+    var percent by remember(block.url) { mutableStateOf<Int?>(null) }
+    val sizeText = remember(block.size) { formatFileSize(block.size) }
+    val meta = listOfNotNull(style.label, sizeText, block.description).joinToString(" · ")
+    val savedText = stringResource(R.string.rich_file_saved)
+    val failedText = stringResource(R.string.rich_file_download_failed)
+
+    fun notify(text: String) {
+        val host = snackbar
+        if (host == null) {
+            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            scope.launch { host.showSnackbar(text) }
+        }
+    }
+
+    fun startDownload() {
+        if (download == FileTransfer.RUNNING || download == FileTransfer.DONE) return
+        scope.launch {
+            download = FileTransfer.RUNNING
+            percent = null
+            val ok = runCatching {
+                SharedFileFetch.saveToDownloads(context, block.url, block.fileName) { done, total ->
+                    if (total > 0) {
+                        val next = (done * 100 / total).toInt().coerceIn(0, 100)
+                        if (next != percent) percent = next
+                    }
+                }
+            }.getOrDefault(false)
+            percent = null
+            download = if (ok) FileTransfer.DONE else FileTransfer.FAILED
+            notify(if (ok) savedText else failedText)
+        }
+    }
+
+    fun startShare() {
+        if (share == FileTransfer.RUNNING) return
+        scope.launch {
+            share = FileTransfer.RUNNING
+            val file = runCatching {
+                SharedFileFetch.cacheForShare(context, block.url, block.fileName) { _, _ -> }
+            }.getOrNull()
+            if (file != null) {
+                SharedFileFetch.share(context, file, mime)
+                share = FileTransfer.IDLE
+            } else {
+                share = FileTransfer.FAILED
+                notify(failedText)
+            }
+        }
+    }
+
+    RichCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button) { startDownload() }
+                .heightIn(min = 64.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(style.color, RoundedCornerShape(MaterialTheme.radii.small)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = style.badge,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = block.title ?: block.fileName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            ArtifactIconButton(
+                icon = if (download == FileTransfer.DONE) Icons.Filled.Check else HapiDownloadIcon,
+                description = stringResource(
+                    when (download) {
+                        FileTransfer.IDLE -> R.string.rich_file_download
+                        FileTransfer.RUNNING -> R.string.rich_file_downloading
+                        FileTransfer.DONE -> R.string.rich_file_downloaded
+                        FileTransfer.FAILED -> R.string.rich_file_download_failed
+                    },
+                ),
+                running = download == FileTransfer.RUNNING,
+                tint = when (download) {
+                    FileTransfer.DONE -> MaterialTheme.colorScheme.primary
+                    FileTransfer.FAILED -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                onClick = { startDownload() },
+            )
+            ArtifactIconButton(
+                icon = Icons.Filled.Share,
+                description = stringResource(R.string.rich_file_share),
+                running = share == FileTransfer.RUNNING,
+                tint = if (share == FileTransfer.FAILED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                onClick = { startShare() },
+            )
+        }
+        if (download == FileTransfer.RUNNING) {
+            MediaDownloadProgress(percent = percent)
         }
     }
 }
@@ -1918,10 +2205,211 @@ private fun RichActions(block: RichBlock.Actions, onAction: ((String) -> Unit)?)
     }
 }
 
+/**
+ * 待决定的问题：选项即按钮，点一下就把这句话发回去（2026-12-07）。
+ * 发完锁住整块，避免读屏用户重复触发送出两次；「已发送」走 polite 播报。
+ */
 @Composable
-private fun RichArtifact(block: RichBlock.Artifact, onOpen: ((String) -> Unit)?) {
+private fun RichChoice(block: RichBlock.Choice, onAction: ((String) -> Unit)?) {
+    var sent by remember(block) { mutableStateOf<String?>(null) }
+    var draft by remember(block) { mutableStateOf("") }
+    val canSend = onAction != null && sent == null
     RichCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        block.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .semantics { heading() },
+            )
+        }
+        Text(
+            text = block.question,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { heading() },
+        )
+        Spacer(Modifier.height(10.dp))
+        block.options.forEach { option ->
+            val send = {
+                if (canSend) {
+                    sent = option.message
+                    onAction?.invoke(option.message)
+                }
+            }
+            if (option.style == RichBlockActionStyle.PRIMARY) {
+                HapiPrimaryButton(
+                    text = option.label,
+                    onClick = send,
+                    enabled = canSend,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                HapiSecondaryButton(
+                    text = option.label,
+                    onClick = send,
+                    enabled = canSend,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            option.description?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (block.freeText) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                enabled = canSend,
+                label = {
+                    Text(block.freeTextLabel ?: stringResource(R.string.rich_choice_free_text))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            HapiSecondaryButton(
+                text = stringResource(R.string.rich_choice_send),
+                onClick = {
+                    if (canSend && draft.isNotBlank()) {
+                        val message = draft.trim()
+                        sent = message
+                        onAction?.invoke(message)
+                    }
+                },
+                enabled = canSend && draft.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        sent?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.rich_choice_sent, message),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+/** 危险动作确认：取消在左、先落焦点；确认默认危险色。 */
+@Composable
+private fun RichConfirm(block: RichBlock.Confirm, onAction: ((String) -> Unit)?) {
+    var sent by remember(block) { mutableStateOf<String?>(null) }
+    val canSend = onAction != null && sent == null
+    val cancelLabel = block.cancelLabel ?: stringResource(R.string.rich_confirm_cancel)
+    fun fire(message: String) {
+        if (!canSend) return
+        sent = message
+        onAction?.invoke(message)
+    }
+    RichCard {
+        block.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .semantics { heading() },
+            )
+        }
+        Text(
+            text = block.question,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { heading() },
+        )
+        block.detail?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (block.danger) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        HapiSecondaryButton(
+            text = cancelLabel,
+            onClick = { fire(block.cancelMessage ?: cancelLabel) },
+            enabled = canSend,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        val confirm = { fire(block.confirmMessage) }
+        if (block.danger) {
+            HapiSecondaryButton(
+                text = block.confirmLabel,
+                onClick = confirm,
+                enabled = canSend,
+                contentColor = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            HapiPrimaryButton(
+                text = block.confirmLabel,
+                onClick = confirm,
+                enabled = canSend,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        sent?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.rich_choice_sent, message),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+private enum class ArtifactTransfer { IDLE, RUNNING, DONE, FAILED }
+
+/**
+ * 文本产物卡片（2026-12-07 定稿）：打开报告是唯一主按钮，下载/分享收成两侧
+ * 的小图标。图标视觉 22dp、命中区 48dp；下载完成后图标变勾，失败变错误色，
+ * 状态直接长在卡片上，不依赖聊天页的 Snackbar。
+ */
+@Composable
+private fun RichArtifact(
+    block: RichBlock.Artifact,
+    onOpen: ((String) -> Unit)?,
+    onDownload: (suspend (String, String) -> Boolean)?,
+    onShare: (suspend (String, String) -> Boolean)?,
+) {
+    val scope = rememberCoroutineScope()
+    val fileName = remember(block.path) {
+        block.path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "artifact"
+    }
+    var download by remember(block.path) { mutableStateOf(ArtifactTransfer.IDLE) }
+    var share by remember(block.path) { mutableStateOf(ArtifactTransfer.IDLE) }
+    RichCard {
+        Row(verticalAlignment = Alignment.Top) {
             Column(
                 Modifier
                     .weight(1f)
@@ -1951,22 +2439,177 @@ private fun RichArtifact(block: RichBlock.Artifact, onOpen: ((String) -> Unit)?)
                     overflow = TextOverflow.MiddleEllipsis,
                 )
             }
-            Text(
-                text = stringResource(R.string.rich_artifact_label),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.hapi.hint,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            if (onDownload != null) {
+                ArtifactIconButton(
+                    icon = when (download) {
+                        ArtifactTransfer.DONE -> Icons.Filled.Check
+                        else -> HapiDownloadIcon
+                    },
+                    description = stringResource(
+                        when (download) {
+                            ArtifactTransfer.IDLE -> R.string.rich_artifact_download
+                            ArtifactTransfer.RUNNING -> R.string.rich_artifact_downloading
+                            ArtifactTransfer.DONE -> R.string.rich_artifact_downloaded
+                            ArtifactTransfer.FAILED -> R.string.rich_artifact_download_failed
+                        },
+                    ),
+                    running = download == ArtifactTransfer.RUNNING,
+                    tint = when (download) {
+                        ArtifactTransfer.DONE -> MaterialTheme.colorScheme.primary
+                        ArtifactTransfer.FAILED -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    onClick = {
+                        if (download == ArtifactTransfer.RUNNING) return@ArtifactIconButton
+                        if (download == ArtifactTransfer.DONE) return@ArtifactIconButton
+                        scope.launch {
+                            download = ArtifactTransfer.RUNNING
+                            val ok = runCatching { onDownload(block.path, fileName) }
+                                .getOrDefault(false)
+                            download = if (ok) ArtifactTransfer.DONE else ArtifactTransfer.FAILED
+                        }
+                    },
+                )
+            }
+            if (onShare != null) {
+                ArtifactIconButton(
+                    icon = Icons.Filled.Share,
+                    description = stringResource(R.string.rich_artifact_share),
+                    running = share == ArtifactTransfer.RUNNING,
+                    tint = if (share == ArtifactTransfer.FAILED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    onClick = {
+                        if (share == ArtifactTransfer.RUNNING) return@ArtifactIconButton
+                        scope.launch {
+                            share = ArtifactTransfer.RUNNING
+                            val ok = runCatching { onShare(block.path, fileName) }
+                                .getOrDefault(false)
+                            share = if (ok) ArtifactTransfer.IDLE else ArtifactTransfer.FAILED
+                        }
+                    },
+                )
+            }
         }
         if (onOpen != null) {
             Spacer(Modifier.height(10.dp))
-            HapiSecondaryButton(
+            HapiPrimaryButton(
                 text = stringResource(R.string.rich_artifact_open),
                 onClick = { onOpen(block.path) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
     }
+}
+
+@Composable
+private fun ArtifactIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    running: Boolean,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = !running,
+        modifier = Modifier.size(48.dp),
+    ) {
+        if (running) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** 表格 → CSV（RFC4180：逗号/引号/换行转义），导出当前看到的行列。 */
+internal fun tableCsv(columns: List<RichBlockColumn>, rows: List<RichBlockRow>): String {
+    fun cell(value: String?): String {
+        val text = value.orEmpty()
+        return if (text.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"" + text.replace("\"", "\"\"") + "\""
+        } else {
+            text
+        }
+    }
+    return buildString {
+        append(columns.joinToString(",") { cell(it.label) })
+        append("\r\n")
+        rows.forEach { row ->
+            append(columns.joinToString(",") { column -> cell(row.cells[column.key]) })
+            append("\r\n")
+        }
+    }
+}
+
+/**
+ * 数据产物（表格/图表/二维码）的下载 + 分享：字节在点按时才生成（图表要截屏），
+ * 下载进系统下载目录，分享走缓存副本；状态直接长在图标上。
+ */
+@Composable
+private fun ExportActions(
+    fileName: String,
+    mime: String,
+    downloadLabel: String,
+    shareLabel: String,
+    produce: suspend () -> ByteArray?,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var save by remember(fileName) { mutableStateOf(ArtifactTransfer.IDLE) }
+    var share by remember(fileName) { mutableStateOf(ArtifactTransfer.IDLE) }
+
+    ArtifactIconButton(
+        icon = if (save == ArtifactTransfer.DONE) Icons.Filled.Check else HapiDownloadIcon,
+        description = downloadLabel,
+        running = save == ArtifactTransfer.RUNNING,
+        tint = when (save) {
+            ArtifactTransfer.DONE -> MaterialTheme.colorScheme.primary
+            ArtifactTransfer.FAILED -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        onClick = {
+            if (save == ArtifactTransfer.RUNNING || save == ArtifactTransfer.DONE) return@ArtifactIconButton
+            scope.launch {
+                save = ArtifactTransfer.RUNNING
+                val bytes = runCatching { produce() }.getOrNull()
+                val ok = bytes != null && saveToDownloads(context, fileName, mime) { out ->
+                    out.write(bytes)
+                    true
+                }
+                save = if (ok) ArtifactTransfer.DONE else ArtifactTransfer.FAILED
+            }
+        },
+    )
+    ArtifactIconButton(
+        icon = Icons.Filled.Share,
+        description = shareLabel,
+        running = share == ArtifactTransfer.RUNNING,
+        tint = if (share == ArtifactTransfer.FAILED) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        onClick = {
+            if (share == ArtifactTransfer.RUNNING) return@ArtifactIconButton
+            scope.launch {
+                share = ArtifactTransfer.RUNNING
+                val bytes = runCatching { produce() }.getOrNull()
+                val ok = bytes != null &&
+                    runCatching { SharedFileFetch.shareBytes(context, fileName, mime, bytes) }
+                        .getOrDefault(false)
+                share = if (ok) ArtifactTransfer.IDLE else ArtifactTransfer.FAILED
+            }
+        },
+    )
 }
 
 @Composable
@@ -2019,6 +2662,7 @@ private fun RichToneTag(tone: RichBlockTone) {
 private fun RichCard(
     mergeSemantics: Boolean = false,
     border: BorderStroke? = null,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val display = LocalChatDisplay.current
@@ -2041,6 +2685,7 @@ private fun RichCard(
         shape = shape,
         modifier = Modifier
             .fillMaxWidth()
+            .then(modifier)
             .then(if (floating) Modifier.shadow(2.dp, shape, clip = false) else Modifier),
     ) {
         Column(

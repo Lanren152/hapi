@@ -25,6 +25,7 @@ export const RICH_BLOCK_MAX_GALLERY_ITEMS = 6
 export const RICH_BLOCK_MAX_TAGS = 12
 export const RICH_BLOCK_MAX_COMPARISON_ROWS = 8
 export const RICH_BLOCK_MAX_FOOTNOTES = 8
+export const RICH_BLOCK_MAX_CHOICE_OPTIONS = 6
 
 export const RichBlockArtifactKindSchema = z.enum(['markdown', 'text', 'html'])
 export const RichBlockChartTypeSchema = z.enum([
@@ -167,6 +168,46 @@ const actionsSchema = z.object({
     actions: z.array(actionSchema).min(1).max(RICH_BLOCK_MAX_ACTIONS)
 }).strict()
 
+const choiceOptionSchema = z.object({
+    id: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1).max(80),
+    /** 点选后发出去的话；缺省等于 label。 */
+    message: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT).optional(),
+    description: z.string().trim().max(200).optional(),
+    style: z.enum(['default', 'primary']).optional()
+}).strict()
+
+const choiceSchema = z.object({
+    ...base,
+    type: z.literal('choice'),
+    question: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    options: z.array(choiceOptionSchema).min(2).max(RICH_BLOCK_MAX_CHOICE_OPTIONS),
+    /** 显示自由输入框：用户想说的不在选项里。 */
+    freeText: z.boolean().optional(),
+    freeTextLabel: z.string().trim().max(80).optional()
+}).strict().superRefine((value, ctx) => {
+    const ids = new Set<string>()
+    value.options.forEach((option, index) => {
+        if (ids.has(option.id)) {
+            ctx.addIssue({ code: 'custom', path: ['options', index, 'id'], message: 'duplicate option id' })
+        }
+        ids.add(option.id)
+    })
+})
+
+const confirmSchema = z.object({
+    ...base,
+    type: z.literal('confirm'),
+    question: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    detail: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    confirmLabel: z.string().trim().min(1).max(80),
+    confirmMessage: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
+    cancelLabel: z.string().trim().max(80).optional(),
+    cancelMessage: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
+    /** 默认 true：确认键用危险色，取消键先落焦点。 */
+    danger: z.boolean().optional()
+}).strict()
+
 const citationItemSchema = z.object({
     title: z.string().trim().min(1).max(200),
     url: z.string().trim().max(2048)
@@ -212,6 +253,22 @@ const linkSchema = z.object({
     title: z.string().trim().min(1).max(200),
     description: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
     site: z.string().trim().max(80).optional()
+}).strict()
+
+/**
+ * A file the agent handed over for download. The URL is a hub capability link
+ * (7-day, Range-capable): clients download it themselves instead of opening a
+ * browser, then offer save/share from the native download card.
+ */
+const fileSchema = z.object({
+    ...base,
+    type: z.literal('file'),
+    url: z.string().trim().min(1).max(2048)
+        .refine(isAllowedLinkUrl, 'file url must be https or a private http address'),
+    fileName: z.string().trim().min(1).max(200),
+    /** Byte size; clients show it in the card meta line. */
+    size: z.number().int().nonnegative().optional(),
+    description: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional()
 }).strict()
 
 const sourceSchema = z.object({    ...base,
@@ -398,9 +455,12 @@ export const RichBlockSchema = z.discriminatedUnion('type', [
     tableSchema,
     calloutSchema,
     actionsSchema,
+    choiceSchema,
+    confirmSchema,
     citationsSchema,
     qrSchema,
     linkSchema,
+    fileSchema,
     sourceSchema,
     footnotesSchema,
     gallerySchema,

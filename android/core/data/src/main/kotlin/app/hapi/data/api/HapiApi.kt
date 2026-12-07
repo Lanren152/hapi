@@ -173,6 +173,19 @@ class HapiApi internal constructor(
      * hub-gzipped JSON is decompressed transparently.
      */
     @Suppress("UNCHECKED_CAST")
+    /**
+     * 大文件上传专用客户端：几十 MB 的 base64 要连续写几十秒到几分钟，
+     * 默认 60 s 读写超时会半路 SocketTimeout（2026-12-07 真机 30 MB 复现）。
+     * 写不设上限，读留 10 分钟给 hub 落盘和 RPC 转发。
+     */
+    private val uploadClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .writeTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.MINUTES)
+            .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private suspend inline fun <reified T> request(
         method: String,
         url: HttpUrl,
@@ -939,11 +952,13 @@ class HapiApi internal constructor(
         filename: String,
         file: java.io.File,
         mimeType: String,
+        onProgress: ((Long, Long) -> Unit)?,
     ): UploadFileResponse =
         request(
             "POST",
             url("api", "sessions", sessionId, "upload").build(),
-            Base64JsonBody(filename, file, mimeType),
+            Base64JsonBody(filename, file, mimeType, onProgress),
+            client = uploadClient,
         )
 
     /** `POST /api/sessions/:id/upload/delete`. */
@@ -1177,6 +1192,7 @@ private class Base64JsonBody(
     private val filename: String,
     private val file: java.io.File,
     private val mimeType: String,
+    private val onProgress: ((Long, Long) -> Unit)? = null,
 ) : okhttp3.RequestBody() {
     override fun contentType(): okhttp3.MediaType =
         "application/json; charset=utf-8".toMediaType()
@@ -1188,6 +1204,9 @@ private class Base64JsonBody(
         sink.writeUtf8(JsonPrimitive(filename).toString())
         sink.writeUtf8(",\"content\":\"")
         val buffer = ByteArray(3 * 4096)
+        val total = file.length()
+        var consumed = 0L
+        onProgress?.invoke(0L, total)
         file.inputStream().use { input ->
             while (true) {
                 var filled = 0
@@ -1201,6 +1220,8 @@ private class Base64JsonBody(
                     java.util.Base64.getEncoder()
                         .encodeToString(if (filled == buffer.size) buffer else buffer.copyOf(filled)),
                 )
+                consumed += filled
+                onProgress?.invoke(consumed, total)
                 if (filled < buffer.size) break
             }
         }

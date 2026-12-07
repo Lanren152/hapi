@@ -28,6 +28,10 @@ data class ChatInteractions(
     val submitAction: ((text: String) -> Unit)? = null,
     /** hapi-block artifact：打开会话工作区内的报告文件；null = 只读展示。 */
     val openArtifact: ((path: String) -> Unit)? = null,
+    /** hapi-block artifact：把工作区文件落到系统下载目录；null = 不显示下载按钮。 */
+    val downloadArtifact: (suspend (path: String, fileName: String) -> Boolean)? = null,
+    /** hapi-block artifact：落地一份缓存副本再走系统分享；null = 不显示分享按钮。 */
+    val shareArtifact: (suspend (path: String, fileName: String) -> Boolean)? = null,
 )
 
 /** Dynamic local: override churn invalidates readers only, not the whole tree. */

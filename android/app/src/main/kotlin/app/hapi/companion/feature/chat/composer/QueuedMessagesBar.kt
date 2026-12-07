@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -257,7 +258,8 @@ private fun ActiveRowActions(
 ) {
     var open by remember { mutableStateOf(false) }
     val moreLabel = stringResource(R.string.chat_queued_more_actions)
-    Box {
+    val menuAnchor = rememberHapiMenuAnchor()
+    Box(menuAnchor.modifier) {
         TextButton(
             onClick = { open = true },
             enabled = row.canAct,
@@ -266,7 +268,11 @@ private fun ActiveRowActions(
             // 「⋯」只是视觉符号：按钮已有 contentDescription，别再让读屏念一遍省略号。
             Text("⋯", modifier = Modifier.clearAndSetSemantics {})
         }
-        HapiDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        HapiDropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            anchor = menuAnchor.bounds,
+        ) {
             if (row.canSteer) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_queued_steer)) },
@@ -302,7 +308,8 @@ private fun ScheduledRowActions(
 ) {
     var open by remember { mutableStateOf(false) }
     val moreLabel = stringResource(R.string.chat_queued_more_actions)
-    Box {
+    val menuAnchor = rememberHapiMenuAnchor()
+    Box(menuAnchor.modifier) {
         TextButton(
             onClick = { open = true },
             enabled = row.canAct,
@@ -313,7 +320,11 @@ private fun ScheduledRowActions(
             // 「⋯」只是视觉符号：按钮已有 contentDescription，别再让读屏念一遍省略号。
             Text("⋯", modifier = Modifier.clearAndSetSemantics {})
         }
-        HapiDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        HapiDropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            anchor = menuAnchor.bounds,
+        ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_queued_reschedule)) },
                 modifier = Modifier.testTag("chat-queued-reschedule"),

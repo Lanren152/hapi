@@ -375,6 +375,7 @@
     <!-- Composer (B-M3a/ce/f) -->
     <string name="chat_composer_placeholder">Message the agent…</string>
     <string name="chat_attachment_uploading">Uploading…</string>
+    <string name="chat_attachment_uploading_percent">Uploading %1$d%%</string>
     <string name="chat_attachment_failed_retry">Failed — tap to retry</string>
     <string name="chat_attachment_remove">Remove attachment</string>
     <string name="chat_recording">● Recording…  %1$s</string>
@@ -881,6 +882,7 @@
     <string name="image_viewer_hint">Double-tap to zoom · Long-press to save</string>
     <string name="image_more_actions">More actions</string>
     <string name="image_save_to_device">Save to device</string>
+    <string name="image_share">Share image</string>
     <string name="table_preview_open">Preview table</string>
     <string name="sessions_delete_local_records">Also delete the local Claude transcript on this computer</string>
     <string name="table_copy_content">Copy table</string>
@@ -936,6 +938,7 @@
     <string name="media_tap_to_play">tap to play</string>
     <string name="media_tap_for_actions">tap for actions</string>
     <string name="media_pause">tap to pause</string>
+    <string name="media_play">tap to play</string>
     <string name="media_close">Close</string>
     <string name="media_action_preview">Preview in app</string>
     <string name="media_action_open">Open with another app</string>
@@ -947,6 +950,7 @@
     <string name="media_share_failed">Share failed</string>
     <string name="media_open_failed">Couldn\'t open</string>
     <string name="files_download">Download</string>
+    <string name="files_share">Share</string>
     <string name="files_download_saved">Saved to Downloads</string>
     <string name="files_download_failed">Download failed</string>
     <string name="files_download_named">Download %1$s</string>

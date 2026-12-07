@@ -5,6 +5,9 @@ import { useOptionalHappyChatContext } from '@/components/AssistantChat/context'
 import { Button } from '@/components/ui/button'
 import { ImagePreview } from '@/components/ImagePreview'
 import { useTranslation } from '@/lib/use-translation'
+import { downloadBase64File } from '@/lib/file-download'
+import { tableCsvText } from '@/lib/rich-block'
+import { formatFileSize } from '@/lib/file-metadata'
 import { cn } from '@/lib/utils'
 
 type RichBlockAction = Extract<RichBlock, { type: 'actions' }>['actions'][number]
@@ -138,11 +141,36 @@ function TableBlock({ block }: { block: Extract<RichBlock, { type: 'table' }> })
         }
     }
 
+    const downloadCsv = () => {
+        const csv = tableCsvText(
+            block.columns,
+            visibleRows as unknown as Record<string, unknown>[],
+        )
+        const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `${(block.title ?? 'table').trim() || 'table'}.csv`
+        link.click()
+        URL.revokeObjectURL(url)
+    }
+
     return (
         <div
             data-hapi-rich-block="table"
             className="aui-md-table-wrapper my-3 max-w-full overflow-x-auto rounded-xl bg-[var(--app-md-table-bg)]"
         >
+            {visibleRows.length > 0 ? (
+                <div className="flex justify-end px-3 pt-2">
+                    <button
+                        type="button"
+                        onClick={downloadCsv}
+                        className="rounded-md border border-[var(--app-border)] px-2 py-1 text-[11px] text-[var(--app-hint)] hover:border-[var(--app-link)]"
+                    >
+                        {t('richBlock.artifact.download')}
+                    </button>
+                </div>
+            ) : null}
             {block.filterable ? (
                 <div className="px-3 pt-2">
                     <input
@@ -564,6 +592,41 @@ function LinkBlock({ block }: { block: Extract<RichBlock, { type: 'link' }> }) {
             ) : null}
             <div className="mt-1 truncate font-mono text-[11px] text-[var(--app-hint)]">{block.url}</div>
         </a>
+    )
+}
+
+/** Native download card: the hub capability URL downloads directly. */
+function FileBlock({ block }: { block: Extract<RichBlock, { type: 'file' }> }) {
+    const { t } = useTranslation()
+    const size = formatFileSize(block.size)
+    const meta = [size, block.description].filter((value): value is string => Boolean(value)).join(' · ')
+    const badge = (block.fileName.split('.').pop() ?? '').slice(0, 4).toUpperCase() || 'FILE'
+    return (
+        <section
+            data-hapi-rich-block="file"
+            className="my-3 flex min-w-0 items-center gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--app-border)] text-[10px] font-semibold uppercase text-[var(--app-fg)]">
+                {badge}
+            </div>
+            <div className="min-w-0 flex-1">
+                <div className="break-words text-sm font-semibold text-[var(--app-fg)]">
+                    {block.title ?? block.fileName}
+                </div>
+                <div className="mt-0.5 truncate text-[11px] text-[var(--app-hint)]">
+                    {meta || t('richBlock.file.label')}
+                </div>
+            </div>
+            <a
+                href={block.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                download={block.fileName}
+                className="shrink-0 rounded-lg border border-[var(--app-border)] px-3 py-1.5 text-xs font-medium text-[var(--app-fg)] no-underline hover:border-[var(--app-link)]"
+            >
+                {t('richBlock.artifact.download')}
+            </a>
+        </section>
     )
 }
 
@@ -1160,10 +1223,187 @@ function ChartBlock({ block }: { block: Extract<RichBlock, { type: 'chart' }> })
     )
 }
 
+function ChoiceBlock({ block }: { block: Extract<RichBlock, { type: 'choice' }> }) {
+    const ctx = useOptionalHappyChatContext()
+    const send = ctx?.onSendMessage
+    const { t } = useTranslation()
+    const [sent, setSent] = useState<string | null>(null)
+    const [draft, setDraft] = useState('')
+    const canSend = Boolean(send) && !ctx?.disabled && sent === null
+
+    const run = (message: string) => {
+        if (!canSend || !send) return
+        setSent(message)
+        void Promise.resolve()
+            .then(() => send(message))
+            // Keep the block usable when the send chain rejects.
+            .catch(() => setSent(null))
+    }
+
+    const freeTextLabel = block.freeTextLabel ?? t('richBlock.choice.freeText')
+
+    return (
+        <section
+            role="group"
+            aria-label={block.title ?? block.question}
+            data-hapi-rich-block="choice"
+            className="my-3 flex min-w-0 flex-col gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? (
+                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--app-hint)]">
+                    {block.title}
+                </div>
+            ) : null}
+            <h3 className="text-sm font-semibold text-[var(--app-fg)]">{block.question}</h3>
+            <div className="flex flex-col gap-2">
+                {block.options.map((option) => (
+                    <div key={option.id} className="flex flex-col gap-1">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant={option.style === 'primary' ? 'default' : 'outline'}
+                            disabled={!canSend}
+                            className="w-full justify-start"
+                            onClick={() => run(option.message ?? option.label)}
+                        >
+                            {option.label}
+                        </Button>
+                        {option.description ? (
+                            <div className="px-1 text-[11px] leading-5 text-[var(--app-hint)]">
+                                {option.description}
+                            </div>
+                        ) : null}
+                    </div>
+                ))}
+            </div>
+            {block.freeText ? (
+                <div className="flex items-end gap-2">
+                    <input
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                        placeholder={freeTextLabel}
+                        aria-label={freeTextLabel}
+                        disabled={!canSend}
+                        className="min-w-0 flex-1 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-1 text-sm text-[var(--app-fg)] outline-none focus:border-[var(--app-link)]"
+                    />
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!canSend || draft.trim().length === 0}
+                        onClick={() => run(draft.trim())}
+                    >
+                        {t('richBlock.choice.send')}
+                    </Button>
+                </div>
+            ) : null}
+            {sent ? (
+                <div role="status" className="text-[11px] text-[var(--app-hint)]">
+                    {t('richBlock.choice.sent', { message: sent })}
+                </div>
+            ) : null}
+        </section>
+    )
+}
+
+function ConfirmBlock({ block }: { block: Extract<RichBlock, { type: 'confirm' }> }) {
+    const ctx = useOptionalHappyChatContext()
+    const send = ctx?.onSendMessage
+    const { t } = useTranslation()
+    const [sent, setSent] = useState<string | null>(null)
+    const canSend = Boolean(send) && !ctx?.disabled && sent === null
+    const cancelLabel = block.cancelLabel ?? t('richBlock.confirm.cancel')
+    const danger = block.danger !== false
+
+    const run = (message: string) => {
+        if (!canSend || !send) return
+        setSent(message)
+        void Promise.resolve()
+            .then(() => send(message))
+            .catch(() => setSent(null))
+    }
+
+    return (
+        <section
+            role="group"
+            aria-label={block.title ?? block.question}
+            data-hapi-rich-block="confirm"
+            className="my-3 flex min-w-0 flex-col gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3"
+        >
+            {block.title ? (
+                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--app-hint)]">
+                    {block.title}
+                </div>
+            ) : null}
+            <h3 className="text-sm font-semibold text-[var(--app-fg)]">{block.question}</h3>
+            {block.detail ? (
+                <p className={cn('whitespace-pre-wrap break-words text-sm leading-6', danger ? 'text-[var(--app-badge-error-text)]' : 'text-[var(--app-fg)]')}>
+                    {block.detail}
+                </p>
+            ) : null}
+            <div className="mt-1 flex flex-col gap-2">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canSend}
+                    className="w-full"
+                    onClick={() => run(block.cancelMessage ?? cancelLabel)}
+                >
+                    {cancelLabel}
+                </Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant={danger ? 'destructive' : 'default'}
+                    disabled={!canSend}
+                    className="w-full"
+                    onClick={() => run(block.confirmMessage)}
+                >
+                    {block.confirmLabel}
+                </Button>
+            </div>
+            {sent ? (
+                <div role="status" className="text-[11px] text-[var(--app-hint)]">
+                    {t('richBlock.choice.sent', { message: sent })}
+                </div>
+            ) : null}
+        </section>
+    )
+}
+
+function artifactMime(path: string, kind: string): string {
+    const ext = path.split('.').pop()?.toLowerCase()
+    if (ext === 'md' || ext === 'markdown' || kind === 'markdown') return 'text/markdown'
+    if (ext === 'html' || kind === 'html') return 'text/html'
+    if (ext === 'txt' || kind === 'text') return 'text/plain'
+    return 'application/octet-stream'
+}
+
 function ArtifactBlock({ block }: { block: Extract<RichBlock, { type: 'artifact' }> }) {
     const ctx = useOptionalHappyChatContext()
     const { t } = useTranslation()
     const open = ctx?.onOpenArtifact
+    const [downloading, setDownloading] = useState(false)
+    const [downloadError, setDownloadError] = useState(false)
+    const canDownload = Boolean(ctx?.api) && Boolean(ctx?.sessionId)
+
+    const download = async () => {
+        if (!ctx?.api || !ctx.sessionId || downloading) return
+        setDownloading(true)
+        setDownloadError(false)
+        try {
+            const response = await ctx.api.readSessionFile(ctx.sessionId, block.path)
+            if (!response.success || !response.content) throw new Error(response.error ?? 'read failed')
+            const fileName = block.path.split('/').pop() || 'artifact'
+            downloadBase64File(fileName, response.content, artifactMime(block.path, block.kind))
+        } catch {
+            setDownloadError(true)
+        } finally {
+            setDownloading(false)
+        }
+    }
+
     return (
         <section
             data-hapi-rich-block="artifact"
@@ -1183,15 +1423,33 @@ function ArtifactBlock({ block }: { block: Extract<RichBlock, { type: 'artifact'
                     {block.kind} · {block.path}
                 </div>
             </div>
-            <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!open}
-                onClick={() => open?.(block.path, block.kind)}
-            >
-                {t('richBlock.artifact.open')}
-            </Button>
+            <div className="flex flex-col gap-2 sm:flex-row">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!open}
+                    onClick={() => open?.(block.path, block.kind)}
+                >
+                    {t('richBlock.artifact.open')}
+                </Button>
+                {canDownload ? (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={downloading}
+                        onClick={() => void download()}
+                    >
+                        {t('richBlock.artifact.download')}
+                    </Button>
+                ) : null}
+            </div>
+            {downloadError ? (
+                <div role="status" className="text-[11px] text-[var(--app-badge-error-text)]">
+                    {t('richBlock.artifact.downloadFailed')}
+                </div>
+            ) : null}
         </section>
     )
 }
@@ -1214,12 +1472,18 @@ export function RichBlockCard({ block }: { block: RichBlock }) {
             return <CalloutBlock block={block} />
         case 'actions':
             return <ActionsBlock block={block} />
+        case 'choice':
+            return <ChoiceBlock block={block} />
+        case 'confirm':
+            return <ConfirmBlock block={block} />
         case 'citations':
             return <CitationsBlock block={block} />
         case 'qr':
             return <QrBlock block={block} />
         case 'link':
             return <LinkBlock block={block} />
+        case 'file':
+            return <FileBlock block={block} />
         case 'source':
             return <SourceBlock block={block} />
         case 'footnotes':

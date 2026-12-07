@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,13 +26,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -39,12 +44,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measured
 import androidx.compose.ui.layout.VerticalAlignmentLine
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import app.hapi.companion.ui.theme.Motion
-import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiMenuSurfaceColor
 import app.hapi.companion.ui.theme.radii
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -92,14 +102,32 @@ private object DropdownColumnScope : ColumnScope {
 }
 
 /**
- * 带整窗退场与动作项错峰的下拉菜单。
+ * 触发控件的窗口矩形：把 [modifier] 挂在按钮（或它外层 Box）上，
+ * 打开菜单时把 [bounds] 传给 [HapiDropdownMenu] 的 `anchor`。
+ */
+@Stable
+class HapiMenuAnchorState {
+    var bounds by mutableStateOf<Rect?>(null)
+        private set
+
+    val modifier: Modifier
+        get() = Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }
+}
+
+@Composable
+fun rememberHapiMenuAnchor(): HapiMenuAnchorState = remember { HapiMenuAnchorState() }
+
+/**
+ * 下拉菜单（2026-12-07 改窗口内绘制）。
  *
- * 逻辑打开和 Popup 存在分开：关闭时先让末项→首项反向错峰淡出上移，再撤窗。
- * 入场从 [anchorAtEnd] 指定的锚点开始，每项间隔 60ms、淡入 + 8dp 位移；
- * 系统减弱动效时直接显隐。
+ * 传了 [anchor]（触发控件在窗口坐标里的矩形）且处在根层 Host 里时，菜单直接
+ * 组合进 Host：和底部浮层同一窗口、同一套 spatial 动画，磨砂由 Haze 采样
+ * 整页——不再等 Popup 建窗，也不再有快照模糊。页面其余部分保持清晰。
  *
- * [anchorAtEnd] 控制缩放原点：默认 true = 菜单右上角（右侧 overflow/聊天/权限菜单），
- * false = 左上角（左侧 navigationIcon 的 hub 菜单），让菜单从触发图标那一侧长出。
+ * [anchorAtEnd] 控制缩放原点与贴边方向：true = 菜单右缘对齐控件右缘（右侧
+ * overflow/聊天/权限菜单），false = 左缘对齐（左侧 hub 菜单）。
+ *
+ * 没有 Host 或没给 anchor（@Preview、组件测试）时退回独立 Popup 的旧实现。
  */
 @Composable
 fun HapiDropdownMenu(
@@ -107,16 +135,45 @@ fun HapiDropdownMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     anchorAtEnd: Boolean = true,
+    anchor: Rect? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var popupVisible by remember { mutableStateOf(expanded) }
-    val motionEnabled = ValueAnimator.areAnimatorsEnabled()
-    val exitAlpha = remember { Animatable(1f) }
-    val exitScale = remember { Animatable(1f) }
-    val itemClock = remember { Animatable(if (expanded) 1f else 0f) }
+    val host = LocalHapiOverlayHost.current
+    if (host != null && anchor != null) {
+        InWindowDropdownMenu(
+            host = host,
+            expanded = expanded,
+            anchor = anchor,
+            anchorAtEnd = anchorAtEnd,
+            onDismissRequest = onDismissRequest,
+            content = content,
+        )
+        return
+    }
+    LegacyDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        anchorAtEnd = anchorAtEnd,
+        content = content,
+    )
+}
+
+/**
+ * 窗口内菜单：把内容注册给 Host，由 Host 在位（贴锚点、翻转、夹边、滚动）。
+ * 入场/退场只有一条 progress（[HapiMenuEntry.progress]），由 Host 统一驱动。
+ */
+@Composable
+private fun InWindowDropdownMenu(
+    host: HapiOverlayHostState,
+    expanded: Boolean,
+    anchor: Rect,
+    anchorAtEnd: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val scrim = LocalHapiMenuScrim.current
     val scrimToken = remember { Any() }
-
     LaunchedEffect(expanded, scrim) {
         if (scrim == null) return@LaunchedEffect
         if (expanded) scrim.show(scrimToken, onDismissRequest) else scrim.hide(scrimToken)
@@ -125,81 +182,134 @@ fun HapiDropdownMenu(
         onDispose { scrim?.hide(scrimToken) }
     }
 
+    // 菜单内容组合在 Host 位置；rememberSaveable / 生命周期仍跟调用点。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val viewModelStoreOwner = LocalViewModelStoreOwner.current
+    val saveableStateRegistry = LocalSaveableStateRegistry.current
+    val transitionSettled = LocalPageTransitionSettled.current
+
+    val spec = HapiMenuSpec(
+        anchor = anchor,
+        anchorAtEnd = anchorAtEnd,
+        onDismiss = onDismissRequest,
+        content = content,
+        lifecycleOwner = lifecycleOwner,
+        viewModelStoreOwner = viewModelStoreOwner,
+        saveableStateRegistry = saveableStateRegistry,
+        transitionSettled = transitionSettled,
+    )
+    // 首帧就带 spec，避免 Host 先画一帧空菜单。
+    val entry = remember(host) { host.newMenuEntry().apply { this.spec = spec } }
+    SideEffect { entry.spec = spec }
+    LaunchedEffect(entry, expanded) {
+        if (expanded) host.showMenu(entry) else host.hideMenu(entry)
+    }
+    DisposableEffect(host, entry) {
+        onDispose { host.removeMenu(entry) }
+    }
+}
+
+/** 没有 Host 时的旧路径：独立 Popup 窗口 + 快照磨砂，行为保持改造前一致。 */
+@Composable
+private fun LegacyDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    anchorAtEnd: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var popupVisible by remember { mutableStateOf(expanded) }
+    var outsideDismiss by remember { mutableStateOf(false) }
+    val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+    // 单一进度：和底部浮层同一套 spatial 曲线，入场/退场只跑一条时间线。
+    val progress = remember { Animatable(if (expanded) 1f else 0f) }
+    val scrim = LocalHapiMenuScrim.current
+    val scrimToken = remember { Any() }
+
+    LaunchedEffect(expanded, scrim) {
+        if (scrim == null) return@LaunchedEffect
+        if (expanded) {
+            scrim.show(scrimToken) {
+                outsideDismiss = true
+                onDismissRequest()
+            }
+        } else {
+            scrim.hide(scrimToken)
+        }
+    }
+    DisposableEffect(scrim, scrimToken) {
+        onDispose { scrim?.hide(scrimToken) }
+    }
+
     LaunchedEffect(expanded, motionEnabled) {
         if (expanded) {
             if (!motionEnabled) {
-                exitAlpha.snapTo(1f)
-                exitScale.snapTo(1f)
-                itemClock.snapTo(1f)
+                progress.snapTo(1f)
                 popupVisible = true
                 return@LaunchedEffect
             }
             if (popupVisible) {
-                coroutineScope {
-                    launch { exitAlpha.animateTo(1f, Motion.effects(Motion.Quick)) }
-                    launch { exitScale.animateTo(1f, Motion.spatialIn(Motion.Quick)) }
-                    launch { itemClock.animateTo(1f, Motion.effects(DROPDOWN_STAGGER_TOTAL_MILLIS)) }
-                }
+                progress.animateTo(1f, Motion.spatialIn(Motion.Standard))
             } else {
-                // 首次展开：先把窗口落在 0.94/透明，真正的入场动画在 Popup
-                // 内容首帧后启动（见下方 LaunchedEffect）——窗口创建本身可能
-                // 超过 160ms，在这里起跑的话真机上根本看不到「从锚点长出」。
-                exitAlpha.snapTo(0f)
-                exitScale.snapTo(0.94f)
-                itemClock.snapTo(0f)
+                // 首次展开：窗口先落在 0.94/透明，等 Popup 首帧再起跑，
+                // 否则窗口创建会吃掉入场的前半段。
+                progress.snapTo(0f)
                 popupVisible = true
-                coroutineScope {
-                    launch { itemClock.animateTo(1f, Motion.effects(DROPDOWN_STAGGER_TOTAL_MILLIS)) }
-                }
             }
         } else {
             if (!popupVisible) return@LaunchedEffect
-            // 菜单项的退场不播动画：点击导航时父页还在横推，Popup 多留一帧
-            // 就会变成一块空白圆角卡片压在目标页上（236 真机实测）。
+            // 点菜单项会立刻关：父页同时在横推，多留一帧就会压在目标页上。
+            // 点空白/返回键关的才播退场。
+            if (motionEnabled && outsideDismiss) {
+                progress.animateTo(0f, Motion.spatialOut(120))
+            }
             popupVisible = false
-            exitAlpha.snapTo(1f)
-            exitScale.snapTo(1f)
-            itemClock.snapTo(0f)
+            progress.snapTo(1f)
+            outsideDismiss = false
         }
     }
     if (!popupVisible) return
     DropdownMenu(
         expanded = true,
-        onDismissRequest = { if (expanded) onDismissRequest() },
-        modifier = modifier.graphicsLayer {
-            alpha = exitAlpha.value
-            scaleX = exitScale.value
-            scaleY = exitScale.value
-            transformOrigin = TransformOrigin(if (anchorAtEnd) 1f else 0f, 0f)
+        onDismissRequest = {
+            outsideDismiss = true
+            if (expanded) onDismissRequest()
         },
-        // 菜单浮在内容之上，后面一直在变；用高不透明中性底 + 银白细边，
-        // 不套底部弹层的 faux glass，避免文字透底。
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .graphicsLayer {
+                val p = progress.value
+                alpha = p
+                scaleX = 0.94f + 0.06f * p
+                scaleY = 0.94f + 0.06f * p
+                transformOrigin = TransformOrigin(if (anchorAtEnd) 1f else 0f, 0f)
+            }
+            // 玻璃只铺在菜单自己的矩形里：快照裁切 + RenderEffect 模糊，
+            // 页面其余部分保持清晰。
+            .hapiMenuFrost(
+                radius = MaterialTheme.radii.card,
+                tint = hapiMenuSurfaceColor(),
+                dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+            ),
+        // 底色交给 hapiMenuFrost 自己画，Surface 保持透明。
+        containerColor = Color.Transparent,
         shape = RoundedCornerShape(MaterialTheme.radii.card),
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
-        border = hapiCardBorder(),
+        shadowElevation = 12.dp,
+        border = null,
     ) {
-        // 首次挂窗后从这里补齐整窗的入场（原点由 anchorAtEnd 决定）。
-        // 放在 Popup 内容里，才能避开窗口创建把 160ms 动画吃掉的问题。
+        // 首次挂窗后补齐入场（原点由 anchorAtEnd 决定）。放在 Popup 内容里，
+        // 才能避开窗口创建把动画时间吃掉的问题。
         LaunchedEffect(Unit) {
             if (!motionEnabled) {
-                exitAlpha.snapTo(1f)
-                exitScale.snapTo(1f)
-            } else if (exitAlpha.value < 1f || exitScale.value < 1f) {
+                progress.snapTo(1f)
+            } else if (progress.value < 1f) {
                 withFrameNanos { }
-                coroutineScope {
-                    launch { exitAlpha.animateTo(1f, Motion.effects(Motion.Quick)) }
-                    launch { exitScale.animateTo(1f, Motion.spatialIn(Motion.Quick)) }
-                }
+                progress.animateTo(1f, Motion.spatialIn(Motion.Standard))
             }
         }
-        StaggeredDropdownItems(
-            clock = itemClock,
-            entering = expanded,
-            content = content,
-        )
+        Column { content() }
     }
+
 }
 
 /**

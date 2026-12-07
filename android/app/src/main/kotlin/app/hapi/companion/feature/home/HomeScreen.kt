@@ -50,6 +50,7 @@ import app.hapi.companion.feature.sessions.SessionListScreen
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
@@ -208,7 +209,8 @@ internal fun HomeTopBar(
         },
         navigationIcon = {
             // Anchor the only hub menu to its own icon, not the whole toolbar.
-            Box {
+            val menuAnchor = rememberHapiMenuAnchor()
+            Box(menuAnchor.modifier) {
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp).semantics { stateDescription = activeHubUrl }) {
                     Icon(painterResource(R.drawable.ic_hubs), stringResource(R.string.home_hub_menu))
                 }
@@ -216,6 +218,7 @@ internal fun HomeTopBar(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                     anchorAtEnd = false,
+                    anchor = menuAnchor.bounds,
                 ) {
                     Text(
                         stringResource(R.string.home_switch_hub),
@@ -263,7 +266,8 @@ internal fun HomeTopBar(
             val filterState = stringResource(
                 if (hasActiveFilter) R.string.sessions_filters_active else R.string.sessions_filter_all,
             )
-            Box {
+            val overflowAnchor = rememberHapiMenuAnchor()
+            Box(overflowAnchor.modifier) {
                 IconButton(
                     onClick = { overflowOpen = true },
                     modifier = Modifier
@@ -282,6 +286,7 @@ internal fun HomeTopBar(
                 HapiDropdownMenu(
                     expanded = overflowOpen,
                     onDismissRequest = { overflowOpen = false },
+                    anchor = overflowAnchor.bounds,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.home_filter)) },

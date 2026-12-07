@@ -1073,6 +1073,11 @@ internal fun ChatTranscript(
                 imageLoader = galleryMedia.imageLoader,
                 modelOf = { entry -> galleryMedia.modelOf(entry.imageId, entry.fileName) },
                 onDismiss = { galleryImageId = null },
+                onShare = { entry ->
+                    scope.launch {
+                        app.hapi.companion.feature.chat.blocks.shareChatImage(context, galleryMedia, entry)
+                    }
+                },
             )
         }
     }

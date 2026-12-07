@@ -89,6 +89,10 @@ import app.hapi.companion.feature.chat.composer.DictationState
 import app.hapi.companion.feature.chat.composer.ExpandedComposerDialog
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
 import app.hapi.companion.feature.files.FolderGlyph
+import app.hapi.companion.feature.files.SharedFileFetch
+import app.hapi.companion.feature.files.mimeTypeFor
+import app.hapi.companion.feature.files.saveToDownloads
+import app.hapi.companion.feature.files.writeBase64
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
 import app.hapi.companion.feature.sessions.RenameSessionDialog
 import app.hapi.companion.feature.sessions.sessionReferenceText
@@ -96,6 +100,7 @@ import app.hapi.companion.feature.shared.pageTitleFocus
 import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.feature.shared.InlineLoading
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
 import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.PlainSurface
@@ -409,7 +414,43 @@ internal fun ChatScreen(
         if (granted) launchCamera() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    val interactions = remember(state.flavor, state.permissionOverrides, codexPlanActions, viewModel, onOpenFile) {
+    val downloadArtifact: suspend (String, String) -> Boolean = remember(viewModel, context) {
+        { path, fileName ->
+            val response = viewModel.readArtifactFile(path)
+            response != null &&
+                saveToDownloads(context, fileName, mimeTypeFor(fileName)) { out ->
+                    writeBase64(response.content.orEmpty(), out, response.size) { _, _ -> }
+                    true
+                }
+        }
+    }
+
+    val shareArtifact: suspend (String, String) -> Boolean = remember(viewModel, context) {
+        { path, fileName ->
+            val response = viewModel.readArtifactFile(path)
+            if (response == null) {
+                false
+            } else {
+                val file = runCatching {
+                    val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
+                    val safeName = fileName.replace(Regex("[/\\\\]"), "_").ifBlank { "artifact" }
+                    File(dir, safeName).also { target ->
+                        target.outputStream().use { out ->
+                            writeBase64(response.content.orEmpty(), out, response.size) { _, _ -> }
+                        }
+                    }
+                }.getOrNull()
+                if (file == null) {
+                    false
+                } else {
+                    SharedFileFetch.share(context, file, mimeTypeFor(fileName))
+                    true
+                }
+            }
+        }
+    }
+
+    val interactions = remember(state.flavor, state.permissionOverrides, codexPlanActions, viewModel, onOpenFile, downloadArtifact, shareArtifact) {
         ChatInteractions(
             flavor = state.flavor,
             permissionOverrides = state.permissionOverrides,
@@ -421,6 +462,8 @@ internal fun ChatScreen(
             editInComposer = viewModel::setComposerText,
             submitAction = viewModel::sendAction,
             openArtifact = { path -> onOpenFile(path, null) },
+            downloadArtifact = downloadArtifact,
+            shareArtifact = shareArtifact,
         )
     }
     val chatDisplay = app.hapi.companion.di.LocalChatDisplay.current
@@ -584,6 +627,8 @@ internal fun ChatScreen(
                     block = block,
                     onAction = interactions?.submitAction,
                     onOpenArtifact = interactions?.openArtifact,
+                    onDownloadArtifact = interactions?.downloadArtifact,
+                    onShareArtifact = interactions?.shareArtifact,
                 )
             },
             app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,
@@ -893,8 +938,9 @@ private fun SessionOverflowMenu(
     onMarkUnread: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
+    val menuAnchor = rememberHapiMenuAnchor()
     val actionsLabel = stringResource(R.string.chat_session_actions)
-    IconButton(onClick = { open = true }) {
+    IconButton(onClick = { open = true }, modifier = menuAnchor.modifier) {
         // 展开时 ⋮ 形变成叉（M-28）；读屏文案保持「会话操作」，因为该按钮只负责打开。
         HapiMenuIcon(
             expanded = open,
@@ -906,6 +952,7 @@ private fun SessionOverflowMenu(
     HapiDropdownMenu(
         expanded = open,
         onDismissRequest = { open = false },
+        anchor = menuAnchor.bounds,
     ) {
         if (onOpenParentSession != null && parentSessionName != null) {
             DropdownMenuItem(

@@ -472,7 +472,7 @@ function createHapiMcpServer(
     });
 
     mcp.registerTool<any, any>('send_file', {
-        description: 'Send a local file to the user\'s phone as a download card. Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, videos, archives, or anything over 25 MiB.',
+        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, videos, archives, or anything over 25 MiB.',
         title: 'Send File',
         inputSchema: sendFileInputSchema,
     }, async (args: { path: string; title?: string }) => {
@@ -486,11 +486,11 @@ function createHapiMcpServer(
             const message = richBlocksEnabled
                 ? '```hapi-block\n' + JSON.stringify({
                     v: 1,
-                    type: 'link',
+                    type: 'file',
                     url,
-                    title,
-                    description: `${size} · 点按下载`,
-                    site: 'HAPI 文件'
+                    fileName: staged.name,
+                    size: staged.size,
+                    ...(title !== staged.name ? { title } : {})
                 }) + '\n```'
                 : `[${title}（${size}）](${url})`;
 

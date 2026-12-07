@@ -138,7 +138,7 @@ class HapiThemePaletteTest {
         assertEquals(Color(0xFF0E1A27), hapiThemeTokens(HapiPalette.SKY, true).scheme.background)
 
         assertEquals(Color(0xFFD8EFC9), hapiThemeTokens(HapiPalette.GRAPHITE, false).extended.userBubble)
-        assertEquals(Color(0xB82A4C39), hapiThemeTokens(HapiPalette.GRAPHITE, true).extended.userBubble)
+        assertEquals(Color(0xCC2A4C39), hapiThemeTokens(HapiPalette.GRAPHITE, true).extended.userBubble)
         assertEquals(Color(0xFFEAD7B4), hapiThemeTokens(HapiPalette.STUDY, false).extended.userBubble)
         assertEquals(Color(0xFF45351F), hapiThemeTokens(HapiPalette.STUDY, true).extended.userBubble)
         assertEquals(Color(0xFFC7E0F4), hapiThemeTokens(HapiPalette.SKY, false).extended.userBubble)

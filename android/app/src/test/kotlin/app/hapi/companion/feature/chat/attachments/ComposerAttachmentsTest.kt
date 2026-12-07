@@ -52,8 +52,10 @@ private class FakeUploadApi : AttachmentUploadApi {
         filename: String,
         file: File,
         mimeType: String,
+        onProgress: ((Long, Long) -> Unit)?,
     ): UploadFileResponse {
         streams.value = streams.value + StreamCall(sessionId, filename, file, mimeType)
+        onProgress?.invoke(50L, 100L)
         gate?.await()
         val scripted = results.removeFirstOrNull()
             ?: Result.success(UploadFileResponse(success = true, path = "/uploads/$filename"))
@@ -120,6 +122,25 @@ class ComposerAttachmentsTest {
             assertEquals(4L, chip.sizeBytes)
             assertEquals(source, api.streams.value.single().file)
             assertFalse(source.exists())
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun `streaming upload exposes progress on the chip`() = runTest {
+        val api = FakeUploadApi()
+        val gate = CompletableDeferred<Unit>()
+        api.gate = gate
+        val tray = harness(backgroundScope, api)
+        val source = File.createTempFile("attachment-progress-", ".bin")
+        source.writeBytes(ByteArray(100))
+        try {
+            tray.add(prepared(filename = "progress.bin", mimeType = "application/octet-stream", bytes = ByteArray(0), sourceFile = source))
+            val chip = tray.items.first { it.size == 1 && it[0].progress != null }[0]
+            assertEquals(0.5f, chip.progress)
+            gate.complete(Unit)
+            tray.items.first { it.size == 1 && it[0].status == ComposerAttachmentStatus.Ready }
         } finally {
             source.delete()
         }

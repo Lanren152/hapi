@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.theme.hapiActionGlow
 
 /**
  * 三种按钮角色（2026-11-04）。
@@ -49,7 +50,10 @@ fun HapiPrimaryButton(
         interactionSource = interactionSource,
         shape = RoundedCornerShape(MaterialTheme.radii.block),
         contentPadding = ButtonDefaults.ContentPadding,
-        modifier = modifier.heightIn(min = 48.dp).hapiPressScale(interactionSource, enabled),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .hapiActionGlow(MaterialTheme.colorScheme.primary, RoundedCornerShape(MaterialTheme.radii.block))
+            .hapiPressScale(interactionSource, enabled),
     ) {
         if (loading) {
             CircularProgressIndicator(

@@ -129,6 +129,14 @@ export function richBlockSummary(block: RichBlock): string {
             return [block.title, block.actions.map((action) => action.label).join(' / ')]
                 .filter((value): value is string => Boolean(value))
                 .join('：')
+        case 'choice':
+            return [block.title, block.question, block.options.map((option) => option.label).join(' / ')]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
+        case 'confirm':
+            return [block.title, block.question, block.detail, `${block.cancelLabel ?? '取消'} / ${block.confirmLabel}`]
+                .filter((value): value is string => Boolean(value))
+                .join('：')
         case 'artifact':
             return [block.title, block.summary, block.path]
                 .filter((value): value is string => Boolean(value))
@@ -178,6 +186,10 @@ export function richBlockSummary(block: RichBlock): string {
             return [block.title, block.site, block.url]
                 .filter((value): value is string => Boolean(value))
                 .join(' · ')
+        case 'file':
+            return [block.title, block.fileName, block.description]
+                .filter((value): value is string => Boolean(value))
+                .join(' · ')
         case 'footnotes':
             return [
                 block.title,
@@ -214,6 +226,22 @@ export function richBlockSummary(block: RichBlock): string {
                 }),
             ].join('\n')
     }
+}
+
+/** Table → CSV with RFC4180 escaping, matching the Android export. */
+export function tableCsvText(
+    columns: { key: string; label: string }[],
+    rows: Record<string, unknown>[],
+): string {
+    const cell = (value: unknown) => {
+        const text = value == null ? '' : String(value)
+        return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+    }
+    const lines = [columns.map((column) => cell(column.label)).join(',')]
+    rows.forEach((row) => {
+        lines.push(columns.map((column) => cell(row[column.key])).join(','))
+    })
+    return lines.join('\r\n') + '\r\n'
 }
 
 /** Replace valid hapi-block fences with summaries; leave everything else intact. */

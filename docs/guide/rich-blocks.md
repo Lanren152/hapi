@@ -18,9 +18,12 @@ cards, charts, tables and controls instead of code blocks.
 | `chart` | line, bar, pie, donut, area, stacked bar, scatter, heatmap, gauge |
 | `callout` | one takeaway or warning |
 | `actions` | up to four next-step buttons |
+| `choice` | a question with 2–6 one-tap answers |
+| `confirm` | destructive-action confirmation |
 | `citations` / `source` / `footnotes` | references |
 | `qr` | pairing or link QR |
 | `link` | one link card |
+| `file` | a downloadable file card (native save/share) |
 | `gallery` | one to six images |
 | `tags` | labels |
 | `details` | long collapsible appendix |
@@ -58,6 +61,12 @@ code blocks and `render_block` rejects with a field path error.
 - `callout`: `{"v":1,"type":"callout","tone":"info","title":"...","body":"..."}` (`tone` and `body` required; `title` optional)
 - `actions`: `{"v":1,"type":"actions","actions":[{"id":"a1","label":"...","message":"...","style":"primary"}]}`
   - Root field is `actions` (1–4 items), never `items`; each item requires `id` (≤80), `label` (≤80), and `message` (≤500, never `prompt`); optional `style`: `default` | `primary` | `danger` (never `tone`).
+- `choice`: `{"v":1,"type":"choice","question":"...","options":[{"id":"a","label":"...","message":"..."}],"freeText":false}`
+  - `question` required (≤500); `options` 2–6, each requires `id` (≤80, unique) and `label` (≤80); `message` optional (defaults to `label`); optional `description` (≤200) and `style`: `default` | `primary`.
+  - Tapping an option sends its `message` as the next user turn; the block then locks and shows "sent". Optional `freeText: true` adds an input plus send button labelled by `freeTextLabel` (≤80). At most one `choice` per reply.
+- `confirm`: `{"v":1,"type":"confirm","question":"...","detail":"...","confirmLabel":"...","confirmMessage":"...","cancelLabel":"...","cancelMessage":"...","danger":true}`
+  - `question`, `confirmLabel` (≤80) and `confirmMessage` required; optional `detail` (≤500), `cancelLabel`, `cancelMessage`, `danger` (default `true`).
+  - Use for delete, force-push, or anything sent outside. `detail` must state the irreversible consequence. Cancel renders first and takes first focus.
 - `chart`: `{"v":1,"type":"chart","title":"...","chartType":"bar","xKey":"name","series":[{"key":"value","label":"Value","tone":"primary"}],"data":[{"name":"A","value":1}],"unit":"ms"}`
   - `title` required; `chartType`: `bar` | `line` | `pie` | `donut` | `area` | `stackedBar` | `scatter` | `heatmap` | `gauge`.
   - `series` 1–4 with unique `key`s (`!== xKey`); `data` 1–12 row objects allowing only `xKey` + declared `series[].key`.
@@ -73,6 +82,7 @@ code blocks and `render_block` rejects with a field path error.
 - `artifact`: `{"v":1,"type":"artifact","title":"...","kind":"markdown","path":"reports/a.md","summary":"..."}` — `title`, `kind` (`markdown` | `text` | `html`), and `path` (≤1024, existing workspace file) required; optional `summary`.
 - `qr`: `{"v":1,"type":"qr","text":"...","label":"..."}` — `text` (≤2000) required; optional `label` (≤200).
 - `link`: `{"v":1,"type":"link","url":"https://...","title":"...","description":"...","site":"..."}` — `url` (`https://`, or `http://` on loopback/LAN/Tailscale/private addresses such as `100.64.0.0/10`, ≤2048) and `title` (≤200) required; optional `description`, `site` (≤80). The private-http exception exists so hub download cards work.
+- `file`: `{"v":1,"type":"file","fileName":"name.ext","url":"https://...","size":1258291,"description":"..."}` — `fileName` (≤200) and `url` (same rules as `link`) required; optional `size` in bytes and `description`. Clients download the URL themselves and offer save/share, so use it for APK/video/archive handoffs instead of a `link`; use `artifact` for reports already inside the session workspace. `send_file` emits this block.
 - `citations`: `{"v":1,"type":"citations","items":[{"title":"...","url":"https://...","snippet":"..."}]}` — 1–8 items; `title` (≤200) required; optional `url` (`https://` or `""`).
 - `source`: `{"v":1,"type":"source","text":"...","url":"https://..."}` — `text` required; optional `url` (`https://` or `""`).
 - `footnotes`: `{"v":1,"type":"footnotes","items":[{"text":"...","url":"https://..."}]}` — 1–8 items; optional `url` (`https://` or `""`).

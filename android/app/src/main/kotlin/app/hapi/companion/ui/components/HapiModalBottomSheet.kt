@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiGlassSurface
 
 /**
@@ -109,6 +110,7 @@ private fun LegacyHapiModalBottomSheet(
     opaque: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val useGlass = !opaque || MaterialTheme.hapi.glassSurface != null
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
@@ -116,7 +118,8 @@ private fun LegacyHapiModalBottomSheet(
         scrimColor = Color.Black.copy(alpha = 0.42f),
         // 不透明变体由 M3 的 Surface 自己铺满整张浮层（含底部导航栏 inset）；
         // 透明容器只在内容层画玻璃，盖不到 inset。
-        containerColor = if (opaque) MaterialTheme.colorScheme.surface else Color.Transparent,
+        // 琉璃家族的浮窗统一走玻璃：opaque 只对纸张家族生效。
+        containerColor = if (useGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
         // 拖拽手柄挪进内容容器一起铺玻璃；外层 modifier 不能挂视觉——M3 的
         // modifier 作用于弹层根节点，会把整块区域涂成纸面并裁掉内容
         // （2026-11-23 真机白屏事故）。
@@ -125,7 +128,7 @@ private fun LegacyHapiModalBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (opaque) Modifier else Modifier.hapiGlassSurface()),
+                    .then(if (useGlass) Modifier.hapiGlassSurface() else Modifier),
             ) {
                 // M3 的手柄槽默认横向居中；挪进内容 Column 后要自己套居中容器，
                 // 否则 Column 的 Start 对齐会把 32dp 手柄顶到左边（2026-11-23 真机）。

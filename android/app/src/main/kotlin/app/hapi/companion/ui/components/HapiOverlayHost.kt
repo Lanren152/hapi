@@ -26,7 +26,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -47,14 +50,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,20 +70,30 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import app.hapi.companion.ui.theme.LocalHapiHazeState
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiGlassSurface
+import app.hapi.companion.ui.theme.hapiMenuGlassSurface
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -107,6 +124,8 @@ fun HapiOverlayHost(
 ) {
     val host = remember { HapiOverlayHostState() }
     host.scope = rememberCoroutineScope()
+    // 页面采样层：浮层的磨砂玻璃从这里取背景。
+    val hazeState = rememberHazeState()
     val menuScrim = remember { HapiMenuScrimState() }
     val menuScrimAlpha by animateFloatAsState(
         targetValue = if (menuScrim.visible) 1f else 0f,
@@ -117,6 +136,7 @@ fun HapiOverlayHost(
     CompositionLocalProvider(
         LocalHapiOverlayHost provides host,
         LocalHapiMenuScrim provides menuScrim,
+        LocalHapiHazeState provides hazeState,
     ) {
         Box(
             modifier
@@ -128,6 +148,7 @@ fun HapiOverlayHost(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .hazeSource(hazeState)
                     .graphicsLayer {
                         val p = host.progress.value
                         val scale = 1f - PageRecedeAmount * p
@@ -142,7 +163,13 @@ fun HapiOverlayHost(
                         }
                     }
                     // 模态语义：浮层在场时整页对读屏隐身，关闭即恢复（含退场动画期间）。
-                    .then(if (visible != null) Modifier.clearAndSetSemantics {} else Modifier),
+                    .then(
+                        if (visible != null || host.menuEntry != null) {
+                            Modifier.clearAndSetSemantics {}
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 content()
             }
@@ -156,6 +183,10 @@ fun HapiOverlayHost(
                             detectTapGestures { menuScrim.dismiss() }
                         },
                 )
+            }
+
+            host.menuEntry?.let { menu ->
+                HapiMenuLayer(host, menu)
             }
 
             if (visible != null) {
@@ -231,6 +262,27 @@ internal data class HapiOverlaySpec(
     val transitionSettled: Boolean,
 )
 
+/** 窗口内菜单（2026-12-07）：和浮层同一窗口，动画与磨砂都不再受 Popup 拖累。 */
+@Stable
+internal class HapiMenuEntry {
+    var spec by mutableStateOf<HapiMenuSpec?>(null)
+    val progress = Animatable(0f)
+    internal var job: Job? = null
+}
+
+@Immutable
+internal data class HapiMenuSpec(
+    /** 触发控件在窗口坐标里的矩形。 */
+    val anchor: Rect,
+    val anchorAtEnd: Boolean,
+    val onDismiss: () -> Unit,
+    val content: @Composable ColumnScope.() -> Unit,
+    val lifecycleOwner: LifecycleOwner,
+    val viewModelStoreOwner: ViewModelStoreOwner?,
+    val saveableStateRegistry: SaveableStateRegistry?,
+    val transitionSettled: Boolean,
+)
+
 /**
  * Host 的浮层栈。一次只展示最上面一个（本 App 不会同时开两张 sheet）；
  * 关闭时先把最后一个快照留在 [exiting] 上播完退场，再释放。
@@ -244,6 +296,46 @@ internal class HapiOverlayHostState {
     internal var scope: CoroutineScope? = null
     internal val progress = Animatable(0f)
     private var job: Job? = null
+
+    /** 当前窗口内菜单；同一时刻只开一个。 */
+    internal var menuEntry by mutableStateOf<HapiMenuEntry?>(null)
+        private set
+
+    internal fun newMenuEntry(): HapiMenuEntry = HapiMenuEntry()
+
+    internal fun showMenu(entry: HapiMenuEntry) {
+        if (menuEntry === entry && entry.job?.isActive == true) return
+        menuEntry?.job?.cancel()
+        menuEntry = entry
+        entry.job?.cancel()
+        val scope = scope ?: return
+        entry.job = scope.launch {
+            entry.progress.snapTo(0f)
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                entry.progress.snapTo(1f)
+                return@launch
+            }
+            entry.progress.animateTo(1f, tween(Motion.Standard, easing = Motion.SpatialEnter))
+        }
+    }
+
+    internal fun hideMenu(entry: HapiMenuEntry) {
+        if (menuEntry !== entry) return
+        entry.job?.cancel()
+        val scope = scope ?: return
+        entry.job = scope.launch {
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                entry.progress.animateTo(0f, tween(140, easing = Motion.SpatialExit))
+            }
+            if (menuEntry === entry) menuEntry = null
+        }
+    }
+
+    internal fun removeMenu(entry: HapiMenuEntry) {
+        if (menuEntry !== entry) return
+        entry.job?.cancel()
+        menuEntry = null
+    }
 
     internal val visibleEntry: HapiOverlayEntry?
         get() = entries.lastOrNull() ?: exiting
@@ -321,6 +413,110 @@ internal class HapiOverlayHostState {
                 return@launch
             }
             if (exiting === entry) exiting = null
+        }
+    }
+}
+
+/**
+ * 窗口内菜单：和浮层同一个 composition，入场只走一条 `progress`，
+ * 磨砂由 Haze 采样整页，页面其余部分保持清晰。
+ */
+@Composable
+private fun HapiMenuLayer(host: HapiOverlayHostState, entry: HapiMenuEntry) {
+    val spec = entry.spec ?: return
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(MaterialTheme.radii.card)
+    val focusRequester = remember(entry) { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val insetTopPx = WindowInsets.statusBars.getTop(density)
+    val insetBottomPx = WindowInsets.navigationBars.getBottom(density)
+
+    BackHandler { spec.onDismiss() }
+    LaunchedEffect(entry) {
+        // 读屏焦点要落在第一项上：先把输入焦点给容器（读屏会跟过来），
+        // 再往下挪一格到第一个条目。
+        withFrameNanos { }
+        withFrameNanos { }
+        val focused = runCatching { focusRequester.requestFocus() }.getOrDefault(false)
+        if (focused) {
+            withFrameNanos { }
+            runCatching { focusManager.moveFocus(FocusDirection.Next) }
+        }
+    }
+
+    val providedLocals = buildList<ProvidedValue<*>> {
+        add(LocalLifecycleOwner provides spec.lifecycleOwner)
+        add(LocalPageTransitionSettled provides spec.transitionSettled)
+        spec.viewModelStoreOwner?.let { add(LocalViewModelStoreOwner provides it) }
+        spec.saveableStateRegistry?.let { add(LocalSaveableStateRegistry provides it) }
+    }
+
+    CompositionLocalProvider(*providedLocals.toTypedArray()) {
+        Layout(
+            content = {
+                Column(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val p = entry.progress.value
+                            alpha = p
+                            scaleX = 0.94f + 0.06f * p
+                            scaleY = 0.94f + 0.06f * p
+                            transformOrigin = TransformOrigin(if (spec.anchorAtEnd) 1f else 0f, 0f)
+                        }
+                        .shadow(12.dp, shape, clip = false)
+                        .hapiMenuGlassSurface()
+                        .focusRequester(focusRequester)
+                        .verticalScroll(rememberScrollState())
+                        .focusable()
+                        .padding(vertical = 8.dp),
+                ) {
+                    spec.content(this)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) { measurables, constraints ->
+            val margin = with(density) { 8.dp.roundToPx() }
+            val minWidth = with(density) { 112.dp.roundToPx() }
+            // 菜单不进状态栏/导航栏：Host 是 edge-to-edge，全屏坐标要自己让。
+            val topLimit = (insetTopPx + margin).toFloat()
+            val bottomLimit = (constraints.maxHeight - insetBottomPx - margin).toFloat()
+            // 和 M3 菜单同一档宽度（280dp）；Measurable 只能量一次，量完直接用。
+            val maxWidth = with(density) { 280.dp.roundToPx() }
+            val maxHeight = (bottomLimit - topLimit).toInt().coerceAtLeast(0)
+            val width = (constraints.maxWidth - margin * 2)
+                .coerceAtMost(maxWidth)
+                .coerceAtLeast(minWidth.coerceAtMost(constraints.maxWidth))
+            val measurable = measurables.first()
+            val placeable = measurable.measure(
+                Constraints(
+                    minWidth = minWidth.coerceAtMost(width),
+                    maxWidth = width,
+                    minHeight = 0,
+                    maxHeight = maxHeight,
+                ),
+            )
+            val height = placeable.height
+
+            val anchorLeft = spec.anchor.left - host.hostOrigin.x
+            val anchorTop = spec.anchor.top - host.hostOrigin.y
+            var x = if (spec.anchorAtEnd) {
+                anchorLeft + spec.anchor.width - width
+            } else {
+                anchorLeft
+            }
+            var y = anchorTop + spec.anchor.height + margin
+            if (y + height > bottomLimit) {
+                y = anchorTop - height - margin
+            }
+            val minX = margin.toFloat()
+            val maxX = (constraints.maxWidth - width - margin).toFloat().coerceAtLeast(minX)
+            val minY = topLimit
+            val maxY = (bottomLimit - height).coerceAtLeast(minY)
+            x = x.coerceIn(minX, maxX)
+            y = y.coerceIn(minY, maxY)
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeable.place(x.roundToInt(), y.roundToInt())
+            }
         }
     }
 }
@@ -488,7 +684,7 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
                             }
                         }
                         .then(
-                            if (spec.opaque) {
+                            if (spec.opaque && MaterialTheme.hapi.glassSurface == null) {
                                 Modifier.background(MaterialTheme.colorScheme.surface)
                             } else {
                                 Modifier.hapiGlassSurface()

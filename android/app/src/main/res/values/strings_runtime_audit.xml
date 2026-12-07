@@ -4,6 +4,7 @@
     <string name="runtime_retry">Retry</string>
     <string name="runtime_files_error">Couldn’t load files. Check the computer connection and retry.</string>
     <string name="runtime_file_error">Couldn’t read this file. Check the computer connection and retry.</string>
+    <string name="files_viewer_missing">This file doesn’t exist. It may have been moved or deleted.</string>
     <string name="runtime_offline_cached">Computer offline — showing the last synced data</string>
     <string name="runtime_reconnected">Connection restored</string>
     <string name="runtime_schedule_deleted_many">%1$d tasks deleted</string>

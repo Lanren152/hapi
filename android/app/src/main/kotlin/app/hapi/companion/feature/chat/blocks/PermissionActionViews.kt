@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -178,14 +179,19 @@ private fun PermissionActionsRow(
         if (resolving) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         } else if (codex || canAllowForSession || canAllowAllEdits) {
-            Box {
+            val menuAnchor = rememberHapiMenuAnchor()
+            Box(menuAnchor.modifier) {
                 TextButton(
                     onClick = { overflowOpen = true },
                     modifier = Modifier.semantics { contentDescription = moreActionsLabel },
                 ) {
                     Text("⋯", modifier = Modifier.clearAndSetSemantics {})
                 }
-                HapiDropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                HapiDropdownMenu(
+                    expanded = overflowOpen,
+                    onDismissRequest = { overflowOpen = false },
+                    anchor = menuAnchor.bounds,
+                ) {
                     if (codex || canAllowForSession) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.chat_perm_allow_for_session)) },

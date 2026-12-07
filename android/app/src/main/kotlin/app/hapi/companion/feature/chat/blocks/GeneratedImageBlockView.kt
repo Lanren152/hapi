@@ -31,6 +31,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -71,10 +72,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.ChatMedia
 import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.feature.files.SharedFileFetch
+import app.hapi.companion.feature.files.mimeTypeFor
 import app.hapi.companion.feature.chat.composer.ImageGlyph
 import app.hapi.companion.feature.chat.modelOf
 import app.hapi.companion.ui.theme.hapi
@@ -116,6 +121,8 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
     val media = LocalChatMedia.current
     val gallery = LocalChatImageGallery.current
     val openGallery = LocalImageGalleryOpener.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val url = remember(block.imageId) { media.generatedImageUrl(block.imageId) }
     // 兜底：外面没挂 opener（预览/测试）时，自己在行内开查看器。
     var fallbackViewerOpen by remember { mutableStateOf(false) }
@@ -197,6 +204,7 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
             imageLoader = media.imageLoader,
             modelOf = { entry -> media.modelOf(entry.imageId, entry.fileName) },
             onDismiss = { fallbackViewerOpen = false },
+            onShare = { entry -> scope.launch { shareChatImage(context, media, entry) } },
         )
     }
 }
@@ -256,6 +264,7 @@ internal fun ImageGalleryDialog(
     imageLoader: ImageLoader,
     modelOf: (ChatImageEntry) -> Any?,
     onDismiss: () -> Unit,
+    onShare: ((ChatImageEntry) -> Unit)? = null,
 ) {
     if (entries.isEmpty()) return
     val context = LocalContext.current
@@ -349,7 +358,21 @@ internal fun ImageGalleryDialog(
                     modifier = Modifier.padding(start = 12.dp),
                 )
                 Spacer(Modifier.weight(1f))
-                Box {
+                if (onShare != null) {
+                    IconButton(
+                        onClick = {
+                            entries.getOrNull(pagerState.currentPage)?.let(onShare)
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.image_share),
+                            tint = Color.White,
+                        )
+                    }
+                }
+                val menuAnchor = rememberHapiMenuAnchor()
+                Box(menuAnchor.modifier) {
                     IconButton(onClick = { menuOpen = true }) {
                         HapiMenuIcon(
                             expanded = menuOpen,
@@ -362,6 +385,7 @@ internal fun ImageGalleryDialog(
                     HapiDropdownMenu(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false },
+                        anchor = menuAnchor.bounds,
                     ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.image_save_to_device)) },
@@ -371,6 +395,16 @@ internal fun ImageGalleryDialog(
                                 entries.getOrNull(pagerState.currentPage)?.let(::save)
                             },
                         )
+                        if (onShare != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.image_share)) },
+                                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    entries.getOrNull(pagerState.currentPage)?.let(onShare)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.image_close)) },
                             onClick = {
@@ -539,6 +573,26 @@ internal fun ZoomableImage(
             error = { ImageLoadFailedPlaceholder() },
         )
     }
+}
+
+/**
+ * 分享聊天图片（2026-12-07）：本地副本优先；没有副本就拉一次字节落缓存，
+ * 再交给系统分享面板。拉取失败静默返回，不打断查看。
+ */
+internal suspend fun shareChatImage(
+    context: Context,
+    media: ChatMedia,
+    entry: ChatImageEntry,
+) {
+    val cached = media.mediaStore?.fileFor(entry.imageId)
+    val file = cached ?: withContext(Dispatchers.IO) {
+        val bytes = media.fetchBytes?.invoke(entry.imageId) ?: return@withContext null
+        val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
+        val name = entry.fileName.replace(Regex("[/\\\\]"), "_").ifBlank { "image.png" }
+        File(dir, name).also { it.writeBytes(bytes) }
+    } ?: return
+    val mime = mimeTypeFor(file.name).ifBlank { "image/png" }
+    SharedFileFetch.share(context, file, mime)
 }
 
 /**

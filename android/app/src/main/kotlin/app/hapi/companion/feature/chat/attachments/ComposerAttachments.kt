@@ -57,6 +57,8 @@ data class ComposerAttachmentUi(
     /** JPEG thumbnail bytes for image picks; null renders a file glyph. */
     val previewBytes: ByteArray?,
     val status: ComposerAttachmentStatus,
+    /** 流式上传进度 0..1；只有流式路径知道真实进度，小文件 base64 一次发完留 null。 */
+    val progress: Float? = null,
 )
 
 /**
@@ -254,6 +256,30 @@ class ComposerAttachments(
         }
         scope.launch {
             uploadsInFlight.add(id)
+            // 每跨过 1% 才刷一次状态，避免大文件每 12KB 触发一次重组。
+            var lastPercent = -1
+            val reportProgress: (Long, Long) -> Unit = { done, total ->
+                if (total > 0L) {
+                    val percent = (done * 100L / total).toInt().coerceIn(0, 100)
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        entries.update { list ->
+                            list.map { entry ->
+                                if (entry.ui.id != id) {
+                                    entry
+                                } else {
+                                    Entry(
+                                        entry.ui.copy(progress = percent / 100f),
+                                        path = entry.path,
+                                        bytes = entry.bytes,
+                                        sourceFile = entry.sourceFile,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             try {
                 var temp: File? = null
                 val path = try {
@@ -261,7 +287,7 @@ class ComposerAttachments(
                         sourceFile != null -> {
                             // AttachmentPreparer already copied the large source
                             // to cache; stream it directly without a ByteArray.
-                            val response = api.uploadFileStreaming(sessionId, filename, sourceFile, mimeType)
+                            val response = api.uploadFileStreaming(sessionId, filename, sourceFile, mimeType, reportProgress)
                             if (response.success) response.path else {
                                 logUploadRejected(response.error, filename, mimeType, sourceFile.length(), true)
                                 null
@@ -274,7 +300,7 @@ class ComposerAttachments(
                             val file = File(dir, "upload-${UUID.randomUUID()}")
                             temp = file
                             withContext(encodeDispatcher) { file.writeBytes(bytes) }
-                            val response = api.uploadFileStreaming(sessionId, filename, file, mimeType)
+                            val response = api.uploadFileStreaming(sessionId, filename, file, mimeType, reportProgress)
                             if (response.success) response.path else {
                                 logUploadRejected(response.error, filename, mimeType, file.length(), true)
                                 null
@@ -319,9 +345,12 @@ class ComposerAttachments(
                         when {
                             entry.ui.id != id -> entry
                             // Success: drop payload bytes/file — only preview stays.
-                            path != null -> Entry(entry.ui.copy(status = ComposerAttachmentStatus.Ready), path = path)
+                            path != null -> Entry(
+                                entry.ui.copy(status = ComposerAttachmentStatus.Ready, progress = null),
+                                path = path,
+                            )
                             else -> Entry(
-                                entry.ui.copy(status = ComposerAttachmentStatus.Failed),
+                                entry.ui.copy(status = ComposerAttachmentStatus.Failed, progress = null),
                                 bytes = entry.bytes,
                                 sourceFile = entry.sourceFile,
                             )

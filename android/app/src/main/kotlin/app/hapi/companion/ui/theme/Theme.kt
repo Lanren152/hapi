@@ -27,8 +27,8 @@ import androidx.compose.ui.unit.dp
  *
  * 1. **一个角色只有一个值。** 选中、错误、运行中、绿，各自只有一个来源；
  *    业务代码不再直接引用颜色常量，一律从 [MaterialTheme.hapiSemantic] 取。
- * 2. **强调色只出现在交互上。** 纸张家族主色 `#2F7A44`、琉璃 `#1E6BE0`，
- *    只给发送键、选中、开关、链接、进度；页面底、卡片、正文一律中性。
+ * 2. **强调色只出现在交互上。** 纸张主色 `#2F7A44`、琉璃浅色 `#2F7A44` /
+ *    深色 `#46B87A`，只给发送键、选中、开关、链接、进度；页面底、卡片、正文一律中性。
  * 3. **一屏最多一个实心主色元素。**
  *
  * 微信绿 `#07C160` 已删除：它在白底上只有 2.38:1，连非文字控件的 3:1 都不到。
@@ -153,6 +153,27 @@ internal val DarkSemantic = HapiSemantic(
     idle = Color(0xFF6F7780),
 )
 
+/**
+ * 琉璃的语义色：绿只留给成功/执行，红只留给失败，暖色只留给「等你处理」。
+ * 蓝是这套家族的主色，不参与状态；运行中的转圈继续用绿，和纸张家族一致。
+ */
+internal val GlassLightSemantic = HapiSemantic(
+    success = Color(0xFF1E7A4F),
+    running = Color(0xFF1E7A4F),
+    attention = Color(0xFFA65A00),
+    onAttention = Color(0xFFFFFFFF),
+    danger = Color(0xFFC62828),
+    idle = Color(0xFF8A929C),
+)
+
+internal val GlassDarkSemantic = HapiSemantic(
+    success = Color(0xFF3ECF8E),
+    running = Color(0xFF3ECF8E),
+    attention = Color(0xFFE8B269),
+    onAttention = Color(0xFF2E1C00),
+    danger = Color(0xFFFF7A7A),
+    idle = Color(0xFF6E7885),
+)
 
 val LocalHapiSemantic = staticCompositionLocalOf { LightSemantic }
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -77,6 +78,7 @@ import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import android.webkit.MimeTypeMap
+import java.io.File
 import java.io.OutputStream
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
@@ -232,6 +234,33 @@ fun FileViewerScreen(
         }
     }
 
+    /** 分享当前文件：读一次完整内容落缓存，再交给系统分享面板（2026-12-07）。 */
+    fun startShare() {
+        if (downloading) return
+        val fileName = state.fileName
+        scope.launch(Dispatchers.IO) {
+            val response = viewModel.readFileForDownload()
+            val file = if (response == null) {
+                null
+            } else {
+                runCatching {
+                    val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
+                    val safe = fileName.replace(Regex("[/\\\\]"), "_").ifBlank { "file" }
+                    File(dir, safe).also { target ->
+                        target.outputStream().use { out ->
+                            writeBase64(response.content.orEmpty(), out, response.size) { _, _ -> }
+                        }
+                    }
+                }.getOrNull()
+            }
+            if (file == null) {
+                snackbarHostState.showSnackbar(failedText)
+            } else {
+                SharedFileFetch.share(context, file, mimeTypeFor(fileName))
+            }
+        }
+    }
+
     HapiOverlayScaffold(
         snackbarHost = { HapiSnackbarHost(snackbarHostState) },
         modifier = modifier.fillMaxSize(),
@@ -306,6 +335,12 @@ fun FileViewerScreen(
                                 contentDescription = null,
                             )
                         }
+                    }
+                    IconButton(onClick = ::startShare) {
+                        Icon(
+                            Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.files_share),
+                        )
                     }
                     IconButton(onClick = viewModel::refresh) {
                         Icon(
@@ -492,7 +527,8 @@ private fun DiffContent(
         DiffUiState.Loading -> Unit
         DiffUiState.Empty -> HintBlock(stringResource(R.string.files_viewer_no_changes))
         is DiffUiState.Failed -> HintBlock(
-            text = stringResource(R.string.runtime_file_error),
+            text = fileErrorText(diff.message),
+            detail = diff.message,
             onRetry = onRetry,
         )
         is DiffUiState.Ready -> diff.files.forEach { file ->
@@ -514,7 +550,8 @@ private fun FileContent(
     when (val content = state.content) {
         FileContentUiState.Loading -> Unit
         is FileContentUiState.Failed -> HintBlock(
-            text = stringResource(R.string.runtime_file_error),
+            text = fileErrorText(content.message),
+            detail = content.message,
             onRetry = onRetry,
         )
         FileContentUiState.Empty -> HintBlock(stringResource(R.string.files_viewer_empty))
@@ -556,9 +593,26 @@ private fun ImageContent(content: FileContentUiState.Image, fileName: String) {
     }
 }
 
+private val missingFilePattern = Regex(
+    "ENOENT|no such file|not found|does not exist",
+    RegexOption.IGNORE_CASE,
+)
+
+/** 文件读不出来时先分清「没有这个文件」和「连不上电脑」，别让用户白查连接。 */
+@Composable
+private fun fileErrorText(message: String?): String =
+    stringResource(
+        if (message != null && missingFilePattern.containsMatchIn(message)) {
+            R.string.files_viewer_missing
+        } else {
+            R.string.runtime_file_error
+        },
+    )
+
 @Composable
 private fun HintBlock(
     text: String,
+    detail: String? = null,
     onRetry: (() -> Unit)? = null,
 ) {
     Column(
@@ -571,6 +625,17 @@ private fun HintBlock(
             fontSize = 13.sp,
             color = MaterialTheme.hapi.hint,
         )
+        detail?.takeIf { it.isNotBlank() && it != text }?.let {
+            Text(
+                text = it,
+                fontSize = 12.sp,
+                color = MaterialTheme.hapi.hint.copy(alpha = 0.7f),
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         if (onRetry != null) {
             TextButton(onClick = onRetry) {
                 Text(stringResource(R.string.runtime_retry))

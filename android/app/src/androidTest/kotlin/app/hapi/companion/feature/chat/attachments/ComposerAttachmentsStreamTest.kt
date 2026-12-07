@@ -47,6 +47,7 @@ class ComposerAttachmentsStreamTest {
             filename: String,
             file: File,
             mimeType: String,
+            onProgress: ((Long, Long) -> Unit)?,
         ): UploadFileResponse {
             streams.value = streams.value + Stream(filename, file.readBytes(), mimeType)
             return UploadFileResponse(success = true, path = "/uploads/$filename")
