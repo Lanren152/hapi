@@ -115,9 +115,59 @@ class OpenUiTest {
     @Test
     fun `component catalogue is stable`() {
         assertEquals(
-            listOf("Stack", "Row", "Card", "Text", "Heading", "Badge", "Callout", "Button"),
+            listOf(
+                "Stack", "Row", "Card", "Text", "Heading", "Badge", "Callout", "Button",
+                "Table", "Chart", "Metric", "Metrics",
+            ),
             openUiComponentNames(),
         )
+    }
+
+    @Test
+    fun `builds a table with rows and flags`() {
+        val root = renderOpenUi(
+            "root = Table([\"会话\", \"Token\"], [[\"开发\", \"18.2M\"], [\"压测\", 1.5]], \"本周\", true, true)",
+        ).root as OpenUiNode.Table
+        assertEquals(listOf("会话", "Token"), root.columns)
+        assertEquals(listOf(listOf("开发", "18.2M"), listOf("压测", "1.5")), root.rows)
+        assertTrue(root.sortable)
+        assertTrue(root.filterable)
+        assertEquals("本周", root.title)
+    }
+
+    @Test
+    fun `builds a chart and rejects an unknown chart type`() {
+        val chart = renderOpenUi("root = Chart(\"bar\", [\"Token\"], [[\"12-02\", 3.1], [\"12-03\", 14.8]])")
+            .root as OpenUiNode.Chart
+        assertEquals(2, chart.data.size)
+        assertEquals(listOf("Token"), chart.series)
+        assertEquals(RichBlockChartType.BAR, chart.chartType)
+
+        val bad = renderOpenUi("root = Chart(\"donut3d\", [\"a\"], [[\"x\", 1]])")
+        assertTrue(bad.root is OpenUiNode.Unsupported)
+        assertTrue(bad.issues.any { it.code == "type-mismatch" })
+    }
+
+    @Test
+    fun `builds metrics from rows`() {
+        val root = renderOpenUi(
+            "root = Metrics([[\"总 Token\", \"41M\", \"+12%\", \"neutral\"], [\"花费\", \"${'$'}4.96\"]], \"本周\")",
+        ).root as OpenUiNode.Metrics
+        assertEquals("本周", root.title)
+        assertEquals(2, root.items.size)
+        assertEquals("总 Token", root.items[0].label)
+        assertEquals("+12%", root.items[0].delta)
+        assertEquals(RichBlockTone.NEUTRAL, root.items[0].tone)
+        assertEquals("花费", root.items[1].label)
+    }
+
+    @Test
+    fun `button style defaults to primary`() {
+        val primary = renderOpenUi("root = Button(\"a\")").root as OpenUiNode.Button
+        assertEquals(OpenUiButtonStyle.PRIMARY, primary.style)
+        val secondary = renderOpenUi("root = Button(\"b\", @ToAssistant(\"x\"), \"secondary\")")
+            .root as OpenUiNode.Button
+        assertEquals(OpenUiButtonStyle.SECONDARY, secondary.style)
     }
 
     @Test

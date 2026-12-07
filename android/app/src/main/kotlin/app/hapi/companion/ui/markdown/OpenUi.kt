@@ -36,11 +36,49 @@ sealed interface OpenUiNode {
         val tone: RichBlockTone = RichBlockTone.INFO,
     ) : OpenUiNode
 
-    data class Button(val label: String, val action: OpenUiAction? = null) : OpenUiNode
+    data class Button(
+        val label: String,
+        val style: OpenUiButtonStyle = OpenUiButtonStyle.PRIMARY,
+        val action: OpenUiAction? = null,
+    ) : OpenUiNode
+
+    data class Table(
+        val title: String?,
+        val columns: List<String>,
+        val rows: List<List<String>>,
+        val sortable: Boolean,
+        val filterable: Boolean,
+    ) : OpenUiNode
+
+    data class Chart(
+        val title: String?,
+        val chartType: RichBlockChartType,
+        val series: List<String>,
+        val data: List<List<String>>,
+        val unit: String?,
+    ) : OpenUiNode
+
+    data class Metric(
+        val label: String?,
+        val value: String,
+        val delta: String?,
+        val tone: RichBlockTone?,
+    ) : OpenUiNode
+
+    data class Metrics(val title: String?, val items: List<OpenUiMetricItem>) : OpenUiNode
 
     /** Placeholder for an unknown or malformed component. Never fatal. */
     data class Unsupported(val name: String, val reason: String) : OpenUiNode
 }
+
+enum class OpenUiButtonStyle { PRIMARY, SECONDARY }
+
+data class OpenUiMetricItem(
+    val label: String,
+    val value: String,
+    val delta: String? = null,
+    val tone: RichBlockTone? = null,
+)
 
 sealed interface OpenUiAction {
     data class Send(val message: String, val context: String? = null) : OpenUiAction
@@ -90,7 +128,7 @@ data class OpenUiArg(val name: String?, val value: OpenUiExpr)
 
 // ---------------------------------------------------------------- catalogue
 
-enum class OpenUiPropType { STRING, NUMBER, TONE, NODES, ACTION }
+enum class OpenUiPropType { STRING, NUMBER, BOOLEAN, TONE, NODES, ACTION, STRINGS, ROWS, METRICS }
 
 data class OpenUiProp(
     val name: String,
@@ -152,6 +190,43 @@ val OPENUI_COMPONENTS: List<OpenUiComponentSpec> = listOf(
         listOf(
             OpenUiProp("label", OpenUiPropType.STRING, required = true),
             OpenUiProp("action", OpenUiPropType.ACTION),
+            OpenUiProp("style", OpenUiPropType.STRING, fallback = OpenUiValue.Str("primary")),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Table",
+        listOf(
+            OpenUiProp("columns", OpenUiPropType.STRINGS, required = true),
+            OpenUiProp("rows", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
+            OpenUiProp("sortable", OpenUiPropType.BOOLEAN, fallback = OpenUiValue.Bool(false)),
+            OpenUiProp("filterable", OpenUiPropType.BOOLEAN, fallback = OpenUiValue.Bool(false)),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Chart",
+        listOf(
+            OpenUiProp("chartType", OpenUiPropType.STRING, required = true),
+            OpenUiProp("series", OpenUiPropType.STRINGS, required = true),
+            OpenUiProp("data", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
+            OpenUiProp("unit", OpenUiPropType.STRING),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Metric",
+        listOf(
+            OpenUiProp("value", OpenUiPropType.STRING, required = true),
+            OpenUiProp("label", OpenUiPropType.STRING),
+            OpenUiProp("delta", OpenUiPropType.STRING),
+            OpenUiProp("tone", OpenUiPropType.TONE),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Metrics",
+        listOf(
+            OpenUiProp("items", OpenUiPropType.METRICS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
         ),
     ),
 )
@@ -713,6 +788,36 @@ private class OpenUiEvaluator(
         fun tone(name: String, fallback: RichBlockTone? = null): RichBlockTone? =
             (props[name] as? OpenUiValue.Str)?.value?.let { parseOpenUiTone(it) } ?: fallback
 
+        fun strings(name: String): List<String> {
+            val value = props[name] as? OpenUiValue.Items ?: return emptyList()
+            return value.items.mapNotNull { (it as? OpenUiValue.Str)?.value?.take(OPENUI_MAX_TEXT) }
+        }
+
+        fun cell(value: OpenUiValue?): String = when (value) {
+            is OpenUiValue.Str -> value.value.take(OPENUI_MAX_TEXT)
+            is OpenUiValue.Num -> if (value.value == value.value.toLong().toDouble()) {
+                value.value.toLong().toString()
+            } else {
+                (Math.round(value.value * 100) / 100.0).toString()
+            }
+
+            is OpenUiValue.Bool -> if (value.value) "true" else "false"
+            else -> ""
+        }
+
+        fun rows(name: String): List<List<String>> {
+            val value = props[name] as? OpenUiValue.Items ?: return emptyList()
+            return value.items.map { row ->
+                when (row) {
+                    is OpenUiValue.Items -> row.items.map { cell(it) }
+                    is OpenUiValue.Null -> emptyList()
+                    else -> listOf(cell(row))
+                }
+            }
+        }
+
+        fun flag(name: String): Boolean = (props[name] as? OpenUiValue.Bool)?.value == true
+
         return when (spec.name) {
             "Stack" -> OpenUiNode.Stack(num("gap", 12f), children())
             "Row" -> OpenUiNode.Row(num("gap", 8f), children())
@@ -741,8 +846,53 @@ private class OpenUiEvaluator(
                 if (raw != null && action == null) {
                     issues += OpenUiIssue("type-mismatch", line, "Button action must be an @action")
                 }
-                OpenUiNode.Button(str("label") ?: "", action)
+                val style = if (str("style") == "secondary") OpenUiButtonStyle.SECONDARY else OpenUiButtonStyle.PRIMARY
+                OpenUiNode.Button(str("label") ?: "", style, action)
             }
+
+            "Table" -> OpenUiNode.Table(
+                title = str("title"),
+                columns = strings("columns"),
+                rows = rows("rows"),
+                sortable = flag("sortable"),
+                filterable = flag("filterable"),
+            )
+
+            "Chart" -> {
+                val chartType = parseOpenUiChartType(str("chartType"))
+                if (chartType == null) {
+                    issues += OpenUiIssue("type-mismatch", line, "unknown chart type \"${str("chartType")}\"")
+                    OpenUiNode.Unsupported(spec.name, "chartType")
+                } else {
+                    OpenUiNode.Chart(
+                        title = str("title"),
+                        chartType = chartType,
+                        series = strings("series"),
+                        data = rows("data"),
+                        unit = str("unit"),
+                    )
+                }
+            }
+
+            "Metric" -> OpenUiNode.Metric(
+                label = str("label"),
+                value = str("value") ?: "",
+                delta = str("delta"),
+                tone = tone("tone"),
+            )
+
+            "Metrics" -> OpenUiNode.Metrics(
+                title = str("title"),
+                items = rows("items").mapNotNull { row ->
+                    val label = row.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    OpenUiMetricItem(
+                        label = label,
+                        value = row.getOrNull(1).orEmpty(),
+                        delta = row.getOrNull(2)?.takeIf { it.isNotBlank() },
+                        tone = row.getOrNull(3)?.let { parseOpenUiTone(it) },
+                    )
+                },
+            )
 
             else -> OpenUiNode.Unsupported(spec.name, "unrendered")
         }
@@ -788,6 +938,19 @@ fun isAllowedOpenUiUrl(url: String): Boolean {
     return url.startsWith("http://", true) ||
         url.startsWith("https://", true) ||
         url.startsWith("hapi://", true)
+}
+
+private fun parseOpenUiChartType(value: String?): RichBlockChartType? = when (value) {
+    "bar" -> RichBlockChartType.BAR
+    "line" -> RichBlockChartType.LINE
+    "pie" -> RichBlockChartType.PIE
+    "donut" -> RichBlockChartType.DONUT
+    "area" -> RichBlockChartType.AREA
+    "stackedBar" -> RichBlockChartType.STACKED_BAR
+    "scatter" -> RichBlockChartType.SCATTER
+    "heatmap" -> RichBlockChartType.HEATMAP
+    "gauge" -> RichBlockChartType.GAUGE
+    else -> null
 }
 
 private fun parseOpenUiTone(value: String): RichBlockTone? = when (value.lowercase()) {
@@ -847,6 +1010,21 @@ fun openUiCopyText(source: String): String {
             is OpenUiNode.Badge -> lines += node.text
             is OpenUiNode.Callout -> lines += listOfNotNull(node.title, node.body).joinToString("：")
             is OpenUiNode.Button -> lines += node.label
+            is OpenUiNode.Table -> {
+                node.title?.let { lines += it }
+                lines += node.columns.joinToString(" | ")
+                node.rows.forEach { lines += it.joinToString(" | ") }
+            }
+
+            is OpenUiNode.Chart -> {
+                node.title?.let { lines += it }
+                node.data.forEach { row ->
+                    lines += row.joinToString(" · ")
+                }
+            }
+
+            is OpenUiNode.Metric -> lines += listOfNotNull(node.label, node.value, node.delta).joinToString("：")
+            is OpenUiNode.Metrics -> lines += node.items.joinToString("；") { "${it.label}：${it.value}" }
             is OpenUiNode.Unsupported -> Unit
         }
     }

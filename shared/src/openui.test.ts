@@ -128,6 +128,44 @@ describe('openui render', () => {
 })
 
 describe('openui helpers', () => {
+    test('builds a table with rows and flags', () => {
+        const root = rootOf(
+            'root = Table(["会话", "Token"], [["开发", "18.2M"], ["压测", 1.5]], "本周", true, true)'
+        )
+        expect(root.kind).toBe('table')
+        if (root.kind !== 'table') return
+        expect(root.columns).toEqual(['会话', 'Token'])
+        expect(root.rows).toEqual([['开发', '18.2M'], ['压测', '1.5']])
+        expect(root.sortable).toBe(true)
+        expect(root.title).toBe('本周')
+    })
+
+    test('builds a chart and rejects an unknown chart type', () => {
+        const chart = rootOf('root = Chart("bar", ["Token"], [["12-02", 3.1], ["12-03", 14.8]])')
+        expect(chart.kind).toBe('chart')
+        if (chart.kind === 'chart') {
+            expect(chart.data).toHaveLength(2)
+            expect(chart.series).toEqual(['Token'])
+        }
+        const bad = renderOpenUi('root = Chart("donut3d", ["a"], [["x", 1]])')
+        expect(bad.root?.kind).toBe('unsupported')
+        expect(bad.issues.some((issue) => issue.code === 'type-mismatch')).toBe(true)
+    })
+
+    test('builds metrics from rows', () => {
+        const root = rootOf('root = Metrics([["总 Token", "41M", "+12%", "neutral"], ["花费", "$4.96"]], "本周")')
+        expect(root.kind).toBe('metrics')
+        if (root.kind !== 'metrics') return
+        expect(root.items[0]).toEqual({ label: '总 Token', value: '41M', delta: '+12%', tone: 'neutral' })
+        expect(root.items[1]?.label).toBe('花费')
+    })
+
+    test('button style defaults to primary', () => {
+        expect((rootOf('root = Button("a")') as { style: string }).style).toBe('primary')
+        const secondary = rootOf('root = Button("b", @ToAssistant("x"), "secondary")')
+        expect(secondary.kind === 'button' && secondary.style).toBe('secondary')
+    })
+
     test('url whitelist', () => {
         expect(isAllowedUrl('https://example.com')).toBe(true)
         expect(isAllowedUrl('hapi://session/123')).toBe(true)
@@ -137,7 +175,8 @@ describe('openui helpers', () => {
 
     test('component catalogue is stable', () => {
         expect(openUiComponentNames()).toEqual([
-            'Stack', 'Row', 'Card', 'Text', 'Heading', 'Badge', 'Callout', 'Button'
+            'Stack', 'Row', 'Card', 'Text', 'Heading', 'Badge', 'Callout', 'Button',
+            'Table', 'Chart', 'Metric', 'Metrics'
         ])
     })
 })

@@ -73,14 +73,51 @@ export type OpenUiNode =
     | { kind: 'heading'; text: string }
     | { kind: 'badge'; text: string; tone?: OpenUiTone }
     | { kind: 'callout'; title?: string; body: string; tone: OpenUiTone }
-    | { kind: 'button'; label: string; action?: OpenUiAction }
+    | {
+        kind: 'button'
+        label: string
+        style: 'primary' | 'secondary'
+        action?: OpenUiAction
+    }
+    | {
+        kind: 'table'
+        title?: string
+        columns: string[]
+        rows: string[][]
+        sortable: boolean
+        filterable: boolean
+    }
+    | {
+        kind: 'chart'
+        title?: string
+        chartType: OpenUiChartType
+        series: string[]
+        data: string[][]
+        unit?: string
+    }
+    | { kind: 'metric'; label?: string; value: string; delta?: string; tone?: OpenUiTone }
+    | { kind: 'metrics'; title?: string; items: OpenUiMetricItem[] }
     | { kind: 'unsupported'; name: string; reason: string }
+
+export type OpenUiChartType =
+    | 'bar' | 'line' | 'pie' | 'donut' | 'area' | 'stackedBar' | 'scatter' | 'heatmap' | 'gauge'
+
+export const OPENUI_CHART_TYPES: readonly OpenUiChartType[] = [
+    'bar', 'line', 'pie', 'donut', 'area', 'stackedBar', 'scatter', 'heatmap', 'gauge'
+]
+
+export interface OpenUiMetricItem {
+    label: string
+    value: string
+    delta?: string
+    tone?: OpenUiTone
+}
 
 export type OpenUiLiteral = string | number | boolean | null
 
 // ---------------------------------------------------------------- registry
 
-type PropType = 'string' | 'number' | 'boolean' | 'tone' | 'nodes' | 'action'
+type PropType = 'string' | 'number' | 'boolean' | 'tone' | 'nodes' | 'action' | 'strings' | 'rows' | 'metrics'
 
 interface PropSpec {
     name: string
@@ -125,15 +162,44 @@ export const OPENUI_COMPONENTS: readonly ComponentSpec[] = [
     { name: 'Text', props: [{ name: 'text', type: 'string', required: true }, tones('tone'), { name: 'style', type: 'string', fallback: 'body' }] },
     { name: 'Heading', props: [{ name: 'text', type: 'string', required: true }] },
     { name: 'Badge', props: [{ name: 'text', type: 'string', required: true }, tones('tone')] },
+    { name: 'Callout', props: [ { name: 'body', type: 'string', required: true }, { name: 'title', type: 'string' }, tones('tone') ] },
+    { name: 'Button', props: [{ name: 'label', type: 'string', required: true }, { name: 'action', type: 'action' }, { name: 'style', type: 'string', fallback: 'primary' }] },
     {
-        name: 'Callout',
+        name: 'Table',
         props: [
-            { name: 'body', type: 'string', required: true },
+            { name: 'columns', type: 'strings', required: true },
+            { name: 'rows', type: 'rows', required: true },
             { name: 'title', type: 'string' },
+            { name: 'sortable', type: 'boolean', fallback: false },
+            { name: 'filterable', type: 'boolean', fallback: false }
+        ]
+    },
+    {
+        name: 'Chart',
+        props: [
+            { name: 'chartType', type: 'string', required: true },
+            { name: 'series', type: 'strings', required: true },
+            { name: 'data', type: 'rows', required: true },
+            { name: 'title', type: 'string' },
+            { name: 'unit', type: 'string' }
+        ]
+    },
+    {
+        name: 'Metric',
+        props: [
+            { name: 'value', type: 'string', required: true },
+            { name: 'label', type: 'string' },
+            { name: 'delta', type: 'string' },
             tones('tone')
         ]
     },
-    { name: 'Button', props: [{ name: 'label', type: 'string', required: true }, { name: 'action', type: 'action' }] }
+    {
+        name: 'Metrics',
+        props: [
+            { name: 'items', type: 'metrics', required: true },
+            { name: 'title', type: 'string' }
+        ]
+    }
 ]
 
 export const OPENUI_ACTIONS = ['ToAssistant', 'OpenUrl', 'Set', 'Reset'] as const
@@ -708,6 +774,25 @@ class Evaluator {
             if (typeof value === 'string' && (OPENUI_TONES as readonly string[]).includes(value)) return value as OpenUiTone
             return fallback
         }
+        const strings = (name: string): string[] => {
+            const value = props.get(name)
+            if (!Array.isArray(value)) return []
+            return value
+                .filter((item): item is string => typeof item === 'string')
+                .map((item) => item.slice(0, OPENUI_MAX_TEXT))
+        }
+        const cell = (value: Runtime | undefined): string => {
+            if (value === null || value === undefined) return ''
+            if (typeof value === 'string') return value.slice(0, OPENUI_MAX_TEXT)
+            if (typeof value === 'number') return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100)
+            if (typeof value === 'boolean') return value ? 'true' : 'false'
+            return ''
+        }
+        const rows = (name: string): string[][] => {
+            const value = props.get(name)
+            if (!Array.isArray(value)) return []
+            return value.map((row) => (Array.isArray(row) ? row.map(cell) : [cell(row)]))
+        }
         switch (spec.name) {
             case 'Stack':
                 return { kind: 'stack', gap: num('gap', 12), children: children() }
@@ -737,7 +822,52 @@ class Evaluator {
                 if (action !== undefined && resolved === undefined) {
                     this.issues.push({ code: 'type-mismatch', line, message: 'Button action must be an @action' })
                 }
-                return { kind: 'button', label: str('label') ?? '', action: resolved }
+                const style = str('style') === 'secondary' ? 'secondary' : 'primary'
+                return { kind: 'button', label: str('label') ?? '', style, action: resolved }
+            }
+            case 'Table':
+                return {
+                    kind: 'table',
+                    title: str('title'),
+                    columns: strings('columns'),
+                    rows: rows('rows'),
+                    sortable: props.get('sortable') === true,
+                    filterable: props.get('filterable') === true
+                }
+            case 'Chart': {
+                const chartType = str('chartType') ?? ''
+                if (!(OPENUI_CHART_TYPES as readonly string[]).includes(chartType)) {
+                    this.issues.push({ code: 'type-mismatch', line, message: `unknown chartType "${chartType}"` })
+                    return { kind: 'unsupported', name: spec.name, reason: 'chartType' }
+                }
+                return {
+                    kind: 'chart',
+                    title: str('title'),
+                    chartType: chartType as OpenUiChartType,
+                    series: strings('series'),
+                    data: rows('data'),
+                    unit: str('unit')
+                }
+            }
+            case 'Metric':
+                return {
+                    kind: 'metric',
+                    label: str('label'),
+                    value: str('value') ?? '',
+                    delta: str('delta'),
+                    tone: tone('tone')
+                }
+            case 'Metrics': {
+                const items = rows('items').map((row) => {
+                    const item: OpenUiMetricItem = { label: row[0] ?? '', value: row[1] ?? '' }
+                    if (row[2]) item.delta = row[2]
+                    const tickTone = row[3]
+                    if (tickTone && (OPENUI_TONES as readonly string[]).includes(tickTone)) {
+                        item.tone = tickTone as OpenUiTone
+                    }
+                    return item
+                }).filter((item) => item.label.length > 0)
+                return { kind: 'metrics', title: str('title'), items }
             }
             default:
                 return { kind: 'unsupported', name: spec.name, reason: 'unrendered' }

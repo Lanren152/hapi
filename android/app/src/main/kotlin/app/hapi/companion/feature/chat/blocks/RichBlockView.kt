@@ -773,7 +773,7 @@ private fun RichChart(block: RichBlock.Chart) {
                     ) {
                         repeat(4) { index ->
                             Text(
-                                text = formatChartValue(maxValue - span * index / 3.0),
+                                text = formatAxisValue(maxValue - span * index / 3.0, span),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.hapi.hint,
                                 maxLines = 1,
@@ -2136,8 +2136,27 @@ private fun RichComparison(block: RichBlock.Comparison) {
 private fun formatPercent(value: Double): String =
     if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
 
-private fun formatChartValue(value: Double): String =
-    if (value % 1.0 == 0.0) value.toLong().toString() else "%.1f".format(value)
+private fun formatChartValue(value: Double): String = when {
+    // 负数零会让刻度出现「-0.0」，先归一。
+    abs(value) < 1e-9 -> "0"
+    value % 1.0 == 0.0 -> value.toLong().toString()
+    else -> "%.1f".format(value)
+}
+
+/**
+ * 坐标轴刻度按跨度的数量级取整：跨度 83 出 83/56/28/0，跨度 3 才保留一位小数。
+ * 具体刻度由 [formatChartValue] 的柱值格式管，这里只管轴。
+ */
+internal fun formatAxisValue(value: Double, span: Double): String {
+    val step = (span / 3.0).takeIf { it > 0.0 } ?: 1.0
+    val decimals = when {
+        step >= 1.0 -> 0
+        step >= 0.1 -> 1
+        else -> 2
+    }
+    val snapped = if (abs(value) < step / 20.0) 0.0 else value
+    return "%.${decimals}f".format(snapped)
+}
 
 private fun progressGlyph(status: RichBlockProgressStatus): String = when (status) {
     RichBlockProgressStatus.DONE -> "✓"

@@ -29,10 +29,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.components.HapiPrimaryButton
+import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.markdown.OpenUiAction
+import app.hapi.companion.ui.markdown.OpenUiButtonStyle
 import app.hapi.companion.ui.markdown.OpenUiNode
 import app.hapi.companion.ui.markdown.OpenUiTextStyle
 import app.hapi.companion.ui.markdown.OpenUiValue
+import app.hapi.companion.ui.markdown.RichBlock
+import app.hapi.companion.ui.markdown.RichBlockChartPoint
+import app.hapi.companion.ui.markdown.RichBlockChartSeries
+import app.hapi.companion.ui.markdown.RichBlockColumn
+import app.hapi.companion.ui.markdown.RichBlockMetricItem
+import app.hapi.companion.ui.markdown.RichBlockRow
 import app.hapi.companion.ui.markdown.RichBlockTone
 import app.hapi.companion.ui.markdown.renderOpenUi
 import app.hapi.companion.ui.theme.hapi
@@ -106,10 +114,18 @@ private fun OpenUiNodeView(
             horizontalArrangement = Arrangement.spacedBy(node.gap.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            node.children.forEach { child ->
-                // Buttons share the row instead of each claiming the full width.
-                val weight = if (child is OpenUiNode.Button) Modifier.weight(1f) else Modifier
-                OpenUiNodeView(child, onAction, modifier = weight, fillWidth = false)
+            node.children.forEachIndexed { index, child ->
+                // Buttons share the row instead of each claiming the full width,
+                // and only the first one keeps the primary colour.
+                val styled = if (child is OpenUiNode.Button && index > 0 &&
+                    child.style == OpenUiButtonStyle.PRIMARY
+                ) {
+                    child.copy(style = OpenUiButtonStyle.SECONDARY)
+                } else {
+                    child
+                }
+                val weight = if (styled is OpenUiNode.Button) Modifier.weight(1f) else Modifier
+                OpenUiNodeView(styled, onAction, modifier = weight, fillWidth = false)
             }
         }
 
@@ -152,15 +168,105 @@ private fun OpenUiNodeView(
 
         is OpenUiNode.Badge -> OpenUiTag(node.text, node.tone)
         is OpenUiNode.Callout -> OpenUiCallout(node)
-        is OpenUiNode.Button -> HapiPrimaryButton(
-            text = node.label,
-            onClick = { node.action?.let(onAction) },
-            enabled = node.action != null,
-            modifier = if (fillWidth) Modifier.fillMaxWidth() else modifier,
+        is OpenUiNode.Button -> when (node.style) {
+            OpenUiButtonStyle.PRIMARY -> HapiPrimaryButton(
+                text = node.label,
+                onClick = { node.action?.let(onAction) },
+                enabled = node.action != null,
+                modifier = if (fillWidth) Modifier.fillMaxWidth() else modifier,
+            )
+
+            OpenUiButtonStyle.SECONDARY -> HapiSecondaryButton(
+                text = node.label,
+                onClick = { node.action?.let(onAction) },
+                enabled = node.action != null,
+                modifier = if (fillWidth) Modifier.fillMaxWidth() else modifier,
+            )
+        }
+
+        is OpenUiNode.Table -> RichBlockView(
+            block = node.toRichTable(),
+            onAction = null,
+            onOpenArtifact = null,
+        )
+
+        is OpenUiNode.Chart -> RichBlockView(
+            block = node.toRichChart(),
+            onAction = null,
+            onOpenArtifact = null,
+        )
+
+        is OpenUiNode.Metric -> RichBlockView(
+            block = RichBlock.Metric(
+                title = node.label,
+                value = node.value,
+                delta = node.delta,
+                tone = node.tone,
+            ),
+            onAction = null,
+            onOpenArtifact = null,
+        )
+
+        is OpenUiNode.Metrics -> RichBlockView(
+            block = RichBlock.Metrics(
+                title = node.title,
+                items = node.items.map { item ->
+                    RichBlockMetricItem(
+                        label = item.label,
+                        value = item.value,
+                        delta = item.delta,
+                        tone = item.tone,
+                        spark = null,
+                    )
+                },
+            ),
+            onAction = null,
+            onOpenArtifact = null,
         )
 
         is OpenUiNode.Unsupported -> OpenUiPlaceholder(node.name, node.reason)
     }
+}
+
+/** Columns land in declaration order; rows are padded and clipped to match. */
+private fun OpenUiNode.Table.toRichTable(): RichBlock.Table {
+    val keys = columns.indices.map { "c$it" }
+    return RichBlock.Table(
+        title = title,
+        columns = columns.mapIndexed { index, label -> RichBlockColumn(key = keys[index], label = label) },
+        rows = rows.map { row ->
+            RichBlockRow(keys.indices.associate { index -> keys[index] to row.getOrElse(index) { "" } })
+        },
+        sortable = sortable,
+        filterable = filterable,
+    )
+}
+
+private fun OpenUiNode.Chart.toRichChart(): RichBlock.Chart {
+    val resolved = series.mapIndexed { index, label ->
+        RichBlockChartSeries(key = "s$index", label = label)
+    }
+    val points = data.mapNotNull { row ->
+        val x = row.firstOrNull() ?: return@mapNotNull null
+        RichBlockChartPoint(
+            x = x,
+            values = resolved.indices.associate { index ->
+                resolved[index].key to row.getOrNull(index + 1)?.toDoubleOrNull()
+            },
+        )
+    }
+    return RichBlock.Chart(
+        title = title.orEmpty(),
+        chartType = chartType,
+        xKey = "x",
+        series = resolved,
+        data = points,
+        unit = unit,
+        compact = false,
+        min = null,
+        max = null,
+        annotations = emptyList(),
+    )
 }
 
 @Composable

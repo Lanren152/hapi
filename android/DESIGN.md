@@ -828,8 +828,10 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 
 - 新围栏 ` ```openui `，与 `hapi-block` 并行，历史消息不受影响。协议真源 `shared/src/openui.ts`，Android 同构实现 `ui/markdown/OpenUi.kt`。
 - 一行一条语句 `name = expression`；组件位置参数按注册表顺序，也接受 `name: value`。模型把多行压成一行时，解析器按顶层 `name =` 边界重新切开；字面量 `\n` 也会还原。
-- 组件白名单第一批：`Stack / Row / Card / Text / Heading / Badge / Callout / Button`。不在清单里的组件画「暂不支持的组件」占位，不整块失效。
+- 组件白名单：`Stack / Row / Card / Text / Heading / Badge / Callout / Button / Table / Chart / Metric / Metrics`。不在清单里的组件画「暂不支持的组件」占位，不整块失效。
+- `Table`、`Chart`、`Metric`、`Metrics` 直接复用 `RichBlockView` 的表格与图表（筛选、排序、扫码导出、下载都不要另写）。
 - 动作：`@ToAssistant(msg)` 走现有发送链路；`@OpenUrl(url)` 只放行 http(s)/hapi；`@Set/@Reset` 改本地状态后重绘，不重新请求模型。
 - 渲染入口两处：分片 Markdown 路径用 `LocalOpenUiRenderer`（`ChatScreen` 注入 `OpenUiBlockView`）；整段渲染路径 `RichBlockMarkdown` 直接出 `OpenUiBlockView`。两处都要覆盖，否则真机只看到源码。
 - 失败态：解析不出 `root` 的围栏退回普通代码块，源码可读，不留空白。
-- 布局：`Row` 里的 `Button` 均分宽度，不吃满行；`Stack`/`Card` 里的 `Button` 仍整行。
+- 布局：`Row` 里的 `Button` 均分宽度，不吃满行；`Stack`/`Card` 里的 `Button` 仍整行。一行里第一个按钮是主色，其余自动降为描边按钮。
+- 图表坐标轴刻度按跨度取整（跨度 83 出 83/56/28/0），不再出现 `-0.0`。
