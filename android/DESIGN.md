@@ -393,8 +393,10 @@ Agent 壳 = 白 7% `12FFFFFF`（字 `#EAF0F6`），内层 = 白 11% `1CFFFFFF`�
 | 数量 | 排法 | 高度 | 强调 |
 |---|---|---|---|
 | 1 | 满宽贴底，独自一排 | 52dp | 主操作浅实底；破坏性 `errorContainer` |
-| 2 | 横排等分，间距 8dp，左次要、右主要 | 48dp | 左：无底 + `onSurfaceVariant`；右：`surfaceContainerHigh` + `onSurface`；破坏性 `errorContainer` + `onErrorContainer` |
-| 3 及以上 | 竖排整行，自上而下，取消垫底 | 52dp | 同左列：次要无底，主要浅实底，破坏性 `errorContainer` |
+| 2 | 横排等分，间距 8dp，左次要、右主要 | 48dp | 左：无底 + 1dp `outline` 描边 + `onSurface`；右：`surfaceContainerHigh` + `onSurface`；破坏性 `errorContainer` + `onErrorContainer` |
+| 3 及以上 | 竖排整行，自上而下，取消垫底 | 52dp | 次要同样带描边；其余按左列强调色 |
+
+- 三种按钮的圆角 `radii.block`、字 `labelLarge`、按压缩放，与聊天卡的 `HapiPrimaryButton` / `HapiSecondaryButton` 完全一致；两处只差底色，改样式只改 `SheetActionGroup` 一处。
 
 - 左/上是次要动作（取消、继续、保留），右/下是决定动作（删除、允许、实施）。
 - 标签超过 6 个汉字（英文 12 个字符）不进横排，自动退回竖排；横排单行省略，竖排允许两行。
@@ -616,7 +618,7 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 
 ### 2026-12-08
 
-- **弹层按钮按数量排（曹大人）**：一个满宽、两个横排（左取消右确认）、三个以上竖排；破坏性改浅红底红字。新增 `SheetActionGroup`，删除/重命名/退出登录/多选删除/清理确认全部改用它；聊天授权卡改成拒绝左、允许右，计划卡改成继续左、实施右；hapi-block `actions` 两个也横排。详见 §4.8。
+- **弹层按钮按数量排（曹大人）**：一个满宽、两个横排（左取消右确认）、三个以上竖排；破坏性改浅红底红字。取消按钮补 1dp 描边、圆角与字重跟聊天卡按钮完全对齐，避免只剩一行字看不出能点。新增 `SheetActionGroup`，删除/重命名/退出登录/多选删除/清理确认全部改用它；聊天授权卡改成拒绝左、允许右，计划卡改成继续左、实施右；hapi-block `actions` 两个也横排。详见 §4.8。
 - **弹层与确认统一（曹大人）**：删除会话、重命名、退出登录三个系统 AlertDialog 改成底部卡面（`HapiModalBottomSheet(opaque = true)`），重命名卡面内嵌输入框并 `imePadding()`；两步确认留在同一卡面内换内容。规格与层级见 §4.8。
 - **首页多选（曹大人）**：⋯ 菜单第一项「选择会话」进入模式，行内复选框，勾父会话连整棵子树；底部模式条 `已选 N 个 / 归档 / 删除 / 取消`。批量清理把「含 N 个子会话」的父会话纳入候选，勾选即覆盖子树。
 

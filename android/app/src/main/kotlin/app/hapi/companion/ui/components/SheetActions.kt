@@ -1,7 +1,11 @@
 package app.hapi.companion.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,7 +38,9 @@ import app.hapi.companion.ui.theme.radii
  * - 2 个：横排等分，左边次要（取消）、右边主要（确认）；标签过长自动退回竖排；
  * - 3 个及以上：竖排整行，自上而下，取消垫底。
  *
- * 颜色只承担主次：次要无底，主要浅实底，破坏性用 errorContainer。
+ * 视觉与聊天卡里的 [HapiPrimaryButton] / [HapiSecondaryButton] 完全对齐：
+ * 同样的圆角 block、labelLarge 字、1dp outline 描边、同样的按压缩放，
+ * 两处按钮只差底色强调，改样式只改这一处。
  */
 @Immutable
 data class SheetAction(
@@ -93,29 +100,47 @@ private fun SheetActionButton(
     singleLine: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(MaterialTheme.radii.block)
     val background = when (action.emphasis) {
         SheetActionEmphasis.Secondary -> Color.Transparent
         SheetActionEmphasis.Primary -> scheme.surfaceContainerHigh
         SheetActionEmphasis.Destructive -> scheme.errorContainer
     }
     val foreground = when (action.emphasis) {
-        SheetActionEmphasis.Secondary -> scheme.onSurfaceVariant
+        SheetActionEmphasis.Secondary -> scheme.onSurface
         SheetActionEmphasis.Primary -> scheme.onSurface
         SheetActionEmphasis.Destructive -> scheme.onErrorContainer
     }
-    val shape = RoundedCornerShape(MaterialTheme.radii.small)
+    // 次要按钮和 HapiSecondaryButton 一样带 1dp 描边，不然只剩一行字，看不出能点。
+    val border = if (action.emphasis == SheetActionEmphasis.Secondary) {
+        BorderStroke(
+            1.dp,
+            scheme.outline.copy(alpha = if (action.enabled) 1f else 0.4f),
+        )
+    } else {
+        null
+    }
     Box(
         modifier = modifier
             .heightIn(min = minHeight)
             .clip(shape)
             .background(background)
-            .clickable(enabled = action.enabled, role = Role.Button, onClick = action.onClick)
+            .then(if (border != null) Modifier.border(border, shape) else Modifier)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = action.enabled,
+                role = Role.Button,
+                onClick = action.onClick,
+            )
+            .hapiPressScale(interactionSource, action.enabled)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = action.label,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.labelLarge,
             color = if (action.enabled) foreground else foreground.copy(alpha = 0.45f),
             maxLines = if (singleLine) 1 else 2,
             overflow = TextOverflow.Ellipsis,
