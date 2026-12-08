@@ -73,6 +73,11 @@ internal fun ChatStatusLine(
     /** 有目标/待办/子代理/后台终端时，状态条右侧出现「状态」入口。 */
     runStatusAvailable: Boolean = false,
     onOpenRunStatus: (() -> Unit)? = null,
+    /**
+     * 等待授权时点状态条：跳到会话末尾那张审批卡。
+     * 以前这一行只显示「需要授权」却点不动，用户得自己滑到底。
+     */
+    onOpenPendingApproval: (() -> Unit)? = null,
     /** 上下文用量（网页版 StatusBar 右侧那一栏）。null = 还没有数据，不显示。 */
     contextSize: Double? = null,
     /** 窗口上限；null = 认不出模型/flavor，只显示 token 数不显示百分比。 */
@@ -93,7 +98,11 @@ internal fun ChatStatusLine(
     )
     val runStatusLabel = stringResource(R.string.chat_run_status_entry)
     val runStatusDescription = stringResource(R.string.chat_run_status_entry_a11y)
+    val pendingEntryLabel = stringResource(R.string.chat_status_pending_entry)
+    val pendingActionDescription = stringResource(R.string.chat_status_pending_action, pendingPermissions)
+    val canOpenPending = pendingPermissions > 0 && onOpenPendingApproval != null
     val canOpenRunStatus = runStatusAvailable && onOpenRunStatus != null
+    val canTapStatus = canOpenPending || canOpenRunStatus
 
     val label: String
     val color: Color
@@ -140,7 +149,7 @@ internal fun ChatStatusLine(
             )
             .padding(
                 horizontal = 16.dp,
-                vertical = if (canOpenRunStatus) 0.dp else 3.dp,
+                vertical = if (canTapStatus) 0.dp else 3.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -149,13 +158,20 @@ internal fun ChatStatusLine(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .then(
-                    if (canOpenRunStatus) {
+                    if (canTapStatus) {
                         Modifier
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenRunStatus)
+                            .clickable {
+                                if (canOpenPending) onOpenPendingApproval?.invoke()
+                                else onOpenRunStatus?.invoke()
+                            }
                             .semantics {
-                                contentDescription = "$label · $runStatusDescription"
+                                contentDescription = if (canOpenPending) {
+                                    pendingActionDescription
+                                } else {
+                                    "$label · $runStatusDescription"
+                                }
                                 role = androidx.compose.ui.semantics.Role.Button
                             }
                             .padding(end = 2.dp)
@@ -177,9 +193,9 @@ internal fun ChatStatusLine(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (canOpenRunStatus) {
+            if (canOpenPending || canOpenRunStatus) {
                 Text(
-                    text = runStatusLabel,
+                    text = if (canOpenPending) pendingEntryLabel else runStatusLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,

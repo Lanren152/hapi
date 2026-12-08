@@ -517,6 +517,7 @@ private fun OrchestratorNote(noteId: String, text: String) {
     val collapsedLabel = stringResource(R.string.detail_section_collapsed)
     val shortSummary = notice.summaryPreview ?: notice.firstLine
     val openSettings = app.hapi.companion.di.LocalOrchestrationSettingsOpener.current
+    val openSession = app.hapi.companion.di.LocalSessionLinkOpener.current
 
     PlainSurface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -584,7 +585,12 @@ private fun OrchestratorNote(noteId: String, text: String) {
                 enter = Motion.bannerEnter,
                 exit = Motion.bannerExit,
             ) {
-                OrchestratorNoticeBody(text = text, openSettings = openSettings)
+                OrchestratorNoticeBody(
+                    text = text,
+                    openSettings = openSettings,
+                    childId = notice.childId,
+                    onOpenChild = openSession,
+                )
             }
         }
     }
@@ -595,6 +601,8 @@ private fun OrchestratorNote(noteId: String, text: String) {
 private fun OrchestratorFullNote(text: String) {
     val label = stringResource(R.string.chat_orchestrator_note)
     val openSettings = app.hapi.companion.di.LocalOrchestrationSettingsOpener.current
+    val openSession = app.hapi.companion.di.LocalSessionLinkOpener.current
+    val notice = remember(text) { parseOrchestratorNotice(text) }
     PlainSurface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -627,13 +635,27 @@ private fun OrchestratorFullNote(text: String) {
 
 /** 原始通知全文 + 调度设置；正文保持普通段落语义，不再整墙 clearAndSetSemantics。 */
 @Composable
-private fun OrchestratorNoticeBody(text: String, openSettings: (() -> Unit)?) {
+private fun OrchestratorNoticeBody(
+    text: String,
+    openSettings: (() -> Unit)?,
+    childId: String? = null,
+    onOpenChild: ((String) -> Unit)? = null,
+) {
     Column {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
+        // 子会话等待授权时，通知里只有一串文字，以前只能自己退回列表再找那个窗口。
+        if (childId != null && onOpenChild != null) {
+            TextButton(
+                onClick = { onOpenChild(childId) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.chat_orchestrator_open_child))
+            }
+        }
         openSettings?.let { open ->
             TextButton(
                 onClick = open,

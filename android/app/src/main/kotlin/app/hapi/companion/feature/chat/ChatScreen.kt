@@ -566,6 +566,8 @@ internal fun ChatScreen(
                         backgroundTaskCount = state.header.backgroundTaskCount,
                         runStatusAvailable = state.runStatus != null,
                         onOpenRunStatus = { runStatusOpen = true },
+                        // 等待授权时直接跳到会话末尾那张审批卡（状态条以前点不动）。
+                        onOpenPendingApproval = { viewModel.jumpToLatest() },
                         // 分母：消息自带 contextWindow 优先（服务端实报），拿不到才按
                         // flavor/model 估；估不出来就只显示 token 数、不显示百分比。
                         contextSize = state.latestUsage?.contextSize,

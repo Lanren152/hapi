@@ -902,6 +902,8 @@
     <string name="chat_status_online">在线 · 等待指令</string>
     <string name="chat_status_offline">离线</string>
     <string name="chat_status_permission_required">等待授权</string>
+    <string name="chat_status_pending_entry">跳到审批</string>
+    <string name="chat_status_pending_action">%1$d 项等待授权，点按跳到审批</string>
     <plurals name="chat_status_background_tasks">
         <item quantity="other">%1$d 个后台任务运行中</item>
     </plurals>
@@ -1060,6 +1062,7 @@
     <string name="sessions_children_expand">展开子会话</string>
     <string name="sessions_children_folded_results">%1$d 个结果已折叠</string>
     <string name="chat_orchestrator_note">子会话通知</string>
+    <string name="chat_orchestrator_open_child">去子会话处理</string>
     <string name="chat_peer_message_from">来自 %1$s</string>
     <string name="chat_peer_open">打开来源会话</string>
     <string name="settings_orchestration_permission">子会话权限</string>

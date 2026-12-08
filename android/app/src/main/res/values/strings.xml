@@ -850,6 +850,8 @@
     <string name="chat_status_online">online</string>
     <string name="chat_status_offline">offline</string>
     <string name="chat_status_permission_required">permission required</string>
+    <string name="chat_status_pending_entry">review</string>
+    <string name="chat_status_pending_action">%1$d approval(s) waiting — tap to jump to them</string>
     <plurals name="chat_status_background_tasks">
         <item quantity="one">%1$d background task running</item>
         <item quantity="other">%1$d background tasks running</item>
@@ -1062,6 +1064,7 @@
     <string name="sessions_children_expand">Expand sub-sessions</string>
     <string name="sessions_children_folded_results">%1$d results hidden</string>
     <string name="chat_orchestrator_note">Sub-session notice</string>
+    <string name="chat_orchestrator_open_child">Open the sub-session</string>
     <string name="chat_peer_message_from">From %1$s</string>
     <string name="chat_peer_open">Open source session</string>
     <string name="settings_orchestration_permission">Sub-session permissions</string>
