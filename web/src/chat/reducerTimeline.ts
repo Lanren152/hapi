@@ -4,6 +4,7 @@ import { createCliOutputBlock, isCliOutputText, mergeCliOutputBlocks } from '@/c
 import { parseMessageAsEvent } from '@/chat/reducerEvents'
 import { collectTitleChanges, ensureToolBlock, extractTitleFromChangeTitleInput, isChangeTitleToolName, type PermissionEntry } from '@/chat/reducerTools'
 import { isSubagentToolName } from '@/chat/subagentTool'
+import { stripModelNoise } from '@/chat/modelNoise'
 import { asString, isObject } from '@hapi/protocol'
 
 function getEventString(event: Record<string, unknown>, key: string): string | null {
@@ -882,7 +883,7 @@ export function reduceTimeline(
                             if (!existing.sourceMessageIds.includes(msg.id)) {
                                 existing.sourceMessageIds.push(msg.id)
                             }
-                            existing.text = c.text
+                            existing.text = stripModelNoise(c.text)
                             existing.usage = msg.usage
                             existing.model = msg.model
                             existing.meta = msg.meta
@@ -903,7 +904,7 @@ export function reduceTimeline(
                         invokedAt: msg.invokedAt,
                         usage: msg.usage,
                         model: msg.model,
-                        text: c.text,
+                        text: stripModelNoise(c.text),
                         meta: msg.meta
                     }
                     blocks.push(block)

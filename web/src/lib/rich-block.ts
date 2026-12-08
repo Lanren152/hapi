@@ -14,7 +14,12 @@ export type RichBlockMarkdownPart =
     | { kind: 'markdown'; text: string }
     | { kind: 'rich'; block: RichBlock; raw: string; trailingNewline: boolean }
 
-type Fence = { char: string; length: number; hapiBlock: boolean }
+/**
+ * `richCandidate`: a `json` or unlabelled fence may carry a v1 block —
+ * proxy-routed models keep writing ```json. Only a body that passes the
+ * contract is taken; ordinary JSON stays a code block.
+ */
+type Fence = { char: string; length: number; hapiBlock: boolean; richCandidate: boolean }
 
 const OPENING_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
@@ -28,10 +33,12 @@ function openingFence(line: string): Fence | null {
     if (!match) return null
     const run = match[1]!
     const info = match[2]!.trim()
+    const language = info.split(/\s+/)[0]!.toLowerCase()
     return {
         char: run[0]!,
         length: run.length,
-        hapiBlock: info.toLowerCase() === 'hapi-block',
+        hapiBlock: language === 'hapi-block',
+        richCandidate: language === '' || language === 'json',
     }
 }
 
@@ -63,7 +70,7 @@ export function splitRichBlockMarkdown(text: string): RichBlockMarkdownPart[] {
             while (closing < lines.length && !isClosingFence(lines[closing]!, opening)) closing += 1
             if (closing < lines.length) {
                 const rawFence = lines.slice(index, closing + 1).join('\n')
-                if (opening.hapiBlock) {
+                if (opening.hapiBlock || opening.richCandidate) {
                     const body = lines.slice(index + 1, closing).join('\n')
                     const parsed = parseRichBlock(body)
                     if (parsed.ok) {

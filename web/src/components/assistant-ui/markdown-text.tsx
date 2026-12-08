@@ -156,6 +156,11 @@ export const MARKDOWN_COMPONENTS_BY_LANGUAGE = {
         CodeHeader: HapiBlockCodeHeader,
         SyntaxHighlighter: HapiBlockSyntaxHighlighter,
     },
+    // 模型常把合同块包成 ```json：过合同才当卡片，普通 JSON 走回代码块。
+    json: {
+        CodeHeader: HapiBlockCodeHeader,
+        SyntaxHighlighter: HapiBlockSyntaxHighlighter,
+    },
     openui: {
         CodeHeader: OpenUiCodeHeader,
         SyntaxHighlighter: OpenUiSyntaxHighlighter,

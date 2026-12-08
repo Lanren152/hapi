@@ -53,7 +53,8 @@ function StandalonePre(props: ComponentPropsWithoutRef<'pre'>) {
     // `[^\s]+`, not `\w+`: fence info strings may contain hyphens (`hapi-block`).
     const language = /language-([^\s]+)/.exec(className)?.[1] ?? 'unknown'
     const code = String(child.props.children ?? '').replace(/\n$/, '')
-    if (language === 'hapi-block') {
+    // `json` 和没写语言的围栏也试着过合同：模型常把 hapi-block 包成 ```json。
+    if (language === 'hapi-block' || language === 'json' || language === 'unknown') {
         const parsed = parseRichBlock(code)
         if (parsed.ok) return <RichBlockCard block={parsed.block} />
     }

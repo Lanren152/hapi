@@ -397,9 +397,7 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
         is FencedCodeBlock -> {
             val code = node.literal.orEmpty().trimEnd('\n')
             val language = node.info?.trim()?.takeWhile { !it.isWhitespace() }?.ifEmpty { null }
-            val rich = remember(code, language) {
-                if (language.equals("hapi-block", ignoreCase = true)) parseRichBlock(code) else null
-            }
+            val rich = remember(code, language) { parseRichBlockFence(language, code) }
             val openUi = remember(code, language) {
                 if (language.equals("openui", ignoreCase = true)) {
                     renderOpenUi(code).takeIf { it.root != null }

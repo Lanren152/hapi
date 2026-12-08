@@ -420,4 +420,35 @@ class RichBlockTest {
         assertEquals(1, parts.size)
         assertIs<RichBlockDocumentPart.Markdown>(parts.single())
     }
+
+    @Test
+    fun `json fence holding a v1 block becomes rich`() {
+        // 经代理的模型把块包成 ```json：内容过合同就按卡片出。
+        val message = "前面的话\n\n```json\n$metricJson\n```\n\n后面的话"
+        val parts = splitRichBlockMarkdown(message)
+        assertTrue(parts.any { it is RichBlockDocumentPart.Rich }, "expected rich part, got $parts")
+        assertTrue(richBlockCopyText(message).contains("营业收入"))
+    }
+
+    @Test
+    fun `unlabelled fence holding a v1 block becomes rich`() {
+        val message = "```\n$metricJson\n```"
+        val parts = splitRichBlockMarkdown(message)
+        assertIs<RichBlockDocumentPart.Rich>(parts.single())
+    }
+
+    @Test
+    fun `ordinary json stays a code block`() {
+        val plain = """{"name":"hapi","version":1}"""
+        assertIs<RichBlockDocumentPart.Markdown>(splitRichBlockMarkdown("```json\n$plain\n```").single())
+        assertEquals(null, parseRichBlockFence("json", plain))
+    }
+
+    @Test
+    fun `fence helper only accepts contract languages`() {
+        assertIs<RichBlockParseResult.Success>(parseRichBlockFence("hapi-block", metricJson))
+        assertIs<RichBlockParseResult.Success>(parseRichBlockFence("json", metricJson))
+        assertIs<RichBlockParseResult.Success>(parseRichBlockFence(null, metricJson))
+        assertEquals(null, parseRichBlockFence("yaml", metricJson))
+    }
 }

@@ -787,7 +787,7 @@ fun reduceTimeline(
                         if (streamId != null) {
                             val existing = textBlocksByStreamId[streamId]
                             if (existing != null) {
-                                existing.text = c.text
+                                existing.text = stripModelNoise(c.text)
                                 existing.usage = msg.usage
                                 existing.model = msg.model
                                 existing.meta = msg.meta
@@ -807,7 +807,7 @@ fun reduceTimeline(
                             invokedAt = msg.invokedAt,
                             usage = msg.usage,
                             model = msg.model,
-                            text = c.text,
+                            text = stripModelNoise(c.text),
                             meta = msg.meta,
                         )
                         blocks.add(block)

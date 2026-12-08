@@ -364,6 +364,19 @@ fun parseRichBlock(raw: String): RichBlockParseResult {
 }
 
 /**
+ * 围栏 → 合同块，容忍写歪的语言标签（2026-12-09）。
+ *
+ * `hapi-block` 是合同写法；`json` 和不带语言的围栏只要内容真能过合同也照
+ * 渲染——经代理的 DeepSeek 系模型常把块包成 ```json。普通 JSON 示例缺
+ * `v`/`type` 字段，解析失败，照旧显示代码。
+ */
+fun parseRichBlockFence(language: String?, code: String): RichBlockParseResult.Success? {
+    val lang = language?.trim()?.lowercase().orEmpty()
+    if (lang.isNotEmpty() && lang != "hapi-block" && lang != "json") return null
+    return parseRichBlock(code) as? RichBlockParseResult.Success
+}
+
+/**
  * Split assistant Markdown into ordinary Markdown sections and valid rich
  * sections. Invalid/oversized/unknown blocks stay in a Markdown section, so the
  * existing Markdown pipeline renders them as ordinary fenced code blocks.
@@ -528,7 +541,7 @@ fun splitRichBlockMarkdown(text: String): List<RichBlockDocumentPart> {
             while (closing < lines.size && !isClosingFence(lines[closing], opening)) closing++
             if (closing < lines.size) {
                 val rawFence = lines.subList(index, closing + 1).joinToString("\n")
-                if (opening.hapiBlock) {
+                if (opening.hapiBlock || opening.richCandidate) {
                     val body = lines.subList(index + 1, closing).joinToString("\n")
                     when (val parsed = parseRichBlock(body)) {
                         is RichBlockParseResult.Success -> {
@@ -571,7 +584,17 @@ fun splitRichBlockMarkdown(text: String): List<RichBlockDocumentPart> {
     return parts.ifEmpty { listOf(RichBlockDocumentPart.Markdown(text)) }
 }
 
-private data class Fence(val char: Char, val length: Int, val hapiBlock: Boolean, val openUi: Boolean)
+private data class Fence(
+    val char: Char,
+    val length: Int,
+    val hapiBlock: Boolean,
+    val openUi: Boolean,
+    /**
+     * `json` 或空语言围栏：经代理的模型常把合同块包在 ```json 里，甚至不写
+     * 语言。内容真的过合同才转卡片；普通 JSON 示例解析失败，照旧显示代码。
+     */
+    val richCandidate: Boolean,
+)
 
 private val OPENING_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
 private val CLOSING_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})[ \t]*$""")
@@ -580,11 +603,13 @@ private fun openingFence(line: String): Fence? {
     val match = OPENING_FENCE.matchEntire(line.trimEnd('\r')) ?: return null
     val run = match.groupValues[1]
     val info = match.groupValues[2].trim()
+    val language = info.substringBefore(' ').substringBefore('\t').lowercase()
     return Fence(
         char = run.first(),
         length = run.length,
-        hapiBlock = info.equals("hapi-block", ignoreCase = true),
-        openUi = info.equals("openui", ignoreCase = true),
+        hapiBlock = language == "hapi-block",
+        openUi = language == "openui",
+        richCandidate = language.isEmpty() || language == "json",
     )
 }
 

@@ -152,6 +152,26 @@ describe('richBlockCopyText', () => {
         const markdown = fence(readFixture('invalid-unknown-type.json'))
         expect(richBlockCopyText(markdown)).toBe(markdown)
     })
+
+    it('takes a valid block out of a json fence', () => {
+        // Proxy-routed models keep wrapping the contract in ```json.
+        const markdown = fence(readFixture('metric.json'), 'json')
+        const parts = splitRichBlockMarkdown(markdown)
+        expect(parts).toHaveLength(1)
+        expect(parts[0]?.kind).toBe('rich')
+    })
+
+    it('takes a valid block out of an unlabelled fence', () => {
+        const parts = splitRichBlockMarkdown(fence(readFixture('metric.json'), ''))
+        expect(parts[0]?.kind).toBe('rich')
+    })
+
+    it('leaves ordinary json in the code block', () => {
+        const plain = fence('{"name":"hapi","version":1}', 'json')
+        const parts = splitRichBlockMarkdown(plain)
+        expect(parts).toHaveLength(1)
+        expect(parts[0]?.kind).toBe('markdown')
+    })
 })
 
 function parse(json: string) {
