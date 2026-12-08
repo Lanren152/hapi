@@ -14,8 +14,9 @@ root = Panel([cmp, trend, note], "Agent 对比")
 ```
 
 Source of truth: [`shared/src/openui.ts`](../../shared/src/openui.ts) for the
-contract, `android/.../ui/markdown/OpenUi.kt` and `web/src/lib/openui.ts` for the
-isomorphic ports, `shared/src/openuiPrompt.ts` for the text agents are given.
+contract, `android/.../ui/markdown/OpenUi.kt` for the Android node model and
+`web/src/components/assistant-ui/openui-block.tsx` for the web renderer;
+`shared/src/openuiPrompt.ts` holds the text agents are given.
 Design rules: `android/DESIGN.md` §11.6.
 
 ## When to use it
@@ -124,7 +125,9 @@ axis, and the delta view reports percent against the first column.
   dropped.
 - `@Set(name, value)` / `@Reset(name)` change local card state and re-render
   without a model turn.
-- Inside a `Row`, the first button stays primary and the rest become secondary.
+- Inside a `Row`, the last button is primary and the buttons before it render
+  secondary — put the cancel/less-committal action first and the deciding
+  action last, matching the native sheet rule.
 
 ## Reading a point
 
@@ -160,4 +163,4 @@ complete but invalid keeps the ordinary code block.
   Markdown renderer (`ui/markdown/Markdown.kt`, `FencedCodeBlock` + the injected
   `LocalOpenUiRenderer`); `RichBlockMarkdown` covers whole-message rendering. A
   fence only appears when both paths handle `openui`.
-- Web: `web/src/lib/openui.ts` and `web/src/components/assistant-ui/openui-block.tsx`.
+- Web: `web/src/components/assistant-ui/openui-block.tsx`.

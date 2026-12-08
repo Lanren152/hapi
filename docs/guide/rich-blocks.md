@@ -114,6 +114,10 @@ code blocks and `render_block` rejects with a field path error.
 - **Cards** share one surface language: a content surface plus border in normal
   mode; transparent with a thin border in reading mode. Pending approval cards
   use a distinct warm border.
+- **Action buttons** follow their count: one action takes the full width, two
+  sit side by side (secondary left, primary/danger right), three or more stack
+  full width. Labels longer than about six Chinese characters (or twelve other
+  characters) fall back to the stacked layout instead of clipping.
 - **Fallback** is deliberate: unknown, oversized or malformed blocks stay in the
   original Markdown stream and render as ordinary code blocks. Raw messages are
   never rewritten, so copy, quote and fork keep working.

@@ -7,7 +7,7 @@ golden fixtures (`shared/fixtures/`).
 
 - **applicationId**: `run.hapi.companion` · **minSdk** 26 · **target/compileSdk** 36
 - **Toolchain**: Gradle 8.14.2 (wrapper) · AGP 8.11.1 · Kotlin 2.1.21 · Compose BOM 2025.05.00 · JDK 17+ (CI uses 21)
-- **Docs**: 视觉规范 `DESIGN.md` · 组件与页面地图 `DEV-GUIDE.md`
+- **Docs**: 视觉规范 `DESIGN.md` · 组件与页面地图 `DEV-GUIDE.md` · 历史改动 `CHANGELOG.md`
 
 ## Current capabilities
 
@@ -22,6 +22,12 @@ differences, pairing and features currently available through the web.
   from the list/chat actions. Delete requires an inactive session. Resume or
   Reopen can return another session ID: seed its window, move the draft and
   replace navigation with the returned ID.
+- **Bulk sessions:** the home `⋯` menu starts multi-select; rows carry
+  checkboxes and selecting a parent takes its whole subtree. The bottom bar
+  archives or deletes the selection (delete asks once in a sheet). Archived
+  sessions have a cleanup sheet with an age window, select-all, and the same
+  subtree rule; protected, pinned, task-tagged and routine-workspace rows are
+  skipped.
 - **Composer:** optimistic send, queue/steer where supported, drafts and
   attachments uploaded on selection. Ordinary attachments default to 100 MiB;
   Android streams sources above 8 MiB instead of holding the full file in memory.

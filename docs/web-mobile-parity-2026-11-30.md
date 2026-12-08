@@ -1,5 +1,7 @@
 # Web / Android 用户可见功能对齐审计（2026-11-30）
 
+> 2026-11-30 的只读审计快照，结论不随代码更新。当前的网页端/安卓差异见 `docs/guide/native-apps.md`。
+
 ## 证据摘要
 
 本轮只读核对 `web/src` 与 `android/app/src/main/kotlin/app/hapi/companion`，重点覆盖手机端本轮交付的 10 项能力。

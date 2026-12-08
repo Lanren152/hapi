@@ -26,7 +26,7 @@ Android reports a signature mismatch.
 
 这个分支把 Android 伴侣端作为主要产品面，重点补强手机上的会话编排、子窗口追溯、媒体离线、长会话交互和无障碍。Hub、CLI 和 Agent 仍然跑在用户自己的电脑上，数据不经过第三方账号服务器。
 
-富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换和阅读模式；非法块自动回退普通代码块。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md)。
+富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换和阅读模式；非法块自动回退普通代码块；生成式界面（`openui`）再补一张按数据换形态的卡。会话列表支持多选与按子树批量归档、清理。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md) 与 [`docs/guide/openui.md`](docs/guide/openui.md)。
 
 当前源码已经公开，默认分支为 `release/0.30.7-local`。这个分支保留上游 AGPL-3.0 许可证、作者署名和修改说明。
 
@@ -39,6 +39,10 @@ workflows that are awkward or missing in a browser:
   counts, archived child tasks, and a “open parent window” action from a child
   chat. Parent links come from `metadata.parentSessionId`; opening a window
   never wakes or messages it.
+- **Bulk session management** — multi-select from the home `⋯` menu with
+  checkboxes; picking a parent takes its whole subtree, and the bottom bar
+  archives or deletes the selection. Archived sessions have a cleanup sheet
+  with an inactivity window, select-all and the same subtree rule.
 - **Phone-sized attachment workflow** — 300 MiB ordinary attachments, streaming
   upload above 8 MiB, image compression before upload, and a clear failure path
   instead of holding a whole file in memory.

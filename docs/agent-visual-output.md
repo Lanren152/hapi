@@ -210,7 +210,8 @@ root = Panel([cmp, note], "Agent 对比")
 - 一张卡一层表面：`Panel` 给框、标题和动作条，里面的数据组件裸渲染，标题、分隔线、间距负责分组。不要 `Panel` 套 `Panel`。
 - 15 个组件：容器 `Panel / Section / Row`，原子 `Text / Badge / Note / Button`，数据 `Compare / Trend / Rank / Breakdown / Kpi / Table / Timeline / Progress`。
 - 每个数据组件自带 `view`；不写就按数据形状出，用户点卡片右上「版式」当场换，切换只换渲染、不重新请求模型。
-- 有实质内容的回复以一张结论卡收尾：第一行 `Text("…", style: "lead")` 写结论（四到六句白话、最多八句），随后是支撑数字（`Kpi` 或至多一张图）、一句读法、`需要你：…`；图的标题写结论，图片放卡的上面并用一句话指它。
+- 有实质内容的回复以一张结论卡收尾，卡就是答案：第一行 `Text("…", style: "lead")` 写结论（四到六句白话、最多八句），随后是支撑数字（`Kpi` 或至多一张图）、一句读法、`需要你：…`；图的标题写结论，图片放卡的上面并用一句话指它。卡外正文只留命令、路径、报错这类卡里放不下的东西，不复述结论和数字。
+- 卡形由工具闸门把关：`render_ui` 出卡前跑 `auditConclusionCard`，lead 不在首位、超 6 句 / 220 字、卡里出现路径或 URL、缺 `需要你：` 行，直接拒收并回一句改法。
 - 解析失败退回代码块；单个节点失败只坏那一块，兄弟节点照常渲染。
 - 各 flavor 的提示词由 `shared/src/openuiPrompt.ts` 生成，组件表在测试里和注册表对齐，加组件不会漏写文档。
 - 字段契约见 [guide/openui.md](./guide/openui.md)。

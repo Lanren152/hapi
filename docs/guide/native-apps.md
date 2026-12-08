@@ -96,12 +96,23 @@ directory browsing and session creation.
 | Chat and permissions | Streaming messages, history, tool inspection, approvals and question answering on both platforms. |
 | Composer | Text, photos/camera/files, drafts, queued-message actions, `/` command suggestions, `@` session references and steering when supported by the session. iOS additionally offers file references for Codex/Copilot (editable text, not inline chips). |
 | Android incoming shares | Share files, photos, text or links to HAPI, choose a session and confirm sending from its composer. The picker can switch paired hubs and explicitly restore stopped sessions. |
-| Session controls | Both support pin, rename, stopping a turn and sending to resume an inactive session. Active sessions can be archived; inactive sessions can be reopened explicitly or deleted. |
+| Session controls | Both support pin, rename, stopping a turn and sending to resume an inactive session. Active sessions can be archived; inactive sessions can be reopened explicitly or deleted. Android also offers multi-select: **⋯ → Select sessions**, where picking a parent takes its whole subtree, and the bottom bar archives or deletes the selection. |
 | Files and Git | Open **Session files** from the chat menu to browse/search files, inspect Git status and read diffs. |
 | Scratchlist | On iOS, tap the tray beside the composer attachment button to enter **Save draft** mode; Android uses the chat menu. Text and attachments sync within the session. |
 | Dictation | Record audio, transcribe through a configured hub provider, then edit the inserted text before sending. |
 | Usage and storage | Available only to the hub owner (`default` namespace). |
 | Display | English/Simplified Chinese, theme preferences, system text scaling and machine filtering on the session list. |
+
+### Bulk cleanup of archived sessions (Android)
+
+Open the archived view from the pill at the bottom of the session list, then
+tap **批量清理** (bulk cleanup). Choose an inactivity window (7, 14 or 30 days,
+or all archived), then tick rows or use select-all. A parent row is offered
+together with its archived subtree; ticking it covers the whole subtree, and
+the delete call removes children before parents. Rows that are active, carry an
+attached job, are protected, pinned, tagged as an assistant/task session, or
+belong to a routine workspace are skipped automatically, and the sheet reports
+how many were deleted, skipped or failed.
 
 ### Share to an Android session
 

@@ -74,6 +74,7 @@
 |---|---|---|---|
 | `HapiOverlayHost` | 根层浮层宿主 | 同一窗口画 scrim 与浮层；负责焦点、返回键、IME、安全区；页面缩放 0.96 | `HapiOverlayHost.kt` |
 | `HapiModalBottomSheet` | 统一底部浮层 | 注册到 Host；支持 `opaque` 与 `originBounds` 形变；无 Host 时回退 M3 | `HapiModalBottomSheet.kt` |
+| `SheetActionGroup` | 卡面动作按钮 | 1 个满宽、2 个横排（左次要右主要）、3 个以上竖排；视觉与聊天按钮一致（DESIGN §4.8） | `SheetActions.kt` |
 | `HapiOverlayScaffold` | 顶 / 底渐变遮罩 | 滚动内容从遮罩下穿过；经典主题羽化为 0 | `HapiOverlayScaffold.kt` |
 | `HapiSnackbarHost` | 统一 Snackbar | 中性浮层底 + 银白细边，不用 M3 反色底 | `HapiSnackbarHost.kt` |
 | `PlainSurface` | 无手势无语义的纸面容器 | 焦点交给内容，自身不截焦点 | `PlainSurface.kt` |
@@ -166,6 +167,9 @@
 | 浮层 | 入口 | 文件 |
 |---|---|---|
 | 会话筛选 | 首页 `⋯` → 筛选 | `feature/sessions/SessionFilterSheet.kt` |
+| 会话多选 | 首页 `⋯` → 选择会话 | `feature/sessions/SessionListScreen.kt`（`SelectionActionBar` / `SessionSelectionState`） |
+| 归档批量清理 | 归档列表右上「批量清理」 | 同上（`ArchivedCleanupSheet`） |
+| 删除 / 重命名 / 退出登录确认 | 长按菜单、首页 hub 菜单 | `feature/sessions/SessionOpsDialogs.kt`、`feature/home/HomeScreen.kt` |
 | 消息操作 | 长按消息 / 尾行 `⋯` | `feature/chat/MessageActionSheet.kt` |
 | 聊天搜索 | 聊天顶栏搜索 | `feature/chat/ChatSearchSheet.kt` |
 | 会话配置 | 聊天顶栏 / 详情 | `feature/chat/SessionConfigSheet.kt` |
