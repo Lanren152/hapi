@@ -21,7 +21,7 @@ const val OPENUI_MAX_CHILDREN: Int = 24
 const val OPENUI_MAX_TEXT: Int = 2000
 const val OPENUI_MAX_URL: Int = 1024
 
-enum class OpenUiTextStyle { BODY, LABEL, MONO }
+enum class OpenUiTextStyle { BODY, LABEL, MONO, LEAD }
 
 enum class OpenUiButtonStyle { PRIMARY, SECONDARY }
 
@@ -976,6 +976,7 @@ private class OpenUiEvaluator(
                 style = when (str("style")) {
                     "label" -> OpenUiTextStyle.LABEL
                     "mono" -> OpenUiTextStyle.MONO
+                    "lead" -> OpenUiTextStyle.LEAD
                     else -> OpenUiTextStyle.BODY
                 },
                 tone = tone("tone"),

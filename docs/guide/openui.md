@@ -51,7 +51,7 @@ listed.
 | `Panel` | `children, title?` | the card: frame, title, action bar. One per reply |
 | `Section` | `children, title?` | divider + small heading inside a card |
 | `Row` | `children, gap?` | side by side; use it for a pair of buttons |
-| `Text` | `text, tone?, style?` | one line of body copy |
+| `Text` | `text, tone?, style?` | one line of body copy; `lead` is the card's conclusion |
 | `Badge` | `text, tone?` | short status word |
 | `Note` | `body, title?, tone?` | takeaway or caveat with a coloured left bar |
 | `Button` | `label, action?, style?` | `primary` / `secondary`, `@ToAssistant` / `@OpenUrl` |
@@ -65,6 +65,27 @@ listed.
 | `Progress` | `items, title?, view?, value?` | steps as `[name, status]`, or `value` 0-100 for a ring |
 
 Any other name renders as a placeholder; the rest of the card still renders.
+
+## Conclusion card
+
+A reply that reports work, a finding or numbers ends with one card, and that
+card leads with the answer. The Markdown below it is the evidence.
+
+```openui
+head = Text("审批通知漏条的问题修好了，手机已经装上。", style: "lead")
+facts = Text("改了 3 个文件，跑了 637 条测试，没有新增失败。")
+need = Note("需要你：无")
+root = Panel([head, facts, need], "结论")
+```
+
+- Four to six plain sentences, eight at most; each says one thing. No
+  telegraph style like `3 files · 637 tests`.
+- Always cover what changed or was found, what was verified, and what the user
+  must do (`需要你：无` is a fine answer).
+- At most one chart, and only when its shape carries the information. A chart
+  title states the conclusion it proves, not the topic. Numbers agree across
+  the conclusion, the chart data and the prose.
+- A one-line answer, a clarifying question or a refusal needs no card.
 
 ## Shapes
 

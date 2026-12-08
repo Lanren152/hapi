@@ -302,12 +302,14 @@ private fun OpenUiNodeView(
         is OpenUiNode.Text -> Text(
             text = node.text,
             style = when (node.style) {
+                OpenUiTextStyle.LEAD -> MaterialTheme.typography.titleSmall
                 OpenUiTextStyle.BODY -> MaterialTheme.typography.bodyMedium
                 OpenUiTextStyle.LABEL -> MaterialTheme.typography.labelMedium
                 OpenUiTextStyle.MONO -> MaterialTheme.typography.bodySmall
             },
             color = node.tone?.let { richToneColor(it) } ?: MaterialTheme.colorScheme.onSurface,
             fontFamily = if (node.style == OpenUiTextStyle.MONO) FontFamily.Monospace else null,
+            fontWeight = if (node.style == OpenUiTextStyle.LEAD) FontWeight.SemiBold else null,
             modifier = Modifier.fillMaxWidth(),
         )
 

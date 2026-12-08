@@ -105,6 +105,17 @@ describe('OpenUiCard', () => {
         expect(container.querySelector('[aria-live="polite"]')).toBeNull()
     })
 
+    it('gives the lead line more weight than body copy', () => {
+        const { container } = renderCard(
+            'root = Panel([Text("结论句", style: "lead"), Text("正文句")], "结论")',
+        )
+        const paragraphs = Array.from(container.querySelectorAll('p'))
+        const lead = paragraphs.find((p) => p.textContent === '结论句')
+        const body = paragraphs.find((p) => p.textContent === '正文句')
+        expect(lead?.className).toContain('font-semibold')
+        expect(body?.className).not.toContain('font-semibold')
+    })
+
     it('turns an openui fence into the card inside markdown', () => {
         const { container } = render(
             <I18nProvider>

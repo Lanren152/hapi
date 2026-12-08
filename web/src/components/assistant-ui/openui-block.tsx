@@ -239,7 +239,19 @@ function NodeView({ node, path, ctx }: { node: OpenUiNode; path: string; ctx: Re
 
         case 'text':
             return (
-                <p className={cn('whitespace-pre-wrap break-words text-sm leading-7', node.tone ? TONE_TEXT[node.tone] : 'text-[var(--app-fg)]')}>
+                <p
+                    className={cn(
+                        'whitespace-pre-wrap break-words',
+                        node.style === 'lead'
+                            ? 'text-base font-semibold leading-7'
+                            : node.style === 'label'
+                              ? 'text-xs leading-5'
+                              : node.style === 'mono'
+                                ? 'font-mono text-xs leading-6'
+                                : 'text-sm leading-7',
+                        node.tone ? TONE_TEXT[node.tone] : node.style === 'label' ? 'text-[var(--app-hint)]' : 'text-[var(--app-fg)]',
+                    )}
+                >
                     {node.text}
                 </p>
             )

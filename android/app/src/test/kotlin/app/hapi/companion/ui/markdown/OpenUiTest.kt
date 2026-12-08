@@ -231,4 +231,14 @@ class OpenUiTest {
     fun `a broken program stays as markdown`() {
         assertTrue(splitRichBlockMarkdown("```openui\nroot = Text(\n```").single() is RichBlockDocumentPart.Markdown)
     }
+
+    @Test
+    fun `lead and label text styles survive parsing`() {
+        val lead = renderOpenUi("root = Text(\"结论\", style: \"lead\")").root as OpenUiNode.Text
+        assertEquals(OpenUiTextStyle.LEAD, lead.style)
+        val label = renderOpenUi("root = Text(\"小字\", style: \"label\")").root as OpenUiNode.Text
+        assertEquals(OpenUiTextStyle.LABEL, label.style)
+        val unknown = renderOpenUi("root = Text(\"x\", style: \"fancy\")").root as OpenUiNode.Text
+        assertEquals(OpenUiTextStyle.BODY, unknown.style)
+    }
 }

@@ -58,7 +58,7 @@ export const OPENUI_TONES: readonly OpenUiTone[] = [
     'neutral', 'positive', 'negative', 'info', 'warning', 'danger', 'success'
 ]
 
-export type OpenUiTextStyle = 'body' | 'label' | 'mono'
+export type OpenUiTextStyle = 'body' | 'label' | 'mono' | 'lead'
 
 export type OpenUiAction =
     | { kind: 'send'; message: string; context?: string }
@@ -894,7 +894,8 @@ class Evaluator {
                 return { kind: 'row', gap: num('gap', 8), children: children() }
             case 'Text': {
                 const style = str('style')
-                const resolved: OpenUiTextStyle = style === 'label' || style === 'mono' ? style : 'body'
+                const resolved: OpenUiTextStyle =
+                    style === 'label' || style === 'mono' || style === 'lead' ? style : 'body'
                 return { kind: 'text', text: str('text') ?? '', style: resolved, tone: tone('tone') }
             }
             case 'Badge':

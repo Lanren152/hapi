@@ -829,6 +829,7 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 - 新围栏 ` ```openui `，与 `hapi-block` 并行，历史消息不受影响。协议真源 `shared/src/openui.ts`，Android 同构实现 `ui/markdown/OpenUi.kt`。
 - 一行一条语句 `name = expression`；组件位置参数按注册表顺序，也接受 `name: value`。模型把多行压成一行时，解析器按顶层 `name =` 边界重新切开；字面量 `\n` 也会还原。
 - 组件白名单（v0.2，按「陈述」而不是「盒子」组织）：容器 `Panel / Section / Row`，原子 `Text / Badge / Note / Button`，数据 `Compare / Trend / Rank / Breakdown / Kpi / Table / Timeline / Progress`。不在清单里的组件画「暂不支持的组件」占位，不整块失效。
+- 结论卡（2026-12-08）：有实质内容的回复以一张 `Panel` 收尾，第一行 `Text(…, style: "lead")` 是结论（`titleSmall` 半粗，与正文拉开），随后是支撑数字（`Kpi` 或至多一张图）、一句读法、`需要你：…`；四到六句白话，最多八句。图只在形状本身有信息时出现，标题直接写结论。一句话能答完的回复不出卡。
 - 一张卡只有一层表面：`Panel` 给框、标题和动作条，里面的数据组件全部走 `showChrome = false` 的裸渲染，标题、分隔线、留白负责分组。
 - 动作条只有 `Panel` 有：`⋯` 管复制文本、保存图片、分享图片（导的是整张卡，按标题命名，取图时动作条自己隐去），旁边是「版式」菜单。标题优先给两行文字的位置，不用四个并列图标去挤。
 - 流式输出时半截的围栏（括号、引号没配平，或停在 `=`/`(`/`[`/`,`）显示一行「卡片生成中…」，不闪源码；写完但语法错的程序照旧显示源码。

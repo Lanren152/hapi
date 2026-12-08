@@ -6,10 +6,8 @@ function documentedComponents(): string[] {
     return [...OPENUI_INSTRUCTION.matchAll(/^- ([A-Z][A-Za-z]+)\(/gm)].map((match) => match[1] as string)
 }
 
-function exampleProgram(): string {
-    const match = OPENUI_INSTRUCTION.match(/```openui\n([\s\S]*?)```/)
-    if (!match) throw new Error('no example fence')
-    return match[1] as string
+function examplePrograms(): string[] {
+    return [...OPENUI_INSTRUCTION.matchAll(/```openui\n([\s\S]*?)```/g)].map((match) => match[1] as string)
 }
 
 describe('openui prompt', () => {
@@ -17,10 +15,21 @@ describe('openui prompt', () => {
         expect(documentedComponents()).toEqual(openUiComponentNames())
     })
 
-    test('the example program parses and renders a panel', () => {
-        const evaluation = renderOpenUi(exampleProgram())
-        expect(evaluation.issues).toEqual([])
-        expect(evaluation.root?.kind).toBe('panel')
+    test('every example program parses and renders a panel', () => {
+        const examples = examplePrograms()
+        expect(examples.length).toBeGreaterThanOrEqual(2)
+        for (const source of examples) {
+            const evaluation = renderOpenUi(source)
+            expect(evaluation.issues).toEqual([])
+            expect(evaluation.root?.kind).toBe('panel')
+        }
+    })
+
+    test('asks for a conclusion card with a lead line and a "needs you" line', () => {
+        expect(OPENUI_INSTRUCTION).toContain('Reply shape — a conclusion card closes the turn')
+        expect(OPENUI_INSTRUCTION).toContain('style: "lead"')
+        expect(OPENUI_INSTRUCTION).toContain('需要你')
+        expect(OPENUI_INSTRUCTION).toContain('8 at most')
     })
 
     test('lists the views each statement accepts', () => {

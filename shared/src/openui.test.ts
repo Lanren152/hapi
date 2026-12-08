@@ -133,6 +133,15 @@ describe('openui runtime', () => {
         expect(rootOf('root = Button("b", @ToAssistant("x"), "secondary")').kind).toBe('button')
     })
 
+    test('lead and label text styles survive parsing', () => {
+        const lead = rootOf('root = Text("结论", style: "lead")')
+        expect(lead.kind === 'text' && lead.style).toBe('lead')
+        const label = rootOf('root = Text("小字", style: "label")')
+        expect(label.kind === 'text' && label.style).toBe('label')
+        const unknown = rootOf('root = Text("x", style: "fancy")')
+        expect(unknown.kind === 'text' && unknown.style).toBe('body')
+    })
+
     test('unsafe urls and unknown actions are dropped', () => {
         const unsafe = renderOpenUi('root = Button("x", @OpenUrl("javascript:alert(1)"))')
         expect((unsafe.root as { action?: unknown }).action).toBeUndefined()
