@@ -5,6 +5,7 @@ import {
     unwrapRoleWrappedRecordEnvelope
 } from '@hapi/protocol/messages'
 import { isObject } from '@hapi/protocol'
+import { plainPreviewText } from '@hapi/protocol/preview'
 import type { Store, StoredMessage } from '../store'
 import { extractMessageEventType } from '../notifications/eventParsing'
 
@@ -164,7 +165,8 @@ function extractTitleMessage(message: StoredMessage): { role: 'user' | 'assistan
     const rawText = extractAssistantPlainText(content) ?? extractChatText(content)
     if (!rawText) return null
 
-    const text = stripNotifySummaryFooter(rawText).trim()
+    // 卡片围栏换成标签再交给标题模型：整段程序会把标题带偏。
+    const text = plainPreviewText(stripNotifySummaryFooter(rawText)).trim()
     return text.length > 0 ? { role: 'assistant', text } : null
 }
 

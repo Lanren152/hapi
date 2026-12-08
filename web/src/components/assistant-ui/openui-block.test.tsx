@@ -28,6 +28,11 @@ const COMPARE = [
     'root = Panel([cmp], "Agent 对比")',
 ].join('\n')
 
+const TREND = [
+    'trend = Trend(["Token(M)"], [["12-06", 3.1], ["12-07", 14.8], ["12-08", 4.2]], "每日 Token")',
+    'root = Panel([trend], "走势")',
+].join('\n')
+
 function renderCard(source: string, chat?: HappyChatContextValue) {
     const card = (
         <I18nProvider>
@@ -90,6 +95,14 @@ describe('OpenUiCard', () => {
         expect(svg).not.toBeNull()
         expect(svg!.getAttribute('aria-label')).toContain('12-03')
         expect(screen.getByText('Token(M)')).toBeInTheDocument()
+    })
+
+    it('reads one point when its column is tapped', () => {
+        const { container } = renderCard(TREND)
+        fireEvent.click(screen.getByRole('button', { name: /^12-07/ }))
+        expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('12-07 · 14.8')
+        fireEvent.click(screen.getByRole('button', { name: /^12-07/ }))
+        expect(container.querySelector('[aria-live="polite"]')).toBeNull()
     })
 
     it('turns an openui fence into the card inside markdown', () => {

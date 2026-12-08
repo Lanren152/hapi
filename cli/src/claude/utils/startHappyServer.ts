@@ -25,6 +25,7 @@ import { sharedFileOrigin, stageSharedFileOnHub } from "@/modules/common/sharedF
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from "@/modules/common/displayImagePrompt";
 import { resolveSkill } from "@/modules/common/skills";
 import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, parseRichBlock, toSessionSummaryMetadata } from '@hapi/protocol'
+import { renderOpenUi } from '@hapi/protocol/openui'
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import {
     INSPECT_PEER_TOOL_DESCRIPTION,
@@ -215,6 +216,12 @@ function createHapiMcpServer(
     const renderBlockInputSchema: z.ZodTypeAny = z.object({
         block: z.string().min(1).describe(
             'One hapi-block/v1 object serialized as JSON. The server validates it before rendering.',
+        ),
+    });
+
+    const renderUiInputSchema: z.ZodTypeAny = z.object({
+        program: z.string().min(1).describe(
+            'One openui program: the lines that would go inside a ```openui fence, without the fence itself.',
         ),
     });
 
@@ -536,6 +543,46 @@ function createHapiMcpServer(
         });
         return {
             content: [{ type: 'text' as const, text: 'Rendered structured block.' }],
+            isError: false,
+        };
+    });
+
+    if (richBlocksEnabled) mcp.registerTool<any, any>('render_ui', {
+        description: 'Render one validated openui card to the human user in the current HAPI chat. Pass the program (the lines that would go inside a ```openui fence). The server parses it first: a program with no root is rejected with the parser issues, and a program that renders with issues is still shown but the issues come back so the next one can be clean. Prefer it over hapi-block for comparisons, trends, rankings, splits, figures, tables, timelines and steps.',
+        title: 'Render Card',
+        inputSchema: renderUiInputSchema,
+    }, async (args: { program: string }) => {
+        const evaluation = renderOpenUi(args.program);
+        if (!evaluation.root) {
+            const detail = evaluation.issues
+                .slice(0, 5)
+                .map((issue) => `line ${issue.line}: ${issue.code} ${issue.message}`)
+                .join('; ');
+            return {
+                content: [{
+                    type: 'text' as const,
+                    text: `Rejected openui: ${detail || 'no root component'}. Fix the program and call render_ui again, or use ordinary Markdown.`,
+                }],
+                isError: true,
+            };
+        }
+        const fence = '```openui\n' + args.program.trim() + '\n```';
+        client.sendAgentMessage({
+            type: 'message',
+            message: fence,
+            id: randomUUID(),
+        });
+        const issues = evaluation.issues
+            .slice(0, 5)
+            .map((issue) => `line ${issue.line}: ${issue.code}`)
+            .join('; ');
+        return {
+            content: [{
+                type: 'text' as const,
+                text: issues.length > 0
+                    ? `Rendered the card, but some nodes degraded (${issues}).`
+                    : 'Rendered the card.',
+            }],
             isError: false,
         };
     });
@@ -973,7 +1020,7 @@ export async function startHappyServer(client: ApiSessionClient, options: StartH
         'display_video',
         'display_media',
         'send_file',
-        ...(richBlocksEnabled ? ['render_block'] : []),
+        ...(richBlocksEnabled ? ['render_block', 'render_ui'] : []),
         SESSION_JOB_TOOL_NAME,
         SCHEDULE_TOOL_NAME,
         ...(peerToolsDisabled ? [] : (['list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'] as const)),

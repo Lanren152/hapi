@@ -10,8 +10,8 @@ import { withSessionSummaryInstruction } from '@/modules/common/sessionSummaryIn
 /**
  * Self-session HAPI MCP tools safe to expose on Antigravity runtimes that can
  * invoke ACP-supplied MCP tools in default mode without requesting permission.
- * Includes `render_block` (pure text JSON validation with no filesystem access)
- * while excluding cross-session peer tools (`list_peers`, `ping_peer`,
+ * Includes `render_block` and `render_ui` (pure text validation with no
+ * filesystem access) while excluding cross-session peer tools (`list_peers`, `ping_peer`,
  * `inspect_peer`, `spawn_peer`), metadata/external-ref mutations (`link_pr`),
  * and arbitrary local media readers (`display_*`).
  */
@@ -19,7 +19,8 @@ export const AGY_SAFE_HAPI_MCP_TOOLS: readonly HapiMcpToolName[] = [
     'change_title',
     'session_job',
     'skill_lookup',
-    'render_block'
+    'render_block',
+    'render_ui'
 ] as const;
 
 /**

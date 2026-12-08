@@ -30,7 +30,8 @@
         "./settingsFileLock": "./src/settingsFileLock.ts",
         "./agentCliSpawnLease": "./src/agentCliSpawnLease.ts",
         "./openui": "./src/openui.ts",
-        "./openuiPrompt": "./src/openuiPrompt.ts"
+        "./openuiPrompt": "./src/openuiPrompt.ts",
+        "./preview": "./src/preview.ts"
     },
     "sideEffects": false,
     "scripts": {

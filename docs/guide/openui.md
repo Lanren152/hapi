@@ -96,6 +96,13 @@ axis, and the delta view reports percent against the first column.
   without a model turn.
 - Inside a `Row`, the first button stays primary and the rest become secondary.
 
+## Reading a point
+
+Tap a column or a line point and the chart marks it: a guide line, a ring on
+each visible series, and one line of exact numbers under the axis. Tapping the
+same column again clears it. The number line is an `aria-live` region, so a
+screen reader announces the values instead of staying silent.
+
 ## Card actions
 
 The Panel header is the only action row: `⋯` holds copy text, save image and

@@ -45,7 +45,7 @@ import {
   scheduleInputSchema,
 } from '@/modules/schedule/scheduleMcp';
 
-const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'render_block', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session', SESSION_JOB_TOOL_NAME, SCHEDULE_TOOL_NAME];
+const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'render_block', 'render_ui', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session', SESSION_JOB_TOOL_NAME, SCHEDULE_TOOL_NAME];
 
 function parseArgs(argv: string[]): { url: string | null; toolNames: Set<string> } {
   let url: string | null = null;
@@ -83,6 +83,7 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
 
     if (process.env.HAPI_RICH_BLOCKS === '0') {
       toolNames.delete('render_block');
+      toolNames.delete('render_ui');
     }
 
     const baseUrl = urlFromArgs || process.env.HAPI_HTTP_MCP_URL || '';
@@ -258,6 +259,37 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
             return {
               content: [
                 { type: 'text' as const, text: `Failed to render block: ${error instanceof Error ? error.message : String(error)}` },
+              ],
+              isError: true,
+            };
+          }
+        }
+      );
+    }
+
+    const renderUiInputSchema: z.ZodTypeAny = z.object({
+      program: z.string().min(1).describe(
+        'One openui program: the lines that would go inside a ```openui fence, without the fence itself.'
+      ),
+    });
+
+    if (toolNames.has('render_ui')) {
+      server.registerTool<any, any>(
+        'render_ui',
+        {
+          description: 'Render one validated openui card to the human user in the current HAPI chat. Prefer it over hapi-block for comparisons, trends, rankings, splits, figures, tables, timelines and steps.',
+          title: 'Render Card',
+          inputSchema: renderUiInputSchema,
+        },
+        async (args: Record<string, unknown>) => {
+          try {
+            const client = await ensureHttpClient();
+            const response = await client.callTool({ name: 'render_ui', arguments: args });
+            return response as any;
+          } catch (error) {
+            return {
+              content: [
+                { type: 'text' as const, text: `Failed to render card: ${error instanceof Error ? error.message : String(error)}` },
               ],
               isError: true,
             };

@@ -3,6 +3,7 @@ import type { TaskNotification } from './notificationTypes'
 import { getAgentName, getSessionName } from './sessionInfo'
 import { formatToolArgumentsCompact, formatToolArgumentsDetailed } from './toolArgs'
 import { extractAssistantPlainText, extractNotifySummary, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
+import { plainPreviewText } from '@hapi/protocol/preview'
 import type { Store } from '../store'
 import { composeInputRequestNotification, getFirstPendingRequest } from './inputRequest'
 
@@ -242,7 +243,8 @@ export class NativeNotificationComposer {
             if (record?.role !== 'agent') continue
             const text = extractAssistantPlainText(record.content)
             if (text && text.trim().length > 0) {
-                return text
+                // A notification glance shows the card's label, never the program.
+                return plainPreviewText(text)
             }
         }
         return null

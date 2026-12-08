@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -581,6 +584,8 @@ internal fun RichChart(block: RichBlock.Chart, showChrome: Boolean = true) {
     val palette = if (MaterialTheme.hapi.isDark) ChartPaletteDark else ChartPaletteLight
     // 用 | 拼接保存隐藏系列，rememberSaveable 对 Set 不保证可序列化。
     var hiddenRaw by rememberSaveable(block.title) { mutableStateOf("") }
+    // 点一下柱子或折线看具体数值（2026-12-08）：只读数，不动数据；-1 表示没选。
+    var selectedIndex by rememberSaveable(block.title) { mutableIntStateOf(-1) }
     val hiddenSeries = remember(hiddenRaw) {
         hiddenRaw.split('|').filter { it.isNotEmpty() }.toSet()
     }
@@ -793,8 +798,31 @@ internal fun RichChart(block: RichBlock.Chart, showChrome: Boolean = true) {
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
+                // 读数只对坐标轴型图表有意义；饼图、环图、仪表盘的点位不按 x 排列。
+                val selectable = block.data.isNotEmpty() &&
+                    block.chartType != RichBlockChartType.PIE &&
+                    block.chartType != RichBlockChartType.DONUT &&
+                    block.chartType != RichBlockChartType.GAUGE
                 Canvas(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (selectable) {
+                                Modifier.pointerInput(block.data.size) {
+                                    detectTapGestures { offset ->
+                                        val leftPx = 4.dp.toPx()
+                                        val rightPx = 4.dp.toPx()
+                                        val plot = (size.width - leftPx - rightPx).coerceAtLeast(1f)
+                                        val step = plot / block.data.size
+                                        val index = ((offset.x - leftPx) / step).toInt()
+                                            .coerceIn(0, block.data.lastIndex)
+                                        selectedIndex = if (selectedIndex == index) -1 else index
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                 val left = 4.dp.toPx()
                 val right = 4.dp.toPx()
@@ -1053,6 +1081,25 @@ internal fun RichChart(block: RichBlock.Chart, showChrome: Boolean = true) {
                         }
                     }
                 }
+                // 选中的那一点：一条竖线，折线图上再给每个可见系列套一个圈。
+                if (selectedIndex in block.data.indices) {
+                    val x = left + groupWidth * (selectedIndex + 0.5f)
+                    drawLine(
+                        color = primary.copy(alpha = 0.45f),
+                        start = Offset(x, top),
+                        end = Offset(x, top + plotHeight),
+                        strokeWidth = 1.5f,
+                    )
+                    if (block.chartType != RichBlockChartType.BAR) {
+                        block.series.forEachIndexed { seriesIndex, series ->
+                            if (series.key in hiddenSeries) return@forEachIndexed
+                            val value = block.data[selectedIndex].values[series.key] ?: return@forEachIndexed
+                            val center = Offset(x, yFor(value))
+                            drawCircle(color = captureBackground, radius = 5.5.dp.toPx(), center = center)
+                            drawCircle(color = colors[seriesIndex], radius = 4.dp.toPx(), center = center)
+                        }
+                    }
+                }
                 }
                 // 每个柱子一个焦点：读「横坐标，系列，数值」；坐标轴和图例不重复播报。
                 Row(Modifier.fillMaxSize()) {
@@ -1166,6 +1213,25 @@ internal fun RichChart(block: RichBlock.Chart, showChrome: Boolean = true) {
                                 Spacer(Modifier.weight(1f))
                             }
                         }
+                    }
+                    // 点选后的读数：放在横轴下面，读屏用 liveRegion 报出来。
+                    block.data.getOrNull(selectedIndex)?.let { point ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = buildString {
+                                append(point.x)
+                                block.series.forEach { series ->
+                                    if (series.key in hiddenSeries) return@forEach
+                                    val value = point.values[series.key] ?: return@forEach
+                                    append(" · ")
+                                    if (block.series.size > 1) append(series.label).append(' ')
+                                    append(formatChartValue(value)).append(block.unit.orEmpty())
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -12,6 +12,7 @@
  */
 
 import { extractAssistantPlainText, isObject, type AgentStateRequest } from '@hapi/protocol'
+import { plainPreviewText } from '@hapi/protocol/preview'
 import type { Session } from '@hapi/protocol/types'
 
 const MAX_SUMMARY_CHARS = 600
@@ -58,7 +59,8 @@ export function pendingRequestsOf(session: Pick<Session, 'agentState'>): {
 /**
  * Last assistant text from hub message rows, whitespace-collapsed and capped.
  * Mirrors inspect_peer's extraction so the parent sees the same summary it
- * would get by inspecting the child.
+ * would get by inspecting the child. Structured fences collapse to a label:
+ * a parent reading a handoff wants "卡片「Agent 对比」", not the program.
  */
 export function extractLastAssistantText(
     messages: readonly { content: unknown }[],
@@ -70,7 +72,7 @@ export function extractLastAssistantText(
         if (content.role !== 'agent' && content.role !== 'assistant') continue
         const text = extractAssistantPlainText(content.content)
         if (!text) continue
-        const trimmed = text.replace(/\s+/g, ' ').trim()
+        const trimmed = plainPreviewText(text).replace(/\s+/g, ' ').trim()
         if (!trimmed) continue
         return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed
     }

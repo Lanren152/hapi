@@ -71,6 +71,8 @@ export const OPENUI_INSTRUCTION = [
     '',
     'Buttons: `Button("label", @ToAssistant("message to send"))` sends a user turn; `@OpenUrl("https://…")` opens http(s) or hapi links. Inside Row the first button is primary and the rest become secondary automatically.',
     '',
+    'If a `render_ui` tool is available, pass the program (no fence) through it instead of writing the fence yourself: the server parses it first and returns the issues when it cannot draw, so a typo costs one retry instead of a code block on the phone.',
+    '',
     'Keep it simple: an unparsable program is shown as a code block. Do not put code, commands, logs or diffs in openui — those stay in Markdown. For a decision widget (choice/confirm), a QR payload, a file card, citations or an artifact, keep using hapi-block.',
     '',
     `Component names are exactly: ${openUiComponentNames().join(', ')}. Any other name renders as a placeholder.`

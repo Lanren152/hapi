@@ -593,6 +593,7 @@ function CompareDelta({ node }: { node: Extract<OpenUiNode, { kind: 'compare' }>
 }
 
 function TrendChart({ node, view }: { node: Extract<OpenUiNode, { kind: 'trend' }>; view: OpenUiViewId }) {
+    const [selected, setSelected] = useState<number | null>(null)
     const width = 340
     const height = 140
     const padX = 34
@@ -674,7 +675,55 @@ function TrendChart({ node, view }: { node: Extract<OpenUiNode, { kind: 'trend' 
                         </g>
                     )
                 })}
+                {/* 点选读数：一条竖线标出选中的那一天。 */}
+                {selected !== null && node.data[selected] ? (
+                    <line
+                        x1={view === 'bar' ? padX + bandWidth * (selected + 0.5) : xFor(selected)}
+                        x2={view === 'bar' ? padX + bandWidth * (selected + 0.5) : xFor(selected)}
+                        y1={padY}
+                        y2={padY + plotHeight}
+                        stroke="var(--app-chart-primary)"
+                        strokeOpacity={0.45}
+                        strokeWidth={1.5}
+                    />
+                ) : null}
+                {node.data.map((point, index) => {
+                    const label = `${point.label} ${node.series
+                        .map((series, seriesIndex) => `${series} ${point.values[seriesIndex] ?? ''}`)
+                        .join('，')}`
+                    return (
+                        <rect
+                            key={`hit-${index}`}
+                            x={padX + bandWidth * index}
+                            y={0}
+                            width={bandWidth}
+                            height={height}
+                            fill="transparent"
+                            role="button"
+                            tabIndex={0}
+                            aria-label={label}
+                            aria-pressed={selected === index}
+                            className="cursor-pointer"
+                            onClick={() => setSelected(selected === index ? null : index)}
+                            onKeyDown={(event) => {
+                                if (event.key !== 'Enter' && event.key !== ' ') return
+                                event.preventDefault()
+                                setSelected(selected === index ? null : index)
+                            }}
+                        />
+                    )
+                })}
             </svg>
+            {selected !== null && node.data[selected] ? (
+                <div aria-live="polite" className="mt-1 text-[11px] text-[var(--app-fg)]">
+                    {node.data[selected]!.label}
+                    {node.series.map((series, seriesIndex) => {
+                        const value = node.data[selected!]!.values[seriesIndex]
+                        if (value === undefined) return null
+                        return ` · ${node.series.length > 1 ? `${series} ` : ''}${value}${node.unit ?? ''}`
+                    })}
+                </div>
+            ) : null}
             <div className="mt-1 flex justify-between text-[10px] text-[var(--app-hint)]">
                 <span>{node.data[0]?.label ?? ''}</span>
                 <span>{node.data.at(-1)?.label ?? ''}</span>

@@ -85,7 +85,7 @@ describe('getAgySystemPromptAppend & server-side AGY HAPI MCP bridge boundary', 
 
         const toolsArgIdx = bridge.mcpServers.hapi.args.indexOf('--tools');
         expect(toolsArgIdx).toBeGreaterThanOrEqual(0);
-        expect(bridge.mcpServers.hapi.args[toolsArgIdx + 1]).toBe('change_title,render_block,session_job,skill_lookup');
+        expect(bridge.mcpServers.hapi.args[toolsArgIdx + 1]).toBe('change_title,render_block,render_ui,session_job,skill_lookup');
         expect(Object.keys(bridge.mcpServers.hapi.tools ?? {}).sort()).toEqual([
             'change_title',
             'render_block',

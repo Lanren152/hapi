@@ -81,6 +81,20 @@ describe('extractLastAssistantText', () => {
         ], 10)).toBe('xxxxxxxxxx…')
         expect(extractLastAssistantText([{ content: { role: 'agent', content: toolOnly } }])).toBeNull()
     })
+
+    it('shows a card label instead of the openui program', () => {
+        const program = [
+            '```openui',
+            '$agents = ["Claude", "Codex"]',
+            'cmp = Compare($agents, [["Token", "41M", "12M"]])',
+            'root = Panel([cmp], "Agent 对比")',
+            '```'
+        ].join('\n')
+        const messages = [
+            { content: { role: 'agent', content: claudeText(`报告如下。\n\n${program}`) } }
+        ]
+        expect(extractLastAssistantText(messages)).toBe('报告如下。 卡片「Agent 对比」')
+    })
 })
 
 describe('buildChildNotificationText', () => {
