@@ -629,24 +629,41 @@ private fun kpiColumns(count: Int): Int = when {
     else -> 2
 }
 
+/**
+ * 指标带：一条横条，数值在上、标签在下，格子之间用细竖线分隔，不带底色。
+ * 和小卡片必须一眼能分开——之前两者只差一层背景，切换等于没切（2026-12-08 真机确认）。
+ */
 @Composable
 private fun KpiInline(items: List<OpenUiRow>) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.chunked(kpiColumns(items.size)).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { item ->
+    val perRow = if (items.size <= 3) items.size.coerceAtLeast(1) else 3
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        items.chunked(perRow).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                row.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        Box(
+                            Modifier
+                                .padding(horizontal = 10.dp)
+                                .width(1.dp)
+                                .height(32.dp)
+                                .background(MaterialTheme.hapi.divider),
+                        )
+                    }
                     Column(Modifier.weight(1f)) {
+                        Text(
+                            text = item.values.firstOrNull().orEmpty(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = item.values.getOrNull(2)?.let { richToneColor(parseToneOrNull(it)) }
+                                ?: MaterialTheme.colorScheme.onSurface,
+                        )
                         Text(
                             text = item.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.hapi.hint,
-                        )
-                        Text(
-                            text = item.values.firstOrNull().orEmpty(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = item.values.getOrNull(2)?.let { richToneColor(parseToneOrNull(it)) }
-                                ?: MaterialTheme.colorScheme.onSurface,
                         )
                         item.values.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
                             Text(
@@ -657,7 +674,6 @@ private fun KpiInline(items: List<OpenUiRow>) {
                         }
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
