@@ -83,6 +83,10 @@ root = Panel([head, facts, need], "结论")
 
 - Four to six plain sentences, eight at most; each says one thing. No
   telegraph style like `3 files · 637 tests`.
+- The shape is audited, not just advised: `render_ui` rejects a card whose
+  lead is not the first row, runs past six sentences or 220 characters,
+  carries a file path or URL, or has no `需要你：…` line. The check lives in
+  `auditConclusionCard` (`shared/src/openui.ts`) and is covered by tests.
 - Always cover what changed or was found, what was verified, and what the user
   must do (`需要你：无` is a fine answer).
 - At most one chart, and only when its shape carries the information. A chart

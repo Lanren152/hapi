@@ -25,7 +25,7 @@ import { sharedFileOrigin, stageSharedFileOnHub } from "@/modules/common/sharedF
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from "@/modules/common/displayImagePrompt";
 import { resolveSkill } from "@/modules/common/skills";
 import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, parseRichBlock, toSessionSummaryMetadata } from '@hapi/protocol'
-import { renderOpenUi } from '@hapi/protocol/openui'
+import { auditConclusionCard, renderOpenUi } from '@hapi/protocol/openui'
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import {
     INSPECT_PEER_TOOL_DESCRIPTION,
@@ -562,6 +562,17 @@ function createHapiMcpServer(
                 content: [{
                     type: 'text' as const,
                     text: `Rejected openui: ${detail || 'no root component'}. Fix the program and call render_ui again, or use ordinary Markdown.`,
+                }],
+                isError: true,
+            };
+        }
+        const violations = auditConclusionCard(evaluation.root);
+        if (violations.length > 0) {
+            const detail = violations.map((v) => `${v.rule} (${v.detail})`).join('; ');
+            return {
+                content: [{
+                    type: 'text' as const,
+                    text: `Rejected openui card shape: ${detail}. Rewrite the card so the lead line is the first row, it stays under six sentences, paths and URLs move to the Markdown above the card, and it closes with 需要你：…; then call render_ui again. Ordinary Markdown is the other way out.`,
                 }],
                 isError: true,
             };

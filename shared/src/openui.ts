@@ -1025,3 +1025,86 @@ export function renderOpenUi(source: string, overrides?: OpenUiState): OpenUiEva
     overrides?.forEach((value, key) => state.set(key, value))
     return new Evaluator(program, state).run()
 }
+
+// ---------------------------------------------------------------- shape audit
+
+/** A conclusion card that breaks the shape rules; `render_ui` rejects it. */
+export interface OpenUiCardViolation {
+    rule: 'lead-not-first' | 'lead-too-long' | 'path-in-card' | 'missing-need-line'
+    detail: string
+}
+
+/** A file path or a URL inside card text: those belong in the Markdown above the card. */
+const CARD_PATH_PATTERN = /(?:[A-Za-z]:\\|\/Users\/|\/home\/|https?:\/\/)/
+
+function nodeChildren(node: OpenUiNode): OpenUiNode[] {
+    const kids = (node as { children?: OpenUiNode[] }).children
+    return Array.isArray(kids) ? kids : []
+}
+
+function nodeText(node: OpenUiNode): string | null {
+    if (node.kind === 'text') return node.text
+    if (node.kind === 'note') return node.body
+    if (node.kind === 'badge') return node.text
+    return null
+}
+
+function walkCard(node: OpenUiNode, out: OpenUiNode[]): void {
+    out.push(node)
+    for (const child of nodeChildren(node)) walkCard(child, out)
+}
+
+/**
+ * Mechanical shape check for a conclusion card — a card whose content includes a
+ * `lead` Text. Returns the violations; an empty array means the shape holds.
+ * Cards without a lead line are ordinary openui cards and are not audited.
+ *
+ * This exists because a prompt line is advice: cards kept coming back as prose
+ * with a frame around it. The tool refuses them instead of asking nicely.
+ */
+export function auditConclusionCard(root: OpenUiNode | undefined): OpenUiCardViolation[] {
+    if (!root) return []
+    const nodes: OpenUiNode[] = []
+    walkCard(root, nodes)
+    const lead = nodes.find(
+        (node): node is Extract<OpenUiNode, { kind: 'text' }> => node.kind === 'text' && node.style === 'lead'
+    )
+    if (!lead) return []
+
+    const violations: OpenUiCardViolation[] = []
+    if (root.kind !== 'panel' || nodeChildren(root)[0] !== lead) {
+        violations.push({
+            rule: 'lead-not-first',
+            detail: 'the lead Text must be the first child of the Panel'
+        })
+    }
+
+    const sentences = lead.text.split(/[。！？!?]+/).filter((part) => part.trim().length > 0)
+    if (sentences.length > 6 || lead.text.length > 220) {
+        violations.push({
+            rule: 'lead-too-long',
+            detail: `lead is ${sentences.length} sentences / ${lead.text.length} chars; keep it to 6 sentences and 220 chars`
+        })
+    }
+
+    const cardText = nodes.map(nodeText).filter((text): text is string => Boolean(text)).join('\n')
+    if (CARD_PATH_PATTERN.test(cardText)) {
+        violations.push({
+            rule: 'path-in-card',
+            detail: 'the card carries a file path or URL; those belong in the Markdown above the card'
+        })
+    }
+
+    const hasNeedLine = nodes.some((node) => {
+        const text = nodeText(node)
+        return Boolean(text) && (text as string).trim().startsWith('需要你')
+    })
+    if (!hasNeedLine) {
+        violations.push({
+            rule: 'missing-need-line',
+            detail: 'the card must carry one 需要你：… line (需要你：无 is fine)'
+        })
+    }
+
+    return violations
+}

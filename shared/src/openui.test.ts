@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
+    auditConclusionCard,
     isAllowedUrl,
     openUiComponentNames,
     openUiViewsFor,
@@ -181,5 +182,64 @@ describe('openui catalogue', () => {
         expect(isAllowedUrl('hapi://session/123')).toBe(true)
         expect(isAllowedUrl('javascript:alert(1)')).toBe(false)
         expect(isAllowedUrl('file:///etc/passwd')).toBe(false)
+    })
+})
+
+describe('conclusion card shape audit', () => {
+    const audit = (source: string) => auditConclusionCard(rootOf(source)).map((v) => v.rule)
+
+    test('a well-formed card passes', () => {
+        const source = `
+head = Text("改动已经上线，手机装好了。", style: "lead")
+kpi = Kpi([["测试", "637"]], "数字")
+need = Text("需要你：无")
+root = Panel([head, kpi, need], "结论")
+`
+        expect(audit(source)).toEqual([])
+    })
+
+    test('the lead has to open the panel', () => {
+        const source = `
+kpi = Kpi([["测试", "637"]], "数字")
+head = Text("改动已经上线。", style: "lead")
+need = Text("需要你：无")
+root = Panel([kpi, head, need], "结论")
+`
+        expect(audit(source)).toEqual(['lead-not-first'])
+    })
+
+    test('a card without the need line is refused', () => {
+        const source = `
+head = Text("改动已经上线。", style: "lead")
+root = Panel([head], "结论")
+`
+        expect(audit(source)).toContain('missing-need-line')
+    })
+
+    test('paths and URLs belong above the card', () => {
+        const source = `
+head = Text("文档整理好了。", style: "lead")
+body = Text("唯一文档：/Users/someone/Desktop/note.md")
+need = Text("需要你：无")
+root = Panel([head, body, need], "结论")
+`
+        expect(audit(source)).toContain('path-in-card')
+    })
+
+    test('a lead past six sentences is refused', () => {
+        const source = `
+head = Text("第一句。第二句。第三句。第四句。第五句。第六句。第七句。", style: "lead")
+need = Text("需要你：无")
+root = Panel([head, need], "结论")
+`
+        expect(audit(source)).toEqual(['lead-too-long'])
+    })
+
+    test('a card without a lead is an ordinary card and is not audited', () => {
+        const source = `
+t = Table([["a", "b"], ["1", "2"]], "数据")
+root = Panel([t], "数据")
+`
+        expect(audit(source)).toEqual([])
     })
 })

@@ -75,6 +75,7 @@ export const OPENUI_INSTRUCTION = [
     '- The chart title states the conclusion it proves ("Claude 用量是 Codex 的四倍"), not the topic ("Token 对比"). One main chart per card; a second chart belongs in the Markdown.',
     '- Numbers must agree across the conclusion, the chart data and the prose.',
     '- An image is evidence, not card content: openui has no image node, so never put an image URL or markdown inside the card. Put the image above the card and point at it in one plain sentence ("上面是改完的界面截图"). When the image is the deliverable, the lead line still states the conclusion and the image stays in the Markdown so its own save/share actions keep working.',
+    '- A card with a lead line is audited, and render_ui refuses one whose lead is not the first row, runs past six sentences, carries a file path or URL, or has no 需要你 line. Fix it and call again; the client would otherwise draw the same broken shape.',
     '',
     'Conclusion card example:',
     '```openui',
