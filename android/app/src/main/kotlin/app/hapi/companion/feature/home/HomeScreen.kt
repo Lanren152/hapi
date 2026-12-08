@@ -3,12 +3,17 @@ package app.hapi.companion.feature.home
 import androidx.activity.compose.BackHandler
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
@@ -46,12 +51,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.sessions.SessionFilterSheet
+import app.hapi.companion.feature.sessions.ScopeOption
 import app.hapi.companion.feature.sessions.SessionListScreen
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
+import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 
@@ -81,6 +88,10 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsState()
     var showFilters by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
     var showSignOutConfirm by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
+    // 多选（2026-12-08）：入口在右上角 ⋯，状态提到这一层，顶栏和列表共用。
+    var selectionMode by remember(activeHubUrl) { mutableStateOf(false) }
+    var selectedIds by remember(activeHubUrl) { mutableStateOf(emptySet<String>()) }
+    var pendingDeleteIds by remember { mutableStateOf<List<String>>(emptyList()) }
     // 搜索是列表页的临时视图状态：普通 remember，离开这一屏就复位；
     // 输入词另外同步给 ViewModel 做过滤。不用 rememberSaveable，避免返回时残留。
     // 换 hub 也要复位，否则旧搜索词会留在新 hub 的列表上。
@@ -95,6 +106,11 @@ fun HomeScreen(
     // 搜索展开时，系统返回键先收搜索，别把 App 退掉（2026-11-05）。
     // 页面内状态不接返回键这类问题已经出现三次，首页所有临时视图都要有自己的出口。
     BackHandler(enabled = searchOpen) { closeSearch() }
+    // 多选同属页面内状态，返回键先退多选（2026-12-08）。
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
 
     // 顶栏浮层（2026-11-04）：列表铺满整屏，滚动时从顶栏背后穿过去。
     HapiOverlayScaffold(
@@ -118,6 +134,11 @@ fun HomeScreen(
                 onOpenSettings = onOpenSettings,
                 onOpenSchedule = onOpenSchedule,
                 onSignOut = { showSignOutConfirm = true },
+                // 多选入口（2026-12-08）：只放「进入」，退出由底部动作条的取消按钮负责。
+                onStartSelection = {
+                    selectedIds = emptySet()
+                    selectionMode = true
+                },
             )
         },
     ) { padding ->
@@ -137,6 +158,22 @@ fun HomeScreen(
                 viewModel.setSearchQuery(query)
             },
             onCloseSearch = closeSearch,
+            selectionMode = selectionMode,
+            selectedIds = selectedIds,
+            onSelectionChange = { selectedIds = it },
+            onExitSelection = {
+                selectionMode = false
+                selectedIds = emptySet()
+            },
+            // 归档走已有的单条接口，逐条下发；列表刷新由 SSE 推回来。
+            onArchiveSelection = { ids ->
+                ids.forEach(viewModel::archiveSession)
+                selectionMode = false
+                selectedIds = emptySet()
+            },
+            onDeleteSelection = { ids ->
+                pendingDeleteIds = ids
+            },
         )
     }
 
@@ -152,6 +189,21 @@ fun HomeScreen(
             onSelectDateRange = viewModel::setDateRange,
             onReset = viewModel::clearFilters,
             dismiss = { showFilters = false },
+        )
+    }
+    // 多选删除确认（2026-12-08）：与归档范围弹层同一套底部卡面，
+    // 不再用系统 AlertDialog 的白底绿字。
+    if (pendingDeleteIds.isNotEmpty()) {
+        SelectionDeleteSheet(
+            count = pendingDeleteIds.size,
+            onConfirm = {
+                val ids = pendingDeleteIds
+                pendingDeleteIds = emptyList()
+                selectionMode = false
+                selectedIds = emptySet()
+                viewModel.deleteSessions(ids)
+            },
+            onDismiss = { pendingDeleteIds = emptyList() },
         )
     }
     if (showSignOutConfirm) {
@@ -178,6 +230,49 @@ fun HomeScreen(
     }
 }
 
+/** 多选删除确认：一条数字 + 两个整行选项，和范围弹层同一套卡面。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionDeleteSheet(
+    count: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    HapiModalBottomSheet(onDismissRequest = onDismiss, opaque = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sessions_selection_delete_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.sessions_selection_delete_message, count),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(20.dp))
+            ScopeOption(
+                label = stringResource(R.string.sessions_selection_delete),
+                enabled = true,
+                destructive = true,
+                onClick = onConfirm,
+            )
+            Spacer(Modifier.height(8.dp))
+            ScopeOption(
+                label = stringResource(R.string.sessions_cancel),
+                enabled = true,
+                destructive = false,
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeTopBar(
@@ -191,6 +286,8 @@ internal fun HomeTopBar(
     /** 右上角 ⋯ 菜单 → 每日日程页（2026-11-24）。 */
     onOpenSchedule: (() -> Unit)? = null,
     onSignOut: () -> Unit,
+    /** ⋯ 菜单 → 进入多选（2026-12-08）。 */
+    onStartSelection: (() -> Unit)? = null,
     /** 搜索条展开时放大镜换成关闭图标；两点都是 48dp 触点。 */
     searchOpen: Boolean = false,
     onToggleSearch: () -> Unit = {},
@@ -288,6 +385,16 @@ internal fun HomeTopBar(
                     onDismissRequest = { overflowOpen = false },
                     anchor = overflowAnchor.bounds,
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.sessions_selection_enter)) },
+                        leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                        enabled = onStartSelection != null,
+                        onClick = {
+                            overflowOpen = false
+                            onStartSelection?.invoke()
+                        },
+                    )
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.home_filter)) },
                         leadingIcon = { Icon(painterResource(R.drawable.ic_filter_list), contentDescription = null) },

@@ -1184,11 +1184,12 @@
     <string name="sessions_cleanup_summary">%1$d 个归档</string>
     <string name="sessions_cleanup_open">批量清理</string>
     <string name="sessions_cleanup_title">清理归档会话</string>
-    <string name="sessions_cleanup_subtitle">只删除已归档、未运行、无子会话、无 job、非例程工作窗口的会话。受保护、置顶、任务标记的会话会自动跳过。删除不可恢复。</string>
+    <string name="sessions_cleanup_subtitle">只删除已归档、未运行、无 job、非例程工作窗口的会话；父会话连同它的子会话一起删。受保护、置顶、任务标记的会话会自动跳过。删除不可恢复。</string>
     <string name="sessions_cleanup_days">%1$d 天未活动</string>
     <string name="sessions_cleanup_all">全部归档</string>
     <string name="sessions_cleanup_select_all">全选</string>
     <string name="sessions_cleanup_selected">已选 %1$d 个</string>
+    <string name="sessions_cleanup_with_children">含 %1$d 个子会话</string>
     <string name="sessions_cleanup_empty">没有符合条件的归档会话</string>
     <string name="sessions_cleanup_age">%1$d 天前</string>
     <string name="sessions_cleanup_delete">删除已选 %1$d 个</string>
@@ -1594,4 +1595,11 @@
     <string name="chat_model_error_bridge">桥接并重试</string>
     <string name="chat_model_error_bridging">正在桥接…</string>
     <string name="chat_model_error_failed">无法更新模型错误</string>
+    <string name="sessions_selection_cancel">退出多选</string>
+    <string name="sessions_selection_count">已选 %1$d 个</string>
+    <string name="sessions_selection_archive">归档</string>
+    <string name="sessions_selection_delete">删除</string>
+    <string name="sessions_selection_enter">选择会话</string>
+    <string name="sessions_selection_delete_title">删除所选会话？</string>
+    <string name="sessions_selection_delete_message">将删除 %1$d 个会话，删除后在本机无法恢复。</string>
 </resources>

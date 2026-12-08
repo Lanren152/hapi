@@ -897,7 +897,12 @@ class SessionListViewModel(
      * 子会话先删、父会话后删；父会话如果还有未选中的子会话就跳过，避免留下
      * 指向不存在父级的孤儿。单条失败不阻塞后续，最后统一报数。
      */
-    fun deleteArchivedSessions(sessionIds: Collection<String>) {
+    fun deleteArchivedSessions(sessionIds: Collection<String>) = deleteBatch(sessionIds, requireArchived = true)
+
+    /** 首页多选删除（2026-12-08）：已归不归档都行，规则和归档清理一致。 */
+    fun deleteSessions(sessionIds: Collection<String>) = deleteBatch(sessionIds, requireArchived = false)
+
+    private fun deleteBatch(sessionIds: Collection<String>, requireArchived: Boolean) {
         val requested = sessionIds.toSet()
         if (requested.isEmpty()) return
         scope.launch {
@@ -923,7 +928,7 @@ class SessionListViewModel(
             for (id in requested.sortedByDescending(::depth)) {
                 val session = byId[id]
                 if (session == null ||
-                    session.metadata?.lifecycleState != "archived" ||
+                    (requireArchived && session.metadata?.lifecycleState != "archived") ||
                     session.active ||
                     session.attachedJob != null ||
                     session.metadata?.protectedAt != null

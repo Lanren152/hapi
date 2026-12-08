@@ -1186,11 +1186,12 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="sessions_cleanup_summary">%1$d archived</string>
     <string name="sessions_cleanup_open">Clean up</string>
     <string name="sessions_cleanup_title">Clean up archived sessions</string>
-    <string name="sessions_cleanup_subtitle">Only archived, inactive, childless sessions without a job or routine workspace. Protected, pinned and marked sessions are skipped. Deletion is permanent.</string>
+    <string name="sessions_cleanup_subtitle">Only archived, inactive sessions without a job or routine workspace. A parent goes with all of its child sessions. Protected, pinned and marked sessions are skipped. Deletion is permanent.</string>
     <string name="sessions_cleanup_days">%1$d days inactive</string>
     <string name="sessions_cleanup_all">All archived</string>
     <string name="sessions_cleanup_select_all">Select all</string>
     <string name="sessions_cleanup_selected">%1$d selected</string>
+    <string name="sessions_cleanup_with_children">%1$d child sessions included</string>
     <string name="sessions_cleanup_empty">No archived sessions match</string>
     <string name="sessions_cleanup_age">%1$d days ago</string>
     <string name="sessions_cleanup_delete">Delete %1$d selected</string>
@@ -1599,4 +1600,11 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="chat_model_error_bridge">Bridge &amp; retry</string>
     <string name="chat_model_error_bridging">Bridging…</string>
     <string name="chat_model_error_failed">Could not update the model error</string>
+    <string name="sessions_selection_cancel">Exit selection</string>
+    <string name="sessions_selection_count">%1$d selected</string>
+    <string name="sessions_selection_archive">Archive</string>
+    <string name="sessions_selection_delete">Delete</string>
+    <string name="sessions_selection_enter">Select sessions</string>
+    <string name="sessions_selection_delete_title">Delete sessions?</string>
+    <string name="sessions_selection_delete_message">Delete %1$d selected sessions. This cannot be undone here.</string>
 </resources>

@@ -279,6 +279,13 @@ fun SessionListScreen(
     onCloseSearch: () -> Unit = {},
     /** 会话标记：管家 / 任务会话（2026-11-25）。 */
     sessionTags: Map<String, SessionTag> = emptyMap(),
+    /** 多选模式（2026-12-08）：状态由首页持有，开关和动作都在顶栏。 */
+    selectionMode: Boolean = false,
+    selectedIds: Set<String> = emptySet(),
+    onSelectionChange: (Set<String>) -> Unit = {},
+    onExitSelection: () -> Unit = {},
+    onArchiveSelection: (List<String>) -> Unit = {},
+    onDeleteSelection: (List<String>) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     val searchScope by viewModel.searchScope.collectAsState()
@@ -293,6 +300,39 @@ fun SessionListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var sheetRow by remember { mutableStateOf<SessionRowUi?>(null) }
+    // 多选：勾父会话要连整棵子树一起（2026-12-08）。子树从当前列表算，
+    // 父会话删/归档时不会留下指向不存在父级的子会话。
+    val selectionSubtrees = remember(state.rows) {
+        val childrenByParent = state.rows.groupBy { it.summary.metadata?.parentSessionId }
+        val map = HashMap<String, List<String>>()
+        for (row in state.rows) {
+            val out = mutableListOf<String>()
+            val seen = mutableSetOf<String>()
+            val stack = ArrayDeque(childrenByParent[row.id].orEmpty())
+            while (stack.isNotEmpty()) {
+                val child = stack.removeFirst()
+                if (!seen.add(child.id)) continue
+                out += child.id
+                stack.addAll(childrenByParent[child.id].orEmpty())
+            }
+            map[row.id] = out
+        }
+        map
+    }
+    val selectionState = if (selectionMode) {
+        SessionSelectionState(
+            selectedIds = selectedIds,
+            subtreeCount = { id -> selectionSubtrees[id].orEmpty().size },
+            toggle = { row ->
+                val ids = listOf(row.id) + selectionSubtrees[row.id].orEmpty()
+                onSelectionChange(
+                    if (row.id in selectedIds) selectedIds - ids.toSet() else selectedIds + ids,
+                )
+            },
+        )
+    } else {
+        null
+    }
     // 「我就要看归档」的临时视图（2026-10-11 曹大人）：收纳开关一开，归档会话就再也
     // 没有入口——这里给它们留一条随时能回来的路。**不动持久化的开关**，只是这一屏的
     // 视图状态，退出列表页就复位（2026-11-22 起和筛选面板的 Show=已归档 共用同一状态）。
@@ -882,6 +922,7 @@ fun SessionListScreen(
                                 contentTopPadding = if (hasHeader) androidx.compose.ui.unit.Dp(0f) else topInset,
                                 onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                                 modifier = Modifier.weight(1f),
+                                selection = selectionState,
                             )
                         }
                     } else {
@@ -911,13 +952,14 @@ fun SessionListScreen(
                             foldedHits = foldedHits,
                             flat = archivedOnly,
                             onToggleChildren = { id -> toggleGroup(id) },
+                            selection = selectionState,
                         )
                     }
                 }
             }
             }
         }
-        onNewSession?.let { openNewSession ->
+        if (!selectionMode) onNewSession?.let { openNewSession ->
             // 白球 + 阴影（2026-10-09 曹大人定稿）：原来的亮绿圆角方块跟
             // 页面配色不协调。白色球体靠阴影浮起来，加号用常规前景色。
             // 白球 + 强阴影（2026-10-09 二次调整）：离屏幕边远一点（22dp），
@@ -988,6 +1030,15 @@ fun SessionListScreen(
                     )
                 }
             }
+        }
+        if (selectionMode) {
+            SelectionActionBar(
+                count = selectedIds.size,
+                onArchive = { onArchiveSelection(selectedIds.toList()) },
+                onDelete = { onDeleteSelection(selectedIds.toList()) },
+                onCancel = onExitSelection,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
         HapiSnackbarHost(
             hostState = snackbarHostState,
@@ -1664,26 +1715,51 @@ private fun ArchivedCleanupSheet(
     val childrenByParent = remember(allRows) {
         allRows.groupBy { it.summary.metadata?.parentSessionId }
     }
-    val eligible = remember(archived, childrenByParent, taggedIds) {
+    // 单条可删的条件：归档、未运行、无 job、未受保护、非例程工作窗口。
+    val deletableIds = remember(archived, taggedIds) {
         archived.filter { row ->
             row.id !in taggedIds &&
                 !row.summary.active &&
-                childrenByParent[row.id].isNullOrEmpty() &&
                 row.summary.attachedJob == null &&
                 row.summary.metadata?.protectedAt == null &&
                 row.summary.metadata?.routineWorkspace != true &&
                 row.summary.metadata?.routineScheduleId == null
-        }
+        }.mapTo(mutableSetOf()) { it.id }
     }
-    val candidates = remember(eligible, inactiveDays) {
-        eligible
-            .filter { inactiveDays == 0 || now - it.summary.updatedAt >= inactiveDays * dayMs }
+    // 每个会话的全部后代（2026-12-08）：父会话必须连整棵子树一起删，否则会留下
+    // 指向不存在父级的孤儿；只要有一个后代不可删，这个父会话就不进候选。
+    val subtreeById = remember(allRows, childrenByParent) {
+        val map = HashMap<String, List<String>>()
+        for (row in allRows) {
+            val out = mutableListOf<String>()
+            val seen = mutableSetOf<String>()
+            val stack = ArrayDeque(childrenByParent[row.id].orEmpty())
+            while (stack.isNotEmpty()) {
+                val child = stack.removeFirst()
+                if (!seen.add(child.id)) continue
+                out += child.id
+                stack.addAll(childrenByParent[child.id].orEmpty())
+            }
+            map[row.id] = out
+        }
+        map
+    }
+    val candidates = remember(archived, deletableIds, subtreeById, inactiveDays) {
+        archived
+            .filter { row ->
+                row.id in deletableIds &&
+                    subtreeById[row.id].orEmpty().all { it in deletableIds } &&
+                    // 父会话可删时只在父行上列一次，子会话跟着父走。
+                    row.summary.metadata?.parentSessionId?.let { it in deletableIds } != true &&
+                    (inactiveDays == 0 || now - row.summary.updatedAt >= inactiveDays * dayMs)
+            }
             .sortedBy { it.summary.updatedAt }
     }
+    fun idsOf(row: SessionRowUi): List<String> = listOf(row.id) + subtreeById[row.id].orEmpty()
     LaunchedEffect(candidates) {
-        selected = selected.intersect(candidates.mapTo(mutableSetOf()) { it.id })
+        selected = selected.intersect(candidates.flatMapTo(mutableSetOf()) { idsOf(it) })
     }
-    val allSelected = candidates.isNotEmpty() && candidates.all { it.id in selected }
+    val allSelected = candidates.isNotEmpty() && candidates.all { row -> idsOf(row).all { it in selected } }
 
     HapiModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1736,7 +1812,7 @@ private fun ArchivedCleanupSheet(
                     checked = allSelected,
                     onCheckedChange = { checked ->
                         selected = if (checked) {
-                            candidates.mapTo(mutableSetOf()) { it.id }
+                            candidates.flatMapTo(mutableSetOf()) { idsOf(it) }
                         } else {
                             emptySet()
                         }
@@ -1769,12 +1845,14 @@ private fun ArchivedCleanupSheet(
             } else {
                 LazyColumn(modifier = Modifier.weight(1f)) {
                     items(candidates, key = { it.id }) { row ->
-                        val checked = row.id in selected
+                        val children = subtreeById[row.id].orEmpty()
+                        val checked = (listOf(row.id) + children).all { it in selected }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    selected = if (checked) selected - row.id else selected + row.id
+                                    val ids = listOf(row.id) + children
+                                    selected = if (checked) selected - ids.toSet() else selected + ids
                                 }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1798,6 +1876,11 @@ private fun ArchivedCleanupSheet(
                                 Text(
                                     text = listOfNotNull(
                                         stringResource(R.string.sessions_cleanup_age, age),
+                                        if (children.isNotEmpty()) {
+                                            stringResource(R.string.sessions_cleanup_with_children, children.size)
+                                        } else {
+                                            null
+                                        },
                                         row.meta,
                                     ).joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
@@ -1827,29 +1910,45 @@ private fun ArchivedCleanupSheet(
     }
 
     if (confirm) {
-        AlertDialog(
+        HapiModalBottomSheet(
             onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.sessions_cleanup_confirm_title)) },
-            text = { Text(stringResource(R.string.sessions_cleanup_confirm_message, selected.size)) },
-            confirmButton = {
-                TextButton(
+            opaque = true,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.sessions_cleanup_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.sessions_cleanup_confirm_message, selected.size),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(20.dp))
+                ScopeOption(
+                    label = stringResource(R.string.sessions_cleanup_confirm_delete),
+                    enabled = true,
+                    destructive = true,
                     onClick = {
                         confirm = false
                         onDelete(selected.toList())
                     },
-                ) {
-                    Text(
-                        stringResource(R.string.sessions_cleanup_confirm_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = false }) {
-                    Text(stringResource(R.string.sessions_cleanup_cancel))
-                }
-            },
-        )
+                )
+                Spacer(Modifier.height(8.dp))
+                ScopeOption(
+                    label = stringResource(R.string.sessions_cleanup_cancel),
+                    enabled = true,
+                    destructive = false,
+                    onClick = { confirm = false },
+                )
+            }
+        }
     }
 }
 
@@ -1871,6 +1970,7 @@ private fun ArchivedGroupedRows(
     onPressMenuMove: ((Offset) -> Unit)? = null,
     onPressMenuEnd: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    selection: SessionSelectionState? = null,
 ) {
     val blocks = remember(rows, expandedGroups) {
         val byParent = rows
@@ -1953,6 +2053,7 @@ private fun ArchivedGroupedRows(
                     pressed = pressedRowId == entry.row.id,
                     hasChildren = false,
                     flat = true,
+                    selection = selection,
                     onPressMenuStart = onPressMenuStart,
                     onPressMenuMove = onPressMenuMove,
                     onPressMenuEnd = onPressMenuEnd,
@@ -2062,6 +2163,7 @@ private fun SessionRows(
     /** 刚刚被筛出来的新行：首次出现时从 55% 高度长到 100%。 */
     growRowIds: Set<String> = emptySet(),
     onGrowConsumed: (String) -> Unit = {},
+    selection: SessionSelectionState? = null,
 ) {
     // The sort contract puts globalPinned/pinned rows first; the boundary
     // index is where the pinned section ends.
@@ -2117,7 +2219,7 @@ private fun SessionRows(
                 onPressMenuMove = onPressMenuMove,
                 onPressMenuEnd = onPressMenuEnd,
                 growOnAppear = row.id in growRowIds,
-                onGrowConsumed = { onGrowConsumed(row.id) },
+                onGrowConsumed = { onGrowConsumed(row.id) }, selection = selection,
             )
         }
         if (pinnedCount in 1 until rows.size) {
@@ -2150,7 +2252,7 @@ private fun SessionRows(
                         onPressMenuMove = onPressMenuMove,
                         onPressMenuEnd = onPressMenuEnd,
                         growOnAppear = row.id in growRowIds,
-                        onGrowConsumed = { onGrowConsumed(row.id) },
+                        onGrowConsumed = { onGrowConsumed(row.id) }, selection = selection,
                     )
                 }
             }
@@ -2174,7 +2276,7 @@ private fun SessionRows(
                     onPressMenuMove = onPressMenuMove,
                     onPressMenuEnd = onPressMenuEnd,
                     growOnAppear = row.id in growRowIds,
-                    onGrowConsumed = { onGrowConsumed(row.id) },
+                    onGrowConsumed = { onGrowConsumed(row.id) }, selection = selection,
                 )
             }
         }
@@ -2201,7 +2303,7 @@ private fun SessionRows(
                     onPressMenuMove = onPressMenuMove,
                     onPressMenuEnd = onPressMenuEnd,
                     growOnAppear = row.id in growRowIds,
-                    onGrowConsumed = { onGrowConsumed(row.id) },
+                    onGrowConsumed = { onGrowConsumed(row.id) }, selection = selection,
                 )
             }
         }
@@ -2261,6 +2363,14 @@ private fun SectionHeader(text: String) {
 internal fun sentenceSeparator(language: String): String =
     if (language == "zh") "，" else ", "
 
+/** 多选状态：由列表页算好，行只负责读和回传（2026-12-08）。null = 不在多选模式。 */
+internal data class SessionSelectionState(
+    val selectedIds: Set<String>,
+    /** 勾上这一行会一起处理的子会话数。 */
+    val subtreeCount: (String) -> Int,
+    val toggle: (SessionRowUi) -> Unit,
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionRow(
@@ -2296,7 +2406,11 @@ internal fun SessionRow(
     /** 增删动效（M-21）：首次出现时从 55% 高度长到 100%。 */
     growOnAppear: Boolean = false,
     onGrowConsumed: () -> Unit = {},
+    /** 多选模式（2026-12-08）：非空时显示复选框，点整行切换选择，长按菜单让位。 */
+    selection: SessionSelectionState? = null,
 ) {
+    val selectionMode = selection != null
+    val selected = selection?.selectedIds?.contains(row.id) == true
     val summary = row.summary
     val status = row.status()
     val job = row.visibleJob
@@ -2482,6 +2596,13 @@ internal fun SessionRow(
             modifier = Modifier.fillMaxWidth().padding(end = MaterialTheme.spacing.xxxl),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selectionMode) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = null,
+                    modifier = Modifier.padding(start = MaterialTheme.spacing.md),
+                )
+            }
             // 极简两行（微信风格，2026-10-08 定稿）：左「头像」= agent 火花图标，
             // 中「标题 / 路径」，右「时间 / 状态（未读·需要授权）」。原来的灰色
             // 消息预览行按用户要求去掉。
@@ -2494,7 +2615,9 @@ internal fun SessionRow(
                     .clickable(
                         interactionSource = pressInteraction,
                         indication = LocalIndication.current,
-                        onClick = { onOpen(row.id) },
+                        onClick = {
+                            if (selection != null) selection.toggle(row) else onOpen(row.id)
+                        },
                     )
                     .semantics {
                         onLongClick(label = quickMenuLabel) {
@@ -2502,7 +2625,9 @@ internal fun SessionRow(
                             startMenu(row, rowBounds, rowBounds.center)
                         }
                     }
-                    .pointerInput(row.id) {
+                    .pointerInput(row.id, selectionMode) {
+                        // 多选模式下长按菜单失效：此时整行只负责勾选。
+                        if (selectionMode) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val pointerId = down.id
@@ -3669,6 +3794,53 @@ private fun SessionActionsSheet(
         }
         SheetAction(stringResource(R.string.sessions_action_delete), destructive = true, onClick = onDelete)
         Spacer(modifier = Modifier.size(16.dp))
+    }
+}
+
+/**
+ * 多选动作条（2026-12-08）：底部一条卡面，左边取消、中间已选数、右边归档与删除。
+ * 和归档胶囊、新会话球同一层，选中时把那一组让出来。
+ */
+@Composable
+private fun SelectionActionBar(
+    count: Int,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(MaterialTheme.radii.card)
+    Row(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = stringResource(R.string.sessions_selection_cancel),
+            )
+        }
+        Text(
+            text = stringResource(R.string.sessions_selection_count, count),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onArchive, enabled = count > 0) {
+            Text(stringResource(R.string.sessions_selection_archive))
+        }
+        TextButton(onClick = onDelete, enabled = count > 0) {
+            Text(
+                text = stringResource(R.string.sessions_selection_delete),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 

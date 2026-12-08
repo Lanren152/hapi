@@ -2,7 +2,9 @@ package app.hapi.companion.feature.sessions
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -25,13 +28,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.radii
 
 /**
  * Session-op confirmation dialogs (B-M3ce), shared by the session-list sheet
@@ -201,6 +208,7 @@ private fun LocalDeleteRecordsRow(
  * 两个选项做成对话框正文里的整行按钮，底部只留一个「取消」；子会话数量
  * 和「无法处理」的数量由调用方算好，这里只负责呈现。
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SessionScopeDialog(
     title: String,
@@ -216,103 +224,141 @@ fun SessionScopeDialog(
     /** 任务管家 / 任务目标会话：先提醒，再要求二次确认。 */
     warning: String? = null,
 ) {
-    val accent = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     // null = 第一步；false = 待确认单条；true = 待确认级联。
     var pendingCascade by remember { mutableStateOf<Boolean?>(null) }
     var deleteLocalRecords by remember { mutableStateOf(false) }
+
+    // 2026-12-08：从 AlertDialog 改成底部弹层。系统对话框的白底绿字和整个 App
+    // 的玻璃卡面完全不是一套语言，同一件事在两处出现两种长相。
     if (warning != null && pendingCascade != null) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.sessions_confirm_again)) },
-            text = { Text(warning, modifier = Modifier.testTag("session-mark-warning")) },
-            confirmButton = {
-                TextButton(
+        HapiModalBottomSheet(onDismissRequest = onDismiss, opaque = true) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.sessions_confirm_again),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = warning,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("session-mark-warning"),
+                )
+                Spacer(Modifier.height(20.dp))
+                ScopeOption(
+                    label = stringResource(R.string.session_mark_confirm),
+                    enabled = true,
+                    destructive = destructive,
                     onClick = {
                         val cascade = pendingCascade == true
                         pendingCascade = null
                         if (cascade) onCascade(deleteLocalRecords) else onSingle(deleteLocalRecords)
                     },
-                ) {
-                    // 第二步只做「确认/取消」，不再复用第一步的动作标签——那会把
-                    // 「仅删除这一条」写在真正要级联执行的按钮上。
-                    Text(stringResource(R.string.session_mark_confirm), color = accent)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.sessions_cancel)) }
-            },
-        )
+                )
+                Spacer(Modifier.height(8.dp))
+                ScopeOption(
+                    label = stringResource(R.string.sessions_cancel),
+                    enabled = true,
+                    destructive = false,
+                    onClick = onDismiss,
+                )
+            }
+        }
         return
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                Text(body)
-                note?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                warning?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("session-mark-warning"),
-                    )
-                }
-                if (destructive) {
-                    LocalDeleteRecordsRow(
-                        checked = deleteLocalRecords,
-                        onCheckedChange = { deleteLocalRecords = it },
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
+
+    HapiModalBottomSheet(onDismissRequest = onDismiss, opaque = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            note?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            warning?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("session-mark-warning"),
+                )
+            }
+            if (destructive) {
+                Spacer(Modifier.height(6.dp))
+                LocalDeleteRecordsRow(
+                    checked = deleteLocalRecords,
+                    onCheckedChange = { deleteLocalRecords = it },
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            ScopeOption(
+                label = singleLabel,
+                enabled = true,
+                destructive = destructive,
+                onClick = {
+                    if (warning != null) pendingCascade = false else onSingle(deleteLocalRecords)
+                },
+            )
+            if (cascadeLabel != null) {
+                Spacer(Modifier.height(8.dp))
                 ScopeOption(
-                    label = singleLabel,
-                    color = accent,
-                    enabled = true,
+                    label = cascadeLabel,
+                    enabled = cascadeEnabled,
+                    destructive = destructive,
                     onClick = {
-                        if (warning != null) pendingCascade = false else onSingle(deleteLocalRecords)
+                        if (warning != null) pendingCascade = true else onCascade(deleteLocalRecords)
                     },
                 )
-                if (cascadeLabel != null) {
-                    Spacer(Modifier.height(4.dp))
-                    ScopeOption(
-                        label = cascadeLabel,
-                        color = accent,
-                        enabled = cascadeEnabled,
-                        onClick = {
-                            if (warning != null) pendingCascade = true else onCascade(deleteLocalRecords)
-                        },
-                    )
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.sessions_cancel)) }
-        },
-    )
+            Spacer(Modifier.height(8.dp))
+            ScopeOption(
+                label = stringResource(R.string.sessions_cancel),
+                enabled = true,
+                destructive = false,
+                onClick = onDismiss,
+            )
+        }
+    }
 }
 
+/** 弹层里的整行选项：浅色卡面 + 52dp 命中高度，不用系统 TextButton。 */
 @Composable
-private fun ScopeOption(label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+internal fun ScopeOption(label: String, enabled: Boolean, destructive: Boolean, onClick: () -> Unit) {
+    val foreground = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        destructive -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(MaterialTheme.radii.small))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Text(
-            text = label,
-            color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = foreground)
     }
 }
 
