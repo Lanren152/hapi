@@ -377,10 +377,9 @@ private fun OpenUiNodeView(
         }
 
         is OpenUiNode.Kpi -> DataSection(node.title) {
-            when (resolveView(node, viewOverrides(path))) {
-                OpenUiView.CARDS -> KpiCards(node.items)
-                else -> KpiInline(node.items)
-            }
+            // 只有一种版式：指标带。小卡片和它内容一样、只多一层底色，
+            // 切换等于没切，2026-12-08 撤掉。
+            KpiInline(node.items)
         }
 
         is OpenUiNode.Table -> DataSection(node.title) {
@@ -622,13 +621,6 @@ private fun DataSection(title: String?, content: @Composable () -> Unit) {
 
 // ---------------------------------------------------------------- data views
 
-/** 指标列数：1 个满宽，2 个两列，3 个三列，4 个及以上 2×2。写死两列时三个指标会缺一角。 */
-private fun kpiColumns(count: Int): Int = when {
-    count <= 2 -> count.coerceAtLeast(1)
-    count == 3 -> 3
-    else -> 2
-}
-
 /**
  * 指标带：一条横条，数值在上、标签在下，格子之间用细竖线分隔，不带底色。
  * 和小卡片必须一眼能分开——之前两者只差一层背景，切换等于没切（2026-12-08 真机确认）。
@@ -674,37 +666,6 @@ private fun KpiInline(items: List<OpenUiRow>) {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KpiCards(items: List<OpenUiRow>) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.chunked(kpiColumns(items.size)).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { item ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerLow,
-                                RoundedCornerShape(MaterialTheme.radii.small),
-                            )
-                            .padding(10.dp),
-                    ) {
-                        Column {
-                            Text(item.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.hapi.hint)
-                            Text(
-                                text = item.values.firstOrNull().orEmpty(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

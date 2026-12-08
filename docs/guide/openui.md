@@ -103,7 +103,7 @@ one, or leave it out and the client decides from the data.
 | `Trend` | `line`, `area`, `bar` | line up to 12 points, else bars |
 | `Rank` | `bars`, `bar`, `table` | rank bars; table on narrow screens |
 | `Breakdown` | `donut`, `stackedBar`, `table` | donut up to 6 items, else stacked bar |
-| `Kpi` | `inline`, `cards` | inline figures |
+| `Kpi` | `inline` | inline figures |
 | `Table` | `table`, `compact` | table |
 | `Timeline` | `timeline`, `steps` | timeline |
 | `Progress` | `steps`, `ring` | ring when there is a single value |

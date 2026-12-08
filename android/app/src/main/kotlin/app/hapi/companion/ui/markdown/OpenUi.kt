@@ -198,7 +198,7 @@ private val VIEWS: Map<String, List<OpenUiView>> = mapOf(
     "trend" to listOf(OpenUiView.LINE, OpenUiView.AREA, OpenUiView.BAR),
     "rank" to listOf(OpenUiView.BARS, OpenUiView.BAR, OpenUiView.TABLE),
     "breakdown" to listOf(OpenUiView.DONUT, OpenUiView.STACKED_BAR, OpenUiView.TABLE),
-    "kpi" to listOf(OpenUiView.INLINE, OpenUiView.CARDS),
+    "kpi" to listOf(OpenUiView.INLINE),
     "table" to listOf(OpenUiView.TABLE, OpenUiView.COMPACT),
     "timeline" to listOf(OpenUiView.TIMELINE, OpenUiView.STEPS),
     "progress" to listOf(OpenUiView.STEPS, OpenUiView.RING),

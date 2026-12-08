@@ -147,7 +147,7 @@ const VIEWS: Record<string, readonly OpenUiViewId[]> = {
     trend: ['line', 'area', 'bar'],
     rank: ['bars', 'bar', 'table'],
     breakdown: ['donut', 'stackedBar', 'table'],
-    kpi: ['inline', 'cards'],
+    kpi: ['inline'],
     table: ['table', 'compact'],
     timeline: ['timeline', 'steps'],
     progress: ['steps', 'ring']
