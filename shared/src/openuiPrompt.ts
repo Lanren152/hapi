@@ -74,6 +74,7 @@ export const OPENUI_INSTRUCTION = [
     '- A chart earns its place only when its shape carries the information (trend, split, gap, distribution). One or two numbers, mixed units or three points read better as a Kpi row or a sentence.',
     '- The chart title states the conclusion it proves ("Claude 用量是 Codex 的四倍"), not the topic ("Token 对比"). One main chart per card; a second chart belongs in the Markdown.',
     '- Numbers must agree across the conclusion, the chart data and the prose.',
+    '- An image is evidence, not card content: openui has no image node, so never put an image URL or markdown inside the card. Put the image above the card and point at it in one plain sentence ("上面是改完的界面截图"). When the image is the deliverable, the lead line still states the conclusion and the image stays in the Markdown so its own save/share actions keep working.',
     '',
     'Conclusion card example:',
     '```openui',

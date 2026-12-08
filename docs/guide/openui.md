@@ -86,6 +86,8 @@ root = Panel([head, facts, need], "结论")
   title states the conclusion it proves, not the topic. Numbers agree across
   the conclusion, the chart data and the prose.
 - A one-line answer, a clarifying question or a refusal needs no card.
+- Images are evidence, not card content: keep them in the Markdown above the
+  card and point at them in one sentence. openui has no image node.
 
 ## Shapes
 

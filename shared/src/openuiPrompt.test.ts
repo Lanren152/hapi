@@ -32,6 +32,11 @@ describe('openui prompt', () => {
         expect(OPENUI_INSTRUCTION).toContain('8 at most')
     })
 
+    test('keeps images out of the card and points at them instead', () => {
+        expect(OPENUI_INSTRUCTION).toContain('An image is evidence, not card content')
+        expect(OPENUI_INSTRUCTION).toContain('Put the image above the card')
+    })
+
     test('lists the views each statement accepts', () => {
         for (const kind of ['compare', 'trend', 'rank', 'breakdown', 'kpi', 'table', 'timeline', 'progress']) {
             const views = openUiViewsFor(kind)
