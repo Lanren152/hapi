@@ -69,7 +69,10 @@ Any other name renders as a placeholder; the rest of the card still renders.
 ## Conclusion card
 
 A reply that reports work, a finding or numbers ends with one card, and that
-card leads with the answer. The Markdown below it is the evidence.
+card is the answer. The Markdown above it carries only what a card cannot:
+commands to copy, file paths, error text, a table someone reads row by row.
+Never restate the conclusion or the numbers in prose — if the card says it,
+the prose does not.
 
 ```openui
 head = Text("审批通知漏条的问题修好了，手机已经装上。", style: "lead")

@@ -55,7 +55,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.hapi.companion.di.LocalSessionLinkOpener
 import app.hapi.companion.feature.chat.internalSessionId
 import app.hapi.companion.feature.files.SharedFileFetch
@@ -302,7 +304,9 @@ private fun OpenUiNodeView(
         is OpenUiNode.Text -> Text(
             text = node.text,
             style = when (node.style) {
-                OpenUiTextStyle.LEAD -> MaterialTheme.typography.titleSmall
+                // 结论行要和正文拉开一档：同样 14sp 只差字重，手机上一眼分不出来
+                // （2026-12-08 真机截图确认）。
+                OpenUiTextStyle.LEAD -> MaterialTheme.typography.titleMedium
                 OpenUiTextStyle.BODY -> MaterialTheme.typography.bodyMedium
                 OpenUiTextStyle.LABEL -> MaterialTheme.typography.labelMedium
                 OpenUiTextStyle.MONO -> MaterialTheme.typography.bodySmall
@@ -310,6 +314,7 @@ private fun OpenUiNodeView(
             color = node.tone?.let { richToneColor(it) } ?: MaterialTheme.colorScheme.onSurface,
             fontFamily = if (node.style == OpenUiTextStyle.MONO) FontFamily.Monospace else null,
             fontWeight = if (node.style == OpenUiTextStyle.LEAD) FontWeight.SemiBold else null,
+            lineHeight = if (node.style == OpenUiTextStyle.LEAD) 24.sp else TextUnit.Unspecified,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -617,10 +622,17 @@ private fun DataSection(title: String?, content: @Composable () -> Unit) {
 
 // ---------------------------------------------------------------- data views
 
+/** 指标列数：1 个满宽，2 个两列，3 个三列，4 个及以上 2×2。写死两列时三个指标会缺一角。 */
+private fun kpiColumns(count: Int): Int = when {
+    count <= 2 -> count.coerceAtLeast(1)
+    count == 3 -> 3
+    else -> 2
+}
+
 @Composable
 private fun KpiInline(items: List<OpenUiRow>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.chunked(2).forEach { pair ->
+        items.chunked(kpiColumns(items.size)).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { item ->
                     Column(Modifier.weight(1f)) {
@@ -654,7 +666,7 @@ private fun KpiInline(items: List<OpenUiRow>) {
 @Composable
 private fun KpiCards(items: List<OpenUiRow>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.chunked(2).forEach { pair ->
+        items.chunked(kpiColumns(items.size)).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { item ->
                     Box(

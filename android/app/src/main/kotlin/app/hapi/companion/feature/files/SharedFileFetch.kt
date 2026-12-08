@@ -27,14 +27,22 @@ internal object SharedFileFetch {
             .build()
     }
 
-    /** Stream a capability URL into the system Downloads folder. */
+    /**
+     * Stream a capability URL into the system Downloads folder.
+     *
+     * `knownTotal` is the size the card already carries. The hub streams the
+     * body, so a full GET answers `Transfer-Encoding: chunked` with no
+     * `Content-Length`; without this fallback the card can only show an
+     * indeterminate bar for the whole download.
+     */
     suspend fun saveToDownloads(
         context: Context,
         url: String,
         fileName: String,
+        knownTotal: Long = 0L,
         onProgress: (Long, Long) -> Unit,
     ): Boolean = saveToDownloads(context, fileName, mimeTypeFor(fileName)) { out ->
-        fetch(url, out, onProgress)
+        fetch(url, out, knownTotal, onProgress)
     }
 
     /** Local copy under `cacheDir/attachments` — the piece handed to share/open. */
@@ -42,6 +50,7 @@ internal object SharedFileFetch {
         context: Context,
         url: String,
         fileName: String,
+        knownTotal: Long = 0L,
         onProgress: (Long, Long) -> Unit,
     ): File? = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
@@ -49,7 +58,7 @@ internal object SharedFileFetch {
         val target = File(dir, safeName)
         val temp = File(dir, "$safeName.part")
         val ok = runCatching {
-            temp.outputStream().use { out -> fetch(url, out, onProgress) }
+            temp.outputStream().use { out -> fetch(url, out, knownTotal, onProgress) }
         }.getOrDefault(false)
         if (ok) {
             if (target.exists()) target.delete()
@@ -101,12 +110,14 @@ internal object SharedFileFetch {
     private suspend fun fetch(
         url: String,
         out: OutputStream,
+        knownTotal: Long = 0L,
         onProgress: (Long, Long) -> Unit,
     ): Boolean = withContext(Dispatchers.IO) {
         client.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) return@use false
             val body = response.body ?: return@use false
-            val total = body.contentLength()
+            // Chunked responses report -1; fall back to the size on the card.
+            val total = body.contentLength().takeIf { it > 0 } ?: knownTotal
             body.byteStream().use { input ->
                 val buffer = ByteArray(64 * 1024)
                 var read = 0L

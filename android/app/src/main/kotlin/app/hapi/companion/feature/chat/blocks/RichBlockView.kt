@@ -1825,7 +1825,7 @@ private fun RichFileCard(block: RichBlock.File) {
             download = FileTransfer.RUNNING
             percent = null
             val ok = runCatching {
-                SharedFileFetch.saveToDownloads(context, block.url, block.fileName) { done, total ->
+                SharedFileFetch.saveToDownloads(context, block.url, block.fileName, block.size ?: 0L) { done, total ->
                     if (total > 0) {
                         val next = (done * 100 / total).toInt().coerceIn(0, 100)
                         if (next != percent) percent = next
@@ -1843,7 +1843,7 @@ private fun RichFileCard(block: RichBlock.File) {
         scope.launch {
             share = FileTransfer.RUNNING
             val file = runCatching {
-                SharedFileFetch.cacheForShare(context, block.url, block.fileName) { _, _ -> }
+                SharedFileFetch.cacheForShare(context, block.url, block.fileName, block.size ?: 0L) { _, _ -> }
             }.getOrNull()
             if (file != null) {
                 SharedFileFetch.share(context, file, mime)

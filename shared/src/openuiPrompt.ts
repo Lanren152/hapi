@@ -65,7 +65,7 @@ export const OPENUI_INSTRUCTION = [
     '',
     'Reply shape — a conclusion card closes the turn:',
     '- Any reply that reports work, a finding or numbers ends with one openui card; a one-line answer, a clarifying question or a refusal needs none.',
-    '- The card leads with the answer; the Markdown below it is evidence. Order inside the card:',
+    '- The card is the answer, and it comes last. Markdown above it carries only what a card cannot: commands to copy, file paths, error text, a table someone reads row by row. Never restate the conclusion or the numbers in prose — if the card says it, the prose does not. A turn that only reports work needs no prose at all; anything else stays under three short lines. Order inside the card:',
     '  1. one plain-language conclusion sentence: Text("…", style: "lead");',
     '  2. the numbers that back it — Kpi, or at most one chart;',
     '  3. one line on how to read the chart, only when a chart is present;',
