@@ -1,9 +1,10 @@
 # Generative UI (`openui`)
 
 Agents can answer with a small line-oriented program inside an ```` ```openui ````
-fence. Clients render it as a single card: the agent declares the data and the
-intent, the client picks the shape from the data, and the user can switch the
-shape on the card without another model turn.
+fence. The agent declares the data and the intent, the client picks the shape
+from the data, and the user can switch the shape on the card without another
+model turn. The components render inline in the reply where the numbers were;
+a `Panel` frame is optional and reserved for a whole deliverable.
 
 ```openui
 $agents = ["Claude", "Codex"]
@@ -49,7 +50,7 @@ listed.
 
 | Component | Arguments | Purpose |
 |---|---|---|
-| `Panel` | `children, title?` | the card: frame, title, action bar. One per reply |
+| `Panel` | `children, title?` | optional frame for a whole deliverable; at most one per reply |
 | `Section` | `children, title?` | divider + small heading inside a card |
 | `Row` | `children, gap?` | side by side; use it for a pair of buttons |
 | `Text` | `text, tone?, style?` | one line of body copy; `lead` is the card's conclusion |
