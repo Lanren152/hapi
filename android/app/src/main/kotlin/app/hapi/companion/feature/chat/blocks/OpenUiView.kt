@@ -280,7 +280,9 @@ private fun OpenUiNodeView(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             node.children.forEachIndexed { index, item ->
-                val styled = if (item is OpenUiNode.Button && index > 0 &&
+                // 一排按钮只留最右一个是主操作：左边是次要（取消、拒绝、继续），
+                // 和底部卡面的左次要右主要一致（DESIGN §4.8）。
+                val styled = if (item is OpenUiNode.Button && index < node.children.lastIndex &&
                     item.style == OpenUiButtonStyle.PRIMARY
                 ) {
                     item.copy(style = OpenUiButtonStyle.SECONDARY)

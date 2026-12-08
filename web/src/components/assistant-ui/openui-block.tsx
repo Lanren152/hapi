@@ -232,7 +232,19 @@ function NodeView({ node, path, ctx }: { node: OpenUiNode; path: string; ctx: Re
             return (
                 <div className="flex flex-wrap items-center gap-2">
                     {node.children.map((child, index) => (
-                        <NodeView key={index} node={child} path={`${path}.${index}`} ctx={ctx} />
+                        <NodeView
+                            key={index}
+                            // 一排按钮只留最右一个是主操作，和安卓端、底部卡面一致。
+                            node={
+                                child.kind === 'button' &&
+                                index < node.children.length - 1 &&
+                                child.style !== 'secondary'
+                                    ? { ...child, style: 'secondary' }
+                                    : child
+                            }
+                            path={`${path}.${index}`}
+                            ctx={ctx}
+                        />
                     ))}
                 </div>
             )

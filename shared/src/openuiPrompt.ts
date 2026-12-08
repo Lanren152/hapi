@@ -91,7 +91,7 @@ export const OPENUI_INSTRUCTION = [
     'Data components also take `view` to force a shape. Leave it out and the client decides from the data:',
     VIEW_SUMMARY,
     '',
-    'Buttons: `Button("label", @ToAssistant("message to send"))` sends a user turn; `@OpenUrl("https://…")` opens http(s) or hapi links. Inside Row the first button is primary and the rest become secondary automatically.',
+    'Buttons: `Button("label", @ToAssistant("message to send"))` sends a user turn; `@OpenUrl("https://…")` opens http(s) or hapi links. Inside Row the last button is primary and the ones before it become secondary automatically — put the cancel/less-committal action first and the deciding action last.',
     '',
     'If a `render_ui` tool is available, pass the program (no fence) through it instead of writing the fence yourself: the server parses it first and returns the issues when it cannot draw, so a typo costs one retry instead of a code block on the phone.',
     '',
