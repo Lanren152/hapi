@@ -824,14 +824,17 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 - 信息卡容器：`surfaceContainerLow` + `hapiCardBorder()` + `radii.card`。
 - 嵌套卡片最多两层；内层用 `radii.small`，不再叠加边框。
 
-### 11.6 openui/v0.1 生成式界面通道（2026-12-08）
+### 11.6 openui 生成式界面通道（2026-12-08，v0.2）
 
 - 新围栏 ` ```openui `，与 `hapi-block` 并行，历史消息不受影响。协议真源 `shared/src/openui.ts`，Android 同构实现 `ui/markdown/OpenUi.kt`。
 - 一行一条语句 `name = expression`；组件位置参数按注册表顺序，也接受 `name: value`。模型把多行压成一行时，解析器按顶层 `name =` 边界重新切开；字面量 `\n` 也会还原。
-- 组件白名单：`Stack / Row / Card / Text / Heading / Badge / Callout / Button / Table / Chart / Metric / Metrics`。不在清单里的组件画「暂不支持的组件」占位，不整块失效。
-- `Table`、`Chart`、`Metric`、`Metrics` 直接复用 `RichBlockView` 的表格与图表（筛选、排序、扫码导出、下载都不要另写）。
+- 组件白名单（v0.2，按「陈述」而不是「盒子」组织）：容器 `Panel / Section / Row`，原子 `Text / Badge / Note / Button`，数据 `Compare / Trend / Rank / Breakdown / Kpi / Table / Timeline / Progress`。不在清单里的组件画「暂不支持的组件」占位，不整块失效。
+- 一张卡只有一层表面：`Panel` 给框、标题和动作条，里面的数据组件全部走 `showChrome = false` 的裸渲染，标题、分隔线、留白负责分组。
+- 形态由客户端定：`Compare` 指标≤4 且对象≤3 出表，否则分组柱；`Trend` ≤12 点出折线；`Breakdown` ≤6 项出环图；窄屏优先表。模型可以用 `view` 指定，用户点「版式」当场换，切换只换渲染不重新请求；菜单里给当前生效的版式打勾（没手动选过就勾在自动算出来的那个上）。
+- 对比的三种版式各自成立：`表格` 逐项列值；`分组柱` 每行按本行最大值单独归一，数值标在条尾（Token / 小时 / 次数量纲不同，共用一根轴会把小的压没）；`差值` 给相对第一列的百分比，基准为 0 时退回绝对值，用墨色不加红绿，避免把「大/小」误读成「好/坏」。
+- 表格、图表复用 `RichBlockView` 的渲染器，裸模式下隐藏自带的标题栏和工具栏，动作统一归 `Panel`。
 - 动作：`@ToAssistant(msg)` 走现有发送链路；`@OpenUrl(url)` 只放行 http(s)/hapi；`@Set/@Reset` 改本地状态后重绘，不重新请求模型。
 - 渲染入口两处：分片 Markdown 路径用 `LocalOpenUiRenderer`（`ChatScreen` 注入 `OpenUiBlockView`）；整段渲染路径 `RichBlockMarkdown` 直接出 `OpenUiBlockView`。两处都要覆盖，否则真机只看到源码。
 - 失败态：解析不出 `root` 的围栏退回普通代码块，源码可读，不留空白。
 - 布局：`Row` 里的 `Button` 均分宽度，不吃满行；`Stack`/`Card` 里的 `Button` 仍整行。一行里第一个按钮是主色，其余自动降为描边按钮。
-- 图表坐标轴刻度按跨度取整（跨度 83 出 83/56/28/0），不再出现 `-0.0`。
+- 图表坐标轴刻度按跨度取整（跨度 83 出 83/56/28/0），不再出现 `-0.0`；跨度上万走「万」、上亿走「亿」，避免 `41000000` 撑破轴标签。

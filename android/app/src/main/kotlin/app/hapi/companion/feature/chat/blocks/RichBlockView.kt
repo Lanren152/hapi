@@ -186,6 +186,13 @@ private val ChartPaletteDark = listOf(
     Color(0xFFC0C0C0),
 )
 
+/** 图表系列色，按索引取；分组条、图例这些不走 Chart 的组件靠它对齐颜色。 */
+@Composable
+internal fun richSeriesColor(index: Int): Color {
+    val palette = if (MaterialTheme.hapi.isDark) ChartPaletteDark else ChartPaletteLight
+    return palette[index % palette.size]
+}
+
 @Composable
 internal fun RichBlockView(
     block: RichBlock,
@@ -265,7 +272,7 @@ private fun RichMetric(block: RichBlock.Metric) {
 }
 
 @Composable
-private fun RichTable(block: RichBlock.Table) {
+internal fun RichTable(block: RichBlock.Table, showChrome: Boolean = true) {
     var sortKey by rememberSaveable(block.title) { mutableStateOf<String?>(null) }
     var sortAscending by rememberSaveable(block.title) { mutableStateOf(true) }
     var query by rememberSaveable(block.title) { mutableStateOf("") }
@@ -289,8 +296,8 @@ private fun RichTable(block: RichBlock.Table) {
         rows
     }
 
-    RichCard {
-        Row(
+    BlockFrame(showChrome) {
+        if (showChrome) Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -304,7 +311,7 @@ private fun RichTable(block: RichBlock.Table) {
                         .semantics { heading() },
                 )
             } ?: Spacer(Modifier.weight(1f))
-            if (block.columns.size > 1) {
+            if (showChrome && block.columns.size > 1) {
                 TableActionButtons(
                     onPreview = { previewOpen = true },
                     copyText = remember(block) { block.toTsv() },
@@ -566,7 +573,7 @@ private fun RichTableCell(
 }
 
 @Composable
-private fun RichChart(block: RichBlock.Chart) {
+internal fun RichChart(block: RichBlock.Chart, showChrome: Boolean = true) {
     val primary = MaterialTheme.hapi.link
     val danger = MaterialTheme.hapiSemantic.danger
     val neutral = MaterialTheme.hapi.hint
@@ -661,10 +668,10 @@ private fun RichChart(block: RichBlock.Chart) {
     if (block.chartType == RichBlockChartType.HEATMAP) {
         val heatValues = block.data.flatMap { point -> point.values.values.filterNotNull() }
         val heatMax = heatValues.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
-        RichCard {
+        BlockFrame(showChrome) {
             Box(Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth().then(captureModifier)) {
-                Row(
+                if (showChrome) Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
@@ -732,16 +739,16 @@ private fun RichChart(block: RichBlock.Chart) {
                     }
                 }
             }
-                Box(Modifier.align(Alignment.TopEnd)) { chartActions() }
+                Box(Modifier.align(Alignment.TopEnd)) { if (showChrome) chartActions() }
             }
         }
         return
     }
 
-    RichCard {
+    BlockFrame(showChrome) {
         Box(Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth().then(captureModifier)) {
-            Row(
+            if (showChrome) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp),
@@ -1232,7 +1239,7 @@ private fun RichChart(block: RichBlock.Chart) {
                 }
             }
             }
-            Box(Modifier.align(Alignment.TopEnd)) { chartActions() }
+            Box(Modifier.align(Alignment.TopEnd)) { if (showChrome) chartActions() }
         }
     }
 }
@@ -2145,16 +2152,24 @@ private fun formatChartValue(value: Double): String = when {
 
 /**
  * 坐标轴刻度按跨度的数量级取整：跨度 83 出 83/56/28/0，跨度 3 才保留一位小数。
+ * 上万走「万」、上亿走「亿」，否则 41000000 这种会把轴标签撑出画布。
  * 具体刻度由 [formatChartValue] 的柱值格式管，这里只管轴。
  */
 internal fun formatAxisValue(value: Double, span: Double): String {
     val step = (span / 3.0).takeIf { it > 0.0 } ?: 1.0
+    val snapped = if (abs(value) < step / 20.0) 0.0 else value
+    if (span >= 1e4) {
+        if (snapped == 0.0) return "0"
+        val (unit, suffix) = if (span >= 1e8) 1e8 to "亿" else 1e4 to "万"
+        val scaled = snapped / unit
+        val text = if (abs(scaled) >= 100) "%.0f".format(scaled) else "%.1f".format(scaled)
+        return text.removeSuffix(".0") + suffix
+    }
     val decimals = when {
         step >= 1.0 -> 0
         step >= 0.1 -> 1
         else -> 2
     }
-    val snapped = if (abs(value) < step / 20.0) 0.0 else value
     return "%.${decimals}f".format(snapped)
 }
 
@@ -2681,6 +2696,19 @@ private fun RichToneTag(tone: RichBlockTone) {
             .border(0.5.dp, color.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
             .padding(horizontal = 4.dp, vertical = 1.dp),
     )
+}
+
+/**
+ * 卡片外壳 or 裸容器。openui 的 `Panel` 是唯一表面，里面的表格和图表不能再叠一层框，
+ * 所以这两个渲染器都要能在无壳模式下工作。
+ */
+@Composable
+private fun BlockFrame(showChrome: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (showChrome) {
+        RichCard { content() }
+    } else {
+        Column(modifier = Modifier.fillMaxWidth()) { content() }
+    }
 }
 
 @Composable

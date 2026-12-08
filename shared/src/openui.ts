@@ -1,23 +1,23 @@
 /**
- * openui/v0.1 — a tiny line-oriented UI language for assistant messages.
+ * openui/v0.2 — a line-oriented UI language for assistant messages.
  *
- * The wire contract mirrors OpenUI Lang 1.0 (https://www.openui.com): each line
- * is `name = expression`, components are called with positional or named args,
- * `$vars` hold local state, `@Actions` reach the host, and a bad node degrades
- * on its own instead of taking the whole block down.
+ * v0.2 moves the catalogue from "boxes" to "statements": the model declares the
+ * data and what it is saying, the client picks the shape. `Compare`, `Trend`,
+ * `Rank`, `Breakdown`, `Kpi`, `Table`, `Timeline`, `Progress` each carry their
+ * own set of views, so nothing is assembled out of pre-made cards.
  *
- * This file is the source of truth for the parser, the component registry and
- * the error codes. Android mirrors it in
+ * Wire contract mirrors OpenUI Lang 1.0: `name = expression`, positional or
+ * named arguments, `$vars` for local state, `@actions` for host events, and a
+ * bad node degrades on its own. Android mirrors this file in
  * `android/app/src/main/kotlin/app/hapi/companion/ui/markdown/OpenUi.kt`.
  *
  * Example:
- *   $mode = "bar"
- *   head = Heading("本周用量")
- *   body = Text("41M tokens，命中率 92.3%")
- *   root = Card([head, body])
+ *   $agents = ["Claude", "Codex"]
+ *   cmp = Compare($agents, [["Token", "18.2M", "9.4M"], ["耗时(h)", "6.5", "3.2"]])
+ *   root = Panel("Agent 对比", [cmp, Note("Claude 单位时间产出更高。", "info")])
  */
 
-export const OPENUI_VERSION = 'openui/v0.1'
+export const OPENUI_VERSION = 'openui/v0.2'
 export const OPENUI_MAX_BYTES = 16 * 1024
 export const OPENUI_MAX_LINES = 200
 export const OPENUI_MAX_DEPTH = 12
@@ -37,6 +37,7 @@ export type OpenUiIssueCode =
     | 'depth-exceeded'
     | 'missing-root'
     | 'no-root'
+    | 'unknown-view'
 
 export interface OpenUiIssue {
     code: OpenUiIssueCode
@@ -65,65 +66,75 @@ export type OpenUiAction =
     | { kind: 'set'; name: string; value: OpenUiLiteral }
     | { kind: 'reset'; names: string[] }
 
+export type OpenUiLiteral = string | number | boolean | null
+
+/** Every shape a data component can take. The client only ever picks from the
+ * component's own list; `auto` means "let the client decide". */
+export type OpenUiViewId =
+    | 'auto'
+    | 'table' | 'compact'
+    | 'groupedBar' | 'bar' | 'delta' | 'bars' | 'line' | 'area'
+    | 'donut' | 'stackedBar'
+    | 'inline' | 'cards'
+    | 'timeline' | 'steps' | 'ring'
+
+export interface OpenUiRow {
+    label: string
+    values: string[]
+    tone?: OpenUiTone
+    status?: string
+}
+
 export type OpenUiNode =
-    | { kind: 'stack'; gap: number; children: OpenUiNode[] }
+    | { kind: 'panel'; title?: string; children: OpenUiNode[] }
+    | { kind: 'section'; title?: string; children: OpenUiNode[] }
     | { kind: 'row'; gap: number; children: OpenUiNode[] }
-    | { kind: 'card'; title?: string; children: OpenUiNode[] }
     | { kind: 'text'; text: string; style: OpenUiTextStyle; tone?: OpenUiTone }
-    | { kind: 'heading'; text: string }
     | { kind: 'badge'; text: string; tone?: OpenUiTone }
-    | { kind: 'callout'; title?: string; body: string; tone: OpenUiTone }
+    | { kind: 'note'; title?: string; body: string; tone: OpenUiTone }
+    | { kind: 'button'; label: string; style: 'primary' | 'secondary'; action?: OpenUiAction }
     | {
-        kind: 'button'
-        label: string
-        style: 'primary' | 'secondary'
-        action?: OpenUiAction
+        kind: 'compare'
+        title?: string
+        view: OpenUiViewId
+        objects: string[]
+        metrics: OpenUiRow[]
     }
+    | {
+        kind: 'trend'
+        title?: string
+        view: OpenUiViewId
+        series: string[]
+        data: OpenUiRow[]
+        unit?: string
+    }
+    | { kind: 'rank'; title?: string; view: OpenUiViewId; items: OpenUiRow[]; unit?: string }
+    | { kind: 'breakdown'; title?: string; view: OpenUiViewId; items: OpenUiRow[]; unit?: string }
+    | { kind: 'kpi'; title?: string; view: OpenUiViewId; items: OpenUiRow[] }
     | {
         kind: 'table'
         title?: string
+        view: OpenUiViewId
         columns: string[]
         rows: string[][]
         sortable: boolean
         filterable: boolean
     }
-    | {
-        kind: 'chart'
-        title?: string
-        chartType: OpenUiChartType
-        series: string[]
-        data: string[][]
-        unit?: string
-    }
-    | { kind: 'metric'; label?: string; value: string; delta?: string; tone?: OpenUiTone }
-    | { kind: 'metrics'; title?: string; items: OpenUiMetricItem[] }
+    | { kind: 'timeline'; title?: string; view: OpenUiViewId; items: OpenUiRow[] }
+    | { kind: 'progress'; title?: string; view: OpenUiViewId; items: OpenUiRow[]; value?: number }
     | { kind: 'unsupported'; name: string; reason: string }
-
-export type OpenUiChartType =
-    | 'bar' | 'line' | 'pie' | 'donut' | 'area' | 'stackedBar' | 'scatter' | 'heatmap' | 'gauge'
-
-export const OPENUI_CHART_TYPES: readonly OpenUiChartType[] = [
-    'bar', 'line', 'pie', 'donut', 'area', 'stackedBar', 'scatter', 'heatmap', 'gauge'
-]
-
-export interface OpenUiMetricItem {
-    label: string
-    value: string
-    delta?: string
-    tone?: OpenUiTone
-}
-
-export type OpenUiLiteral = string | number | boolean | null
 
 // ---------------------------------------------------------------- registry
 
-type PropType = 'string' | 'number' | 'boolean' | 'tone' | 'nodes' | 'action' | 'strings' | 'rows' | 'metrics'
+type PropType =
+    | 'string' | 'number' | 'boolean' | 'tone' | 'nodes' | 'action'
+    | 'strings' | 'rows' | 'view'
 
 interface PropSpec {
     name: string
     type: PropType
     required?: boolean
-    fallback?: OpenUiLiteral | OpenUiTextStyle
+    fallback?: OpenUiLiteral
 }
 
 interface ComponentSpec {
@@ -131,39 +142,87 @@ interface ComponentSpec {
     props: PropSpec[]
 }
 
-const tones = (name: string): PropSpec => ({ name, type: 'tone' })
+const VIEWS: Record<string, readonly OpenUiViewId[]> = {
+    compare: ['table', 'groupedBar', 'delta'],
+    trend: ['line', 'area', 'bar'],
+    rank: ['bars', 'bar', 'table'],
+    breakdown: ['donut', 'stackedBar', 'table'],
+    kpi: ['inline', 'cards'],
+    table: ['table', 'compact'],
+    timeline: ['timeline', 'steps'],
+    progress: ['steps', 'ring']
+}
+
+export function openUiViewsFor(kind: string): readonly OpenUiViewId[] {
+    return VIEWS[kind] ?? []
+}
+
+const dataView = (kind: keyof typeof VIEWS): PropSpec => ({
+    name: 'view',
+    type: 'view',
+    fallback: 'auto'
+})
 
 /**
- * The component catalogue. Ordering of `props` is the positional-order
- * contract: `Text("hi", "info")` maps to text, tone.
+ * The v0.2 catalogue: three containers, four atoms, eight statements.
+ * `props` order is the positional-argument contract.
  */
 export const OPENUI_COMPONENTS: readonly ComponentSpec[] = [
-    {
-        name: 'Stack',
-        props: [
-            { name: 'children', type: 'nodes', required: true },
-            { name: 'gap', type: 'number', fallback: 12 }
-        ]
-    },
-    {
-        name: 'Row',
-        props: [
-            { name: 'children', type: 'nodes', required: true },
-            { name: 'gap', type: 'number', fallback: 8 }
-        ]
-    },
-    {
-        name: 'Card',
-        props: [
-            { name: 'children', type: 'nodes', required: true },
-            { name: 'title', type: 'string' }
-        ]
-    },
-    { name: 'Text', props: [{ name: 'text', type: 'string', required: true }, tones('tone'), { name: 'style', type: 'string', fallback: 'body' }] },
-    { name: 'Heading', props: [{ name: 'text', type: 'string', required: true }] },
-    { name: 'Badge', props: [{ name: 'text', type: 'string', required: true }, tones('tone')] },
-    { name: 'Callout', props: [ { name: 'body', type: 'string', required: true }, { name: 'title', type: 'string' }, tones('tone') ] },
+    // containers
+    { name: 'Panel', props: [{ name: 'children', type: 'nodes', required: true }, { name: 'title', type: 'string' }] },
+    { name: 'Section', props: [{ name: 'children', type: 'nodes', required: true }, { name: 'title', type: 'string' }] },
+    { name: 'Row', props: [{ name: 'children', type: 'nodes', required: true }, { name: 'gap', type: 'number', fallback: 8 }] },
+    // atoms
+    { name: 'Text', props: [{ name: 'text', type: 'string', required: true }, { name: 'tone', type: 'tone' }, { name: 'style', type: 'string', fallback: 'body' }] },
+    { name: 'Badge', props: [{ name: 'text', type: 'string', required: true }, { name: 'tone', type: 'tone' }] },
+    { name: 'Note', props: [{ name: 'body', type: 'string', required: true }, { name: 'title', type: 'string' }, { name: 'tone', type: 'tone', fallback: 'info' }] },
     { name: 'Button', props: [{ name: 'label', type: 'string', required: true }, { name: 'action', type: 'action' }, { name: 'style', type: 'string', fallback: 'primary' }] },
+    // statements
+    {
+        name: 'Compare',
+        props: [
+            { name: 'objects', type: 'strings', required: true },
+            { name: 'metrics', type: 'rows', required: true },
+            { name: 'title', type: 'string' },
+            dataView('compare')
+        ]
+    },
+    {
+        name: 'Trend',
+        props: [
+            { name: 'series', type: 'strings', required: true },
+            { name: 'data', type: 'rows', required: true },
+            { name: 'title', type: 'string' },
+            { name: 'unit', type: 'string' },
+            dataView('trend')
+        ]
+    },
+    {
+        name: 'Rank',
+        props: [
+            { name: 'items', type: 'rows', required: true },
+            { name: 'title', type: 'string' },
+            { name: 'unit', type: 'string' },
+            dataView('rank')
+        ]
+    },
+    {
+        name: 'Breakdown',
+        props: [
+            { name: 'items', type: 'rows', required: true },
+            { name: 'title', type: 'string' },
+            { name: 'unit', type: 'string' },
+            dataView('breakdown')
+        ]
+    },
+    {
+        name: 'Kpi',
+        props: [
+            { name: 'items', type: 'rows', required: true },
+            { name: 'title', type: 'string' },
+            dataView('kpi')
+        ]
+    },
     {
         name: 'Table',
         props: [
@@ -171,33 +230,25 @@ export const OPENUI_COMPONENTS: readonly ComponentSpec[] = [
             { name: 'rows', type: 'rows', required: true },
             { name: 'title', type: 'string' },
             { name: 'sortable', type: 'boolean', fallback: false },
-            { name: 'filterable', type: 'boolean', fallback: false }
+            { name: 'filterable', type: 'boolean', fallback: false },
+            dataView('table')
         ]
     },
     {
-        name: 'Chart',
+        name: 'Timeline',
         props: [
-            { name: 'chartType', type: 'string', required: true },
-            { name: 'series', type: 'strings', required: true },
-            { name: 'data', type: 'rows', required: true },
+            { name: 'items', type: 'rows', required: true },
             { name: 'title', type: 'string' },
-            { name: 'unit', type: 'string' }
+            dataView('timeline')
         ]
     },
     {
-        name: 'Metric',
+        name: 'Progress',
         props: [
-            { name: 'value', type: 'string', required: true },
-            { name: 'label', type: 'string' },
-            { name: 'delta', type: 'string' },
-            tones('tone')
-        ]
-    },
-    {
-        name: 'Metrics',
-        props: [
-            { name: 'items', type: 'metrics', required: true },
-            { name: 'title', type: 'string' }
+            { name: 'items', type: 'rows', required: true },
+            { name: 'title', type: 'string' },
+            { name: 'value', type: 'number' },
+            dataView('progress')
         ]
     }
 ]
@@ -400,9 +451,7 @@ class Parser {
             if (token.text === 'true') return { kind: 'literal', value: true }
             if (token.text === 'false') return { kind: 'literal', value: false }
             if (token.text === 'null') return { kind: 'literal', value: null }
-            if (token.text.startsWith('$')) {
-                return { kind: 'var', name: token.text.slice(1) }
-            }
+            if (token.text.startsWith('$')) return { kind: 'var', name: token.text.slice(1) }
             if (token.text.startsWith('@')) {
                 const name = token.text.slice(1)
                 const args = this.accept('(') ? this.parseArgs() : []
@@ -480,7 +529,6 @@ export function parseOpenUi(source: string): OpenUiProgram {
             try {
                 const parser = new Parser(tokenize(match[2]!), lineNumber)
                 const expr = parser.parseExpr()
-                // Last definition wins, matching the OpenUI spec.
                 statements.set(name, { name, expr, line: lineNumber })
             } catch (error) {
                 const message = error instanceof Error ? error.message : 'parse failed'
@@ -536,7 +584,7 @@ export function splitStatements(line: string): string[] {
 
 // ---------------------------------------------------------------- evaluate
 
-export type OpenUiState = Map<string, OpenUiLiteral>
+export type OpenUiState = Map<string, OpenUiLiteral | (string | number | boolean | null)[]>
 
 export interface OpenUiEvaluation {
     root: OpenUiNode | null
@@ -544,19 +592,46 @@ export interface OpenUiEvaluation {
     state: OpenUiState
 }
 
-type Runtime = string | number | boolean | null | OpenUiNode[] | OpenUiNode | OpenUiAction
+type Runtime = string | number | boolean | null | Runtime[] | OpenUiNode | OpenUiAction
 
-function isNodeList(value: Runtime): value is OpenUiNode[] {
-    return Array.isArray(value)
-}
+const NODE_KINDS = new Set([
+    'panel', 'section', 'row', 'text', 'badge', 'note', 'button',
+    'compare', 'trend', 'rank', 'breakdown', 'kpi', 'table', 'timeline',
+    'progress', 'unsupported'
+])
 
 function isNode(value: Runtime): value is OpenUiNode {
-    return typeof value === 'object' && value !== null && !Array.isArray(value) && 'kind' in value
+    return typeof value === 'object' && value !== null && !Array.isArray(value) &&
+        NODE_KINDS.has((value as { kind?: string }).kind ?? '')
 }
 
 function isAction(value: Runtime): value is OpenUiAction {
-    return typeof value === 'object' && value !== null && !Array.isArray(value) && 'kind' in value &&
-        ['send', 'open', 'set', 'reset'].includes((value as OpenUiAction).kind)
+    return typeof value === 'object' && value !== null && !Array.isArray(value) &&
+        ['send', 'open', 'set', 'reset'].includes((value as { kind?: string }).kind ?? '')
+}
+
+/** 位置参数按值的形状认领 props：字符串先给 STRING/TONE/VIEW，数组再按深浅区分。 */
+function propAccepts(type: PropType, value: Runtime): boolean {
+    switch (type) {
+        case 'string':
+        case 'tone':
+        case 'view':
+            return typeof value === 'string'
+        case 'number':
+            return typeof value === 'number'
+        case 'boolean':
+            return typeof value === 'boolean'
+        case 'action':
+            return isAction(value)
+        case 'nodes':
+            return Array.isArray(value) && (value.length === 0 || value.every((item) => isNode(item) || (Array.isArray(item) && item.every(isNode))))
+        case 'strings':
+            return Array.isArray(value) && (value.length === 0 || value.every((item) => typeof item === 'string'))
+        case 'rows':
+            return Array.isArray(value) && (value.length === 0 || value.every((item) => Array.isArray(item)))
+        default:
+            return false
+    }
 }
 
 class Evaluator {
@@ -577,11 +652,11 @@ class Evaluator {
         const rootStatement = this.program.statements.get('root')
         let root: OpenUiNode | null = null
         if (rootStatement) {
-            const value = this.evalStatement(rootStatement)
-            root = this.toRootNode(value, rootStatement.line)
+            root = this.toRootNode(this.evalStatement(rootStatement), rootStatement.line)
         } else {
             const fallback = [...this.program.statements.values()].find((statement) =>
-                statement.expr.kind === 'call' && OPENUI_COMPONENTS.some((c) => c.name === (statement.expr as { name: string }).name)
+                statement.expr.kind === 'call' &&
+                OPENUI_COMPONENTS.some((c) => c.name === (statement.expr as { name: string }).name)
             )
             if (fallback) {
                 this.issues.push({ code: 'no-root', line: fallback.line, message: `using "${fallback.name}" as the entry` })
@@ -595,8 +670,8 @@ class Evaluator {
 
     private toRootNode(value: Runtime, line: number): OpenUiNode | null {
         if (isNode(value)) return value
-        if (isNodeList(value)) {
-            return { kind: 'stack', gap: 12, children: value.slice(0, OPENUI_MAX_CHILDREN) }
+        if (Array.isArray(value)) {
+            return { kind: 'panel', children: value.filter(isNode).slice(0, OPENUI_MAX_CHILDREN) }
         }
         this.issues.push({ code: 'type-mismatch', line, message: 'root must be a component' })
         return null
@@ -649,11 +724,8 @@ class Evaluator {
                     if (expr.op === '!') return !truthy(value)
                     return typeof value === 'number' ? -value : null
                 }
-                case 'binary': {
-                    const left = this.evalExpr(expr.left)
-                    const right = this.evalExpr(expr.right)
-                    return applyBinary(expr.op, left, right)
-                }
+                case 'binary':
+                    return applyBinary(expr.op, this.evalExpr(expr.left), this.evalExpr(expr.right))
                 case 'ternary':
                     return truthy(this.evalExpr(expr.test)) ? this.evalExpr(expr.then) : this.evalExpr(expr.otherwise)
                 case 'action':
@@ -692,8 +764,7 @@ class Evaluator {
                 this.issues.push({ code: 'type-mismatch', line: expr.line, message: '@Set needs a $variable first' })
                 return null
             }
-            const value = values[1]
-            const literal = asLiteral(value)
+            const literal = asLiteral(values[1])
             if (literal === undefined) {
                 this.issues.push({ code: 'type-mismatch', line: expr.line, message: '@Set needs a literal value' })
                 return null
@@ -719,10 +790,16 @@ class Evaluator {
         const props = new Map<string, Runtime>()
         const positional = expr.args.filter((arg) => !arg.name)
         const named = expr.args.filter((arg) => arg.name)
-        spec.props.forEach((prop, index) => {
-            const arg = positional[index]
-            if (arg) props.set(prop.name, this.evalExpr(arg.value))
-        })
+        const values = positional.map((arg) => this.evalExpr(arg.value))
+        const filled = new Set<string>()
+        for (const value of values) {
+            const hit = spec.props.find((prop) => !filled.has(prop.name) && propAccepts(prop.type, value))
+            const target = hit ?? spec.props.find((prop) => !filled.has(prop.name))
+            if (target) {
+                props.set(target.name, value)
+                filled.add(target.name)
+            }
+        }
         named.forEach((arg) => {
             const prop = spec.props.find((candidate) => candidate.name === arg.name)
             if (!prop) {
@@ -763,8 +840,7 @@ class Evaluator {
             const nodes: OpenUiNode[] = []
             for (const item of value) {
                 if (isNode(item)) nodes.push(item)
-                else if (isNodeList(item)) nodes.push(...item)
-                else if (typeof item === 'string') nodes.push({ kind: 'text', text: item, style: 'body' })
+                else if (Array.isArray(item)) nodes.push(...item.filter(isNode))
                 if (nodes.length >= OPENUI_MAX_CHILDREN) break
             }
             return nodes
@@ -777,8 +853,7 @@ class Evaluator {
         const strings = (name: string): string[] => {
             const value = props.get(name)
             if (!Array.isArray(value)) return []
-            return value
-                .filter((item): item is string => typeof item === 'string')
+            return value.filter((item): item is string => typeof item === 'string')
                 .map((item) => item.slice(0, OPENUI_MAX_TEXT))
         }
         const cell = (value: Runtime | undefined): string => {
@@ -793,29 +868,39 @@ class Evaluator {
             if (!Array.isArray(value)) return []
             return value.map((row) => (Array.isArray(row) ? row.map(cell) : [cell(row)]))
         }
+        const namedRows = (name: string): OpenUiRow[] => {
+            const value = props.get(name)
+            if (!Array.isArray(value)) return []
+            return value.map((row) => {
+                if (!Array.isArray(row)) return { label: cell(row), values: [] }
+                return { label: cell(row[0]), values: row.slice(1).map(cell) }
+            })
+        }
+        const view = (kind: string): OpenUiViewId => {
+            const raw = str('view')
+            const allowed = openUiViewsFor(kind)
+            if (!raw || raw === 'auto') return 'auto'
+            if ((allowed as readonly string[]).includes(raw)) return raw as OpenUiViewId
+            this.issues.push({ code: 'unknown-view', line, message: `"${kind}" has no view "${raw}"` })
+            return 'auto'
+        }
+        const title = str('title')
         switch (spec.name) {
-            case 'Stack':
-                return { kind: 'stack', gap: num('gap', 12), children: children() }
+            case 'Panel':
+                return { kind: 'panel', title, children: children() }
+            case 'Section':
+                return { kind: 'section', title, children: children() }
             case 'Row':
                 return { kind: 'row', gap: num('gap', 8), children: children() }
-            case 'Card':
-                return { kind: 'card', title: str('title'), children: children() }
             case 'Text': {
                 const style = str('style')
                 const resolved: OpenUiTextStyle = style === 'label' || style === 'mono' ? style : 'body'
                 return { kind: 'text', text: str('text') ?? '', style: resolved, tone: tone('tone') }
             }
-            case 'Heading':
-                return { kind: 'heading', text: str('text') ?? '' }
             case 'Badge':
                 return { kind: 'badge', text: str('text') ?? '', tone: tone('tone') }
-            case 'Callout':
-                return {
-                    kind: 'callout',
-                    body: str('body') ?? '',
-                    title: str('title'),
-                    tone: tone('tone', 'info')!
-                }
+            case 'Note':
+                return { kind: 'note', title: str('title'), body: str('body') ?? '', tone: tone('tone', 'info')! }
             case 'Button': {
                 const action = props.get('action')
                 const resolved = isAction(action) ? action : undefined
@@ -825,49 +910,44 @@ class Evaluator {
                 const style = str('style') === 'secondary' ? 'secondary' : 'primary'
                 return { kind: 'button', label: str('label') ?? '', style, action: resolved }
             }
+            case 'Compare':
+                return { kind: 'compare', title, view: view('compare'), objects: strings('objects'), metrics: namedRows('metrics') }
+            case 'Trend':
+                return {
+                    kind: 'trend',
+                    title,
+                    view: view('trend'),
+                    series: strings('series'),
+                    data: namedRows('data'),
+                    unit: str('unit')
+                }
+            case 'Rank':
+                return { kind: 'rank', title, view: view('rank'), items: namedRows('items'), unit: str('unit') }
+            case 'Breakdown':
+                return { kind: 'breakdown', title, view: view('breakdown'), items: namedRows('items'), unit: str('unit') }
+            case 'Kpi':
+                return { kind: 'kpi', title, view: view('kpi'), items: namedRows('items') }
             case 'Table':
                 return {
                     kind: 'table',
-                    title: str('title'),
+                    title,
+                    view: view('table'),
                     columns: strings('columns'),
                     rows: rows('rows'),
                     sortable: props.get('sortable') === true,
                     filterable: props.get('filterable') === true
                 }
-            case 'Chart': {
-                const chartType = str('chartType') ?? ''
-                if (!(OPENUI_CHART_TYPES as readonly string[]).includes(chartType)) {
-                    this.issues.push({ code: 'type-mismatch', line, message: `unknown chartType "${chartType}"` })
-                    return { kind: 'unsupported', name: spec.name, reason: 'chartType' }
-                }
+            case 'Timeline':
+                return { kind: 'timeline', title, view: view('timeline'), items: namedRows('items') }
+            case 'Progress': {
+                const value = props.get('value')
                 return {
-                    kind: 'chart',
-                    title: str('title'),
-                    chartType: chartType as OpenUiChartType,
-                    series: strings('series'),
-                    data: rows('data'),
-                    unit: str('unit')
+                    kind: 'progress',
+                    title,
+                    view: view('progress'),
+                    items: namedRows('items'),
+                    value: typeof value === 'number' ? value : undefined
                 }
-            }
-            case 'Metric':
-                return {
-                    kind: 'metric',
-                    label: str('label'),
-                    value: str('value') ?? '',
-                    delta: str('delta'),
-                    tone: tone('tone')
-                }
-            case 'Metrics': {
-                const items = rows('items').map((row) => {
-                    const item: OpenUiMetricItem = { label: row[0] ?? '', value: row[1] ?? '' }
-                    if (row[2]) item.delta = row[2]
-                    const tickTone = row[3]
-                    if (tickTone && (OPENUI_TONES as readonly string[]).includes(tickTone)) {
-                        item.tone = tickTone as OpenUiTone
-                    }
-                    return item
-                }).filter((item) => item.label.length > 0)
-                return { kind: 'metrics', title: str('title'), items }
             }
             default:
                 return { kind: 'unsupported', name: spec.name, reason: 'unrendered' }
@@ -893,9 +973,7 @@ function asLiteral(value: Runtime | undefined): OpenUiLiteral | undefined {
 
 export function isAllowedUrl(url: string): boolean {
     if (url.length > OPENUI_MAX_URL) return false
-    if (/^https?:\/\//i.test(url)) return true
-    if (/^hapi:\/\//i.test(url)) return true
-    return false
+    return /^https?:\/\//i.test(url) || /^hapi:\/\//i.test(url)
 }
 
 function applyBinary(op: string, left: Runtime, right: Runtime): Runtime {
@@ -921,6 +999,21 @@ function applyBinary(op: string, left: Runtime, right: Runtime): Runtime {
     }
 }
 
+function asLiteralForVar(expr: OpenUiExpr): OpenUiLiteral | (string | number | boolean | null)[] {
+    if (expr.kind === 'literal') return expr.value
+    if (expr.kind === 'unary' && expr.op === '-' && expr.operand.kind === 'literal' && typeof expr.operand.value === 'number') {
+        return -expr.operand.value
+    }
+    // `$list = ["a", "b"]` — 列表变量要能当参数用。
+    if (expr.kind === 'list') {
+        return expr.items.map((item) => {
+            const value = asLiteralForVar(item)
+            return Array.isArray(value) ? null : value
+        })
+    }
+    return null
+}
+
 /** Parse + evaluate in one call. State defaults come from `$var = ...` lines. */
 export function renderOpenUi(source: string, overrides?: OpenUiState): OpenUiEvaluation {
     const program = parseOpenUi(source)
@@ -930,12 +1023,4 @@ export function renderOpenUi(source: string, overrides?: OpenUiState): OpenUiEva
     }
     overrides?.forEach((value, key) => state.set(key, value))
     return new Evaluator(program, state).run()
-}
-
-function asLiteralForVar(expr: OpenUiExpr): OpenUiLiteral {
-    if (expr.kind === 'literal') return expr.value
-    if (expr.kind === 'unary' && expr.op === '-' && expr.operand.kind === 'literal' && typeof expr.operand.value === 'number') {
-        return -expr.operand.value
-    }
-    return null
 }

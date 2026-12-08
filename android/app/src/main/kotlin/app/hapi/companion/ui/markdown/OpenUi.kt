@@ -1,14 +1,19 @@
 package app.hapi.companion.ui.markdown
 
 /**
- * openui/v0.1 — Android mirror of `shared/src/openui.ts`.
+ * openui/v0.2 — Android mirror of `shared/src/openui.ts`.
  *
- * The language is line oriented: `name = expression`. Components come from a
- * fixed catalogue (see [OPENUI_COMPONENTS]), `$vars` hold local state and
- * `@actions` reach the host. A bad node degrades on its own; the rest of the
- * block still renders. Keep this file and the TypeScript one in lockstep.
+ * The catalogue is a set of statements, not boxes: `Compare`, `Trend`, `Rank`,
+ * `Breakdown`, `Kpi`, `Table`, `Timeline`, `Progress` each declare their own
+ * views, and the renderer picks one. Keep this file and the TypeScript one in
+ * lockstep.
+ *
+ * Example:
+ *   $agents = ["Claude", "Codex"]
+ *   cmp = Compare($agents, [["Token", "18.2M", "9.4M"]])
+ *   root = Panel("对比", [cmp])
  */
-const val OPENUI_VERSION: String = "openui/v0.1"
+const val OPENUI_VERSION: String = "openui/v0.2"
 const val OPENUI_MAX_BYTES: Int = 16 * 1024
 const val OPENUI_MAX_LINES: Int = 200
 const val OPENUI_MAX_DEPTH: Int = 12
@@ -18,19 +23,50 @@ const val OPENUI_MAX_URL: Int = 1024
 
 enum class OpenUiTextStyle { BODY, LABEL, MONO }
 
+enum class OpenUiButtonStyle { PRIMARY, SECONDARY }
+
+/** 数据组件能呈现的形态。`AUTO` 交给客户端按数据形状挑。 */
+enum class OpenUiView {
+    AUTO,
+    TABLE,
+    COMPACT,
+    GROUPED_BAR,
+    BAR,
+    DELTA,
+    BARS,
+    LINE,
+    AREA,
+    DONUT,
+    STACKED_BAR,
+    INLINE,
+    CARDS,
+    TIMELINE,
+    STEPS,
+    RING,
+}
+
+enum class OpenUiStatus { PENDING, ACTIVE, DONE, ERROR }
+
+/** 一行数据：标签 + 若干值。`tone` 只对指标类有意义，`status` 只对步骤有意义。 */
+data class OpenUiRow(
+    val label: String,
+    val values: List<String> = emptyList(),
+    val tone: RichBlockTone? = null,
+    val status: OpenUiStatus? = null,
+)
+
 sealed interface OpenUiNode {
-    data class Stack(val gap: Float, val children: List<OpenUiNode>) : OpenUiNode
-    data class Row(val gap: Float, val children: List<OpenUiNode>) : OpenUiNode
-    data class Card(val title: String?, val children: List<OpenUiNode>) : OpenUiNode
+    data class Panel(val title: String?, val children: List<OpenUiNode>) : OpenUiNode
+    data class Section(val title: String?, val children: List<OpenUiNode>) : OpenUiNode
+    data class RowNode(val gap: Float, val children: List<OpenUiNode>) : OpenUiNode
     data class Text(
         val text: String,
         val style: OpenUiTextStyle = OpenUiTextStyle.BODY,
         val tone: RichBlockTone? = null,
     ) : OpenUiNode
 
-    data class Heading(val text: String) : OpenUiNode
     data class Badge(val text: String, val tone: RichBlockTone? = null) : OpenUiNode
-    data class Callout(
+    data class Note(
         val title: String?,
         val body: String,
         val tone: RichBlockTone = RichBlockTone.INFO,
@@ -42,43 +78,58 @@ sealed interface OpenUiNode {
         val action: OpenUiAction? = null,
     ) : OpenUiNode
 
+    data class Compare(
+        val title: String?,
+        val view: OpenUiView,
+        val objects: List<String>,
+        val metrics: List<OpenUiRow>,
+    ) : OpenUiNode
+
+    data class Trend(
+        val title: String?,
+        val view: OpenUiView,
+        val series: List<String>,
+        val data: List<OpenUiRow>,
+        val unit: String?,
+    ) : OpenUiNode
+
+    data class Rank(
+        val title: String?,
+        val view: OpenUiView,
+        val items: List<OpenUiRow>,
+        val unit: String?,
+    ) : OpenUiNode
+
+    data class Breakdown(
+        val title: String?,
+        val view: OpenUiView,
+        val items: List<OpenUiRow>,
+        val unit: String?,
+    ) : OpenUiNode
+
+    data class Kpi(val title: String?, val view: OpenUiView, val items: List<OpenUiRow>) : OpenUiNode
+
     data class Table(
         val title: String?,
+        val view: OpenUiView,
         val columns: List<String>,
         val rows: List<List<String>>,
         val sortable: Boolean,
         val filterable: Boolean,
     ) : OpenUiNode
 
-    data class Chart(
+    data class Timeline(val title: String?, val view: OpenUiView, val items: List<OpenUiRow>) : OpenUiNode
+
+    data class Progress(
         val title: String?,
-        val chartType: RichBlockChartType,
-        val series: List<String>,
-        val data: List<List<String>>,
-        val unit: String?,
+        val view: OpenUiView,
+        val items: List<OpenUiRow>,
+        val value: Double?,
     ) : OpenUiNode
-
-    data class Metric(
-        val label: String?,
-        val value: String,
-        val delta: String?,
-        val tone: RichBlockTone?,
-    ) : OpenUiNode
-
-    data class Metrics(val title: String?, val items: List<OpenUiMetricItem>) : OpenUiNode
 
     /** Placeholder for an unknown or malformed component. Never fatal. */
     data class Unsupported(val name: String, val reason: String) : OpenUiNode
 }
-
-enum class OpenUiButtonStyle { PRIMARY, SECONDARY }
-
-data class OpenUiMetricItem(
-    val label: String,
-    val value: String,
-    val delta: String? = null,
-    val tone: RichBlockTone? = null,
-)
 
 sealed interface OpenUiAction {
     data class Send(val message: String, val context: String? = null) : OpenUiAction
@@ -106,6 +157,9 @@ data class OpenUiProgram(
     val issues: List<OpenUiIssue>,
 )
 
+/** 渲染结果 + 可切换形态的表单，供卡片的「版式」菜单使用。 */
+data class OpenUiSwitchable(val key: String, val label: String, val views: List<OpenUiView>, val current: OpenUiView)
+
 data class OpenUiEvaluation(
     val root: OpenUiNode?,
     val issues: List<OpenUiIssue>,
@@ -128,7 +182,7 @@ data class OpenUiArg(val name: String?, val value: OpenUiExpr)
 
 // ---------------------------------------------------------------- catalogue
 
-enum class OpenUiPropType { STRING, NUMBER, BOOLEAN, TONE, NODES, ACTION, STRINGS, ROWS, METRICS }
+enum class OpenUiPropType { STRING, NUMBER, BOOLEAN, TONE, NODES, ACTION, STRINGS, ROWS, VIEW }
 
 data class OpenUiProp(
     val name: String,
@@ -139,12 +193,36 @@ data class OpenUiProp(
 
 data class OpenUiComponentSpec(val name: String, val props: List<OpenUiProp>)
 
+private val VIEWS: Map<String, List<OpenUiView>> = mapOf(
+    "compare" to listOf(OpenUiView.TABLE, OpenUiView.GROUPED_BAR, OpenUiView.DELTA),
+    "trend" to listOf(OpenUiView.LINE, OpenUiView.AREA, OpenUiView.BAR),
+    "rank" to listOf(OpenUiView.BARS, OpenUiView.BAR, OpenUiView.TABLE),
+    "breakdown" to listOf(OpenUiView.DONUT, OpenUiView.STACKED_BAR, OpenUiView.TABLE),
+    "kpi" to listOf(OpenUiView.INLINE, OpenUiView.CARDS),
+    "table" to listOf(OpenUiView.TABLE, OpenUiView.COMPACT),
+    "timeline" to listOf(OpenUiView.TIMELINE, OpenUiView.STEPS),
+    "progress" to listOf(OpenUiView.STEPS, OpenUiView.RING),
+)
+
+fun openUiViewsFor(kind: String): List<OpenUiView> = VIEWS[kind].orEmpty()
+
+private fun viewProp(): OpenUiProp =
+    OpenUiProp("view", OpenUiPropType.VIEW, fallback = OpenUiValue.Str("auto"))
+
 val OPENUI_COMPONENTS: List<OpenUiComponentSpec> = listOf(
+    // 容器
     OpenUiComponentSpec(
-        "Stack",
+        "Panel",
         listOf(
             OpenUiProp("children", OpenUiPropType.NODES, required = true),
-            OpenUiProp("gap", OpenUiPropType.NUMBER, fallback = OpenUiValue.Num(12.0)),
+            OpenUiProp("title", OpenUiPropType.STRING),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Section",
+        listOf(
+            OpenUiProp("children", OpenUiPropType.NODES, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
         ),
     ),
     OpenUiComponentSpec(
@@ -154,13 +232,7 @@ val OPENUI_COMPONENTS: List<OpenUiComponentSpec> = listOf(
             OpenUiProp("gap", OpenUiPropType.NUMBER, fallback = OpenUiValue.Num(8.0)),
         ),
     ),
-    OpenUiComponentSpec(
-        "Card",
-        listOf(
-            OpenUiProp("children", OpenUiPropType.NODES, required = true),
-            OpenUiProp("title", OpenUiPropType.STRING),
-        ),
-    ),
+    // 原子
     OpenUiComponentSpec(
         "Text",
         listOf(
@@ -169,7 +241,6 @@ val OPENUI_COMPONENTS: List<OpenUiComponentSpec> = listOf(
             OpenUiProp("style", OpenUiPropType.STRING, fallback = OpenUiValue.Str("body")),
         ),
     ),
-    OpenUiComponentSpec("Heading", listOf(OpenUiProp("text", OpenUiPropType.STRING, required = true))),
     OpenUiComponentSpec(
         "Badge",
         listOf(
@@ -178,7 +249,7 @@ val OPENUI_COMPONENTS: List<OpenUiComponentSpec> = listOf(
         ),
     ),
     OpenUiComponentSpec(
-        "Callout",
+        "Note",
         listOf(
             OpenUiProp("body", OpenUiPropType.STRING, required = true),
             OpenUiProp("title", OpenUiPropType.STRING),
@@ -193,6 +264,52 @@ val OPENUI_COMPONENTS: List<OpenUiComponentSpec> = listOf(
             OpenUiProp("style", OpenUiPropType.STRING, fallback = OpenUiValue.Str("primary")),
         ),
     ),
+    // 陈述
+    OpenUiComponentSpec(
+        "Compare",
+        listOf(
+            OpenUiProp("objects", OpenUiPropType.STRINGS, required = true),
+            OpenUiProp("metrics", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
+            viewProp(),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Trend",
+        listOf(
+            OpenUiProp("series", OpenUiPropType.STRINGS, required = true),
+            OpenUiProp("data", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
+            OpenUiProp("unit", OpenUiPropType.STRING),
+            viewProp(),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Rank",
+        listOf(
+            OpenUiProp("items", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
+            OpenUiProp("unit", OpenUiPropType.STRING),
+            viewProp(),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Breakdown",
+        listOf(
+            OpenUiProp("items", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
+            OpenUiProp("unit", OpenUiPropType.STRING),
+            viewProp(),
+        ),
+    ),
+    OpenUiComponentSpec(
+        "Kpi",
+        listOf(
+            OpenUiProp("items", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("title", OpenUiPropType.STRING),
+            viewProp(),
+        ),
+    ),
     OpenUiComponentSpec(
         "Table",
         listOf(
@@ -201,32 +318,24 @@ val OPENUI_COMPONENTS: List<OpenUiComponentSpec> = listOf(
             OpenUiProp("title", OpenUiPropType.STRING),
             OpenUiProp("sortable", OpenUiPropType.BOOLEAN, fallback = OpenUiValue.Bool(false)),
             OpenUiProp("filterable", OpenUiPropType.BOOLEAN, fallback = OpenUiValue.Bool(false)),
+            viewProp(),
         ),
     ),
     OpenUiComponentSpec(
-        "Chart",
+        "Timeline",
         listOf(
-            OpenUiProp("chartType", OpenUiPropType.STRING, required = true),
-            OpenUiProp("series", OpenUiPropType.STRINGS, required = true),
-            OpenUiProp("data", OpenUiPropType.ROWS, required = true),
+            OpenUiProp("items", OpenUiPropType.ROWS, required = true),
             OpenUiProp("title", OpenUiPropType.STRING),
-            OpenUiProp("unit", OpenUiPropType.STRING),
+            viewProp(),
         ),
     ),
     OpenUiComponentSpec(
-        "Metric",
+        "Progress",
         listOf(
-            OpenUiProp("value", OpenUiPropType.STRING, required = true),
-            OpenUiProp("label", OpenUiPropType.STRING),
-            OpenUiProp("delta", OpenUiPropType.STRING),
-            OpenUiProp("tone", OpenUiPropType.TONE),
-        ),
-    ),
-    OpenUiComponentSpec(
-        "Metrics",
-        listOf(
-            OpenUiProp("items", OpenUiPropType.METRICS, required = true),
+            OpenUiProp("items", OpenUiPropType.ROWS, required = true),
             OpenUiProp("title", OpenUiPropType.STRING),
+            OpenUiProp("value", OpenUiPropType.NUMBER),
+            viewProp(),
         ),
     ),
 )
@@ -464,6 +573,19 @@ private class OpenUiExprParser(private val tokens: List<Tok>, private val line: 
     }
 }
 
+/**
+ * Some agents hand back the program with literal `\n` instead of real line
+ * breaks. Restore them when the block has no real newline at all.
+ */
+internal fun normaliseOpenUiSource(source: String): String {
+    if (source.contains('\n')) return source
+    return source
+        .replace("\\r\\n", "\n")
+        .replace("\\n", "\n")
+        .replace("\\r", "\n")
+        .replace("\\t", "\t")
+}
+
 /** Parse a whole program. Never throws; problems land in `issues`. */
 fun parseOpenUi(source: String): OpenUiProgram {
     val normalised = normaliseOpenUiSource(source)
@@ -506,21 +628,6 @@ fun parseOpenUi(source: String): OpenUiProgram {
     }
     return OpenUiProgram(statements, issues)
 }
-
-/**
- * Some agents hand back the program with literal `\n` instead of real line
- * breaks. Restore them when the block has no real newline at all.
- */
-internal fun normaliseOpenUiSource(source: String): String {
-    if (source.contains('\n')) return source
-    return source
-        .replace("\\r\\n", "\n")
-        .replace("\\n", "\n")
-        .replace("\\r", "\n")
-        .replace("\\t", "\t")
-}
-
-private val IDENTIFIER = Regex("""^\$?[A-Za-z_][A-Za-z0-9_]*$""")
 
 private val STATEMENT_PATTERN = Regex("""^([A-Za-z_$][A-Za-z0-9_$]*)\s*=([\s\S]*)$""")
 
@@ -579,7 +686,22 @@ internal fun splitOpenUiStatements(line: String): List<String> {
     return segments
 }
 
+private val IDENTIFIER = Regex("""^\$?[A-Za-z_][A-Za-z0-9_]*$""")
+
 // ---------------------------------------------------------------- evaluator
+
+/** 位置参数按值的形状认领 props，避免 `Panel("标题", [...])` 把字符串塞进 children。 */
+internal fun acceptsOpenUiProp(type: OpenUiPropType, value: OpenUiValue): Boolean = when (type) {
+    OpenUiPropType.STRING, OpenUiPropType.TONE, OpenUiPropType.VIEW -> value is OpenUiValue.Str
+    OpenUiPropType.NUMBER -> value is OpenUiValue.Num
+    OpenUiPropType.BOOLEAN -> value is OpenUiValue.Bool
+    OpenUiPropType.ACTION -> value is OpenUiValue.Act
+    OpenUiPropType.NODES -> value is OpenUiValue.Items && (value.items.isEmpty() || value.items.all {
+        it is OpenUiValue.Element || (it is OpenUiValue.Items && it.items.all { item -> item is OpenUiValue.Element })
+    })
+    OpenUiPropType.STRINGS -> value is OpenUiValue.Items && (value.items.isEmpty() || value.items.all { it is OpenUiValue.Str })
+    OpenUiPropType.ROWS -> value is OpenUiValue.Items && (value.items.isEmpty() || value.items.all { it is OpenUiValue.Items })
+}
 
 private class OpenUiEvaluator(
     private val program: OpenUiProgram,
@@ -612,8 +734,8 @@ private class OpenUiEvaluator(
 
     private fun toRootNode(value: OpenUiValue, line: Int): OpenUiNode? = when (value) {
         is OpenUiValue.Element -> value.node
-        is OpenUiValue.Items -> OpenUiNode.Stack(
-            gap = 12f,
+        is OpenUiValue.Items -> OpenUiNode.Panel(
+            title = null,
             children = value.items.filterIsInstance<OpenUiValue.Element>()
                 .map { it.node }
                 .take(OPENUI_MAX_CHILDREN),
@@ -735,8 +857,15 @@ private class OpenUiEvaluator(
         val props = mutableMapOf<String, OpenUiValue>()
         val positional = expr.args.filter { it.name == null }
         val named = expr.args.filter { it.name != null }
-        spec.props.forEachIndexed { index, prop ->
-            positional.getOrNull(index)?.let { props[prop.name] = evalExpr(it.value) }
+        val values = positional.map { evalExpr(it.value) }
+        val filled = mutableSetOf<String>()
+        values.forEach { value ->
+            val hit = spec.props.firstOrNull { it.name !in filled && acceptsOpenUiProp(it.type, value) }
+            val target = hit ?: spec.props.firstOrNull { it.name !in filled }
+            if (target != null) {
+                props[target.name] = value
+                filled += target.name
+            }
         }
         named.forEach { arg ->
             val prop = spec.props.firstOrNull { it.name == arg.name }
@@ -763,12 +892,8 @@ private class OpenUiEvaluator(
             return OpenUiNode.Unsupported(spec.name, "missing-${missing.first().name}")
         }
         fun str(name: String): String? = (props[name] as? OpenUiValue.Str)?.value?.take(OPENUI_MAX_TEXT)
-        fun num(name: String, fallback: Float): Float {
-            val own = (props[name] as? OpenUiValue.Num)?.value
-            if (own != null && own.isFinite()) return own.toFloat()
-            val specFallback = (spec.props.firstOrNull { it.name == name }?.fallback as? OpenUiValue.Num)?.value
-            return specFallback?.toFloat() ?: fallback
-        }
+
+        fun num(name: String): Double? = (props[name] as? OpenUiValue.Num)?.value?.takeIf { it.isFinite() }
 
         fun children(): List<OpenUiNode> {
             val value = props["children"] as? OpenUiValue.Items ?: return emptyList()
@@ -777,7 +902,6 @@ private class OpenUiEvaluator(
                 when (item) {
                     is OpenUiValue.Element -> nodes += item.node
                     is OpenUiValue.Items -> nodes += item.items.filterIsInstance<OpenUiValue.Element>().map { it.node }
-                    is OpenUiValue.Str -> nodes += OpenUiNode.Text(item.value)
                     else -> Unit
                 }
                 if (nodes.size >= OPENUI_MAX_CHILDREN) break
@@ -810,18 +934,43 @@ private class OpenUiEvaluator(
             return value.items.map { row ->
                 when (row) {
                     is OpenUiValue.Items -> row.items.map { cell(it) }
-                    is OpenUiValue.Null -> emptyList()
                     else -> listOf(cell(row))
                 }
             }
         }
 
+        fun namedRows(name: String): List<OpenUiRow> {
+            val value = props[name] as? OpenUiValue.Items ?: return emptyList()
+            return value.items.map { row ->
+                when (row) {
+                    is OpenUiValue.Items -> OpenUiRow(
+                        label = cell(row.items.firstOrNull()),
+                        values = row.items.drop(1).map { cell(it) },
+                    )
+
+                    else -> OpenUiRow(label = cell(row))
+                }
+            }
+        }
+
+        fun view(kind: String): OpenUiView {
+            val raw = str("view")
+            val allowed = openUiViewsFor(kind)
+            if (raw == null || raw == "auto") return OpenUiView.AUTO
+            val parsed = parseOpenUiView(raw)
+            if (parsed == null || !allowed.contains(parsed)) {
+                issues += OpenUiIssue("unknown-view", line, "\"$kind\" has no view \"$raw\"")
+                return OpenUiView.AUTO
+            }
+            return parsed
+        }
+
         fun flag(name: String): Boolean = (props[name] as? OpenUiValue.Bool)?.value == true
 
         return when (spec.name) {
-            "Stack" -> OpenUiNode.Stack(num("gap", 12f), children())
-            "Row" -> OpenUiNode.Row(num("gap", 8f), children())
-            "Card" -> OpenUiNode.Card(str("title"), children())
+            "Panel" -> OpenUiNode.Panel(str("title"), children())
+            "Section" -> OpenUiNode.Section(str("title"), children())
+            "Row" -> OpenUiNode.RowNode((num("gap") ?: 8.0).toFloat(), children())
             "Text" -> OpenUiNode.Text(
                 text = str("text") ?: "",
                 style = when (str("style")) {
@@ -832,9 +981,8 @@ private class OpenUiEvaluator(
                 tone = tone("tone"),
             )
 
-            "Heading" -> OpenUiNode.Heading(str("text") ?: "")
             "Badge" -> OpenUiNode.Badge(str("text") ?: "", tone("tone"))
-            "Callout" -> OpenUiNode.Callout(
+            "Note" -> OpenUiNode.Note(
                 title = str("title"),
                 body = str("body") ?: "",
                 tone = tone("tone", RichBlockTone.INFO)!!,
@@ -850,48 +998,33 @@ private class OpenUiEvaluator(
                 OpenUiNode.Button(str("label") ?: "", style, action)
             }
 
+            "Compare" -> OpenUiNode.Compare(str("title"), view("compare"), strings("objects"), namedRows("metrics"))
+            "Trend" -> OpenUiNode.Trend(
+                title = str("title"),
+                view = view("trend"),
+                series = strings("series"),
+                data = namedRows("data"),
+                unit = str("unit"),
+            )
+
+            "Rank" -> OpenUiNode.Rank(str("title"), view("rank"), namedRows("items"), str("unit"))
+            "Breakdown" -> OpenUiNode.Breakdown(str("title"), view("breakdown"), namedRows("items"), str("unit"))
+            "Kpi" -> OpenUiNode.Kpi(str("title"), view("kpi"), namedRows("items"))
             "Table" -> OpenUiNode.Table(
                 title = str("title"),
+                view = view("table"),
                 columns = strings("columns"),
                 rows = rows("rows"),
                 sortable = flag("sortable"),
                 filterable = flag("filterable"),
             )
 
-            "Chart" -> {
-                val chartType = parseOpenUiChartType(str("chartType"))
-                if (chartType == null) {
-                    issues += OpenUiIssue("type-mismatch", line, "unknown chart type \"${str("chartType")}\"")
-                    OpenUiNode.Unsupported(spec.name, "chartType")
-                } else {
-                    OpenUiNode.Chart(
-                        title = str("title"),
-                        chartType = chartType,
-                        series = strings("series"),
-                        data = rows("data"),
-                        unit = str("unit"),
-                    )
-                }
-            }
-
-            "Metric" -> OpenUiNode.Metric(
-                label = str("label"),
-                value = str("value") ?: "",
-                delta = str("delta"),
-                tone = tone("tone"),
-            )
-
-            "Metrics" -> OpenUiNode.Metrics(
+            "Timeline" -> OpenUiNode.Timeline(str("title"), view("timeline"), namedRows("items"))
+            "Progress" -> OpenUiNode.Progress(
                 title = str("title"),
-                items = rows("items").mapNotNull { row ->
-                    val label = row.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    OpenUiMetricItem(
-                        label = label,
-                        value = row.getOrNull(1).orEmpty(),
-                        delta = row.getOrNull(2)?.takeIf { it.isNotBlank() },
-                        tone = row.getOrNull(3)?.let { parseOpenUiTone(it) },
-                    )
-                },
+                view = view("progress"),
+                items = namedRows("items"),
+                value = num("value"),
             )
 
             else -> OpenUiNode.Unsupported(spec.name, "unrendered")
@@ -940,20 +1073,34 @@ fun isAllowedOpenUiUrl(url: String): Boolean {
         url.startsWith("hapi://", true)
 }
 
-private fun parseOpenUiChartType(value: String?): RichBlockChartType? = when (value) {
-    "bar" -> RichBlockChartType.BAR
-    "line" -> RichBlockChartType.LINE
-    "pie" -> RichBlockChartType.PIE
-    "donut" -> RichBlockChartType.DONUT
-    "area" -> RichBlockChartType.AREA
-    "stackedBar" -> RichBlockChartType.STACKED_BAR
-    "scatter" -> RichBlockChartType.SCATTER
-    "heatmap" -> RichBlockChartType.HEATMAP
-    "gauge" -> RichBlockChartType.GAUGE
+internal fun parseOpenUiView(value: String): OpenUiView? = when (value) {
+    "table" -> OpenUiView.TABLE
+    "compact" -> OpenUiView.COMPACT
+    "groupedBar" -> OpenUiView.GROUPED_BAR
+    "bar" -> OpenUiView.BAR
+    "delta" -> OpenUiView.DELTA
+    "bars" -> OpenUiView.BARS
+    "line" -> OpenUiView.LINE
+    "area" -> OpenUiView.AREA
+    "donut" -> OpenUiView.DONUT
+    "stackedBar" -> OpenUiView.STACKED_BAR
+    "inline" -> OpenUiView.INLINE
+    "cards" -> OpenUiView.CARDS
+    "timeline" -> OpenUiView.TIMELINE
+    "steps" -> OpenUiView.STEPS
+    "ring" -> OpenUiView.RING
     else -> null
 }
 
-private fun parseOpenUiTone(value: String): RichBlockTone? = when (value.lowercase()) {
+internal fun parseOpenUiStatus(value: String): OpenUiStatus? = when (value) {
+    "pending" -> OpenUiStatus.PENDING
+    "active" -> OpenUiStatus.ACTIVE
+    "done" -> OpenUiStatus.DONE
+    "error" -> OpenUiStatus.ERROR
+    else -> null
+}
+
+internal fun parseOpenUiTone(value: String): RichBlockTone? = when (value.lowercase()) {
     "neutral" -> RichBlockTone.NEUTRAL
     "positive" -> RichBlockTone.POSITIVE
     "negative" -> RichBlockTone.NEGATIVE
@@ -980,6 +1127,8 @@ private fun literalOf(expr: OpenUiExpr): OpenUiValue = when (expr) {
         if (expr.op == "-" && inner is OpenUiValue.Num) OpenUiValue.Num(-inner.value) else OpenUiValue.Null
     }
 
+    // `$list = ["a", "b"]` — 列表变量要能当参数用。
+    is OpenUiExpr.ListExpr -> OpenUiValue.Items(expr.items.map { literalOf(it) })
     else -> OpenUiValue.Null
 }
 
@@ -991,43 +1140,128 @@ fun renderOpenUi(source: String, overrides: Map<String, OpenUiValue>? = null): O
     return OpenUiEvaluator(program, state).run()
 }
 
+/** 收集一张卡里可切换形态的数据组件，供「版式」菜单使用。 */
+fun openUiSwitchables(root: OpenUiNode?): List<OpenUiSwitchable> {
+    val result = mutableListOf<OpenUiSwitchable>()
+    fun visit(node: OpenUiNode, path: String) {
+        val views: List<OpenUiView> = when (node) {
+            is OpenUiNode.Compare -> openUiViewsFor("compare")
+            is OpenUiNode.Trend -> openUiViewsFor("trend")
+            is OpenUiNode.Rank -> openUiViewsFor("rank")
+            is OpenUiNode.Breakdown -> openUiViewsFor("breakdown")
+            is OpenUiNode.Kpi -> openUiViewsFor("kpi")
+            is OpenUiNode.Table -> openUiViewsFor("table")
+            is OpenUiNode.Timeline -> openUiViewsFor("timeline")
+            is OpenUiNode.Progress -> openUiViewsFor("progress")
+            else -> emptyList()
+        }
+        if (views.isNotEmpty()) {
+            val label = when (node) {
+                is OpenUiNode.Compare -> node.title ?: "对比"
+                is OpenUiNode.Trend -> node.title ?: "趋势"
+                is OpenUiNode.Rank -> node.title ?: "排名"
+                is OpenUiNode.Breakdown -> node.title ?: "构成"
+                is OpenUiNode.Kpi -> node.title ?: "指标"
+                is OpenUiNode.Table -> node.title ?: "表格"
+                is OpenUiNode.Timeline -> node.title ?: "时间线"
+                is OpenUiNode.Progress -> node.title ?: "进度"
+                else -> path
+            }
+            val current = when (node) {
+                is OpenUiNode.Compare -> node.view
+                is OpenUiNode.Trend -> node.view
+                is OpenUiNode.Rank -> node.view
+                is OpenUiNode.Breakdown -> node.view
+                is OpenUiNode.Kpi -> node.view
+                is OpenUiNode.Table -> node.view
+                is OpenUiNode.Timeline -> node.view
+                is OpenUiNode.Progress -> node.view
+                else -> OpenUiView.AUTO
+            }
+            result += OpenUiSwitchable(key = path, label = label, views = views, current = current)
+        }
+        val children = when (node) {
+            is OpenUiNode.Panel -> node.children
+            is OpenUiNode.Section -> node.children
+            is OpenUiNode.RowNode -> node.children
+            else -> emptyList()
+        }
+        children.forEachIndexed { index, child -> visit(child, "$path.$index") }
+    }
+    root?.let { visit(it, "0") }
+    return result
+}
+
 /** Flat text for copy/share, so a card never copies as raw source. */
 fun openUiCopyText(source: String): String {
     val root = renderOpenUi(source).root ?: return ""
     val lines = mutableListOf<String>()
 
-    fun visit(node: OpenUiNode) {
+    fun flat(node: OpenUiNode) {
         when (node) {
-            is OpenUiNode.Stack -> node.children.forEach { visit(it) }
-            is OpenUiNode.Row -> node.children.forEach { visit(it) }
-            is OpenUiNode.Card -> {
+            is OpenUiNode.Panel -> {
                 node.title?.let { lines += it }
-                node.children.forEach { visit(it) }
+                node.children.forEach { flat(it) }
             }
 
+            is OpenUiNode.Section -> {
+                node.title?.let { lines += it }
+                node.children.forEach { flat(it) }
+            }
+
+            is OpenUiNode.RowNode -> node.children.forEach { flat(it) }
             is OpenUiNode.Text -> lines += node.text
-            is OpenUiNode.Heading -> lines += node.text
             is OpenUiNode.Badge -> lines += node.text
-            is OpenUiNode.Callout -> lines += listOfNotNull(node.title, node.body).joinToString("：")
+            is OpenUiNode.Note -> lines += listOfNotNull(node.title, node.body).joinToString("：")
             is OpenUiNode.Button -> lines += node.label
+            is OpenUiNode.Compare -> {
+                node.title?.let { lines += it }
+                lines += node.objects.joinToString(" | ")
+                node.metrics.forEach { lines += (listOf(it.label) + it.values).joinToString(" | ") }
+            }
+
+            is OpenUiNode.Trend -> {
+                node.title?.let { lines += it }
+                node.data.forEach { lines += (listOf(it.label) + it.values).joinToString(" · ") }
+            }
+
+            is OpenUiNode.Rank -> {
+                node.title?.let { lines += it }
+                node.items.forEach { lines += (listOf(it.label) + it.values).joinToString(" ") }
+            }
+
+            is OpenUiNode.Breakdown -> {
+                node.title?.let { lines += it }
+                node.items.forEach { lines += (listOf(it.label) + it.values).joinToString(" ") }
+            }
+
+            is OpenUiNode.Kpi -> {
+                node.title?.let { lines += it }
+                node.items.forEach { item ->
+                    lines += (listOf(item.label) + item.values).joinToString("：")
+                }
+            }
+
             is OpenUiNode.Table -> {
                 node.title?.let { lines += it }
                 lines += node.columns.joinToString(" | ")
                 node.rows.forEach { lines += it.joinToString(" | ") }
             }
 
-            is OpenUiNode.Chart -> {
+            is OpenUiNode.Timeline -> {
                 node.title?.let { lines += it }
-                node.data.forEach { row ->
-                    lines += row.joinToString(" · ")
-                }
+                node.items.forEach { lines += (listOf(it.label) + it.values).joinToString(" ") }
             }
 
-            is OpenUiNode.Metric -> lines += listOfNotNull(node.label, node.value, node.delta).joinToString("：")
-            is OpenUiNode.Metrics -> lines += node.items.joinToString("；") { "${it.label}：${it.value}" }
+            is OpenUiNode.Progress -> {
+                node.title?.let { lines += it }
+                node.value?.let { lines += "${it.toInt()}%" }
+                node.items.forEach { lines += (listOf(it.label) + it.values).joinToString(" ") }
+            }
+
             is OpenUiNode.Unsupported -> Unit
         }
     }
-    visit(root)
+    flat(root)
     return lines.filter { it.isNotBlank() }.joinToString("\n")
 }

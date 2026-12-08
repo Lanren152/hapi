@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat.blocks
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -9,49 +10,74 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.markdown.OpenUiAction
 import app.hapi.companion.ui.markdown.OpenUiButtonStyle
 import app.hapi.companion.ui.markdown.OpenUiNode
+import app.hapi.companion.ui.markdown.OpenUiRow
+import app.hapi.companion.ui.markdown.OpenUiStatus
 import app.hapi.companion.ui.markdown.OpenUiTextStyle
 import app.hapi.companion.ui.markdown.OpenUiValue
+import app.hapi.companion.ui.markdown.OpenUiSwitchable
+import app.hapi.companion.ui.markdown.OpenUiView
 import app.hapi.companion.ui.markdown.RichBlock
 import app.hapi.companion.ui.markdown.RichBlockChartPoint
 import app.hapi.companion.ui.markdown.RichBlockChartSeries
+import app.hapi.companion.ui.markdown.RichBlockChartType
 import app.hapi.companion.ui.markdown.RichBlockColumn
-import app.hapi.companion.ui.markdown.RichBlockMetricItem
 import app.hapi.companion.ui.markdown.RichBlockRow
 import app.hapi.companion.ui.markdown.RichBlockTone
+import app.hapi.companion.ui.markdown.openUiSwitchables
+import app.hapi.companion.ui.markdown.openUiViewsFor
 import app.hapi.companion.ui.markdown.renderOpenUi
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.radii
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * openui/v0.1 renderer. The tree comes from [renderOpenUi]; local `$state` lives
- * here so a button can flip a view without asking the model again.
+ * openui/v0.2 renderer.
  *
- * A node it does not understand draws a labelled placeholder instead of taking
- * the message down, matching the OpenUI degradation contract.
+ * 一张卡只有一个表面：`Panel` 负责框、标题和动作条，里面的组件全是裸的。
+ * 数据组件先按数据形状挑形态（见 [resolveView]），用户点「版式」可以当场换，
+ * 换的只是渲染，不重新请求模型。
  */
 @Composable
 internal fun OpenUiBlockView(
@@ -60,11 +86,10 @@ internal fun OpenUiBlockView(
     modifier: Modifier = Modifier,
 ) {
     val state = remember(source) { mutableStateMapOf<String, OpenUiValue>() }
+    val views = remember(source) { mutableStateMapOf<String, OpenUiView>() }
     var revision by remember(source) { mutableIntStateOf(0) }
     val uriHandler = LocalUriHandler.current
-    val evaluation = remember(source, revision) {
-        renderOpenUi(source, state.toMap())
-    }
+    val evaluation = remember(source, revision) { renderOpenUi(source, state.toMap()) }
 
     fun apply(action: OpenUiAction) {
         when (action) {
@@ -83,65 +108,112 @@ internal fun OpenUiBlockView(
     }
 
     val root = evaluation.root
-    when (root) {
-        null -> OpenUiFallback(source)
-        else -> Column(
-            modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OpenUiNodeView(root, onAction = { apply(it) })
-        }
+    if (root == null) {
+        OpenUiFallback(source)
+        return
+    }
+    val switchables = remember(root) { openUiSwitchables(root) }
+    val override = { key: String -> views[key] }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OpenUiNodeView(
+            node = root,
+            path = "0",
+            onAction = { apply(it) },
+            viewOverrides = override,
+            onPickView = { key, view ->
+                views[key] = view
+                revision += 1
+            },
+            switchableViews = switchables.associateBy { it.key },
+        )
     }
 }
 
 @Composable
 private fun OpenUiNodeView(
     node: OpenUiNode,
+    path: String,
     onAction: (OpenUiAction) -> Unit,
+    viewOverrides: (String) -> OpenUiView?,
+    onPickView: (String, OpenUiView) -> Unit,
+    switchableViews: Map<String, OpenUiSwitchable>,
     modifier: Modifier = Modifier,
     fillWidth: Boolean = true,
 ) {
-    when (node) {
-        is OpenUiNode.Stack -> Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(node.gap.dp),
-        ) {
-            node.children.forEach { OpenUiNodeView(it, onAction) }
-        }
+    val child: @Composable (Int, OpenUiNode, Modifier) -> Unit = { index, item, m ->
+        OpenUiNodeView(
+            node = item,
+            path = "$path.$index",
+            onAction = onAction,
+            viewOverrides = viewOverrides,
+            onPickView = onPickView,
+            switchableViews = switchableViews,
+            modifier = m,
+        )
+    }
 
-        is OpenUiNode.Row -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(node.gap.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            node.children.forEachIndexed { index, child ->
-                // Buttons share the row instead of each claiming the full width,
-                // and only the first one keeps the primary colour.
-                val styled = if (child is OpenUiNode.Button && index > 0 &&
-                    child.style == OpenUiButtonStyle.PRIMARY
-                ) {
-                    child.copy(style = OpenUiButtonStyle.SECONDARY)
-                } else {
-                    child
-                }
-                val weight = if (styled is OpenUiNode.Button) Modifier.weight(1f) else Modifier
-                OpenUiNodeView(styled, onAction, modifier = weight, fillWidth = false)
+    when (node) {
+        is OpenUiNode.Panel -> {
+            // 菜单里要给当前生效的版式打勾：没手动选过时应当勾在自动算出来的那个上。
+            val activeViews = node.children.mapIndexed { index, item ->
+                val childPath = "$path.$index"
+                childPath to resolveView(item, viewOverrides(childPath))
+            }.toMap()
+            PanelSurface(
+                title = node.title,
+                switchables = switchableViews,
+                current = viewOverrides,
+                activeViews = activeViews,
+                onPickView = onPickView,
+            ) {
+                node.children.forEachIndexed { index, item -> child(index, item, Modifier) }
             }
         }
 
-        is OpenUiNode.Card -> RichCard {
-            node.title?.let {
+        is OpenUiNode.Section -> Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.hapi.divider)
+            if (node.title != null) {
                 Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelLarge,
+                    text = node.title,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.hapi.hint,
                     modifier = Modifier
-                        .padding(bottom = 6.dp)
+                        .padding(top = 10.dp, bottom = 4.dp)
                         .semantics { heading() },
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                node.children.forEach { OpenUiNodeView(it, onAction) }
+                node.children.forEachIndexed { index, item -> child(index, item, Modifier) }
+            }
+        }
+
+        is OpenUiNode.RowNode -> Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(node.gap.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            node.children.forEachIndexed { index, item ->
+                val styled = if (item is OpenUiNode.Button && index > 0 &&
+                    item.style == OpenUiButtonStyle.PRIMARY
+                ) {
+                    item.copy(style = OpenUiButtonStyle.SECONDARY)
+                } else {
+                    item
+                }
+                val weight = if (styled is OpenUiNode.Button) Modifier.weight(1f) else Modifier
+                OpenUiNodeView(
+                    node = styled,
+                    path = "$path.$index",
+                    onAction = onAction,
+                    viewOverrides = viewOverrides,
+                    onPickView = onPickView,
+                    switchableViews = switchableViews,
+                    modifier = weight,
+                    fillWidth = false,
+                )
             }
         }
 
@@ -157,17 +229,10 @@ private fun OpenUiNodeView(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        is OpenUiNode.Heading -> Text(
-            text = node.text,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { heading() },
-        )
-
         is OpenUiNode.Badge -> OpenUiTag(node.text, node.tone)
-        is OpenUiNode.Callout -> OpenUiCallout(node)
+
+        is OpenUiNode.Note -> NoteBlock(node)
+
         is OpenUiNode.Button -> when (node.style) {
             OpenUiButtonStyle.PRIMARY -> HapiPrimaryButton(
                 text = node.label,
@@ -184,90 +249,422 @@ private fun OpenUiNodeView(
             )
         }
 
-        is OpenUiNode.Table -> RichBlockView(
-            block = node.toRichTable(),
-            onAction = null,
-            onOpenArtifact = null,
-        )
+        is OpenUiNode.Compare -> DataSection(node.title) {
+            when (val view = resolveView(node, viewOverrides(path))) {
+                OpenUiView.GROUPED_BAR, OpenUiView.BAR -> CompareBars(node)
+                OpenUiView.DELTA -> DeltaRows(node)
+                else -> CompareTable(node)
+            }
+        }
 
-        is OpenUiNode.Chart -> RichBlockView(
-            block = node.toRichChart(),
-            onAction = null,
-            onOpenArtifact = null,
-        )
+        is OpenUiNode.Trend -> DataSection(node.title) {
+            val view = resolveView(node, viewOverrides(path))
+            RichChart(
+                node.toChart(
+                    when (view) {
+                        OpenUiView.AREA -> OpenUiView.AREA
+                        OpenUiView.BAR -> OpenUiView.BAR
+                        else -> OpenUiView.LINE
+                    },
+                ),
+                showChrome = false,
+            )
+        }
 
-        is OpenUiNode.Metric -> RichBlockView(
-            block = RichBlock.Metric(
-                title = node.label,
-                value = node.value,
-                delta = node.delta,
-                tone = node.tone,
-            ),
-            onAction = null,
-            onOpenArtifact = null,
-        )
+        is OpenUiNode.Rank -> DataSection(node.title) {
+            when (resolveView(node, viewOverrides(path))) {
+                OpenUiView.BAR -> RichChart(node.toRankChart(), showChrome = false)
+                OpenUiView.TABLE -> RichTable(node.toTable(node.unit), showChrome = false)
+                else -> RankBars(node.items, node.unit)
+            }
+        }
 
-        is OpenUiNode.Metrics -> RichBlockView(
-            block = RichBlock.Metrics(
-                title = node.title,
-                items = node.items.map { item ->
-                    RichBlockMetricItem(
-                        label = item.label,
-                        value = item.value,
-                        delta = item.delta,
-                        tone = item.tone,
-                        spark = null,
-                    )
-                },
-            ),
-            onAction = null,
-            onOpenArtifact = null,
-        )
+        is OpenUiNode.Breakdown -> DataSection(node.title) {
+            when (resolveView(node, viewOverrides(path))) {
+                OpenUiView.STACKED_BAR -> RichChart(node.toBreakdownChart(OpenUiView.STACKED_BAR), showChrome = false)
+                OpenUiView.TABLE -> RichTable(node.toTable(node.unit), showChrome = false)
+                else -> RichChart(node.toBreakdownChart(OpenUiView.DONUT), showChrome = false)
+            }
+        }
+
+        is OpenUiNode.Kpi -> DataSection(node.title) {
+            when (resolveView(node, viewOverrides(path))) {
+                OpenUiView.CARDS -> KpiCards(node.items)
+                else -> KpiInline(node.items)
+            }
+        }
+
+        is OpenUiNode.Table -> DataSection(node.title) {
+            RichTable(node.toRichTable(), showChrome = false)
+        }
+
+        is OpenUiNode.Timeline -> DataSection(node.title) {
+            when (resolveView(node, viewOverrides(path))) {
+                OpenUiView.STEPS -> StepRows(node.items, numbered = true)
+                else -> TimelineRows(node.items)
+            }
+        }
+
+        is OpenUiNode.Progress -> DataSection(node.title) {
+            val view = resolveView(node, viewOverrides(path))
+            if (view == OpenUiView.RING || node.items.isEmpty()) {
+                ProgressRing(node.value ?: 0.0)
+            } else {
+                StepRows(node.items, numbered = false, statuses = true)
+            }
+        }
 
         is OpenUiNode.Unsupported -> OpenUiPlaceholder(node.name, node.reason)
     }
 }
 
-/** Columns land in declaration order; rows are padded and clipped to match. */
-private fun OpenUiNode.Table.toRichTable(): RichBlock.Table {
-    val keys = columns.indices.map { "c$it" }
-    return RichBlock.Table(
-        title = title,
-        columns = columns.mapIndexed { index, label -> RichBlockColumn(key = keys[index], label = label) },
-        rows = rows.map { row ->
-            RichBlockRow(keys.indices.associate { index -> keys[index] to row.getOrElse(index) { "" } })
-        },
-        sortable = sortable,
-        filterable = filterable,
-    )
+/**
+ * 客户端挑形态：用户当场选的 > 模型指定的 > 按数据形状自动。
+ * 自动规则写在一个地方：数据少出图，数据多走表，屏幕窄优先表。
+ */
+@Composable
+private fun resolveView(node: OpenUiNode, override: OpenUiView?): OpenUiView {
+    if (override != null && override != OpenUiView.AUTO) return override
+    val declared = declaredView(node)
+    if (declared != OpenUiView.AUTO) return declared
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
+    return when (node) {
+        is OpenUiNode.Compare -> if (node.metrics.size <= 4 && node.objects.size <= 3) OpenUiView.TABLE else OpenUiView.GROUPED_BAR
+        is OpenUiNode.Trend -> if (node.data.size <= 12) OpenUiView.LINE else OpenUiView.BAR
+        is OpenUiNode.Rank -> if (narrow) OpenUiView.TABLE else OpenUiView.BARS
+        is OpenUiNode.Breakdown -> if (node.items.size <= 6) OpenUiView.DONUT else OpenUiView.STACKED_BAR
+        is OpenUiNode.Kpi -> OpenUiView.INLINE
+        is OpenUiNode.Table -> OpenUiView.TABLE
+        is OpenUiNode.Timeline -> OpenUiView.TIMELINE
+        is OpenUiNode.Progress -> if (node.items.isEmpty()) OpenUiView.RING else OpenUiView.STEPS
+        else -> OpenUiView.AUTO
+    }
 }
 
-private fun OpenUiNode.Chart.toRichChart(): RichBlock.Chart {
-    val resolved = series.mapIndexed { index, label ->
-        RichBlockChartSeries(key = "s$index", label = label)
-    }
-    val points = data.mapNotNull { row ->
-        val x = row.firstOrNull() ?: return@mapNotNull null
-        RichBlockChartPoint(
-            x = x,
-            values = resolved.indices.associate { index ->
-                resolved[index].key to row.getOrNull(index + 1)?.toDoubleOrNull()
-            },
-        )
-    }
-    return RichBlock.Chart(
-        title = title.orEmpty(),
-        chartType = chartType,
-        xKey = "x",
-        series = resolved,
-        data = points,
-        unit = unit,
-        compact = false,
-        min = null,
-        max = null,
-        annotations = emptyList(),
-    )
+private fun declaredView(node: OpenUiNode): OpenUiView = when (node) {
+    is OpenUiNode.Compare -> node.view
+    is OpenUiNode.Trend -> node.view
+    is OpenUiNode.Rank -> node.view
+    is OpenUiNode.Breakdown -> node.view
+    is OpenUiNode.Kpi -> node.view
+    is OpenUiNode.Table -> node.view
+    is OpenUiNode.Timeline -> node.view
+    is OpenUiNode.Progress -> node.view
+    else -> OpenUiView.AUTO
 }
+
+// ---------------------------------------------------------------- containers
+
+@Composable
+private fun PanelSurface(
+    title: String?,
+    switchables: Map<String, OpenUiSwitchable>,
+    current: (String) -> OpenUiView?,
+    activeViews: Map<String, OpenUiView>,
+    onPickView: (String, OpenUiView) -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    RichCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title.orEmpty(),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            if (switchables.isNotEmpty()) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.Menu,
+                            contentDescription = "切换版式",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        switchables.forEach { (key, item) ->
+                            val active = current(key) ?: activeViews[key] ?: item.current
+                            item.views.forEach { view ->
+                                DropdownMenuItem(
+                                    text = { Text("${item.label} · ${viewLabel(view)}") },
+                                    trailingIcon = if (view == active) {
+                                        { Text("✓", color = MaterialTheme.colorScheme.primary) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        onPickView(key, view)
+                                        menuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+/** 数据组件的小标题：卡内不再画框，只有字和间距。 */
+@Composable
+private fun DataSection(title: String?, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        if (title != null) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.hapi.hint,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        content()
+    }
+}
+
+// ---------------------------------------------------------------- data views
+
+@Composable
+private fun KpiInline(items: List<OpenUiRow>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { item ->
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                        )
+                        Text(
+                            text = item.values.firstOrNull().orEmpty(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = item.values.getOrNull(2)?.let { richToneColor(parseToneOrNull(it)) }
+                                ?: MaterialTheme.colorScheme.onSurface,
+                        )
+                        item.values.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun KpiCards(items: List<OpenUiRow>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { item ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerLow,
+                                RoundedCornerShape(MaterialTheme.radii.small),
+                            )
+                            .padding(10.dp),
+                    ) {
+                        Column {
+                            Text(item.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.hapi.hint)
+                            Text(
+                                text = item.values.firstOrNull().orEmpty(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RankBars(items: List<OpenUiRow>, unit: String?) {
+    val max = items.mapNotNull { it.values.firstOrNull()?.let(::parseNumber) }.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEachIndexed { index, item ->
+            val value = item.values.firstOrNull()?.let(::parseNumber) ?: 0.0
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = item.values.firstOrNull().orEmpty() + unit.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraction = (value / max).coerceIn(0.02, 1.0).toFloat())
+                            .height(8.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeltaRows(node: OpenUiNode.Compare) {
+    val objects = node.objects
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        node.metrics.forEach { metric ->
+            val first = metric.values.firstOrNull()?.let(::parseNumber)
+            val second = metric.values.getOrNull(1)?.let(::parseNumber)
+            val delta = if (first != null && second != null) second - first else null
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(metric.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text(
+                    text = metric.values.joinToString("  /  "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (delta != null && first != null && objects.size >= 2) {
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = formatDeltaText(delta, first),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineRows(items: List<OpenUiRow>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.forEach { item ->
+            Row {
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier.widthIn(min = 48.dp),
+                )
+                Box(
+                    Modifier
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .size(7.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(item.values.firstOrNull().orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    item.values.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepRows(items: List<OpenUiRow>, numbered: Boolean, statuses: Boolean = false) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEachIndexed { index, item ->
+            val status = if (statuses) parseStatusOrNull(item.values.firstOrNull()) else null
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (numbered) {
+                    Text(
+                        text = "${index + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.hapi.hint,
+                        modifier = Modifier.widthIn(min = 18.dp),
+                    )
+                }
+                if (status != null) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .background(statusColor(status), CircleShape),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (status == OpenUiStatus.PENDING) MaterialTheme.hapi.hint else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                item.values.firstOrNull()?.takeIf { !statuses && it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProgressRing(value: Double) {
+    val fraction = (value.coerceIn(0.0, 100.0) / 100.0).toFloat()
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(96.dp)) {
+                val stroke = 10.dp.toPx()
+                drawArc(
+                    color = Color(0x33FFFFFF),
+                    startAngle = 135f,
+                    sweepAngle = 270f,
+                    useCenter = false,
+                    style = Stroke(width = stroke),
+                )
+                drawArc(
+                    color = Color(0xFF6FCF8E),
+                    startAngle = 135f,
+                    sweepAngle = 270f * fraction,
+                    useCenter = false,
+                    style = Stroke(width = stroke),
+                )
+            }
+            Text(
+                text = "${value.toInt()}%",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- atoms
 
 @Composable
 private fun OpenUiTag(text: String, tone: RichBlockTone?) {
@@ -281,30 +678,28 @@ private fun OpenUiTag(text: String, tone: RichBlockTone?) {
     }
 }
 
+/** 提示块：左侧一条语义色竖线，不画框，避免和卡片边框打架。 */
 @Composable
-private fun OpenUiCallout(node: OpenUiNode.Callout) {
+private fun NoteBlock(node: OpenUiNode.Note) {
     val color = richToneColor(node.tone)
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(color.copy(alpha = 0.10f), RoundedCornerShape(MaterialTheme.radii.block))
-            .border(0.5.dp, color.copy(alpha = 0.35f), RoundedCornerShape(MaterialTheme.radii.block))
-            .padding(12.dp),
+            .background(color.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
+            .padding(vertical = 10.dp, horizontal = 10.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            Modifier
+                .widthIn(min = 3.dp)
+                .height(18.dp)
+                .background(color, RoundedCornerShape(2.dp)),
+        )
+        Spacer(Modifier.size(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             node.title?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = color,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Text(it, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.SemiBold)
             }
-            Text(
-                text = node.body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Text(node.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -314,11 +709,7 @@ private fun OpenUiPlaceholder(name: String, reason: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                0.5.dp,
-                MaterialTheme.colorScheme.outlineVariant,
-                RoundedCornerShape(MaterialTheme.radii.block),
-            )
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(MaterialTheme.radii.block))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -337,17 +728,12 @@ private fun OpenUiPlaceholder(name: String, reason: String) {
     }
 }
 
-/** Nothing renderable: keep the raw source visible instead of an empty gap. */
 @Composable
 private fun OpenUiFallback(source: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                0.5.dp,
-                MaterialTheme.colorScheme.outlineVariant,
-                RoundedCornerShape(MaterialTheme.radii.block),
-            )
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(MaterialTheme.radii.block))
             .padding(12.dp),
     ) {
         Column {
@@ -365,4 +751,280 @@ private fun OpenUiFallback(source: String) {
             )
         }
     }
+}
+
+// ---------------------------------------------------------------- data mapping
+
+/**
+ * 分组柱：对比项之间量纲不同（Token / 小时 / 次数），共用一根轴会把小的那条压没。
+ * 每个对比项按本行最大值单独归一，真实数值标在条尾，颜色跟图例对应。
+ */
+@Composable
+private fun CompareBars(node: OpenUiNode.Compare) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        node.metrics.forEach { metric ->
+            val numbers = metric.values.map { parseNumber(it) }
+            val max = numbers.filterNotNull().maxOrNull()?.takeIf { it > 0.0 }
+            Column {
+                Text(
+                    text = metric.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.hapi.hint,
+                )
+                Spacer(Modifier.height(6.dp))
+                node.objects.forEachIndexed { index, name ->
+                    val value = numbers.getOrNull(index)
+                    val fraction = if (max == null || value == null) {
+                        0f
+                    } else {
+                        (value / max).toFloat().coerceIn(0.02f, 1f)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .background(richSeriesColor(index), CircleShape),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(68.dp),
+                        )
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(8.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(fraction = fraction)
+                                    .height(8.dp)
+                                    .background(richSeriesColor(index), CircleShape),
+                            )
+                        }
+                        Text(
+                            text = metric.values.getOrElse(index) { "" },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier = Modifier.widthIn(min = 52.dp).padding(start = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 对比表：首列是对比项，后面每个对象一列，等分宽度，不横向滚动。
+ * 明细多列的场景才用 `RichTable`。
+ */
+@Composable
+private fun CompareTable(node: OpenUiNode.Compare) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.hapi.tableHeaderBackground)
+                .padding(vertical = 8.dp),
+        ) {
+            Spacer(Modifier.weight(1f))
+            node.objects.forEach { name ->
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        node.metrics.forEachIndexed { index, metric ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.hapi.divider)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = metric.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                node.objects.indices.forEach { column ->
+                    Text(
+                        text = metric.values.getOrElse(column) { "" },
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun OpenUiNode.Trend.toChart(type: OpenUiView): RichBlock.Chart {
+    val series = series.mapIndexed { index, label -> RichBlockChartSeries(key = "s$index", label = label) }
+    val points = data.map { point ->
+        RichBlockChartPoint(
+            x = point.label,
+            values = series.indices.associate { index ->
+                series[index].key to point.values.getOrNull(index)?.let(::parseNumber)
+            },
+        )
+    }
+    return RichBlock.Chart(
+        title = title.orEmpty(),
+        chartType = when (type) {
+            OpenUiView.AREA -> RichBlockChartType.AREA
+            OpenUiView.BAR -> RichBlockChartType.BAR
+            else -> RichBlockChartType.LINE
+        },
+        xKey = "x",
+        series = series,
+        data = points,
+        unit = unit,
+        compact = false,
+        min = null,
+        max = null,
+        annotations = emptyList(),
+    )
+}
+
+private fun OpenUiNode.Rank.toRankChart(): RichBlock.Chart = RichBlock.Chart(
+    title = title.orEmpty(),
+    chartType = RichBlockChartType.BAR,
+    xKey = "x",
+    series = listOf(RichBlockChartSeries(key = "s0", label = title ?: "数值")),
+    data = items.map { RichBlockChartPoint(x = it.label, values = mapOf("s0" to it.values.firstOrNull()?.let(::parseNumber))) },
+    unit = unit,
+    compact = false,
+    min = null,
+    max = null,
+    annotations = emptyList(),
+)
+
+private fun OpenUiNode.Breakdown.toBreakdownChart(type: OpenUiView): RichBlock.Chart = RichBlock.Chart(
+    title = title.orEmpty(),
+    chartType = if (type == OpenUiView.STACKED_BAR) RichBlockChartType.STACKED_BAR else RichBlockChartType.DONUT,
+    xKey = "x",
+    series = listOf(RichBlockChartSeries(key = "s0", label = title ?: "占比")),
+    data = items.map { RichBlockChartPoint(x = it.label, values = mapOf("s0" to abs(it.values.firstOrNull()?.let(::parseNumber) ?: 0.0))) },
+    unit = unit,
+    compact = false,
+    min = null,
+    max = null,
+    annotations = emptyList(),
+)
+
+private fun OpenUiNode.Breakdown.toTable(unit: String?): RichBlock.Table = RichBlock.Table(
+    title = null,
+    columns = listOf(RichBlockColumn("k", "名称"), RichBlockColumn("v", "数值" + unit.orEmpty())),
+    rows = items.map { RichBlockRow(mapOf("k" to it.label, "v" to it.values.firstOrNull().orEmpty())) },
+    sortable = true,
+    filterable = false,
+)
+
+private fun OpenUiNode.Rank.toTable(unit: String?): RichBlock.Table = RichBlock.Table(
+    title = null,
+    columns = listOf(RichBlockColumn("k", "名称"), RichBlockColumn("v", "数值" + unit.orEmpty())),
+    rows = items.map { RichBlockRow(mapOf("k" to it.label, "v" to it.values.firstOrNull().orEmpty())) },
+    sortable = true,
+    filterable = false,
+)
+
+private fun OpenUiNode.Table.toRichTable(): RichBlock.Table {
+    val keys = columns.indices.map { "c$it" }
+    return RichBlock.Table(
+        title = null,
+        columns = columns.mapIndexed { index, label -> RichBlockColumn(key = keys[index], label = label) },
+        rows = rows.map { row ->
+            RichBlockRow(keys.indices.associate { index -> keys[index] to row.getOrElse(index) { "" } })
+        },
+        sortable = sortable,
+        filterable = filterable,
+    )
+}
+
+// ---------------------------------------------------------------- helpers
+
+/** `18.2M`、`6.5`、`$4.96` 这类值取出数字部分，取不到就当 0。 */
+internal fun parseNumber(raw: String): Double {
+    val match = Regex("[-+]?[0-9]*\\.?[0-9]+").find(raw.replace(",", "")) ?: return 0.0
+    val value = match.value.toDoubleOrNull() ?: return 0.0
+    val suffix = raw.lowercase()
+    return when {
+        suffix.contains('m') && !suffix.contains("ms") -> value * 1_000_000
+        suffix.contains('k') -> value * 1_000
+        suffix.contains('%') -> value
+        else -> value
+    }
+}
+
+private fun formatDelta(value: Double): String = when {
+    abs(value) >= 1e8 -> "%.1f".format(value / 1e8).removeSuffix(".0") + "亿"
+    abs(value) >= 1e4 -> "%.0f".format(value / 1e4) + "万"
+    abs(value) >= 10 || value % 1.0 == 0.0 -> value.toLong().toString()
+    else -> "%.1f".format(value)
+}
+
+/**
+ * 差值优先给百分比：对比项之间量纲经常不同（Token / 小时 / 次数），
+ * 绝对值 -29000000 既读不出来也没法跨行比。基准为 0 时退回绝对值。
+ */
+private fun formatDeltaText(delta: Double, base: Double): String {
+    if (abs(base) > 1e-9) {
+        val pct = delta / abs(base) * 100.0
+        return (if (pct > 0) "+" else "") + "%.0f%%".format(pct)
+    }
+    return (if (delta > 0) "+" else "") + formatDelta(delta)
+}
+
+private fun parseToneOrNull(value: String): RichBlockTone =
+    app.hapi.companion.ui.markdown.parseOpenUiTone(value) ?: RichBlockTone.NEUTRAL
+
+private fun parseStatusOrNull(value: String?): OpenUiStatus? =
+    value?.let { app.hapi.companion.ui.markdown.parseOpenUiStatus(it) }
+
+@Composable
+private fun statusColor(status: OpenUiStatus): Color = when (status) {
+    OpenUiStatus.DONE -> richToneColor(RichBlockTone.SUCCESS)
+    OpenUiStatus.ACTIVE -> MaterialTheme.colorScheme.primary
+    OpenUiStatus.ERROR -> richToneColor(RichBlockTone.DANGER)
+    OpenUiStatus.PENDING -> Color(0x55888888)
+}
+
+/** 版式名：给「版式」菜单显示。 */
+internal fun viewLabel(view: OpenUiView): String = when (view) {
+    OpenUiView.AUTO -> "自动"
+    OpenUiView.TABLE -> "表格"
+    OpenUiView.COMPACT -> "紧凑"
+    OpenUiView.GROUPED_BAR -> "分组柱"
+    OpenUiView.BAR -> "柱状"
+    OpenUiView.DELTA -> "差值"
+    OpenUiView.BARS -> "排行条"
+    OpenUiView.LINE -> "折线"
+    OpenUiView.AREA -> "面积"
+    OpenUiView.DONUT -> "环图"
+    OpenUiView.STACKED_BAR -> "堆叠条"
+    OpenUiView.INLINE -> "指标带"
+    OpenUiView.CARDS -> "小卡片"
+    OpenUiView.TIMELINE -> "时间线"
+    OpenUiView.STEPS -> "步骤"
+    OpenUiView.RING -> "进度环"
 }

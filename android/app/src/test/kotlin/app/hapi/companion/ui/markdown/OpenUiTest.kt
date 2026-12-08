@@ -13,8 +13,7 @@ class OpenUiTest {
         val program = parseOpenUi("a = \"x\"\nb = 42\nc = true")
         assertTrue(program.issues.isEmpty())
         assertEquals(3, program.statements.size)
-        val b = program.statements.getValue("b").expr
-        assertEquals(OpenUiExpr.Literal(OpenUiValue.Num(42.0)), b)
+        assertEquals(OpenUiExpr.Literal(OpenUiValue.Num(42.0)), program.statements.getValue("b").expr)
     }
 
     @Test
@@ -25,61 +24,120 @@ class OpenUiTest {
     }
 
     @Test
-    fun `renders a card with nested children`() {
-        val root = renderOpenUi(
-            """
-            head = Heading("本周用量")
-            body = Text("41M tokens", "info")
-            root = Card([head, body], "用量")
-            """.trimIndent(),
-        ).root
-        val card = root as OpenUiNode.Card
-        assertEquals("用量", card.title)
-        assertEquals(listOf("Heading", "Text"), card.children.map {
-            when (it) {
-                is OpenUiNode.Heading -> "Heading"
-                is OpenUiNode.Text -> "Text"
-                else -> "other"
-            }
-        })
-        assertEquals(RichBlockTone.INFO, (card.children[1] as OpenUiNode.Text).tone)
+    fun `a program joined onto one line still parses`() {
+        val single = "head = Text(\"用量\") cmp = Rank([[\"A\", 3], [\"B\", 2]]) root = Panel([head, cmp], \"本周\")"
+        val panel = renderOpenUi(single).root as OpenUiNode.Panel
+        assertEquals("本周", panel.title)
+        assertEquals(2, panel.children.size)
     }
 
     @Test
-    fun `unknown component degrades to a placeholder and keeps siblings`() {
-        val evaluation = renderOpenUi("root = Stack([Fancy(\"x\"), Text(\"ok\")])")
-        val stack = evaluation.root as OpenUiNode.Stack
-        assertTrue(stack.children[0] is OpenUiNode.Unsupported)
-        assertTrue(stack.children[1] is OpenUiNode.Text)
+    fun `compare keeps objects and metric rows`() {
+        val node = renderOpenUi(
+            "root = Compare([\"Claude\", \"Codex\"], [[\"Token\", \"18.2M\", \"9.4M\"], [\"耗时\", \"6.5\", \"3.2\"]])",
+        ).root as OpenUiNode.Compare
+        assertEquals(listOf("Claude", "Codex"), node.objects)
+        assertEquals("Token", node.metrics[0].label)
+        assertEquals(listOf("18.2M", "9.4M"), node.metrics[0].values)
+        assertEquals(OpenUiView.AUTO, node.view)
+    }
+
+    @Test
+    fun `a list variable feeds a statement`() {
+        val source = "\$agents = [\"Claude\", \"Codex\"]\nroot = Compare(\$agents, [[\"Token\", \"1\", \"2\"]])"
+        val node = renderOpenUi(source).root as OpenUiNode.Compare
+        assertEquals(listOf("Claude", "Codex"), node.objects)
+    }
+
+    @Test
+    fun `trend keeps series and points`() {
+        val node = renderOpenUi("root = Trend([\"Token\"], [[\"12-02\", 3.1], [\"12-03\", 14.8]])")
+            .root as OpenUiNode.Trend
+        assertEquals(listOf("Token"), node.series)
+        assertEquals("12-03", node.data[1].label)
+        assertEquals(listOf("14.8"), node.data[1].values)
+    }
+
+    @Test
+    fun `a view override is accepted per component`() {
+        val node = renderOpenUi("root = Breakdown([[\"Claude\", 68], [\"Codex\", 20]], \"占比\", null, \"stackedBar\")")
+            .root as OpenUiNode.Breakdown
+        assertEquals(OpenUiView.STACKED_BAR, node.view)
+    }
+
+    @Test
+    fun `an unknown view falls back to auto and reports`() {
+        val evaluation = renderOpenUi("root = Rank([[\"A\", 1]], \"排名\", null, \"pie\")")
+        assertEquals(OpenUiView.AUTO, (evaluation.root as OpenUiNode.Rank).view)
+        assertTrue(evaluation.issues.any { it.code == "unknown-view" })
+    }
+
+    @Test
+    fun `kpi table timeline and progress build`() {
+        val kpi = renderOpenUi("root = Kpi([[\"总 Token\", \"41M\", \"+12%\"]])").root as OpenUiNode.Kpi
+        assertEquals("总 Token", kpi.items[0].label)
+
+        val table = renderOpenUi("root = Table([\"会话\", \"Token\"], [[\"开发\", \"18.2M\"]], \"明细\", true, true)")
+            .root as OpenUiNode.Table
+        assertTrue(table.sortable)
+        assertEquals(listOf(listOf("开发", "18.2M")), table.rows)
+
+        val timeline = renderOpenUi("root = Timeline([[\"09:02\", \"新建会话\"], [\"09:06\", \"定开关\"]])")
+            .root as OpenUiNode.Timeline
+        assertEquals(2, timeline.items.size)
+
+        val progress = renderOpenUi("root = Progress([[\"编译\", \"done\"], [\"测试\", \"active\"]])")
+            .root as OpenUiNode.Progress
+        assertEquals(2, progress.items.size)
+        assertNull(progress.value)
+
+        val ring = renderOpenUi("root = Progress([], null, 62)").root as OpenUiNode.Progress
+        assertEquals(62.0, ring.value!!, 0.001)
+    }
+
+    @Test
+    fun `panel and section nest without extra surfaces`() {
+        val panel = renderOpenUi(
+            "root = Panel([Section([Text(\"a\")], \"分组\"), Note(\"说明\", \"提示\", \"warning\")], \"标题\")",
+        ).root as OpenUiNode.Panel
+        assertEquals("标题", panel.title)
+        assertTrue(panel.children[0] is OpenUiNode.Section)
+        assertTrue(panel.children[1] is OpenUiNode.Note)
+    }
+
+    @Test
+    fun `state and ternary drive the tree`() {
+        val source = "\$compact = true\nroot = Text(\$compact ? \"紧凑\" : \"完整\")"
+        assertEquals("紧凑", (renderOpenUi(source).root as OpenUiNode.Text).text)
+        val overridden = renderOpenUi(source, mapOf("compact" to OpenUiValue.Bool(false)))
+        assertEquals("完整", (overridden.root as OpenUiNode.Text).text)
+    }
+
+    @Test
+    fun `unknown component degrades and keeps siblings`() {
+        val evaluation = renderOpenUi("root = Panel([Fancy(\"x\"), Text(\"ok\")])")
+        val panel = evaluation.root as OpenUiNode.Panel
+        assertTrue(panel.children[0] is OpenUiNode.Unsupported)
+        assertTrue(panel.children[1] is OpenUiNode.Text)
         assertTrue(evaluation.issues.any { it.code == "unknown-component" })
     }
 
     @Test
-    fun `missing required prop reports instead of throwing`() {
+    fun `missing required props degrade to a placeholder`() {
         val evaluation = renderOpenUi("root = Text()")
         assertTrue(evaluation.root is OpenUiNode.Unsupported)
         assertTrue(evaluation.issues.any { it.code == "missing-required" })
     }
 
     @Test
-    fun `state defaults and overrides drive the tree`() {
-        val source = "\$label = \"默认\"\nroot = Badge(\$label)"
-        assertEquals("默认", (renderOpenUi(source).root as OpenUiNode.Badge).text)
-        val overridden = renderOpenUi(source, mapOf("label" to OpenUiValue.Str("已切换")))
-        assertEquals("已切换", (overridden.root as OpenUiNode.Badge).text)
-    }
-
-    @Test
-    fun `ternary picks a branch from state`() {
-        val root = renderOpenUi("\$compact = true\nroot = Text(\$compact ? \"紧凑\" : \"完整\")").root
-        assertEquals("紧凑", (root as OpenUiNode.Text).text)
-    }
-
-    @Test
-    fun `button carries its action`() {
-        val root = renderOpenUi("root = Button(\"看用量\", @ToAssistant(\"打开用量统计\"))").root
-        val action = (root as OpenUiNode.Button).action
-        assertEquals(OpenUiAction.Send("打开用量统计"), action)
+    fun `buttons carry actions and styles`() {
+        val primary = renderOpenUi("root = Button(\"看用量\", @ToAssistant(\"打开用量统计\"))").root
+            as OpenUiNode.Button
+        assertEquals(OpenUiAction.Send("打开用量统计"), primary.action)
+        assertEquals(OpenUiButtonStyle.PRIMARY, primary.style)
+        val secondary = renderOpenUi("root = Button(\"b\", @ToAssistant(\"x\"), \"secondary\")").root
+            as OpenUiNode.Button
+        assertEquals(OpenUiButtonStyle.SECONDARY, secondary.style)
     }
 
     @Test
@@ -92,16 +150,47 @@ class OpenUiTest {
     }
 
     @Test
-    fun `falls back to the first component when root is absent`() {
-        val evaluation = renderOpenUi("title = Heading(\"hi\")")
-        assertTrue(evaluation.root is OpenUiNode.Heading)
+    fun `reference cycles are reported`() {
+        assertTrue(renderOpenUi("root = a\na = b\nb = a").issues.any { it.code == "unknown-ref" })
+    }
+
+    @Test
+    fun `falls back to the first component when root is missing`() {
+        val evaluation = renderOpenUi("title = Text(\"hi\")")
+        assertTrue(evaluation.root is OpenUiNode.Text)
         assertTrue(evaluation.issues.any { it.code == "no-root" })
     }
 
     @Test
-    fun `detects reference cycles`() {
-        val evaluation = renderOpenUi("root = a\na = b\nb = a")
-        assertTrue(evaluation.issues.any { it.code == "unknown-ref" })
+    fun `component catalogue is stable`() {
+        assertEquals(
+            listOf(
+                "Panel", "Section", "Row", "Text", "Badge", "Note", "Button",
+                "Compare", "Trend", "Rank", "Breakdown", "Kpi", "Table", "Timeline", "Progress",
+            ),
+            openUiComponentNames(),
+        )
+    }
+
+    @Test
+    fun `each statement declares its own views`() {
+        assertEquals(
+            listOf(OpenUiView.TABLE, OpenUiView.GROUPED_BAR, OpenUiView.DELTA),
+            openUiViewsFor("compare"),
+        )
+        assertEquals(listOf(OpenUiView.LINE, OpenUiView.AREA, OpenUiView.BAR), openUiViewsFor("trend"))
+        assertEquals(emptyList<OpenUiView>(), openUiViewsFor("panel"))
+    }
+
+    @Test
+    fun `switchables list what the panel menu can change`() {
+        val root = renderOpenUi(
+            "root = Panel([Compare([\"A\", \"B\"], [[\"Token\", \"1\", \"2\"]]), Text(\"说明\")], \"对比\")",
+        ).root
+        val switchables = openUiSwitchables(root)
+        assertEquals(1, switchables.size)
+        assertEquals("0.0", switchables[0].key)
+        assertTrue(switchables[0].views.contains(OpenUiView.GROUPED_BAR))
     }
 
     @Test
@@ -113,87 +202,12 @@ class OpenUiTest {
     }
 
     @Test
-    fun `component catalogue is stable`() {
-        assertEquals(
-            listOf(
-                "Stack", "Row", "Card", "Text", "Heading", "Badge", "Callout", "Button",
-                "Table", "Chart", "Metric", "Metrics",
-            ),
-            openUiComponentNames(),
-        )
-    }
-
-    @Test
-    fun `builds a table with rows and flags`() {
-        val root = renderOpenUi(
-            "root = Table([\"会话\", \"Token\"], [[\"开发\", \"18.2M\"], [\"压测\", 1.5]], \"本周\", true, true)",
-        ).root as OpenUiNode.Table
-        assertEquals(listOf("会话", "Token"), root.columns)
-        assertEquals(listOf(listOf("开发", "18.2M"), listOf("压测", "1.5")), root.rows)
-        assertTrue(root.sortable)
-        assertTrue(root.filterable)
-        assertEquals("本周", root.title)
-    }
-
-    @Test
-    fun `builds a chart and rejects an unknown chart type`() {
-        val chart = renderOpenUi("root = Chart(\"bar\", [\"Token\"], [[\"12-02\", 3.1], [\"12-03\", 14.8]])")
-            .root as OpenUiNode.Chart
-        assertEquals(2, chart.data.size)
-        assertEquals(listOf("Token"), chart.series)
-        assertEquals(RichBlockChartType.BAR, chart.chartType)
-
-        val bad = renderOpenUi("root = Chart(\"donut3d\", [\"a\"], [[\"x\", 1]])")
-        assertTrue(bad.root is OpenUiNode.Unsupported)
-        assertTrue(bad.issues.any { it.code == "type-mismatch" })
-    }
-
-    @Test
-    fun `builds metrics from rows`() {
-        val root = renderOpenUi(
-            "root = Metrics([[\"总 Token\", \"41M\", \"+12%\", \"neutral\"], [\"花费\", \"${'$'}4.96\"]], \"本周\")",
-        ).root as OpenUiNode.Metrics
-        assertEquals("本周", root.title)
-        assertEquals(2, root.items.size)
-        assertEquals("总 Token", root.items[0].label)
-        assertEquals("+12%", root.items[0].delta)
-        assertEquals(RichBlockTone.NEUTRAL, root.items[0].tone)
-        assertEquals("花费", root.items[1].label)
-    }
-
-    @Test
-    fun `button style defaults to primary`() {
-        val primary = renderOpenUi("root = Button(\"a\")").root as OpenUiNode.Button
-        assertEquals(OpenUiButtonStyle.PRIMARY, primary.style)
-        val secondary = renderOpenUi("root = Button(\"b\", @ToAssistant(\"x\"), \"secondary\")")
-            .root as OpenUiNode.Button
-        assertEquals(OpenUiButtonStyle.SECONDARY, secondary.style)
-    }
-
-    @Test
-    fun `a program joined onto one line still parses`() {
-        val single = "\$mode = \"本周\" head = Heading(\"用量总览\") " +
-            "tip = Text(\"说明\", \"info\") root = Card([head, tip], \"本周用量\")"
-        val root = renderOpenUi(single).root
-        val card = root as OpenUiNode.Card
-        assertEquals("本周用量", card.title)
-        assertEquals(2, card.children.size)
-    }
-
-    @Test
-    fun `comparison operators are not treated as statement boundaries`() {
-        val single = "a = 1 == 1 root = Badge(\"ok\")"
-        val root = renderOpenUi(single).root
-        assertTrue(root is OpenUiNode.Badge)
-    }
-
-    @Test
     fun `fence splitting turns a valid program into a Ui part`() {
         val text = """
             说明
 
             ```openui
-            root = Heading("hi")
+            root = Text("hi")
             ```
 
             后面
@@ -205,8 +219,6 @@ class OpenUiTest {
 
     @Test
     fun `a broken program stays as markdown`() {
-        val text = "```openui\nroot = Heading(\n```"
-        val parts = splitRichBlockMarkdown(text)
-        assertTrue(parts.single() is RichBlockDocumentPart.Markdown)
+        assertTrue(splitRichBlockMarkdown("```openui\nroot = Text(\n```").single() is RichBlockDocumentPart.Markdown)
     }
 }
