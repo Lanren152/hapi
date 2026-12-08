@@ -110,6 +110,7 @@ import app.hapi.companion.ui.markdown.LocalRichBlockRenderer
 import app.hapi.companion.ui.markdown.LocalOpenUiRenderer
 import app.hapi.companion.feature.chat.blocks.OpenUiBlockView
 import app.hapi.companion.feature.chat.blocks.RichBlockView
+import app.hapi.companion.feature.chat.blocks.LocalChatHubUrl
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -621,6 +622,7 @@ internal fun ChatScreen(
         CompositionLocalProvider(
             LocalMarkdownRenderCache provides viewModel.markdownCache,
             LocalChatMedia provides media,
+            LocalChatHubUrl provides viewModel.hubUrl,
             LocalMarkdownLinkHandler provides rememberChatLinkHandler(
                 onOpenFile = onOpenFile,
                 onOpenSession = onOpenSession,

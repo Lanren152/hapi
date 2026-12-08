@@ -556,6 +556,9 @@ class ChatViewModel(
     /** Serialized UI event loop; JVM tests inject their UI dispatcher. */
     uiDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
+    /** Hub origin this session talks to; file cards use it to stay on LAN/Tailscale. */
+    val hubUrl: String get() = hubKey
+
     // The holder's scope is a Default worker scope, NOT the coordinator's
     // executor. Share its lifetime, but serialize all history/lifecycle state
     // with Compose callbacks. Use queued Main (not Main.immediate), so a

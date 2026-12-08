@@ -49,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,7 @@ import app.hapi.companion.feature.files.SharedFileFetch
 import app.hapi.companion.feature.files.formatFileSize
 import app.hapi.companion.feature.files.mimeTypeFor
 import app.hapi.companion.feature.files.saveToDownloads
+import app.hapi.companion.feature.files.sharedFileDownloadUrl
 import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.ui.components.HapiDownloadIcon
 import app.hapi.companion.ui.components.HapiPrimaryButton
@@ -124,6 +126,9 @@ import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+
+/** Active hub origin, used to keep shared-file downloads on LAN / Tailscale. */
+internal val LocalChatHubUrl = staticCompositionLocalOf<String?> { null }
 
 /**
  * Render an assistant Markdown message, replacing valid `hapi-block` fences with
@@ -1800,6 +1805,8 @@ private fun RichFileCard(block: RichBlock.File) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalChatSnackbar.current
+    val hubUrl = LocalChatHubUrl.current
+    val downloadUrl = remember(block.url, hubUrl) { sharedFileDownloadUrl(block.url, hubUrl) }
     val mime = remember(block.fileName) { mimeTypeFor(block.fileName) }
     val style = fileTypeStyle(block.fileName, mime)
     var download by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
@@ -1825,7 +1832,7 @@ private fun RichFileCard(block: RichBlock.File) {
             download = FileTransfer.RUNNING
             percent = null
             val ok = runCatching {
-                SharedFileFetch.saveToDownloads(context, block.url, block.fileName, block.size ?: 0L) { done, total ->
+                SharedFileFetch.saveToDownloads(context, downloadUrl, block.fileName, block.size ?: 0L) { done, total ->
                     if (total > 0) {
                         val next = (done * 100 / total).toInt().coerceIn(0, 100)
                         if (next != percent) percent = next
@@ -1843,7 +1850,7 @@ private fun RichFileCard(block: RichBlock.File) {
         scope.launch {
             share = FileTransfer.RUNNING
             val file = runCatching {
-                SharedFileFetch.cacheForShare(context, block.url, block.fileName, block.size ?: 0L) { _, _ -> }
+                SharedFileFetch.cacheForShare(context, downloadUrl, block.fileName, block.size ?: 0L) { _, _ -> }
             }.getOrNull()
             if (file != null) {
                 SharedFileFetch.share(context, file, mime)
