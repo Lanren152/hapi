@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
@@ -57,12 +56,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.di.LocalSessionLinkOpener
+import app.hapi.companion.feature.chat.internalSessionId
 import app.hapi.companion.feature.files.SharedFileFetch
 import app.hapi.companion.feature.files.saveToDownloads
 import app.hapi.companion.ui.components.FullTextCopyIcon
+import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.components.rememberFullTextCopy
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.markdown.OpenUiAction
 import app.hapi.companion.ui.markdown.OpenUiButtonStyle
 import app.hapi.companion.ui.markdown.OpenUiNode
@@ -118,12 +121,22 @@ internal fun OpenUiBlockView(
     val views = remember(source) { mutableStateMapOf<String, OpenUiView>() }
     var revision by remember(source) { mutableIntStateOf(0) }
     val uriHandler = LocalUriHandler.current
+    val openSession = LocalSessionLinkOpener.current
     val evaluation = remember(source, revision) { renderOpenUi(source, state.toMap()) }
 
     fun apply(action: OpenUiAction) {
         when (action) {
             is OpenUiAction.Send -> onAction?.invoke(action.message)
-            is OpenUiAction.Open -> runCatching { uriHandler.openUri(action.url) }
+            is OpenUiAction.Open -> {
+                // 会话内链先给应用内导航：卡片上的按钮不该把用户踢出 App 再回来。
+                // 其余 http(s)/hapi:// 交给系统，失败不抛。
+                val sessionId = openUiSessionId(action.url)
+                if (sessionId != null && openSession != null) {
+                    openSession.invoke(sessionId)
+                } else {
+                    runCatching { uriHandler.openUri(action.url) }
+                }
+            }
             is OpenUiAction.Set -> {
                 state[action.name] = action.value
                 revision += 1
@@ -422,6 +435,19 @@ private fun declaredView(node: OpenUiNode): OpenUiView = when (node) {
     else -> OpenUiView.AUTO
 }
 
+/**
+ * `@OpenUrl` 里指向本机会话的两种写法（`/sessions/<id>`、`hapi://sessions/<id>`），
+ * 统一折成会话 id；不是会话链接返回 null，仍走外链。
+ */
+private fun openUiSessionId(url: String): String? {
+    val path = when {
+        url.startsWith("/sessions/") -> url
+        url.startsWith("hapi://sessions/") -> "/" + url.removePrefix("hapi://")
+        else -> return null
+    }
+    return internalSessionId(path)
+}
+
 // ---------------------------------------------------------------- containers
 
 /**
@@ -451,7 +477,8 @@ private fun CardActionMenu(actions: OpenUiCardActions) {
         ).show()
     }
 
-    Box {
+    val menuAnchor = rememberHapiMenuAnchor()
+    Box(menuAnchor.modifier) {
         IconButton(onClick = { open = true }) {
             Icon(
                 imageVector = Icons.Filled.MoreVert,
@@ -459,7 +486,11 @@ private fun CardActionMenu(actions: OpenUiCardActions) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        HapiDropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            anchor = menuAnchor.bounds,
+        ) {
             DropdownMenuItem(
                 text = { Text(if (copyState.copied) "已复制" else "复制文本") },
                 onClick = {
@@ -500,6 +531,7 @@ private fun PanelSurface(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val viewMenuAnchor = rememberHapiMenuAnchor()
     val cardActions = LocalOpenUiCardActions.current
     RichCard {
         Row(
@@ -526,7 +558,7 @@ private fun PanelSurface(
             ) {
                 cardActions?.let { actions -> CardActionMenu(actions) }
                 if (switchables.isNotEmpty()) {
-                    Box {
+                    Box(viewMenuAnchor.modifier) {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(
                                 imageVector = Icons.Filled.Menu,
@@ -534,7 +566,11 @@ private fun PanelSurface(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        HapiDropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            anchor = viewMenuAnchor.bounds,
+                        ) {
                             switchables.forEach { (key, item) ->
                                 val active = current(key) ?: activeViews[key] ?: item.current
                                 item.views.forEach { view ->
@@ -782,19 +818,22 @@ private fun StepRows(items: List<OpenUiRow>, numbered: Boolean, statuses: Boolea
 @Composable
 private fun ProgressRing(value: Double) {
     val fraction = (value.coerceIn(0.0, 100.0) / 100.0).toFloat()
+    // 和图表 gauge 同一套主题色：以前写死 0x33FFFFFF/0xFF6FCF8E，浅色主题下轨道几乎看不见。
+    val ringColor = MaterialTheme.hapi.link
+    val trackColor = MaterialTheme.hapi.divider
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(96.dp)) {
                 val stroke = 10.dp.toPx()
                 drawArc(
-                    color = Color(0x33FFFFFF),
+                    color = trackColor,
                     startAngle = 135f,
                     sweepAngle = 270f,
                     useCenter = false,
                     style = Stroke(width = stroke),
                 )
                 drawArc(
-                    color = Color(0xFF6FCF8E),
+                    color = ringColor,
                     startAngle = 135f,
                     sweepAngle = 270f * fraction,
                     useCenter = false,

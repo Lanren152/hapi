@@ -242,9 +242,9 @@ class LocalNotifyService : Service() {
             if (summary.id == openChat) continue
             val old = previous[summary.id] ?: continue
 
-            if (old.pendingRequestsCount == 0 && summary.pendingRequestsCount > 0) {
-                notifyPending(summary)
-            }
+            // 按请求 id 判断有没有「新」请求：同一会话批掉第一条后紧接着来的
+            // 第二条审批，计数从 1 变 2，只看 0→>0 的老写法会把这条吞掉。
+            newPendingRequestKey(old, summary)?.let { key -> notifyPending(summary, key) }
             // 一轮回复结束不在这里判：`active` 是「CLI 进程还在」，常驻
             // agent 回复完仍是 true、进程退出又可能晚很多；READY 走 CLI 的
             // ready 事件（见 onAgentReady，与 hub 的 FCM 通知同口径）。
@@ -522,10 +522,29 @@ class LocalNotifyService : Service() {
             .atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("HH:mm"))
 
-    private fun notifyPending(summary: SessionSummary) {
-        val permission = summary.pendingRequestKinds.contains(KIND_PERMISSION)
+    /**
+     * 新旧两份 summary 相比，返回**这一批新出现**的待处理请求键。
+     *
+     * 优先按请求 id 比：summary 最多带 5 条，同会话连续两次审批都能分辨出来。
+     * 超过 5 条被截断时退回计数比较，键带上当前总数，保证同一批只提醒一次。
+     */
+    private fun newPendingRequestKey(old: SessionSummary, new: SessionSummary): String? {
+        if (new.pendingRequestsCount <= 0) return null
+        val seen = old.pendingRequests.mapTo(HashSet()) { it.id }
+        new.pendingRequests.firstOrNull { it.id !in seen }?.let { return it.id }
+        return if (new.pendingRequestsCount > old.pendingRequestsCount) {
+            "count:${new.pendingRequestsCount}"
+        } else {
+            null
+        }
+    }
+
+    private fun notifyPending(summary: SessionSummary, requestKey: String) {
+        val request = summary.pendingRequests.firstOrNull { it.id == requestKey }
+        val permission = request?.kind == KIND_PERMISSION ||
+            (request == null && summary.pendingRequestKinds.contains(KIND_PERMISSION))
         val type = if (permission) PushType.PERMISSION_REQUEST else PushType.INPUT_REQUEST
-        val tool = summary.pendingRequests.firstOrNull()?.tool
+        val tool = request?.tool ?: summary.pendingRequests.firstOrNull()?.tool
         val body = if (permission) {
             if (tool != null) getString(R.string.notif_local_permission_tool, tool)
             else getString(R.string.notif_hidden_permission)
@@ -536,8 +555,10 @@ class LocalNotifyService : Service() {
             type = type,
             summary = summary,
             body = body,
-            requestId = if (permission) summary.pendingRequests.firstOrNull()?.id else null,
+            requestId = if (permission) (request?.id ?: summary.pendingRequests.firstOrNull()?.id) else null,
             severity = if (permission) PushSeverity.WARNING else PushSeverity.INFO,
+            // 去重键按请求，不按会话：同会话的下一条审批不该被上一条的 60 秒窗口吃掉。
+            dedupKey = "pending:${summary.id}:$requestKey",
         )
     }
 
@@ -566,8 +587,9 @@ class LocalNotifyService : Service() {
         body: String,
         requestId: String?,
         severity: PushSeverity,
+        dedupKey: String = "${type.wire}:${summary.id}",
     ) {
-        if (!NotifyDedup.shouldNotify(this, type, summary.id)) return
+        if (!NotifyDedup.shouldNotify(this, dedupKey)) return
         val name = SessionListViewModel.sessionTitle(summary)
         val payload = PushPayload(
             type = type,
@@ -608,7 +630,7 @@ class LocalNotifyService : Service() {
                     .filterIsInstance<NormalizedAgentContent.Text>()
                     .joinToString("\n") { it.text }
                     .trim()
-                if (text.isEmpty()) null else truncateReply(stripMarkdown(text))
+                if (text.isEmpty()) null else truncateReply(stripMarkdown(plainPreviewText(text)))
             }
         }
 
@@ -630,14 +652,13 @@ class LocalNotifyService : Service() {
         if (text.length <= REPLY_PREVIEW_MAX_CHARS) text
         else text.take(REPLY_PREVIEW_MAX_CHARS).trimEnd() + "…"
 
-    /** 同会话同类型 60 秒内只提醒一次；内存 + SharedPreferences 双份。 */
+    /** 同一个键 60 秒内只提醒一次；内存 + SharedPreferences 双份。 */
     private object NotifyDedup {
         private const val PREFS = "hapi_local_notify_dedup"
         private const val WINDOW_MS = 60_000L
         private val memory = ConcurrentHashMap<String, Long>()
 
-        fun shouldNotify(context: Context, type: PushType, sessionId: String): Boolean {
-            val key = "${type.wire}:$sessionId"
+        fun shouldNotify(context: Context, key: String): Boolean {
             val now = System.currentTimeMillis()
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val last = memory[key] ?: prefs.getLong(key, 0L)

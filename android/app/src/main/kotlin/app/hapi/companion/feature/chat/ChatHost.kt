@@ -428,7 +428,9 @@ private fun ToolReader(
                         }
                         ToolCallBody(tool, basePath)
                         val permission = tool.permission
-                        if (process && !inspected.stale && permission?.status == "pending" && interactions != null) {
+                        // 普通工具（Bash / Edit / Write…）看完完整输入也必须能当场审批：
+                        // 以前这里只给 process 工具画面板，用户得退回去翻消息流再点允许。
+                        if (!inspected.stale && permission?.status == "pending" && interactions != null) {
                             PendingPermissionFooter(tool, permission.id, interactions.flavor,
                                 interactions.permissionOverrides[permission.id], interactions.resolvePermission)
                         }
