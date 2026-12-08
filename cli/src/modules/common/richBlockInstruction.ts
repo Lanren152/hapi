@@ -45,7 +45,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     artifact must reference a file that really exists in the session workspace; kind is markdown, text, or html. Write the file first, then emit the block.
     file: {"v":1,"type":"file","fileName":"name.ext","url":"https://hub/...","size":1258291} — url must be an https download link the phone can fetch directly; size in bytes. Do not use it for web pages (link) or in-workspace reports (artifact).
     Math uses a \`\`\`math or \`\`\`latex fence. Diagrams use a \`\`\`mermaid fence.
-    If a render_block tool is available, pass one raw JSON object string with "v":1 (no markdown fence) instead of writing the raw hapi-block fence. Full field contract: C:/hapi-pub/docs/guide/rich-blocks.md. After render_block succeeds, do not repeat the same JSON in your final prose.
+    If a render_block tool is available, call it with the raw JSON object string and no fence (the "no markdown fence" rule applies to the tool argument only). When you write the block into the reply yourself, wrap it in a \`\`\`hapi-block fence — a bare JSON object in the message is shown to the user as plain text, never as a card. Full field contract: C:/hapi-pub/docs/guide/rich-blocks.md. After render_block succeeds, do not repeat the same JSON in your final prose.
     If unsure about fields or limits, use ordinary Markdown instead of guessing.
 `)
 

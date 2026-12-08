@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.theme.hapiActionGlow
 import app.hapi.companion.ui.theme.radii
 
 /**
@@ -102,15 +103,19 @@ private fun SheetActionButton(
     val scheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(MaterialTheme.radii.block)
+    // 主按钮走主题主色填充，和聊天卡的 HapiPrimaryButton 同一套层次：
+    // 强调靠颜色，不靠描边；次要按钮只留一条 1dp 描边。
     val background = when (action.emphasis) {
         SheetActionEmphasis.Secondary -> Color.Transparent
-        SheetActionEmphasis.Primary -> scheme.surfaceContainerHigh
-        SheetActionEmphasis.Destructive -> scheme.errorContainer
+        SheetActionEmphasis.Primary -> if (action.enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.12f)
+        SheetActionEmphasis.Destructive ->
+            if (action.enabled) scheme.errorContainer else scheme.onSurface.copy(alpha = 0.12f)
     }
     val foreground = when (action.emphasis) {
-        SheetActionEmphasis.Secondary -> scheme.onSurface
-        SheetActionEmphasis.Primary -> scheme.onSurface
-        SheetActionEmphasis.Destructive -> scheme.onErrorContainer
+        SheetActionEmphasis.Secondary -> scheme.onSurface.copy(alpha = if (action.enabled) 1f else 0.38f)
+        SheetActionEmphasis.Primary -> if (action.enabled) scheme.onPrimary else scheme.onSurface.copy(alpha = 0.38f)
+        SheetActionEmphasis.Destructive ->
+            if (action.enabled) scheme.onErrorContainer else scheme.onSurface.copy(alpha = 0.38f)
     }
     // 次要按钮和 HapiSecondaryButton 一样带 1dp 描边，不然只剩一行字，看不出能点。
     val border = if (action.emphasis == SheetActionEmphasis.Secondary) {
@@ -124,6 +129,13 @@ private fun SheetActionButton(
     Box(
         modifier = modifier
             .heightIn(min = minHeight)
+            .then(
+                if (action.emphasis == SheetActionEmphasis.Primary && action.enabled) {
+                    Modifier.hapiActionGlow(scheme.primary, shape)
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
             .background(background)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
@@ -141,7 +153,7 @@ private fun SheetActionButton(
         Text(
             text = action.label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (action.enabled) foreground else foreground.copy(alpha = 0.45f),
+            color = foreground,
             maxLines = if (singleLine) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
