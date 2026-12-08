@@ -750,7 +750,7 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 - 新围栏 ` ```openui `，与 `hapi-block` 并行，历史消息不受影响。协议真源 `shared/src/openui.ts`，Android 同构实现 `ui/markdown/OpenUi.kt`。
 - 一行一条语句 `name = expression`；组件位置参数按注册表顺序，也接受 `name: value`。模型把多行压成一行时，解析器按顶层 `name =` 边界重新切开；字面量 `\n` 也会还原。
 - 组件白名单（v0.2，按「陈述」而不是「盒子」组织）：容器 `Panel / Section / Row`，原子 `Text / Badge / Note / Button`，数据 `Compare / Trend / Rank / Breakdown / Kpi / Table / Timeline / Progress`。不在清单里的组件画「暂不支持的组件」占位，不整块失效。
-- 结论卡（2026-12-08）：有实质内容的回复以一张 `Panel` 收尾，第一行 `Text(…, style: "lead")` 是结论（`titleMedium` 半粗、行高 24sp，与正文拉开一档），随后是支撑数字（`Kpi` 或至多一张图）、一句读法、`需要你：…`；四到六句白话，最多八句。图只在形状本身有信息时出现，标题直接写结论。一句话能答完的回复不出卡。
+- 组件内联，Panel 按需（2026-12-08 晚定稿）：openui 的价值是结构，不是外壳。一句话本来要列一串相关数字，就把那句换成对应组件（前后对比 `Compare` + `view: "delta"`、进度 `Progress`、时间 `Trend`、构成 `Breakdown`、排名 `Rank`、明细 `Table`；没有关系的数字才 `Kpi`），组件作为围栏根裸渲染，正文继续解释过程与原因。只有整条回复就是一份要留存、导出或转发的交付物时，才用一个 `Panel`：短标题、可选一句 lead（≤40 字，`titleMedium` 半粗、行高 24sp）、组件、`需要你：…`。没有结构就干脆不出 openui 块。组件已经显示的数字，正文不再重复。
 - 卡形由工具闸门校验（2026-12-08）：`render_ui` 在输出前跑 `auditConclusionCard`，lead 不在首位、超过 6 句 / 220 字、卡内出现路径或 URL、缺 `需要你：` 行，四种情况直接拒收并提示改法；提示词只做引导，拦截靠代码。
 - 一张卡只有一层表面：`Panel` 给框、标题和动作条，里面的数据组件全部走 `showChrome = false` 的裸渲染，标题、分隔线、留白负责分组。
 - 动作条只有 `Panel` 有：`⋯` 管复制文本、保存图片、分享图片（导的是整张卡，按标题命名，取图时动作条自己隐去），旁边是「版式」菜单。标题优先给两行文字的位置，不用四个并列图标去挤。

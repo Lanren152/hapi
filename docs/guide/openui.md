@@ -67,35 +67,34 @@ listed.
 
 Any other name renders as a placeholder; the rest of the card still renders.
 
-## Conclusion card
+## Components inline, panels on purpose
 
-A reply that reports work, a finding or numbers ends with one card, and that
-card is the answer. The Markdown above it carries only what a card cannot:
-commands to copy, file paths, error text, a table someone reads row by row.
-Never restate the conclusion or the numbers in prose — if the card says it,
-the prose does not.
+openui is not decor for prose. Insert a component where a sentence would
+otherwise list related numbers, and let the surrounding Markdown explain what
+happened and why.
 
-```openui
-head = Text("审批通知漏条的问题修好了，手机已经装上。", style: "lead")
-facts = Text("改了 3 个文件，跑了 637 条测试，没有新增失败。")
-need = Note("需要你：无")
-root = Panel([head, facts, need], "结论")
-```
+| The reply contains | How it renders |
+|---|---|
+| Only prose — a conclusion, an explanation, instructions | Ordinary Markdown. No openui block at all. |
+| One relation — before/after, trend, split, ranking, progress, a few rows | That component as the fence root. It draws bare, with no card frame. |
+| The whole reply is one deliverable to keep, export or forward | One `Panel` with a short title and an optional one-sentence lead. |
 
-- Four to six plain sentences, eight at most; each says one thing. No
-  telegraph style like `3 files · 637 tests`.
-- The shape is audited, not just advised: `render_ui` rejects a card whose
-  lead is not the first row, runs past six sentences or 220 characters,
-  carries a file path or URL, or has no `需要你：…` line. The check lives in
+- Pick the component by the relation, not by the count of numbers:
+  before/after → `Compare` with `view: "delta"`; progress or remaining →
+  `Progress`; over time → `Trend`; share of a total → `Breakdown`; ranked items
+  → `Rank`; multi-row detail → `Table`; figures with no relation → `Kpi`, the
+  last resort.
+- Never restate a number the component already shows. The prose says what
+  changed and why, not how many.
+- A `Panel` explains nothing: optional one-sentence lead (≤40 characters),
+  the components, and `需要你：…` only when the user must act.
+- A `Panel` with a lead is audited: `render_ui` rejects one whose lead is not
+  the first row, runs past six sentences or 220 characters, carries a file path
+  or URL, or has no `需要你：…` line. The check lives in
   `auditConclusionCard` (`shared/src/openui.ts`) and is covered by tests.
-- Always cover what changed or was found, what was verified, and what the user
-  must do (`需要你：无` is a fine answer).
-- At most one chart, and only when its shape carries the information. A chart
-  title states the conclusion it proves, not the topic. Numbers agree across
-  the conclusion, the chart data and the prose.
-- A one-line answer, a clarifying question or a refusal needs no card.
-- Images are evidence, not card content: keep them in the Markdown above the
-  card and point at them in one sentence. openui has no image node.
+- Images are evidence, not component content: keep them in the Markdown above
+  and point at them in one sentence. openui has no image node.
+- After a component renders, do not write prose that repeats it.
 
 ## Shapes
 

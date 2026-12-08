@@ -587,12 +587,14 @@ function createHapiMcpServer(
             .slice(0, 5)
             .map((issue) => `line ${issue.line}: ${issue.code}`)
             .join('; ');
+        // 2026-12-08：卡不是每轮都要收尾。回执在模型准备写“收尾段”之前给一句
+        // 明确指令，比提示词里的规则更靠得住；组件裸嵌正文时同样适用。
         return {
             content: [{
                 type: 'text' as const,
                 text: issues.length > 0
-                    ? `Rendered the card, but some nodes degraded (${issues}).`
-                    : 'Rendered the card.',
+                    ? `Rendered, but some nodes degraded (${issues}). Do not restate these numbers in prose; explain around them instead.`
+                    : 'Rendered. Do not restate these numbers in prose; write the explanation around the component, or end the turn here.',
             }],
             isError: false,
         };

@@ -15,26 +15,33 @@ describe('openui prompt', () => {
         expect(documentedComponents()).toEqual(openUiComponentNames())
     })
 
-    test('every example program parses and renders a panel', () => {
+    test('every example program parses and renders', () => {
         const examples = examplePrograms()
         expect(examples.length).toBeGreaterThanOrEqual(2)
+        const kinds: string[] = []
         for (const source of examples) {
             const evaluation = renderOpenUi(source)
             expect(evaluation.issues).toEqual([])
-            expect(evaluation.root?.kind).toBe('panel')
+            expect(evaluation.root?.kind).toBeDefined()
+            kinds.push(evaluation.root?.kind ?? '')
         }
+        // 组件内联是默认，交付物才用 Panel：两种示例都要在。
+        expect(kinds).toContain('panel')
+        expect(kinds.some((kind) => kind !== 'panel')).toBe(true)
     })
 
-    test('asks for a conclusion card with a lead line and a "needs you" line', () => {
-        expect(OPENUI_INSTRUCTION).toContain('Reply shape — a conclusion card closes the turn')
+    test('asks for inline structure first and a panel only for deliverables', () => {
+        expect(OPENUI_INSTRUCTION).toContain('Reply shape — structure inline, prose around it')
+        expect(OPENUI_INSTRUCTION).toContain('No relation and no data: no openui block at all')
         expect(OPENUI_INSTRUCTION).toContain('style: "lead"')
         expect(OPENUI_INSTRUCTION).toContain('需要你')
-        expect(OPENUI_INSTRUCTION).toContain('8 at most')
+        expect(OPENUI_INSTRUCTION).toContain('Kpi, the last resort')
+        expect(OPENUI_INSTRUCTION).toContain('Compare with view: "delta"')
     })
 
     test('keeps images out of the card and points at them instead', () => {
-        expect(OPENUI_INSTRUCTION).toContain('An image is evidence, not card content')
-        expect(OPENUI_INSTRUCTION).toContain('Put the image above the card')
+        expect(OPENUI_INSTRUCTION).toContain('An image is evidence, not component content')
+        expect(OPENUI_INSTRUCTION).toContain('Keep images in the Markdown')
     })
 
     test('lists the views each statement accepts', () => {
