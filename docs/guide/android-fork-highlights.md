@@ -153,6 +153,6 @@ access and the base Claude wrapper come from upstream HAPI. This fork invests in
 the Android workflow around those capabilities and documents the differences
 instead of claiming upstream work as new.
 
-See the [web/Android parity audit](../web-mobile-parity-2026-11-30.md) for the
+See the [known web gaps](./native-apps.md#known-web-gaps) for the
 remaining gaps and the [connectivity guide](./connectivity-troubleshooting.md)
 for network troubleshooting.

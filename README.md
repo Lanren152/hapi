@@ -87,10 +87,8 @@ workflows that are awkward or missing in a browser:
   [`android/DESIGN.md`](android/DESIGN.md) and
   [`android/DEV-GUIDE.md`](android/DEV-GUIDE.md).
 
-The web/Android capability audit is in
-[`docs/web-mobile-parity-2026-11-30.md`](docs/web-mobile-parity-2026-11-30.md).
-It records where Android leads, where the web is still ahead, and what remains
-unfinished. The audit is deliberately not a “finished” checklist.
+Known web/Android gaps are listed under
+[`docs/guide/native-apps.md`](docs/guide/native-apps.md#known-web-gaps).
 
 For the Claude-specific details, see
 [`docs/guide/android-fork-highlights.md`](docs/guide/android-fork-highlights.md):
@@ -202,7 +200,7 @@ notification setup and release signing are documented in
 - [Why HAPI](docs/guide/why-hapi.md)
 - [Self-hosted deployment](docs/guide/deployment.md)
 - [Connectivity troubleshooting](docs/guide/connectivity-troubleshooting.md)
-- [Web / Android parity audit](docs/web-mobile-parity-2026-11-30.md)
+- [Known web / Android gaps](docs/guide/native-apps.md#known-web-gaps)
 - [FAQ](docs/guide/faq.md)
 
 ## Upstream, credits and license

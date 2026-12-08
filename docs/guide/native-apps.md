@@ -7,8 +7,8 @@ as the [Web/PWA](./pwa.md).
 
 The upstream native apps are paid downloads. The [Web/PWA](./pwa.md) is free,
 works in any phone browser and includes some features the apps do not have yet.
-The clients do not have full UI parity; current web/Android gaps are tracked in
-the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md).
+The clients do not have full UI parity; current web/Android gaps are listed under
+[Known web gaps](#known-web-gaps).
 
 > **Fork note:** this repository publishes source only. The App Store and Google
 > Play links below point to the upstream official apps, not to this fork's
@@ -179,6 +179,24 @@ time); Android provides relative presets, tonight/tomorrow-morning shortcuts,
 and a custom date/time within the next three days.
 Android's full-text file export is a reader action,
 separate from exporting an entire session.
+
+## Known web gaps
+
+The web client is not at full parity with the Android app. Checked in the
+2026-11-30 code audit; re-verify against `web/src` before relying on a row.
+
+| Area | Web status |
+|---|---|
+| Large uploads | The 100 MiB ceiling matches, but the browser still reads the file whole (`FileReader` → base64 JSON), with no streaming request or byte-level progress. |
+| Generated media | No background prefetch, auto-download setting or percentage progress; media loads only while its card is mounted. |
+| Routine workspaces | The generic parent/child session tree exists; automation-task pages and `routineWorkspace` resolution are missing. |
+| Notification and orchestration settings | Browser push permission only; per-category controls, privacy, the background master switch and orchestration permissions are native-only. |
+| Open parent window | The list shows the parent name; a child chat has no "open parent window" action. |
+| Ambient motion | Light/dark/system match; Android's background-motion toggle has no web counterpart. |
+
+Already aligned: bare-URL linkification, long-press accessibility, collapsed
+completion notifications. Android-only by nature: Compose cursor-drag
+protection.
 
 ## Multiple hubs and sign-out
 

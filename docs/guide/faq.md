@@ -69,7 +69,7 @@ Yes. Telegram is optional. You can open the free web app in a browser, install i
 
 ### Are the apps free?
 
-HAPI's CLI, hub and Web/PWA client are open source and free. The Web/PWA covers core chat, session control, files, the remote terminal, and voice assistant. The native iOS and Android apps are paid downloads that add a native interface and native push notifications; see [Native apps](./native-apps.md). The clients are not at full feature parity; current gaps are tracked in the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md).
+HAPI's CLI, hub and Web/PWA client are open source and free. The Web/PWA covers core chat, session control, files, the remote terminal, and voice assistant. The native iOS and Android apps are paid downloads that add a native interface and native push notifications; see [Native apps](./native-apps.md). The clients are not at full feature parity; current gaps are tracked in the [known web gaps](./native-apps.md#known-web-gaps).
 
 ## Usage
 

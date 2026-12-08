@@ -73,7 +73,7 @@ The apps have their own navigation and rendering. Protocol fixture conformance
 does not imply web UI parity: the terminal, Work Graph and realtime voice
 controls remain web features. See [Native apps](./native-apps.md) for current
 capabilities, platform differences and install/pairing instructions, and the
-[web/mobile parity audit](../web-mobile-parity-2026-11-30.md) for known gaps.
+[known web gaps](./native-apps.md#known-web-gaps) for known gaps.
 
 ## Data Flow
 

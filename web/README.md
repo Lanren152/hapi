@@ -19,7 +19,7 @@ React Mini App / PWA for monitoring and controlling hapi sessions.
 
 ## Capability gaps vs Android
 
-The web client covers core chat, session control, files, terminal, and voice, but it is **not at full feature parity** with the Android app. These gaps are tracked as unfinished work in the [web/mobile parity audit](../docs/web-mobile-parity-2026-11-30.md):
+The web client covers core chat, session control, files, terminal, and voice, but it is **not at full feature parity** with the Android app. These gaps are tracked as unfinished work in the [known web gaps](../docs/guide/native-apps.md#known-web-gaps):
 
 - **P1 — large uploads:** the 100 MB ceiling is aligned, but the web still sends one base64 JSON body and has no streaming request or real byte progress.
 - **P1 — generated media:** no background prefetch, auto-download setting, or percentage progress; media is fetched when the card mounts.

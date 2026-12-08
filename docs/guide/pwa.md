@@ -2,7 +2,7 @@
 
 HAPI's web interface is an installable PWA for core session monitoring and control.
 
-The web app and PWA are free. They cover core chat, session control, files, terminal, and voice. Native apps still provide platform-specific capabilities, and the current web/Android gaps are tracked in the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md). This page covers browser installation.
+The web app and PWA are free. They cover core chat, session control, files, terminal, and voice. Native apps still provide platform-specific capabilities, and the current web/Android gaps are tracked in the [known web gaps](./native-apps.md#known-web-gaps). This page covers browser installation.
 
 ## What is PWA?
 
@@ -119,7 +119,7 @@ HAPI supports push notifications to alert you when agents need attention.
 2. Tap **Allow** to enable notifications
 3. If you missed the popup, go to system settings to grant permission
 
-Web Push uses the browser's notification permission. Per-category controls, reply preview, and a background-notification master switch currently exist only in the native app; see the [web/mobile parity audit](../web-mobile-parity-2026-11-30.md#10-设置).
+Web Push uses the browser's notification permission. Per-category controls, reply preview, and a background-notification master switch currently exist only in the native app; see the [known web gaps](./native-apps.md#known-web-gaps).
 
 ### Notification Types
 
