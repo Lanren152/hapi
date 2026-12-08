@@ -28,7 +28,9 @@
         "./voice-personality": "./src/voicePersonality.ts",
         "./usage": "./src/usage.ts",
         "./settingsFileLock": "./src/settingsFileLock.ts",
-        "./agentCliSpawnLease": "./src/agentCliSpawnLease.ts"
+        "./agentCliSpawnLease": "./src/agentCliSpawnLease.ts",
+        "./openui": "./src/openui.ts",
+        "./openuiPrompt": "./src/openuiPrompt.ts"
     },
     "sideEffects": false,
     "scripts": {

@@ -4,6 +4,11 @@ This fork renders structured agent output natively on Android. Upstream chat is
 mostly Markdown; here the agent can emit `hapi-block/v1` fences that become real
 cards, charts, tables and controls instead of code blocks.
 
+> For data answers — comparisons, trends, rankings, splits, figures, steps —
+> prefer the [`openui`](./openui.md) channel: the client picks and switches the
+> shape for the agent. Keep this card contract for decisions, files, artifacts
+> and the chart types openui does not carry.
+
 ## Block types
 
 | Type | Use |

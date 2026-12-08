@@ -1,3 +1,4 @@
+import { OPENUI_INSTRUCTION } from '@hapi/protocol/openuiPrompt'
 import { trimIdent } from '@/utils/trimIdent'
 
 /**
@@ -59,5 +60,5 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
 
 export function withRichBlockInstruction(prompt: string, env: NodeJS.ProcessEnv = process.env): string {
     if (env.HAPI_RICH_BLOCKS === '0') return prompt
-    return `${prompt}\n\n${RICH_BLOCK_INSTRUCTION}`
+    return `${prompt}\n\n${RICH_BLOCK_INSTRUCTION}\n\n${OPENUI_INSTRUCTION}`
 }

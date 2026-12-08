@@ -90,6 +90,7 @@ import app.hapi.companion.feature.chat.LocalChatMedia
 import app.hapi.companion.feature.chat.blocks.ChatImageEntry
 import app.hapi.companion.feature.chat.blocks.ImageGalleryDialog
 import app.hapi.companion.feature.chat.blocks.ImageLoadingPlaceholder
+import app.hapi.companion.feature.chat.blocks.OpenUiPendingView
 import app.hapi.companion.ui.components.CollapsibleDetailSection
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.TableActionButtons
@@ -407,12 +408,17 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
                 }
             }
             val prose = remember(code, language) { proseFenceGroups(code, language) }
+            // 流式输出时程序只写了一半：显示「生成中」，别让源码闪一屏。
+            val streamingOpenUi = remember(code, language) {
+                language.equals("openui", ignoreCase = true) && openUiLooksIncomplete(code)
+            }
             val richRenderer = LocalRichBlockRenderer.current
             val openUiRenderer = LocalOpenUiRenderer.current
             when {
                 rich is RichBlockParseResult.Success && richRenderer != null ->
                     richRenderer(rich.block, code)
                 openUi != null && openUiRenderer != null -> openUiRenderer(code)
+                streamingOpenUi -> OpenUiPendingView()
                 prose != null -> ProseFenceGroups(prose)
                 else -> MarkdownCodeBlock(code = code, language = language)
             }

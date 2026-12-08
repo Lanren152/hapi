@@ -202,6 +202,16 @@ class OpenUiTest {
     }
 
     @Test
+    fun `a half-written program reads as incomplete`() {
+        assertTrue(openUiLooksIncomplete("root = Panel([cmp], \"标题\""))
+        assertTrue(openUiLooksIncomplete("cmp = Compare([\"A\"], [[\"x\", 1]]"))
+        assertTrue(openUiLooksIncomplete("root = Text(\"还没闭合"))
+        assertTrue(openUiLooksIncomplete("root ="))
+        assertFalse(openUiLooksIncomplete("root = Text(\"完整\")"))
+        assertFalse(openUiLooksIncomplete("root = Panel([Text(\"a\")], \"T\")"))
+    }
+
+    @Test
     fun `fence splitting turns a valid program into a Ui part`() {
         val text = """
             说明

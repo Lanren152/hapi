@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_rich_blocks">富表达输出</string>
-    <string name="settings_rich_blocks_description">允许新会话在明显提升阅读时使用表格、图表、卡片和报告。只影响之后启动的会话。</string>
+    <string name="settings_rich_blocks_description">允许新会话用卡片回答：表格、图表、对比、步骤都画成一张卡，卡片右上角可以当场换版式，不用再问一次模型。只影响之后启动的会话。</string>
 </resources>

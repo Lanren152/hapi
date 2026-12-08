@@ -605,7 +605,7 @@ function isNode(value: Runtime): value is OpenUiNode {
         NODE_KINDS.has((value as { kind?: string }).kind ?? '')
 }
 
-function isAction(value: Runtime): value is OpenUiAction {
+function isAction(value: Runtime | undefined): value is OpenUiAction {
     return typeof value === 'object' && value !== null && !Array.isArray(value) &&
         ['send', 'open', 'set', 'reset'].includes((value as { kind?: string }).kind ?? '')
 }

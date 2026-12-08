@@ -60,6 +60,11 @@ workflows that are awkward or missing in a browser:
   legend toggles, and a reading mode that drops card fills. Invalid blocks fall
   back to ordinary code blocks. See
   [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md).
+- **Generative UI** — agents can also answer with an `openui` program: one card,
+  15 semantic components, and the client picks the shape from the data. On the
+  phone the card's view menu redraws a comparison as a table, grouped bars or a
+  delta list without asking the model again. See
+  [`docs/guide/openui.md`](docs/guide/openui.md).
 - **Provider quota where you type** — the 5-hour window of whatever plan the
   session is wired to sits next to the model entry; tapping it opens the full
   5-hour / weekly / monthly list. Official subscriptions (Claude, Codex,

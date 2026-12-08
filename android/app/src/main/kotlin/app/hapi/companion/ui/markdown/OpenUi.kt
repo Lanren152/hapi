@@ -1140,6 +1140,34 @@ fun renderOpenUi(source: String, overrides: Map<String, OpenUiValue>? = null): O
     return OpenUiEvaluator(program, state).run()
 }
 
+/**
+ * 流式输出时程序只写了一半：括号、引号没配平，或停在了分隔符上。
+ * 这种围栏显示「正在生成卡片」，不再闪一屏源码；真正写错的程序照旧显示源码。
+ */
+fun openUiLooksIncomplete(source: String): Boolean {
+    var parens = 0
+    var brackets = 0
+    var quotes = 0
+    var escaped = false
+    for (ch in source) {
+        if (escaped) {
+            escaped = false
+            continue
+        }
+        when (ch) {
+            '\\' -> escaped = true
+            '"' -> quotes++
+            '(' -> if (quotes % 2 == 0) parens++
+            ')' -> if (quotes % 2 == 0) parens--
+            '[' -> if (quotes % 2 == 0) brackets++
+            ']' -> if (quotes % 2 == 0) brackets--
+        }
+    }
+    if (quotes % 2 != 0 || parens != 0 || brackets != 0) return true
+    val tail = source.trimEnd().lastOrNull() ?: return true
+    return tail in "=,([?"
+}
+
 /** 收集一张卡里可切换形态的数据组件，供「版式」菜单使用。 */
 fun openUiSwitchables(root: OpenUiNode?): List<OpenUiSwitchable> {
     val result = mutableListOf<OpenUiSwitchable>()

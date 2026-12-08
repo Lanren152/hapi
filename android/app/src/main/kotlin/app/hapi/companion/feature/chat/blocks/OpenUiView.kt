@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat.blocks
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,21 +23,32 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -45,8 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.feature.files.SharedFileFetch
+import app.hapi.companion.feature.files.saveToDownloads
+import app.hapi.companion.ui.components.FullTextCopyIcon
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
+import app.hapi.companion.ui.components.rememberFullTextCopy
 import app.hapi.companion.ui.markdown.OpenUiAction
 import app.hapi.companion.ui.markdown.OpenUiButtonStyle
 import app.hapi.companion.ui.markdown.OpenUiNode
@@ -63,6 +79,7 @@ import app.hapi.companion.ui.markdown.RichBlockChartType
 import app.hapi.companion.ui.markdown.RichBlockColumn
 import app.hapi.companion.ui.markdown.RichBlockRow
 import app.hapi.companion.ui.markdown.RichBlockTone
+import app.hapi.companion.ui.markdown.openUiCopyText
 import app.hapi.companion.ui.markdown.openUiSwitchables
 import app.hapi.companion.ui.markdown.openUiViewsFor
 import app.hapi.companion.ui.markdown.renderOpenUi
@@ -71,6 +88,18 @@ import app.hapi.companion.ui.theme.radii
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.launch
+
+/** 卡片级动作：整卡导出与纯文本，挂在 `Panel` 的动作条上，数据组件自己不再带工具条。 */
+internal data class OpenUiCardActions(
+    val copyText: String,
+    val fileName: String,
+    val produce: suspend () -> ByteArray?,
+    /** 导出取图的那两帧为真：动作条先藏起来，导出的图里不留按钮。 */
+    val isCapturing: () -> Boolean = { false },
+)
+
+private val LocalOpenUiCardActions = compositionLocalOf<OpenUiCardActions?> { null }
 
 /**
  * openui/v0.2 renderer.
@@ -112,23 +141,63 @@ internal fun OpenUiBlockView(
         OpenUiFallback(source)
         return
     }
+
+    // 导出：绘制时把整张卡录进 GraphicsLayer，导出时直接取图。和 RichChart 同一套手法。
+    val captureLayer = rememberGraphicsLayer()
+    val captureBackground = MaterialTheme.colorScheme.background
+    var capturing by remember(source) { mutableStateOf(false) }
+    val captureModifier = Modifier.drawWithContent {
+        if (capturing) {
+            captureLayer.record {
+                drawRect(captureBackground)
+                this@drawWithContent.drawContent()
+            }
+            drawLayer(captureLayer)
+        } else {
+            this@drawWithContent.drawContent()
+        }
+    }
+    val cardTitle = (root as? OpenUiNode.Panel)?.title?.takeIf { it.isNotBlank() } ?: "卡片"
+    val cardActions = remember(source, cardTitle) {
+        OpenUiCardActions(
+            copyText = openUiCopyText(source),
+            fileName = cardTitle.replace(Regex("[/\\\\:*?\"<>|]"), "_") + ".png",
+            produce = {
+                runCatching {
+                    capturing = true
+                    // 等两帧：第一帧重绘并把内容录进图层，第二帧保证录制已完成。
+                    withFrameNanos {}
+                    withFrameNanos {}
+                    val bitmap = captureLayer.toImageBitmap().asAndroidBitmap()
+                    capturing = false
+                    java.io.ByteArrayOutputStream().use { out ->
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                        out.toByteArray()
+                    }
+                }.also { capturing = false }.getOrNull()
+            },
+            isCapturing = { capturing },
+        )
+    }
     val switchables = remember(root) { openUiSwitchables(root) }
     val override = { key: String -> views[key] }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        OpenUiNodeView(
-            node = root,
-            path = "0",
-            onAction = { apply(it) },
-            viewOverrides = override,
-            onPickView = { key, view ->
-                views[key] = view
-                revision += 1
-            },
-            switchableViews = switchables.associateBy { it.key },
-        )
+    CompositionLocalProvider(LocalOpenUiCardActions provides cardActions) {
+        Column(
+            modifier = modifier.fillMaxWidth().then(captureModifier),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OpenUiNodeView(
+                node = root,
+                path = "0",
+                onAction = { apply(it) },
+                viewOverrides = override,
+                onPickView = { key, view ->
+                    views[key] = view
+                    revision += 1
+                },
+                switchableViews = switchables.associateBy { it.key },
+            )
+        }
     }
 }
 
@@ -355,6 +424,72 @@ private fun declaredView(node: OpenUiNode): OpenUiView = when (node) {
 
 // ---------------------------------------------------------------- containers
 
+/**
+ * 卡片动作收进一个「⋯」菜单：标题比四个图标值钱，动作一个不少。
+ * 保存和分享走和图表卡同一套落盘、分享链路。
+ */
+@Composable
+private fun CardActionMenu(actions: OpenUiCardActions) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    val copyState = rememberFullTextCopy(actions.copyText, revertAfterMs = 1500)
+
+    suspend fun save(fileName: String, bytes: ByteArray?) {
+        if (bytes == null) {
+            Toast.makeText(context, "导出失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ok = saveToDownloads(context, fileName, "image/png") { out ->
+            out.write(bytes)
+            true
+        }
+        Toast.makeText(
+            context,
+            if (ok) "已保存到下载目录" else "保存失败",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = "卡片动作",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(if (copyState.copied) "已复制" else "复制文本") },
+                onClick = {
+                    copyState.invoke()
+                    open = false
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("保存图片") },
+                onClick = {
+                    open = false
+                    scope.launch {
+                        save(actions.fileName, runCatching { actions.produce() }.getOrNull())
+                    }
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("分享图片") },
+                onClick = {
+                    open = false
+                    scope.launch {
+                        val bytes = runCatching { actions.produce() }.getOrNull() ?: return@launch
+                        runCatching { SharedFileFetch.shareBytes(context, actions.fileName, "image/png", bytes) }
+                    }
+                },
+            )
+        }
+    }
+}
+
 @Composable
 private fun PanelSurface(
     title: String?,
@@ -365,6 +500,7 @@ private fun PanelSurface(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val cardActions = LocalOpenUiCardActions.current
     RichCard {
         Row(
             modifier = Modifier
@@ -376,35 +512,45 @@ private fun PanelSurface(
                 text = title.orEmpty(),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() },
             )
-            if (switchables.isNotEmpty()) {
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.Menu,
-                            contentDescription = "切换版式",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        switchables.forEach { (key, item) ->
-                            val active = current(key) ?: activeViews[key] ?: item.current
-                            item.views.forEach { view ->
-                                DropdownMenuItem(
-                                    text = { Text("${item.label} · ${viewLabel(view)}") },
-                                    trailingIcon = if (view == active) {
-                                        { Text("✓", color = MaterialTheme.colorScheme.primary) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        onPickView(key, view)
-                                        menuOpen = false
-                                    },
-                                )
+            // 导出取图时整条动作降到透明：图标留在组合里（导出协程的 scope 不能断），
+            // 只是画不进图层，导出的图片里不留按钮和转圈的图标。
+            Row(
+                modifier = Modifier.alpha(if (cardActions?.isCapturing() == true) 0f else 1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                cardActions?.let { actions -> CardActionMenu(actions) }
+                if (switchables.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Menu,
+                                contentDescription = "切换版式",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            switchables.forEach { (key, item) ->
+                                val active = current(key) ?: activeViews[key] ?: item.current
+                                item.views.forEach { view ->
+                                    DropdownMenuItem(
+                                        text = { Text("${item.label} · ${viewLabel(view)}") },
+                                        trailingIcon = if (view == active) {
+                                            { Text("✓", color = MaterialTheme.colorScheme.primary) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            onPickView(key, view)
+                                            menuOpen = false
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -750,6 +896,29 @@ private fun OpenUiFallback(source: String) {
                 fontFamily = FontFamily.Monospace,
             )
         }
+    }
+}
+
+/** 半截 openui 程序的占位：文字比源码安静，卡片写完后原地替换。 */
+@Composable
+internal fun OpenUiPendingView() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .background(MaterialTheme.hapi.hint.copy(alpha = 0.5f), CircleShape),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "卡片生成中…",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.hapi.hint,
+        )
     }
 }
 

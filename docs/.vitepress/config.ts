@@ -43,6 +43,7 @@ export default defineConfig({
         text: 'Agents',
         items: [
           { text: 'Agents', link: '/guide/agents' },
+          { text: 'Generative UI (openui)', link: '/guide/openui' },
           { text: 'Codex Usage & Limits', link: '/guide/codex-shared-sessions' }
         ]
       },

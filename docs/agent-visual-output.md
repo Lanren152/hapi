@@ -12,6 +12,7 @@
 |---|---|---|---|
 | 内联媒体 | `display_image` / `display_video` / `display_media` | 图片、视频播放器、音频播放器、下载卡片 | 字节留在 CLI 内存，客户端凭 id 拉取 |
 | 结构化块 | `render_block`，或直接写 ` ```hapi-block ` 围栏 | 表格、图表、指标卡、时间线、对比、引用等 | 消息里只走 JSON 文本 |
+| 生成式界面 | 直接写 ` ```openui ` 围栏 | 一张数据卡，形态由客户端按数据挑、用户当场切 | 消息里只走程序文本 |
 | 产物文件 | `artifact` 块 + 真实存在的文件 | 可点开的文件卡片 | 文件在会话工作区，块里只写路径 |
 | 兜底（>25 MiB） | 不发工具，改用本机文件分享 | 一条下载链接 | CLI 把文件挂到常驻分享服务 |
 
@@ -195,7 +196,25 @@ Claude、Codex、grok、opencode 都接了这一步。**新 flavor 只要在 sys
 
 ---
 
-## 6. 常见坑
+## 6. 生成式界面（openui）
+
+数据类回答走这条，比 hapi-block 省事：模型只交数据和意图，客户端定形态。
+
+```openui
+$agents = ["Claude", "Codex"]
+cmp = Compare($agents, [["Token", "41M", "12M"], ["耗时(h)", "6.5", "3.2"]], "本周用量")
+note = Note("Claude 单位时间产出更高，Codex 更省 token。", "结论")
+root = Panel([cmp, note], "Agent 对比")
+```
+
+- 一张卡一层表面：`Panel` 给框、标题和动作条，里面的数据组件裸渲染，标题、分隔线、间距负责分组。不要 `Panel` 套 `Panel`。
+- 15 个组件：容器 `Panel / Section / Row`，原子 `Text / Badge / Note / Button`，数据 `Compare / Trend / Rank / Breakdown / Kpi / Table / Timeline / Progress`。
+- 每个数据组件自带 `view`；不写就按数据形状出，用户点卡片右上「版式」当场换，切换只换渲染、不重新请求模型。
+- 解析失败退回代码块；单个节点失败只坏那一块，兄弟节点照常渲染。
+- 各 flavor 的提示词由 `shared/src/openuiPrompt.ts` 生成，组件表在测试里和注册表对齐，加组件不会漏写文档。
+- 字段契约见 [guide/openui.md](./guide/openui.md)。
+
+## 7. 常见坑
 
 - **字节进消息体**：把 base64 塞进消息会让 transcript 和历史拉取暴涨，客户端也会卡。
 - **id 复用**：`generated-image` 的 id 必须唯一；复用会被 ETag 缓存成旧图。

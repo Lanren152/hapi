@@ -10,6 +10,7 @@ import {
     type SyntaxHighlighterProps,
 } from '@assistant-ui/react-markdown'
 import { parseRichBlock } from '@hapi/protocol'
+import { renderOpenUi } from '@hapi/protocol/openui'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import remarkMath from 'remark-math'
@@ -24,6 +25,7 @@ import remarkNonHttpsAutolink from '@/lib/remark-non-https-autolink'
 import { cn, encodeBase64 } from '@/lib/utils'
 import { SyntaxHighlighter } from '@/components/assistant-ui/shiki-highlighter'
 import { RichBlockCard } from '@/components/assistant-ui/rich-block'
+import { OpenUiCard } from '@/components/assistant-ui/openui-block'
 import { MermaidDiagram } from '@/components/assistant-ui/mermaid-diagram'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { useCodeWrap } from '@/hooks/useCodeWrap'
@@ -153,6 +155,10 @@ export const MARKDOWN_COMPONENTS_BY_LANGUAGE = {
     'hapi-block': {
         CodeHeader: HapiBlockCodeHeader,
         SyntaxHighlighter: HapiBlockSyntaxHighlighter,
+    },
+    openui: {
+        CodeHeader: OpenUiCodeHeader,
+        SyntaxHighlighter: OpenUiSyntaxHighlighter,
     },
 } satisfies NonNullable<MarkdownTextPrimitiveProps['componentsByLanguage']>
 
@@ -437,6 +443,20 @@ function HapiBlockSyntaxHighlighter(props: SyntaxHighlighterProps) {
     return parsed.ok
         ? <RichBlockCard block={parsed.block} />
         : <SyntaxHighlighter {...props} />
+}
+
+/**
+ * `openui` fences render as one card when the program draws a tree. A program
+ * that does not parse keeps the ordinary code block, so the source stays
+ * readable instead of collapsing into a blank gap.
+ */
+function OpenUiCodeHeader(props: CodeHeaderProps) {
+    return renderOpenUi(props.code).root ? null : <CodeHeader {...props} />
+}
+
+function OpenUiSyntaxHighlighter(props: SyntaxHighlighterProps) {
+    const evaluation = useMemo(() => renderOpenUi(props.code), [props.code])
+    return evaluation.root ? <OpenUiCard source={props.code} /> : <SyntaxHighlighter {...props} />
 }
 
 function CodeHeader(props: CodeHeaderProps) {
