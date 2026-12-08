@@ -49,7 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.sessions.SessionFilterSheet
-import app.hapi.companion.feature.sessions.ScopeOption
+import app.hapi.companion.ui.components.SheetAction
+import app.hapi.companion.ui.components.SheetActionEmphasis
+import app.hapi.companion.ui.components.SheetActionGroup
 import app.hapi.companion.feature.sessions.SessionListScreen
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.ui.theme.hapiTopBarColors
@@ -227,21 +229,22 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(20.dp))
-                ScopeOption(
-                    label = stringResource(R.string.home_sign_out),
-                    enabled = true,
-                    destructive = true,
-                    onClick = {
-                        showSignOutConfirm = false
-                        onSignOut()
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
-                ScopeOption(
-                    label = stringResource(R.string.home_cancel),
-                    enabled = true,
-                    destructive = false,
-                    onClick = { showSignOutConfirm = false },
+                SheetActionGroup(
+                    actions = listOf(
+                        SheetAction(
+                            label = stringResource(R.string.home_cancel),
+                            emphasis = SheetActionEmphasis.Secondary,
+                            onClick = { showSignOutConfirm = false },
+                        ),
+                        SheetAction(
+                            label = stringResource(R.string.home_sign_out),
+                            emphasis = SheetActionEmphasis.Destructive,
+                            onClick = {
+                                showSignOutConfirm = false
+                                onSignOut()
+                            },
+                        ),
+                    ),
                 )
             }
         }
@@ -274,18 +277,19 @@ private fun SelectionDeleteSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(20.dp))
-            ScopeOption(
-                label = stringResource(R.string.sessions_selection_delete),
-                enabled = true,
-                destructive = true,
-                onClick = onConfirm,
-            )
-            Spacer(Modifier.height(8.dp))
-            ScopeOption(
-                label = stringResource(R.string.sessions_cancel),
-                enabled = true,
-                destructive = false,
-                onClick = onDismiss,
+            SheetActionGroup(
+                actions = listOf(
+                    SheetAction(
+                        label = stringResource(R.string.sessions_cancel),
+                        emphasis = SheetActionEmphasis.Secondary,
+                        onClick = onDismiss,
+                    ),
+                    SheetAction(
+                        label = stringResource(R.string.sessions_selection_delete),
+                        emphasis = SheetActionEmphasis.Destructive,
+                        onClick = onConfirm,
+                    ),
+                ),
             )
         }
     }

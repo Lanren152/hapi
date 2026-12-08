@@ -388,6 +388,20 @@ Agent 壳 = 白 7% `12FFFFFF`（字 `#EAF0F6`），内层 = 白 11% `1CFFFFFF`�
 
 半空 AlertDialog 只留给系统接管的场景（权限申请、系统选择器）。我们自己画的一律从底部出来。
 
+**动作按钮：数量决定排法**（组件 `SheetActionGroup`，`ui/components/SheetActions.kt`）
+
+| 数量 | 排法 | 高度 | 强调 |
+|---|---|---|---|
+| 1 | 满宽贴底，独自一排 | 52dp | 主操作浅实底；破坏性 `errorContainer` |
+| 2 | 横排等分，间距 8dp，左次要、右主要 | 48dp | 左：无底 + `onSurfaceVariant`；右：`surfaceContainerHigh` + `onSurface`；破坏性 `errorContainer` + `onErrorContainer` |
+| 3 及以上 | 竖排整行，自上而下，取消垫底 | 52dp | 同左列：次要无底，主要浅实底，破坏性 `errorContainer` |
+
+- 左/上是次要动作（取消、继续、保留），右/下是决定动作（删除、允许、实施）。
+- 标签超过 6 个汉字（英文 12 个字符）不进横排，自动退回竖排；横排单行省略，竖排允许两行。
+- 破坏性用 `errorContainer` 底 + `onErrorContainer` 字，不用整块鲜红实底。
+- 不要手写 `Button` / `TextButton` 拼排法；弹层和卡片里的动作一律走这个组件。
+- 聊天里的授权卡（拒绝/允许）、计划卡（继续/实施）、hapi-block `actions` 同规则；`AskUserQuestion` 和 choice 的选项列表是选项，不是按钮，不套这条。
+
 **卡面结构**（自上而下）
 
 | 元素 | 规格 |
@@ -397,14 +411,12 @@ Agent 壳 = 白 7% `12FFFFFF`（字 `#EAF0F6`），内层 = 白 11% `1CFFFFFF`�
 | 正文 | `bodyMedium` + `onSurfaceVariant`，最多两行，写清后果（不可恢复、会连带子会话） |
 | 警告（可选） | `bodySmall`；错误用 `colorScheme.error`，中性提醒用 `onSurfaceVariant` |
 | 勾选框（可选） | 整行可点，`bodySmall`，默认不勾 |
-| 选项行 | `ScopeOption`：52dp 高、`radii.small` 圆角、`surfaceContainerLow` 底、`bodyLarge` 字 |
-| 破坏性选项 | 文字 `colorScheme.error`，永远排在取消上面 |
-| 取消 | 永远垫底，非破坏性 |
-| 边距 | 左右 20dp，底部 20dp，选项间距 8dp |
+| 动作区 | 按上面的数量规则，离正文 20dp |
+| 边距 | 左右 20dp，底部 20dp，按钮间距 8dp |
 
 **顺序与语义**
 
-- 主操作在上，取消垫底，不并排、不做左右两个按钮。
+- 两个动作横向并排，左取消右确认；三个以上竖排，取消垫底。
 - 两步确认（任务会话）留在同一个卡面里换内容，不新开第二层窗口。
 - 同一个动作在多处出现（长按菜单、多选条、会话页），文字、顺序、确认步骤必须一致。
 
@@ -604,7 +616,8 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 
 ### 2026-12-08
 
-- **弹层与确认统一（曹大人）**：同一件事只留一种长相。删除会话、重命名、退出登录三个系统 AlertDialog 改成底部卡面（`HapiModalBottomSheet(opaque = true)` + `ScopeOption`），重命名卡面内嵌输入框并 `imePadding()`；两步确认留在同一卡面内换内容。规格与层级见 §4.8。
+- **弹层按钮按数量排（曹大人）**：一个满宽、两个横排（左取消右确认）、三个以上竖排；破坏性改浅红底红字。新增 `SheetActionGroup`，删除/重命名/退出登录/多选删除/清理确认全部改用它；聊天授权卡改成拒绝左、允许右，计划卡改成继续左、实施右；hapi-block `actions` 两个也横排。详见 §4.8。
+- **弹层与确认统一（曹大人）**：删除会话、重命名、退出登录三个系统 AlertDialog 改成底部卡面（`HapiModalBottomSheet(opaque = true)`），重命名卡面内嵌输入框并 `imePadding()`；两步确认留在同一卡面内换内容。规格与层级见 §4.8。
 - **首页多选（曹大人）**：⋯ 菜单第一项「选择会话」进入模式，行内复选框，勾父会话连整棵子树；底部模式条 `已选 N 个 / 归档 / 删除 / 取消`。批量清理把「含 N 个子会话」的父会话纳入候选，勾选即覆盖子树。
 
 ### 2026-12-07

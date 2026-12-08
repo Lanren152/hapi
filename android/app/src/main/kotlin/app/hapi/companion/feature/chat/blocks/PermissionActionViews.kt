@@ -161,12 +161,7 @@ private fun PermissionActionsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        app.hapi.companion.ui.components.HapiPrimaryButton(
-            text = stringResource(R.string.chat_perm_allow),
-            onClick = { onAction(requestId, PermissionAction.Allow) },
-            enabled = !resolving,
-            modifier = Modifier.weight(1f),
-        )
+        // 两个动作横排：左拒绝（次要）、右允许（主要），和底部卡面同一规则（DESIGN §4.8）。
         app.hapi.companion.ui.components.HapiSecondaryButton(
             text = stringResource(if (codex) R.string.chat_perm_abort else R.string.chat_perm_deny),
             onClick = {
@@ -174,6 +169,12 @@ private fun PermissionActionsRow(
             },
             enabled = !resolving,
             contentColor = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        app.hapi.companion.ui.components.HapiPrimaryButton(
+            text = stringResource(R.string.chat_perm_allow),
+            onClick = { onAction(requestId, PermissionAction.Allow) },
+            enabled = !resolving,
             modifier = Modifier.weight(1f),
         )
         if (resolving) {

@@ -95,6 +95,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import app.hapi.companion.ui.components.HapiModalBottomSheet
+import app.hapi.companion.ui.components.SheetAction
+import app.hapi.companion.ui.components.SheetActionEmphasis
+import app.hapi.companion.ui.components.SheetActionGroup
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -1893,19 +1896,18 @@ private fun ArchivedCleanupSheet(
                     }
                 }
             }
-            Button(
-                onClick = { confirm = true },
-                enabled = selected.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+            // 单个动作独占一排（DESIGN §4.8），和确认卡面同一套按钮语言。
+            SheetActionGroup(
+                actions = listOf(
+                    SheetAction(
+                        label = stringResource(R.string.sessions_cleanup_delete, selected.size),
+                        emphasis = SheetActionEmphasis.Destructive,
+                        enabled = selected.isNotEmpty(),
+                        onClick = { confirm = true },
+                    ),
                 ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 8.dp),
-            ) {
-                Text(stringResource(R.string.sessions_cleanup_delete, selected.size))
-            }
+                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+            )
         }
     }
 
@@ -1931,21 +1933,22 @@ private fun ArchivedCleanupSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(20.dp))
-                ScopeOption(
-                    label = stringResource(R.string.sessions_cleanup_confirm_delete),
-                    enabled = true,
-                    destructive = true,
-                    onClick = {
-                        confirm = false
-                        onDelete(selected.toList())
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
-                ScopeOption(
-                    label = stringResource(R.string.sessions_cleanup_cancel),
-                    enabled = true,
-                    destructive = false,
-                    onClick = { confirm = false },
+                SheetActionGroup(
+                    actions = listOf(
+                        SheetAction(
+                            label = stringResource(R.string.sessions_cleanup_cancel),
+                            emphasis = SheetActionEmphasis.Secondary,
+                            onClick = { confirm = false },
+                        ),
+                        SheetAction(
+                            label = stringResource(R.string.sessions_cleanup_confirm_delete),
+                            emphasis = SheetActionEmphasis.Destructive,
+                            onClick = {
+                                confirm = false
+                                onDelete(selected.toList())
+                            },
+                        ),
+                    ),
                 )
             }
         }

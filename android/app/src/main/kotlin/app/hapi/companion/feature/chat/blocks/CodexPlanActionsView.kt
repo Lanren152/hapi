@@ -42,19 +42,25 @@ internal fun CodexPlanActionsView(planId: String, interactions: ChatInteractions
         }
         if (state.available || state.pending) {
             // 与权限卡、actions block 共用同一套按钮组件。
-            HapiPrimaryButton(
-                text = stringResource(R.string.chat_plan_implement),
-                onClick = { interactions.implementCodexPlan(planId) },
-                enabled = state.canAct,
-                loading = state.pending,
-                modifier = Modifier.fillMaxWidth().testTag("plan-implement-$planId"),
-            )
-            HapiSecondaryButton(
-                text = stringResource(R.string.chat_plan_continue),
-                onClick = { interactions.continueCodexPlan(planId) },
-                enabled = state.canAct,
-                modifier = Modifier.fillMaxWidth().testTag("plan-continue-$planId"),
-            )
+            // 两个动作横排：左次要（继续）、右主要（实施），和底部卡面同一规则。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HapiSecondaryButton(
+                    text = stringResource(R.string.chat_plan_continue),
+                    onClick = { interactions.continueCodexPlan(planId) },
+                    enabled = state.canAct,
+                    modifier = Modifier.weight(1f).testTag("plan-continue-$planId"),
+                )
+                HapiPrimaryButton(
+                    text = stringResource(R.string.chat_plan_implement),
+                    onClick = { interactions.implementCodexPlan(planId) },
+                    enabled = state.canAct,
+                    loading = state.pending,
+                    modifier = Modifier.weight(1f).testTag("plan-implement-$planId"),
+                )
+            }
         }
     }
 }

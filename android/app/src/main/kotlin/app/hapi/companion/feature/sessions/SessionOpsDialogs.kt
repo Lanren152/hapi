@@ -2,18 +2,14 @@ package app.hapi.companion.feature.sessions
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,17 +23,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.HapiModalBottomSheet
+import app.hapi.companion.ui.components.SheetAction
+import app.hapi.companion.ui.components.SheetActionEmphasis
+import app.hapi.companion.ui.components.SheetActionGroup
 import app.hapi.companion.ui.theme.HapiTheme
-import app.hapi.companion.ui.theme.radii
 
 /**
  * Session-op confirmation dialogs (B-M3ce), shared by the session-list sheet
@@ -94,18 +89,21 @@ fun RenameSessionDialog(
                 },
             )
             Spacer(Modifier.height(20.dp))
-            ScopeOption(
-                label = stringResource(R.string.sessions_action_rename),
-                enabled = name.isNotBlank(),
-                destructive = false,
-                onClick = { onConfirm(name.trim()) },
-            )
-            Spacer(Modifier.height(8.dp))
-            ScopeOption(
-                label = stringResource(R.string.sessions_cancel),
-                enabled = true,
-                destructive = false,
-                onClick = onDismiss,
+            // 两个动作横排：左取消、右确定（DESIGN §4.8）。
+            SheetActionGroup(
+                actions = listOf(
+                    SheetAction(
+                        label = stringResource(R.string.sessions_cancel),
+                        emphasis = SheetActionEmphasis.Secondary,
+                        onClick = onDismiss,
+                    ),
+                    SheetAction(
+                        label = stringResource(R.string.sessions_action_rename),
+                        emphasis = SheetActionEmphasis.Primary,
+                        enabled = name.isNotBlank(),
+                        onClick = { onConfirm(name.trim()) },
+                    ),
+                ),
             )
         }
     }
@@ -153,11 +151,19 @@ fun DeleteSessionDialog(
                     onCheckedChange = { deleteLocalRecords = it },
                 )
                 Spacer(Modifier.height(20.dp))
-                ScopeOption(
-                    label = stringResource(R.string.sessions_delete_confirm_again),
-                    enabled = true,
-                    destructive = true,
-                    onClick = { onConfirm(deleteLocalRecords) },
+                SheetActionGroup(
+                    actions = listOf(
+                        SheetAction(
+                            label = stringResource(R.string.sessions_cancel),
+                            emphasis = SheetActionEmphasis.Secondary,
+                            onClick = onDismiss,
+                        ),
+                        SheetAction(
+                            label = stringResource(R.string.sessions_delete_confirm_again),
+                            emphasis = SheetActionEmphasis.Destructive,
+                            onClick = { onConfirm(deleteLocalRecords) },
+                        ),
+                    ),
                 )
             } else {
                 Text(
@@ -184,22 +190,23 @@ fun DeleteSessionDialog(
                     onCheckedChange = { deleteLocalRecords = it },
                 )
                 Spacer(Modifier.height(20.dp))
-                ScopeOption(
-                    label = stringResource(R.string.sessions_action_delete),
-                    enabled = true,
-                    destructive = true,
-                    onClick = {
-                        if (warning != null) confirmAgain = true else onConfirm(deleteLocalRecords)
-                    },
+                SheetActionGroup(
+                    actions = listOf(
+                        SheetAction(
+                            label = stringResource(R.string.sessions_cancel),
+                            emphasis = SheetActionEmphasis.Secondary,
+                            onClick = onDismiss,
+                        ),
+                        SheetAction(
+                            label = stringResource(R.string.sessions_action_delete),
+                            emphasis = SheetActionEmphasis.Destructive,
+                            onClick = {
+                                if (warning != null) confirmAgain = true else onConfirm(deleteLocalRecords)
+                            },
+                        ),
+                    ),
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            ScopeOption(
-                label = stringResource(R.string.sessions_cancel),
-                enabled = true,
-                destructive = false,
-                onClick = onDismiss,
-            )
         }
     }
 }
@@ -278,22 +285,27 @@ fun SessionScopeDialog(
                     modifier = Modifier.testTag("session-mark-warning"),
                 )
                 Spacer(Modifier.height(20.dp))
-                ScopeOption(
-                    label = stringResource(R.string.session_mark_confirm),
-                    enabled = true,
-                    destructive = destructive,
-                    onClick = {
-                        val cascade = pendingCascade == true
-                        pendingCascade = null
-                        if (cascade) onCascade(deleteLocalRecords) else onSingle(deleteLocalRecords)
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
-                ScopeOption(
-                    label = stringResource(R.string.sessions_cancel),
-                    enabled = true,
-                    destructive = false,
-                    onClick = onDismiss,
+                SheetActionGroup(
+                    actions = listOf(
+                        SheetAction(
+                            label = stringResource(R.string.sessions_cancel),
+                            emphasis = SheetActionEmphasis.Secondary,
+                            onClick = onDismiss,
+                        ),
+                        SheetAction(
+                            label = stringResource(R.string.session_mark_confirm),
+                            emphasis = if (destructive) {
+                                SheetActionEmphasis.Destructive
+                            } else {
+                                SheetActionEmphasis.Primary
+                            },
+                            onClick = {
+                                val cascade = pendingCascade == true
+                                pendingCascade = null
+                                if (cascade) onCascade(deleteLocalRecords) else onSingle(deleteLocalRecords)
+                            },
+                        ),
+                    ),
                 )
             }
         }
@@ -339,55 +351,39 @@ fun SessionScopeDialog(
                 )
             }
             Spacer(Modifier.height(20.dp))
-            ScopeOption(
+            // 两个动作横排；带「连同子会话」时变三排竖列（DESIGN §4.8）。
+            val emphasis = if (destructive) SheetActionEmphasis.Destructive else SheetActionEmphasis.Primary
+            val singleAction = SheetAction(
                 label = singleLabel,
-                enabled = true,
-                destructive = destructive,
+                emphasis = emphasis,
                 onClick = {
                     if (warning != null) pendingCascade = false else onSingle(deleteLocalRecords)
                 },
             )
-            if (cascadeLabel != null) {
-                Spacer(Modifier.height(8.dp))
-                ScopeOption(
-                    label = cascadeLabel,
-                    enabled = cascadeEnabled,
-                    destructive = destructive,
-                    onClick = {
-                        if (warning != null) pendingCascade = true else onCascade(deleteLocalRecords)
-                    },
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            ScopeOption(
+            val cancelAction = SheetAction(
                 label = stringResource(R.string.sessions_cancel),
-                enabled = true,
-                destructive = false,
+                emphasis = SheetActionEmphasis.Secondary,
                 onClick = onDismiss,
             )
+            if (cascadeLabel == null) {
+                SheetActionGroup(actions = listOf(cancelAction, singleAction))
+            } else {
+                SheetActionGroup(
+                    actions = listOf(
+                        singleAction,
+                        SheetAction(
+                            label = cascadeLabel,
+                            emphasis = emphasis,
+                            enabled = cascadeEnabled,
+                            onClick = {
+                                if (warning != null) pendingCascade = true else onCascade(deleteLocalRecords)
+                            },
+                        ),
+                        cancelAction,
+                    ),
+                )
+            }
         }
-    }
-}
-
-/** 弹层里的整行选项：浅色卡面 + 52dp 命中高度，不用系统 TextButton。 */
-@Composable
-internal fun ScopeOption(label: String, enabled: Boolean, destructive: Boolean, onClick: () -> Unit) {
-    val foreground = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-        destructive -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(MaterialTheme.radii.small))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = foreground)
     }
 }
 

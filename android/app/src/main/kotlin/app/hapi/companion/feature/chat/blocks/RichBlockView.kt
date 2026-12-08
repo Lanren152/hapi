@@ -2304,9 +2304,26 @@ private fun RichActions(block: RichBlock.Actions, onAction: ((String) -> Unit)?)
                     .semantics { heading() },
             )
         }
-        block.actions.forEachIndexed { index, action ->
-            if (index > 0) Spacer(Modifier.height(8.dp))
-            RichActionButton(action = action, onAction = onAction)
+        // 一个动作用满宽，两个横排，三个及以上竖排（DESIGN §4.8）。
+        val pair = block.actions.size == 2 && block.actions.all { it.label.length <= 12 }
+        if (pair) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                block.actions.forEach { action ->
+                    RichActionButton(
+                        action = action,
+                        onAction = onAction,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+            block.actions.forEachIndexed { index, action ->
+                if (index > 0) Spacer(Modifier.height(8.dp))
+                RichActionButton(action = action, onAction = onAction)
+            }
         }
     }
 }
@@ -2719,7 +2736,11 @@ private fun ExportActions(
 }
 
 @Composable
-private fun RichActionButton(action: RichBlockAction, onAction: ((String) -> Unit)?) {
+private fun RichActionButton(
+    action: RichBlockAction,
+    onAction: ((String) -> Unit)?,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+) {
     val enabled = onAction != null
     val onClick: () -> Unit = {
         if (onAction != null) onAction(action.message)
@@ -2729,7 +2750,7 @@ private fun RichActionButton(action: RichBlockAction, onAction: ((String) -> Uni
             text = action.label,
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier,
         )
 
         RichBlockActionStyle.DANGER -> HapiSecondaryButton(
@@ -2737,14 +2758,14 @@ private fun RichActionButton(action: RichBlockAction, onAction: ((String) -> Uni
             onClick = onClick,
             enabled = enabled,
             contentColor = MaterialTheme.hapiSemantic.danger,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier,
         )
 
         RichBlockActionStyle.DEFAULT -> HapiSecondaryButton(
             text = action.label,
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier,
         )
     }
 }
