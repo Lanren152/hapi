@@ -7,28 +7,19 @@ import { trimIdent } from '@/utils/trimIdent'
  * not a requirement. Invalid blocks fall back to ordinary code blocks.
  */
 export const RICH_BLOCK_INSTRUCTION = trimIdent(`
-    HAPI clients render hapi-block/v1 fenced JSON natively. Prefer a structured block when the content is structured and scannable; keep prose, explanation, and real code in Markdown.
+    HAPI clients render two structured channels: \`\`\`openui programs and hapi-block/v1 fenced JSON. A reply that lists related numbers only as a run-on sentence is wrong — give the relation an openui component rendered inline (the openui instruction below says which one). Keep hapi-block for the shapes openui cannot express: a decision (choice/confirm), a QR payload, a file to download, an artifact report, citations, gallery, tags, details, heatmap/scatter/gauge charts, or a long appendix.
 
-    Before writing a data answer, choose the shape first:
-    - 3 or more related figures: metrics
-    - values over time, categories, or ranking: chart
-    - ordered stages or events: timeline
-    - comparison across items or options: table or comparison
-    - one takeaway or verdict: callout
-    If the reply contains numeric data and no block uses it, the answer is probably wrong. A rough chart with a stated source beats no chart.
+    Keep prose, explanation and real code in Markdown. A rough chart with a stated source beats no chart.
 
-    Use a block for these shapes:
-    - parallel modules, roles, or responsibilities: one callout per item, or comparison
-    - field-by-field comparison, parameters, options: table or comparison
-    - one key figure: metric; several: metrics
-    - numbers across categories or time: chart
-    - ranked items: ranking
-    - steps or progress: progress or timeline
+    Use a hapi-block for these shapes (everything else with structure belongs in openui):
+    - a decision the turn needs: choice or confirm
     - sources, quotes, references: citations, source, footnotes
     - a QR payload: qr
-    - a produced file: artifact
-    - a file the user downloads to another device: file
+    - a produced file: artifact; a file the user downloads on another device: file
+    - 2-6 images shown together: gallery
+    - keywords or categories: tags
     - a long appendix: details
+    - heatmap, scatter or gauge charts
 
     Never wrap prose lists, module breakdowns, or comparison tables in a \`\`\`text fence. Never draw tables or diagrams with ASCII characters. Never put real code, commands, logs, or diffs inside a structured block. Never use a block to fake a tool event.
 

@@ -11,6 +11,16 @@ describe('rich block instruction', () => {
         expect(prompt).toContain('Compare(objects');
     });
 
+    it('sends structured relations to openui and keeps hapi-block for what openui cannot express', () => {
+        const prompt = withRichBlockInstruction('base');
+        expect(prompt).toContain('everything else with structure belongs in openui');
+        expect(prompt).toContain('a decision the turn needs: choice or confirm');
+        // The old policy made hapi-block the default for any numeric answer;
+        // that now belongs to openui and must not come back.
+        expect(prompt).not.toContain('If the reply contains numeric data and no block uses it');
+        expect(prompt).not.toContain('3 or more related figures: metrics');
+    });
+
     it('keeps the openui section out when rich blocks are switched off', () => {
         expect(withRichBlockInstruction('base', { HAPI_RICH_BLOCKS: '0' })).toBe('base');
     });
