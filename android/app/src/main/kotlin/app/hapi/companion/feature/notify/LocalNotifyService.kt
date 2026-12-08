@@ -522,23 +522,6 @@ class LocalNotifyService : Service() {
             .atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("HH:mm"))
 
-    /**
-     * 新旧两份 summary 相比，返回**这一批新出现**的待处理请求键。
-     *
-     * 优先按请求 id 比：summary 最多带 5 条，同会话连续两次审批都能分辨出来。
-     * 超过 5 条被截断时退回计数比较，键带上当前总数，保证同一批只提醒一次。
-     */
-    private fun newPendingRequestKey(old: SessionSummary, new: SessionSummary): String? {
-        if (new.pendingRequestsCount <= 0) return null
-        val seen = old.pendingRequests.mapTo(HashSet()) { it.id }
-        new.pendingRequests.firstOrNull { it.id !in seen }?.let { return it.id }
-        return if (new.pendingRequestsCount > old.pendingRequestsCount) {
-            "count:${new.pendingRequestsCount}"
-        } else {
-            null
-        }
-    }
-
     private fun notifyPending(summary: SessionSummary, requestKey: String) {
         val request = summary.pendingRequests.firstOrNull { it.id == requestKey }
         val permission = request?.kind == KIND_PERMISSION ||
