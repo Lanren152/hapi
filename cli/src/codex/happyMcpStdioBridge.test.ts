@@ -259,7 +259,9 @@ describe('runHappyMcpStdioBridge tool forwarding', () => {
             'display_image',
             'display_video',
             'display_media',
+            'send_file',
             'render_block',
+            'render_ui',
             'session_job',
             'schedule',
             'ping_peer',
@@ -281,7 +283,9 @@ describe('runHappyMcpStdioBridge tool forwarding', () => {
                 'display_image',
                 'display_video',
                 'display_media',
+                'send_file',
                 'render_block',
+                'render_ui',
                 'session_job',
                 'schedule'
             ])

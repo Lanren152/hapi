@@ -5,7 +5,7 @@ import { trimIdent } from '@/utils/trimIdent';
  * Inject into flavor system prompts and first-prompt bridge instructions.
  */
 const FILE_SHARE_SIZE_NOTE = trimIdent(`
-    Files larger than 25 MiB cannot be displayed inline. Call send_file with the absolute path instead: it posts a download card and the hub streams the file from disk at any size. Only if send_file is unavailable, fall back to node D:/rain/dev/file-share/share.js "<absolute path>" and send the returned link.
+    Files larger than 25 MiB cannot be displayed inline. Call send_file with the absolute path instead: it posts a native download card and the hub streams the file from disk with Range support at any size. The card uses the shared-file download origin, which prefers Tailscale Funnel and is independent of the Hub public URL used for the phone connection. Do not construct the download URL manually. Only if send_file is unavailable, fall back to node D:/rain/dev/file-share/share.js "<absolute path>" and send the returned link.
 `);
 
 function withFileShareNote(prompt: string): string {

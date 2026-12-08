@@ -115,6 +115,9 @@ export async function buildHapiMcpBridge(
         display_media: {
             approval_mode: 'prompt'
         },
+        // Sending an arbitrary local file publishes it to the phone: same
+        // explicit prompt boundary as display_media.
+        ...(happyServer.toolNames.includes('send_file') ? { send_file: { approval_mode: 'prompt' as const } } : {}),
         // Orchestration tools start agent processes / settle peer permissions:
         // keep the same explicit prompt requirement as Claude.
         spawn_session: {

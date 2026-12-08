@@ -95,16 +95,33 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 /**
- * The browser/phone must reach the hub, so `localhost` from configuration.apiUrl
- * is useless in a download link. Prefer the public Funnel name (works on any
- * phone network), then the Tailscale CGNAT address, then the configured origin.
+ * Pick the origin phones should use for shared-file downloads.
+ *
+ * This is deliberately independent of the Hub public URL used for the HAPI
+ * connection: the connection can stay on a stable public entry while large
+ * downloads use Tailscale Funnel, which is usually much faster. An explicit
+ * HAPI_SHARED_FILE_ORIGIN override wins, then Funnel, then the Hub origin.
  */
-export function sharedFileOrigin(): string {
-    const api = new URL(configuration.apiUrl)
+export function resolveSharedFileOrigin(
+    apiUrl: string,
+    explicitOrigin?: string | null,
+    funnelHost?: string | null,
+    tailscaleIp?: string | null
+): string {
+    const explicit = explicitOrigin?.trim()
+    if (explicit) return explicit.replace(/\/+$/, '')
+    if (funnelHost) return `https://${funnelHost.replace(/\/+$/, '')}`
+    const api = new URL(apiUrl)
     if (!isLoopbackHost(api.hostname)) return api.origin
-    const funnel = tailscaleFunnelHost()
-    if (funnel) return `https://${funnel}`
-    const ip = tailscaleIpv4()
-    if (ip) return `http://${ip}:${api.port || '3006'}`
+    if (tailscaleIp) return `http://${tailscaleIp}:${api.port || '3006'}`
     return api.origin
+}
+
+export function sharedFileOrigin(): string {
+    return resolveSharedFileOrigin(
+        configuration.apiUrl,
+        process.env.HAPI_SHARED_FILE_ORIGIN,
+        tailscaleFunnelHost(),
+        tailscaleIpv4()
+    )
 }

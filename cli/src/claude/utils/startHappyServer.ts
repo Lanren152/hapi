@@ -479,7 +479,7 @@ function createHapiMcpServer(
     });
 
     mcp.registerTool<any, any>('send_file', {
-        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, videos, archives, or anything over 25 MiB.',
+        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, videos, archives, or anything over 25 MiB. The card uses the shared-file download origin, preferring Tailscale Funnel and independent of the Hub public URL used for the phone connection.',
         title: 'Send File',
         inputSchema: sendFileInputSchema,
     }, async (args: { path: string; title?: string }) => {

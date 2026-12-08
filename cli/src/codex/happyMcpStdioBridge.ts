@@ -45,7 +45,7 @@ import {
   scheduleInputSchema,
 } from '@/modules/schedule/scheduleMcp';
 
-const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'render_block', 'render_ui', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session', SESSION_JOB_TOOL_NAME, SCHEDULE_TOOL_NAME];
+const DEFAULT_TOOL_NAMES = ['change_title', 'display_image', 'display_video', 'display_media', 'send_file', 'render_block', 'render_ui', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session', SESSION_JOB_TOOL_NAME, SCHEDULE_TOOL_NAME];
 
 function parseArgs(argv: string[]): { url: string | null; toolNames: Set<string> } {
   let url: string | null = null;
@@ -229,6 +229,33 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
           } catch (error) {
             return {
               content: [{ type: 'text' as const, text: `Failed to display media: ${error instanceof Error ? error.message : String(error)}` }],
+              isError: true,
+            };
+          }
+        }
+      );
+    }
+
+    const sendFileInputSchema: z.ZodTypeAny = z.object({
+      path: z.string().describe('Local filesystem path of the file to send to the user'),
+      title: z.string().trim().min(1).max(255).optional().describe('Optional display title or filename'),
+    });
+
+    if (toolNames.has('send_file')) {
+      server.registerTool<any, any>(
+        'send_file',
+        {
+          description: 'Send a local file to the current HAPI chat session as a native download card. Use this instead of display_media for APKs, videos, archives, or anything over 25 MiB. The card uses the shared-file download origin, preferring Tailscale Funnel.',
+          title: 'Send File',
+          inputSchema: sendFileInputSchema,
+        },
+        async (args: Record<string, unknown>) => {
+          try {
+            const client = await ensureHttpClient();
+            return await client.callTool({ name: 'send_file', arguments: args }) as any;
+          } catch (error) {
+            return {
+              content: [{ type: 'text' as const, text: `Failed to send file: ${error instanceof Error ? error.message : String(error)}` }],
               isError: true,
             };
           }

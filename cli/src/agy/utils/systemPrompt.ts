@@ -25,16 +25,18 @@ export const AGY_SAFE_HAPI_MCP_TOOLS: readonly HapiMcpToolName[] = [
 
 /**
  * Tools exposed when agy acts as an orchestrator (project lead): the safe set
- * plus `display_*` media tools and peer discovery/messaging and child-session
- * spawning. `display_*` and spawn tools are excluded from auto-approval so
- * they still go through HAPI's permission surface; ping/inspect/list/render_block
- * are auto-approved so the lead loop does not stall on every message.
+ * plus `display_*`/`send_file` media tools and peer discovery/messaging and
+ * child-session spawning. `display_*`, `send_file` and spawn tools are excluded
+ * from auto-approval so they still go through HAPI's permission surface;
+ * ping/inspect/list/render_block are auto-approved so the lead loop does not
+ * stall on every message.
  */
 export const AGY_LEAD_HAPI_MCP_TOOLS: readonly HapiMcpToolName[] = [
     ...AGY_SAFE_HAPI_MCP_TOOLS,
     'display_image',
     'display_video',
     'display_media',
+    'send_file',
     'list_peers',
     'inspect_peer',
     'ping_peer',
