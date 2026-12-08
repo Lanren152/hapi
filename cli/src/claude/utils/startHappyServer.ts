@@ -521,7 +521,7 @@ function createHapiMcpServer(
     });
 
     if (richBlocksEnabled) mcp.registerTool<any, any>('render_block', {
-        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Pass one raw JSON object string with required "v":1 (no markdown fence). Prefer it for parallel modules, comparisons, metrics, charts, rankings, timelines, sources, QR payloads, and produced files; call this instead of writing the raw hapi-block fence yourself. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
+        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Pass one raw JSON object string with required "v":1 (no markdown fence). Use it only for shapes openui cannot express: a decision (choice/confirm), a QR payload, a file or produced artifact, citations, a gallery, tags, a long appendix, or heatmap/scatter/gauge charts. Relations between numbers belong in render_ui. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
         title: 'Render Structured Block',
         inputSchema: renderBlockInputSchema,
     }, async (args: { block: string }) => {
@@ -548,8 +548,8 @@ function createHapiMcpServer(
     });
 
     if (richBlocksEnabled) mcp.registerTool<any, any>('render_ui', {
-        description: 'Render one validated openui card to the human user in the current HAPI chat. Pass the program (the lines that would go inside a ```openui fence). The server parses it first: a program with no root is rejected with the parser issues, and a program that renders with issues is still shown but the issues come back so the next one can be clean. Prefer it over hapi-block for comparisons, trends, rankings, splits, figures, tables, timelines and steps.',
-        title: 'Render Card',
+        description: 'Render one openui program inline in the current HAPI chat. Pass the program (the lines that would go inside a ```openui fence). Prefer it whenever the numbers have a relation — before/after, trend, share, rank, detail, progress — because the components render where the sentence was; a Panel frame is only for a whole deliverable to keep or forward. The server parses it first: a program with no root is rejected with the parser issues, and a program that renders with issues is still shown but the issues come back so the next one can be clean.',
+        title: 'Render Openui',
         inputSchema: renderUiInputSchema,
     }, async (args: { program: string }) => {
         const evaluation = renderOpenUi(args.program);

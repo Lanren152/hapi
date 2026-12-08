@@ -61,8 +61,9 @@ export interface Settings {
      */
     orchestrationDispatcherMode?: boolean
     /**
-     * When false, new sessions do not receive the hapi-block authoring prompt
-     * and do not register the render_block tool. Default true.
+     * When false, new sessions do not receive the structured-output authoring
+     * prompt (openui + hapi-block) and do not register render_ui/render_block.
+     * Default true.
      */
     richBlocks?: boolean
     /**

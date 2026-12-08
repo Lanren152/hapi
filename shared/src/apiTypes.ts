@@ -95,9 +95,9 @@ export const HubSettingsResponseSchema = z.object({
      */
     orchestrationDispatcherMode: z.boolean(),
     /**
-     * When true, new agent sessions may use hapi-block structured output and
-     * the render_block MCP tool. Default true; applies to sessions started
-     * after the change.
+     * When true, new agent sessions may use the structured-output channels
+     * (inline openui components and hapi-block) plus render_ui/render_block.
+     * Default true; applies to sessions started after the change.
      */
     richBlocks: z.boolean().optional(),
     peerSpawnDefaults: ResolvedPeerSpawnDefaultsSchema
