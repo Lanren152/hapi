@@ -11,16 +11,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import app.hapi.companion.ui.theme.radii
  */
 
 /** Rename prompt: prefilled text field, confirm disabled while blank (hub: 1–255 chars). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RenameSessionDialog(
     initialName: String,
@@ -53,16 +53,28 @@ fun RenameSessionDialog(
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(initialName) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sessions_rename_title)) },
-        text = {
+    // 2026-12-08：输入类弹层也统一到底部卡面，和范围/确认弹层一套材质。
+    HapiModalBottomSheet(onDismissRequest = onDismiss, opaque = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sessions_rename_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(255) },
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.sessions_rename_placeholder)) },
-                modifier = androidx.compose.ui.Modifier.testTag("rename-field"),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rename-field"),
                 // 默认名是按发送内容第一句起的，往往要整条换掉；
                 // 一键清空比长按全选快（2026-11-02 曹大人提）。
                 trailingIcon = if (name.isEmpty()) {
@@ -71,7 +83,7 @@ fun RenameSessionDialog(
                     {
                         IconButton(
                             onClick = { name = "" },
-                            modifier = androidx.compose.ui.Modifier.testTag("rename-clear"),
+                            modifier = Modifier.testTag("rename-clear"),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Clear,
@@ -81,17 +93,22 @@ fun RenameSessionDialog(
                     }
                 },
             )
-        },
-        confirmButton = {
-            TextButton(
+            Spacer(Modifier.height(20.dp))
+            ScopeOption(
+                label = stringResource(R.string.sessions_action_rename),
                 enabled = name.isNotBlank(),
+                destructive = false,
                 onClick = { onConfirm(name.trim()) },
-            ) { Text(stringResource(R.string.sessions_action_rename)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.sessions_cancel)) }
-        },
-    )
+            )
+            Spacer(Modifier.height(8.dp))
+            ScopeOption(
+                label = stringResource(R.string.sessions_cancel),
+                enabled = true,
+                destructive = false,
+                onClick = onDismiss,
+            )
+        }
+    }
 }
 
 /**
@@ -100,6 +117,7 @@ fun RenameSessionDialog(
  * [warning] 非空（任务管家 / 任务目标会话）时先展示提醒，确认后再走一步
  * 「再次确认」，避免把任务依赖的会话误删。
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DeleteSessionDialog(
     sessionTitle: String,
@@ -109,39 +127,49 @@ fun DeleteSessionDialog(
 ) {
     var confirmAgain by remember { mutableStateOf(false) }
     var deleteLocalRecords by remember { mutableStateOf(false) }
-    if (warning != null && confirmAgain) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.sessions_confirm_again)) },
-            text = {
-                Column {
-                    Text(warning, modifier = Modifier.testTag("session-mark-warning"))
-                    LocalDeleteRecordsRow(
-                        checked = deleteLocalRecords,
-                        onCheckedChange = { deleteLocalRecords = it },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { onConfirm(deleteLocalRecords) }) {
-                    Text(
-                        stringResource(R.string.sessions_delete_confirm_again),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.sessions_cancel)) }
-            },
-        )
-        return
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sessions_delete_title)) },
-        text = {
-            Column {
-                Text(stringResource(R.string.sessions_delete_message, sessionTitle))
+    val stepTwo = warning != null && confirmAgain
+    // 2026-12-08：确认流程统一到底部卡面；任务会话的两步确认保留。
+    HapiModalBottomSheet(onDismissRequest = onDismiss, opaque = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            if (stepTwo) {
+                Text(
+                    text = stringResource(R.string.sessions_confirm_again),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = warning ?: "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("session-mark-warning"),
+                )
+                LocalDeleteRecordsRow(
+                    checked = deleteLocalRecords,
+                    onCheckedChange = { deleteLocalRecords = it },
+                )
+                Spacer(Modifier.height(20.dp))
+                ScopeOption(
+                    label = stringResource(R.string.sessions_delete_confirm_again),
+                    enabled = true,
+                    destructive = true,
+                    onClick = { onConfirm(deleteLocalRecords) },
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.sessions_scope_delete_title, sessionTitle),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.sessions_delete_message, sessionTitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 warning?.let {
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -155,24 +183,25 @@ fun DeleteSessionDialog(
                     checked = deleteLocalRecords,
                     onCheckedChange = { deleteLocalRecords = it },
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (warning != null) confirmAgain = true else onConfirm(deleteLocalRecords)
-                },
-            ) {
-                Text(
-                    stringResource(R.string.sessions_action_delete),
-                    color = MaterialTheme.colorScheme.error,
+                Spacer(Modifier.height(20.dp))
+                ScopeOption(
+                    label = stringResource(R.string.sessions_action_delete),
+                    enabled = true,
+                    destructive = true,
+                    onClick = {
+                        if (warning != null) confirmAgain = true else onConfirm(deleteLocalRecords)
+                    },
                 )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.sessions_cancel)) }
-        },
-    )
+            Spacer(Modifier.height(8.dp))
+            ScopeOption(
+                label = stringResource(R.string.sessions_cancel),
+                enabled = true,
+                destructive = false,
+                onClick = onDismiss,
+            )
+        }
+    }
 }
 
 /** 删除确认里的本地记录勾选框；默认不勾，避免误删不可还原的历史。 */

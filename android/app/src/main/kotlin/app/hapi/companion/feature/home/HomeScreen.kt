@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -32,7 +31,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -206,27 +204,47 @@ fun HomeScreen(
             onDismiss = { pendingDeleteIds = emptyList() },
         )
     }
+    // 退出登录（2026-12-08）：确认弹层也统一到底部卡面，和会话确认同一套。
     if (showSignOutConfirm) {
-        AlertDialog(
+        HapiModalBottomSheet(
             onDismissRequest = { showSignOutConfirm = false },
-            title = { Text(stringResource(R.string.home_sign_out)) },
-            text = { Text(stringResource(R.string.home_sign_out_message)) },
-            confirmButton = {
-                TextButton(
+            opaque = true,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.home_sign_out),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.home_sign_out_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(20.dp))
+                ScopeOption(
+                    label = stringResource(R.string.home_sign_out),
+                    enabled = true,
+                    destructive = true,
                     onClick = {
                         showSignOutConfirm = false
                         onSignOut()
                     },
-                ) {
-                    Text(stringResource(R.string.home_sign_out), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSignOutConfirm = false }) {
-                    Text(stringResource(R.string.home_cancel))
-                }
-            },
-        )
+                )
+                Spacer(Modifier.height(8.dp))
+                ScopeOption(
+                    label = stringResource(R.string.home_cancel),
+                    enabled = true,
+                    destructive = false,
+                    onClick = { showSignOutConfirm = false },
+                )
+            }
+        }
     }
 }
 
