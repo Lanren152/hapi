@@ -449,10 +449,9 @@ describe('claudeRemoteLauncher launch-failure recovery', () => {
         // 3 consecutive immediate failures hit the cap and drop the message
         // on call 3 (2 backoff waits happen first, between calls 1->2 and
         // 2->3; the cap-triggered drop on call 3 does not itself back off).
-        // Call 4 observes the drop banner and ends the test. This is an
-        // exact count, not a loose upper bound -- if the cap value or the
-        // reachedReadyThisAttempt gating regresses, this number changes.
-        expect(callCount).toBe(4);
+        // A runner session then ends its OS process so the next message gets
+        // a fresh one -- no fourth attempt happens in this process.
+        expect(callCount).toBe(3);
         expect(elapsed).toBeGreaterThanOrEqual(2 * BACKOFF_MS);
         expect(elapsed).toBeLessThan(5_000);
 
@@ -506,11 +505,10 @@ describe('claudeRemoteLauncher launch-failure recovery', () => {
         // call 2 = reaches onReady, then throws -> streak resets to 0 (NOT
         //   counted as an immediate failure despite throwing)
         // calls 3-5 = a fresh streak of 3 immediate failures -> cap fires on
-        //   call 5, drop banner sent
-        // call 6 = observes the drop banner and ends the test
+        //   call 5, drop banner sent, and the runner session exits.
         // This is an exact count: if the reset in call 2 did not happen, the
-        // cap would fire on call 4 instead (5 total calls, not 6).
-        expect(callCount).toBe(6);
+        // cap would fire on call 4 instead (4 total calls, not 5).
+        expect(callCount).toBe(5);
     });
 
     it('resets the immediate-failure streak on a successful attempt that delivers a message but never reaches onReady', async () => {
@@ -570,13 +568,12 @@ describe('claudeRemoteLauncher launch-failure recovery', () => {
         // call 3 = delivers /clear, completes successfully without onReady ->
         //   streak resets to 0
         // calls 4-6 = a fresh streak of 3 immediate failures -> cap fires on
-        //   call 6, drop banner sent
-        // call 7 = observes the drop banner and ends the test
+        //   call 6, drop banner sent, and the runner session exits.
         // This is an exact count: if call 3 did not reset the streak, the cap
-        // would fire on call 4 instead (5 total calls, not 7), and the drop
+        // would fire on call 4 instead (4 total calls, not 6), and the drop
         // banner would falsely claim "3 times in a row" after just 1 failure
         // past the successful /clear.
-        expect(callCount).toBe(7);
+        expect(callCount).toBe(6);
     });
 
     it('does not livelock when an isolated message repeatedly hits a deterministic launch failure', async () => {

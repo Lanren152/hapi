@@ -162,6 +162,20 @@ describe('Query', () => {
         await expect(result.next()).rejects.toThrow('prompt failed')
     })
 
+    it('includes the tail of stderr when Claude Code exits non-zero', async () => {
+        const child = createFakeChild()
+        spawnMock.mockReturnValueOnce(child)
+        process.env.HAPI_CLAUDE_PATH = 'claude'
+
+        const { query } = await import('./query')
+        const result = query({ prompt: 'hello' })
+
+        child.stderr.write('Error: Session ID abc is already in use.\n')
+        child.emit('close', 1)
+
+        await expect(result.next()).rejects.toThrow('exited with code 1: Error: Session ID abc is already in use.')
+    })
+
     it('places additional launch arguments before HAPI settings', async () => {
         const child = createFakeChild()
         spawnMock.mockReturnValueOnce(child)

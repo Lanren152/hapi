@@ -34,6 +34,9 @@ import type { ClaudePermissionMode } from '@hapi/protocol/types'
 import { appendMcpConfigArg } from '../utils/mcpConfig'
 
 const DEFAULT_PROMPT_FAILURE_CLEANUP_TIMEOUT_MS = 3_000
+// Enough of the child's stderr to name a real cause (a path, a lock, a parse
+// error), short enough to keep the message readable on a phone.
+const STDERR_TAIL_LIMIT = 2_000
 
 /**
  * Query class manages Claude Code process interaction
@@ -463,12 +466,18 @@ export function query(config: {
         childStdin = child.stdin
     }
 
-    // Handle stderr in debug mode
-    if (process.env.DEBUG) {
-        child.stderr.on('data', (data) => {
-            console.error('Claude Code stderr:', data.toString())
-        })
-    }
+    // Keep the tail of stderr so a non-zero exit can say *why* Claude Code
+    // died. Without this the launcher can only report "exited with code 1",
+    // which is exactly the information-free message that made the pause-then-
+    // send failure impossible to diagnose.
+    let stderrTail = ''
+    child.stderr.on('data', (data) => {
+        const text = data.toString()
+        if (process.env.DEBUG) {
+            console.error('Claude Code stderr:', text)
+        }
+        stderrTail = (stderrTail + text).slice(-STDERR_TAIL_LIMIT)
+    })
 
     // Setup cleanup
     let cleanupPromise: Promise<void> | null = null
@@ -523,7 +532,8 @@ export function query(config: {
             query.setError(err)
             rejectExit(err)
         } else if (code !== 0) {
-            const err = new Error(`Claude Code process exited with code ${code}`)
+            const tail = stderrTail.trim()
+            const err = new Error(`Claude Code process exited with code ${code}${tail ? `: ${tail}` : ''}`)
             query.setError(err)
             rejectExit(err)
         } else {

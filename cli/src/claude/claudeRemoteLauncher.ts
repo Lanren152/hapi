@@ -855,9 +855,24 @@ class ClaudeRemoteLauncher extends RemoteLauncherBase {
                             inFlightMessage = null;
                             session.client.sendSessionEvent({
                                 type: 'message',
-                                message: `Process exited unexpectedly ${MAX_IMMEDIATE_RESPAWN_FAILURES} times in a row: ${detail}. Dropping the queued message; resolve the issue and resend it.`
+                                message: `Process exited unexpectedly ${MAX_IMMEDIATE_RESPAWN_FAILURES} times in a row: ${detail}. Dropping the queued message; the session process is restarting, send it again.`
                             });
                             immediateFailureCount = 0;
+                            if (session.startedBy === 'runner') {
+                                // A runner session stuck in this state never
+                                // recovers on its own: every new message
+                                // re-enters the same failing in-process
+                                // relaunch (observed after a mid-turn pause
+                                // followed by a new message: Claude resumed
+                                // in-process exits 1 within a second, three
+                                // times, for hours until the OS process is
+                                // replaced). End this process instead -- the
+                                // hub spawns a fresh one on the next message,
+                                // which resumes the same conversation
+                                // cleanly. Interactive sessions keep the
+                                // upstream behavior and stay alive.
+                                void this.requestExit('exit', async () => {});
+                            }
                         } else {
                             restoreInFlightMessage();
                             session.client.sendSessionEvent({ type: 'message', message: `Process exited unexpectedly: ${detail}` });
