@@ -107,6 +107,10 @@ fun StorageScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 手机本地副本（2026-12-09）：和 hub 的 sqlite 占用放在同一页，逐项勾选清理；
+            // 放在 sqlite 的加载/错误状态之外，非 owner 或 hub 出错时仍可清理本机。
+            val context = androidx.compose.ui.platform.LocalContext.current
+            LocalStorageCard(cleanup = remember { LocalStorageCleanup(context) })
             // 加载 → 内容 / 出错之间淡换（2026-11-04）。按阶段 key，
             // 不按 state 对象：下拉刷新会换新对象，按对象 key 会闪。
             val phase = when (state) {

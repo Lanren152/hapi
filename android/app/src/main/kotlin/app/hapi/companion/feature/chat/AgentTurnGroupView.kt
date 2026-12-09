@@ -1,6 +1,16 @@
 package app.hapi.companion.feature.chat
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -14,9 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,12 +40,14 @@ import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.feature.chat.blocks.AgentEventBlockView
 import app.hapi.companion.feature.chat.blocks.AgentReasoningBlockView
 import app.hapi.companion.feature.chat.blocks.CliOutputBlockView
+import app.hapi.companion.feature.chat.blocks.ImageStackView
 import app.hapi.companion.ui.components.CollapsibleDetailSection
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeShort
 import app.hapi.companion.ui.markdown.MarkdownPiece
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.protocol.chat.AgentEventBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.AgentTextBlock
@@ -109,9 +124,25 @@ internal fun TurnPieceView(
                 item.processFold != null -> ProcessFoldRow(item.processFold)
                 // 展开的工具组尾部：进独立群组页的入口（保留原来的浏览能力）。
                 item.groupBrowser != null -> GroupBrowserRow(item.groupBrowser)
-                piece != null && block is AgentTextBlock -> MarkdownPiece(
-                    text = block.text,
-                    index = piece,
+                // 过程区的碎嘴子（2026-12-09）：复用折叠行的次级文字色，
+                // 字号不动，靠颜色与正文拉开层次。
+                piece != null && block is AgentTextBlock -> {
+                    val content: @Composable () -> Unit = {
+                        MarkdownPiece(
+                            text = block.text,
+                            index = piece,
+                            modifier = Modifier.fillMaxWidth().padding(6.dp),
+                        )
+                    }
+                    if (item.chatter) {
+                        CompositionLocalProvider(LocalContentColor provides hapi.hint) { content() }
+                    } else {
+                        content()
+                    }
+                }
+                // 连续图片的堆叠卡（2026-12-09）：照微信，当前这张居中、邻居露边。
+                item.imageStack != null -> ImageStackView(
+                    images = item.imageStack,
                     modifier = Modifier.fillMaxWidth().padding(6.dp),
                 )
                 // 思考只有**一层**折叠（A8，2026-11-22）：里面再套一层
@@ -193,11 +224,16 @@ private fun ProcessFoldRow(fold: app.hapi.companion.feature.chat.ProcessFoldEntr
         stringResource(R.string.process_terminal, fold.terminal).takeIf { fold.terminal > 0 },
     )
     val label = stringResource(R.string.process_fold_label) + " · " + parts.joinToString(" · ")
+    val spokenState = if (fold.running) {
+        stateLabel + " " + stringResource(R.string.process_fold_running)
+    } else {
+        stateLabel
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expansion?.toggle(fold.id) }
-            .semantics { stateDescription = stateLabel }
+            .semantics { stateDescription = spokenState }
             .heightIn(min = 48.dp)
             .testTag("process-fold-" + fold.id)
             .padding(vertical = 4.dp),
@@ -217,6 +253,39 @@ private fun ProcessFoldRow(fold: app.hapi.companion.feature.chat.ProcessFoldEntr
             maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
+        // 还在跑：三个点依次点亮（2026-12-09，曹大人要的「123123」节拍）。
+        // 纯装饰，不重复进入读屏——「进行中」已由 stateDescription 报。
+        if (fold.running) RunningDots()
+    }
+}
+
+/** 跑动三点：一秒一轮，1→2→3 依次亮。 */
+@Composable
+private fun RunningDots() {
+    val transition = rememberInfiniteTransition(label = "process-dots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "process-dots-phase",
+    )
+    val color = androidx.compose.material3.MaterialTheme.hapiSemantic.running
+    Row(
+        modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(3) { index ->
+            val alpha = (1f - kotlin.math.abs(phase - index)).coerceIn(0.2f, 1f)
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .size(4.dp)
+                    .background(color.copy(alpha = alpha), CircleShape),
+            )
+        }
     }
 }
 

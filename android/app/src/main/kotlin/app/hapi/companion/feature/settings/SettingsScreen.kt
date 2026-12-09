@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -108,6 +111,7 @@ import app.hapi.companion.ui.theme.signatureColor
 import app.hapi.companion.ui.theme.hapiCardColor
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiThemeTokens
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
@@ -294,14 +298,14 @@ fun SettingsScreen(
 
                 SettingsPage.Appearance -> {
                     SettingsSection(title = stringResource(R.string.settings_palette)) {
-                        // 配色家族（2026-11-11）：行首色块是唯一预览，选中靠勾 + 字重。
+                        // 配色家族（2026-12-09）：缩略图直接画一间小屋子（底色/卡片/
+                        // 用户气泡/签名色），不再用一句说明文字介绍颜色。
                         HapiPalette.entries.forEach { palette ->
                             ChoiceRow(
                                 label = stringResource(paletteLabelRes(palette)),
-                                description = stringResource(paletteDescriptionRes(palette)),
                                 selected = palette == theme.palette,
                                 onClick = { viewModel.setThemePalette(palette) },
-                                leading = { PaletteSwatch(palette) },
+                                leading = { PaletteThumb(palette) },
                             )
                         }
                     }
@@ -382,12 +386,70 @@ fun SettingsScreen(
                     }
                 }
 
-                // 「消息操作」原来是一长条 9 个开关，声音、显示、输入混在一起
-                //（2026-11-06 设计审查）。按「提示音 / 聊天行为」分成两组，
-                // 声音只占两行，不再和显示开关抢视线。
+                // 「聊天与输入」按用途分三组（2026-12-09）：阅读与过程 → 显示 →
+                // 输入与提示音。原来声音、显示、输入挤在一页两段里，找一项要扫全屏。
                 SettingsPage.Actions -> Column {
-                    SettingsSection(title = stringResource(R.string.settings_group_chimes)) {
+                    SettingsSection(title = stringResource(R.string.settings_group_reading_process)) {
                     SettingsBlock {
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_fold_process),
+                        description = stringResource(R.string.settings_fold_process_description),
+                        checked = chatDisplay.foldProcess,
+                        enabled = true,
+                        onCheckedChange = viewModel::setFoldProcess,
+                    )
+                    SettingsDivider()
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_prose_only),
+                        description = stringResource(R.string.settings_prose_only_description),
+                        checked = chatDisplay.proseOnly,
+                        enabled = true,
+                        onCheckedChange = viewModel::setProseOnly,
+                    )
+                    SettingsDivider()
+                    AgentDetailChoiceRow(
+                        selected = chatDisplay.agentDetailLevel,
+                        onSelect = viewModel::setAgentDetailLevel,
+                    )
+                    SettingsDivider()
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_show_full_text_entry),
+                        description = stringResource(R.string.settings_show_full_text_entry_description),
+                        checked = chatDisplay.showFullTextEntry,
+                        enabled = true,
+                        onCheckedChange = viewModel::setShowFullTextEntry,
+                    )
+                    }
+                    }
+                    SettingsSection(title = stringResource(R.string.settings_group_display)) {
+                    SettingsBlock {
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_table_preview),
+                        description = stringResource(R.string.settings_table_preview_description),
+                        checked = chatDisplay.tablePreview,
+                        enabled = true,
+                        onCheckedChange = viewModel::setTablePreview,
+                    )
+                    SettingsDivider()
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_collapse_long_user_messages),
+                        description = stringResource(R.string.settings_collapse_long_user_messages_description),
+                        checked = chatDisplay.collapseLongUserMessages,
+                        enabled = true,
+                        onCheckedChange = viewModel::setCollapseLongUserMessages,
+                    )
+                    }
+                    }
+                    SettingsSection(title = stringResource(R.string.settings_group_input_feedback)) {
+                    SettingsBlock {
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_hardware_enter_sends),
+                        description = stringResource(R.string.settings_hardware_enter_sends_description),
+                        checked = chatDisplay.hardwareEnterSends,
+                        enabled = true,
+                        onCheckedChange = viewModel::setHardwareEnterSends,
+                    )
+                    SettingsDivider()
                     HapiSwitchRow(
                         label = stringResource(R.string.settings_send_chime),
                         description = stringResource(R.string.settings_send_chime_description),
@@ -402,62 +464,6 @@ fun SettingsScreen(
                         checked = chatDisplay.completionChime,
                         enabled = true,
                         onCheckedChange = viewModel::setCompletionChime,
-                    )
-                    }
-                    }
-                    SettingsSection(title = stringResource(R.string.settings_group_chat_behavior)) {
-                    SettingsBlock {
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_fold_process),
-                        description = stringResource(R.string.settings_fold_process_description),
-                        checked = chatDisplay.foldProcess,
-                        enabled = true,
-                        onCheckedChange = viewModel::setFoldProcess,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_table_preview),
-                        description = stringResource(R.string.settings_table_preview_description),
-                        checked = chatDisplay.tablePreview,
-                        enabled = true,
-                        onCheckedChange = viewModel::setTablePreview,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_prose_only),
-                        description = stringResource(R.string.settings_prose_only_description),
-                        checked = chatDisplay.proseOnly,
-                        enabled = true,
-                        onCheckedChange = viewModel::setProseOnly,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_show_full_text_entry),
-                        description = stringResource(R.string.settings_show_full_text_entry_description),
-                        checked = chatDisplay.showFullTextEntry,
-                        enabled = true,
-                        onCheckedChange = viewModel::setShowFullTextEntry,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_collapse_long_user_messages),
-                        description = stringResource(R.string.settings_collapse_long_user_messages_description),
-                        checked = chatDisplay.collapseLongUserMessages,
-                        enabled = true,
-                        onCheckedChange = viewModel::setCollapseLongUserMessages,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_hardware_enter_sends),
-                        description = stringResource(R.string.settings_hardware_enter_sends_description),
-                        checked = chatDisplay.hardwareEnterSends,
-                        enabled = true,
-                        onCheckedChange = viewModel::setHardwareEnterSends,
-                    )
-                    SettingsDivider()
-                    AgentDetailChoiceRow(
-                        selected = chatDisplay.agentDetailLevel,
-                        onSelect = viewModel::setAgentDetailLevel,
                     )
                     }
                     }
@@ -625,6 +631,7 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setAutoDownloadFiles,
                     )
                     SettingsDivider()
+                    // 清理入口统一在「设置 → 用量 → 存储空间」页，和 hub sqlite 占用同屏。
                     LocalMediaSection(
                         mediaStore = mediaStore,
                         onClear = onClearMedia,
@@ -1523,28 +1530,54 @@ private fun paletteLabelRes(palette: HapiPalette): Int = when (palette) {
     HapiPalette.OBSIDIAN -> R.string.settings_palette_obsidian
 }
 
-private fun paletteDescriptionRes(palette: HapiPalette): Int = when (palette) {
-    HapiPalette.GRAPHITE -> R.string.settings_palette_graphite_description
-    HapiPalette.STUDY -> R.string.settings_palette_study_description
-    HapiPalette.SKY -> R.string.settings_palette_sky_description
-    HapiPalette.OBSIDIAN -> R.string.settings_palette_obsidian_description
-}
-
-/** 色块：外圈是这间屋子的底色，内点一句签名色。纯装饰，读屏只读行标题。 */
+/** 配色缩略图（2026-12-09）：画一间小屋子——底色、Agent 卡片、用户气泡、签名色。
+ *  纯装饰，读屏只读行标题与选中态。 */
 @Composable
-private fun PaletteSwatch(palette: HapiPalette) {
+private fun PaletteThumb(palette: HapiPalette) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val scheme = hapiThemeTokens(palette, dark).scheme
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .background(palette.previewBackground(dark), CircleShape)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .size(width = 56.dp, height = 44.dp)
+            .clip(shape)
+            .background(palette.previewBackground(dark))
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .clearAndSetSemantics { },
-        contentAlignment = Alignment.Center,
     ) {
+        // 用户气泡（右上，家族签名色的浅层）
         Box(
             Modifier
-                .size(12.dp)
+                .align(Alignment.TopEnd)
+                .padding(5.dp)
+                .size(width = 20.dp, height = 8.dp)
+                .background(scheme.primaryContainer, RoundedCornerShape(4.dp)),
+        )
+        // Agent 卡片 + 两行字（左下）
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(5.dp)
+                .fillMaxWidth(0.72f)
+                .background(scheme.surfaceContainerHigh, RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(2.dp)
+                    .background(scheme.onSurfaceVariant.copy(alpha = 0.45f), RoundedCornerShape(1.dp)),
+            )
+            Box(
+                Modifier.fillMaxWidth(0.6f).height(2.dp)
+                    .background(scheme.onSurfaceVariant.copy(alpha = 0.28f), RoundedCornerShape(1.dp)),
+            )
+        }
+        // 签名色点（右下）：这间屋子的动作色
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(5.dp)
+                .size(7.dp)
                 .background(palette.signatureColor(dark), CircleShape),
         )
     }

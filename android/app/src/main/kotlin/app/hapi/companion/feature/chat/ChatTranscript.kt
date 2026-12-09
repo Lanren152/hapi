@@ -92,6 +92,7 @@ import app.hapi.protocol.chat.ChatBlock
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.UserTextBlock
 import app.hapi.protocol.chat.VisibleChatBlock
+import app.hapi.protocol.chat.GeneratedImageBlock
 import app.hapi.protocol.chat.isEligibleForToolGrouping
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -153,6 +154,10 @@ internal data class TurnPieceItem(
     val groupBrowser: GroupBrowserEntry? = null,
     /** 非空 = 这一片是「过程」折叠行（思考/工具/终端，2026-10-10）。 */
     val processFold: ProcessFoldEntry? = null,
+    /** 过程区的碎嘴子：次级文字色渲染（2026-12-09）。 */
+    val chatter: Boolean = false,
+    /** 非空 = 连续图片的堆叠卡，列表按时间顺序，最后一张是最新。 */
+    val imageStack: List<GeneratedImageBlock>? = null,
 ) : TranscriptItem {
     override val id: String get() = if (pieceIndex == 0) turnId else "$turnId#$pieceIndex"
     override val contentKind: String get() = "turn-piece"
@@ -165,6 +170,13 @@ private data class TurnUnit(
     val browser: Boolean = false,
     /** 非空 = 这一格是「过程」折叠行；展开时把 children 接回它后面。 */
     val foldRun: FoldRun? = null,
+    /**
+     * 过程区里的「碎嘴子」（2026-12-09）：分界点之前的 Agent 正文，
+     * 用次级文字色渲染，跟正文区分开。正文本身不带这个标记。
+     */
+    val chatter: Boolean = false,
+    /** 非空 = 连续图片叠成的堆叠卡；block 是其中最新的一张。 */
+    val imageStack: List<GeneratedImageBlock>? = null,
 )
 
 /** 「过程」折叠行的展示信息（一回合里一段连续的过程块）。 */
@@ -173,6 +185,8 @@ internal data class ProcessFoldEntry(
     val thinking: Int,
     val tools: Int,
     val terminal: Int,
+    /** 这一回合还在跑（2026-12-09）：折叠行尾部显示跑动三点。 */
+    val running: Boolean = false,
 )
 
 /** 一段连续「过程」（思考/工具/工具组/终端）的折叠载荷。 */
@@ -204,38 +218,86 @@ private fun isProcessBlock(block: VisibleChatBlock): Boolean = when (block) {
 }
 
 /**
- * 把一回合里的「过程」折成一行（2026-10-10，曹大人定稿方向 C）：
- * 连续的思考/工具/终端合并成一个 processFold 格，**正文（agent 说的话）
- * 原地不动**——夹着正文的过程段各折各的，顺序不丢。
+ * 一回合的过程区重排（2026-12-09，曹大人定稿）：
+ *
+ * 1. **分界**：回合里**最后一处**思考/工具/终端就是分界点；它之后的内容全部是正文，
+ *    原样不动。没有过程块的回合原样返回（不加兜底）。
+ * 2. **过程区**：分界点之前，碎嘴子（Agent 正文）与图片保持真实时间顺序；
+ *    所有思考/工具/终端从各自位置抽出，收成**一行**折叠行，放在过程区最底部
+ *    （正文之上）。
+ * 3. **图片堆叠**：过程区里连续的图片叠成一张卡，照微信：当前这张居中，前后两张贴边露一条边。
+ * 4. **碎嘴子**：过程区里的 Agent 正文打上 [TurnUnit.chatter]，渲染成次级文字色。
+ *
+ * 旧版是「连续过程段各折各的」（foldProcessRuns，2026-10-10）；这版按
+ * 「上过程、下正文」重新分层，过程区里不再每隔一段就冒出一行折叠。
  */
-private fun foldProcessRuns(turn: List<TurnUnit>, turnId: String): List<TurnUnit> {
-    val out = mutableListOf<TurnUnit>()
-    var run = mutableListOf<TurnUnit>()
-    var runIndex = 0
-    fun flushRun() {
-        if (run.isEmpty()) return
-        val id = "process:$turnId:$runIndex"
-        runIndex += 1
-        val thinking = run.count { it.block is AgentReasoningBlock }
-        val tools = run.sumOf { unit ->
-            when (val block = unit.block) {
-                is ToolCallBlock -> 1
-                is ToolGroupBlock -> block.tools.distinctById { it.id }.size
-                else -> 0
-            }
+private fun restructureTurn(turn: List<TurnUnit>, turnId: String): List<TurnUnit> {
+    val boundary = turn.indexOfLast { isProcessBlock(it.block) }
+    if (boundary < 0) return turn
+
+    val run = mutableListOf<TurnUnit>()
+    val surface = mutableListOf<TurnUnit>()
+    turn.subList(0, boundary + 1).forEach { unit ->
+        if (isProcessBlock(unit.block)) {
+            run += unit
+        } else {
+            // 分界点之前保留在原位的只有碎嘴子、图片，以及**不能折**的工具卡
+            // （待批准权限、提问、子代理等——按钮长在卡内部，折起来就点不到）。
+            surface += unit.copy(
+                chatter = unit.block is AgentTextBlock,
+                imageStack = null,
+            )
         }
-        val terminal = run.count { it.block is CliOutputBlock }
-        out += TurnUnit(
-            block = run.first().block,
-            piece = null,
-            foldRun = FoldRun(id, thinking, tools, terminal, run.toList()),
-        )
-        run = mutableListOf()
     }
-    turn.forEach { unit ->
-        if (isProcessBlock(unit.block)) run += unit else { flushRun(); out += unit }
+    // run 不可能为空：boundary 那一格本身就是过程块。
+    val id = "process:$turnId"
+    val thinking = run.count { it.block is AgentReasoningBlock }
+    val tools = run.sumOf { unit ->
+        when (val block = unit.block) {
+            is ToolCallBlock -> 1
+            is ToolGroupBlock -> block.tools.distinctById { it.id }.size
+            else -> 0
+        }
     }
-    flushRun()
+    val terminal = run.count { it.block is CliOutputBlock }
+    val fold = TurnUnit(
+        block = run.first().block,
+        piece = null,
+        foldRun = FoldRun(id, thinking, tools, terminal, run.toList()),
+    )
+
+    return mergeImageStacks(surface) + fold + turn.subList(boundary + 1, turn.size)
+}
+
+/**
+ * 过程区里连续的图片并成一张堆叠卡（2026-12-09）：显示最新一张，左右滑动翻页。
+ * 单张不套卡，仍走原来的单图渲染；视频/音频/文件不参与堆叠。
+ */
+private fun mergeImageStacks(units: List<TurnUnit>): List<TurnUnit> {
+    val out = mutableListOf<TurnUnit>()
+    val stack = mutableListOf<GeneratedImageBlock>()
+    fun flush() {
+        when (stack.size) {
+            0 -> Unit
+            1 -> out += TurnUnit(block = stack.single(), piece = null, chatter = false)
+            else -> out += TurnUnit(
+                block = stack.last(),
+                piece = null,
+                imageStack = stack.toList(),
+            )
+        }
+        stack.clear()
+    }
+    units.forEach { unit ->
+        val image = unit.block as? GeneratedImageBlock
+        if (image != null && image.mimeType.orEmpty().startsWith("image/")) {
+            stack += image
+        } else {
+            flush()
+            out += unit
+        }
+    }
+    flush()
     return out
 }
 
@@ -249,11 +311,17 @@ internal fun groupTranscriptItems(
     expandedGroups: Set<String> = emptySet(),
     /** 「过程折叠」开关（2026-10-10）：回合里的思考/工具/终端收成一行。 */
     foldProcess: Boolean = false,
+    /** 会话是否正在跑（2026-12-09）：给尾部回合的过程折叠行点亮跑动三点。 */
+    thinking: Boolean = false,
 ): List<TranscriptItem> {
     // 行 id 就是 key：重复 id 会让 LazyColumn 直接抛异常闪退（重放/窗口合并会重复投递）。
     val unique = blocks.distinctById { it.stableId }
     val result = mutableListOf<TranscriptItem>()
     val turn = mutableListOf<TurnUnit>()
+    // 尾部回合是不是还在跑：只有「最后一块是 agent 回合」且该回合有过程折叠行，
+    // 才在那一行尾部显示进度。用户消息一进来就清掉，不会错误点亮上一轮。
+    var tailIsAgent = false
+    var tailFoldIndex = -1
     fun flushTurn() {
         if (turn.isEmpty()) return
         val turnId = turn.first().block.stableId
@@ -266,8 +334,9 @@ internal fun groupTranscriptItems(
         val createdAt = turnBlocks.firstOrNull { it is ChatBlock }
             ?.let { (it as ChatBlock).createdAt } ?: 0L
         val latestActivity = lastActivityAt(turnBlocks)
-        // 过程折叠：先把连续的过程格收成折叠格；展开的那些再把子行接回来。
-        val foldedUnits = if (foldProcess) foldProcessRuns(turn, turnId) else turn
+        // 过程重排（2026-12-09）：最后一处过程块之前是过程区（碎嘴子/图片按序，
+        // 思考/工具收成一行沉底），之后是正文；展开的折叠行再把子行接回来。
+        val foldedUnits = if (foldProcess) restructureTurn(turn, turnId) else turn
         val units = mutableListOf<TurnUnit>()
         foldedUnits.forEach { unit ->
             units += unit
@@ -278,6 +347,7 @@ internal fun groupTranscriptItems(
         val count = units.size
         // 尾部「查看全部」入口不算正文：复制/摘要等尾操作仍挂在最后一个正文片上。
         val lastContent = units.indexOfLast { !it.browser }
+        var foldIndex = -1
         units.forEachIndexed { index, unit ->
             val previous = units.getOrNull(index - 1)
             val gap = when {
@@ -285,6 +355,7 @@ internal fun groupTranscriptItems(
                 previous?.piece != null && unit.piece != null -> 10
                 else -> 6
             }
+            if (unit.foldRun != null) foldIndex = result.size
             result += TurnPieceItem(
                 turnId = turnId, pieceIndex = index, pieceCount = count,
                 block = unit.block, markdownPiece = unit.piece,
@@ -298,14 +369,21 @@ internal fun groupTranscriptItems(
                 processFold = unit.foldRun?.let {
                     ProcessFoldEntry(it.id, it.thinking, it.tools, it.terminal)
                 },
+                chatter = unit.chatter,
+                imageStack = unit.imageStack,
             )
         }
+        tailIsAgent = true
+        tailFoldIndex = foldIndex
         turn.clear()
     }
     unique.forEach { block ->
         if (block is UserTextBlock) {
             flushTurn()
             result += SingleItem(block)
+            // 新用户消息之后的不是「正在跑的回合」，清掉尾部标记。
+            tailIsAgent = false
+            tailFoldIndex = -1
             return@forEach
         }
         // 展开的工具组：头部行 + 每条工具一行 + 尾部入口，全部拼进同一个气泡。
@@ -322,6 +400,14 @@ internal fun groupTranscriptItems(
         }
     }
     flushTurn()
+    // 会话正在跑、且尾部是 agent 回合：点亮那一行「过程」的跑动三点。
+    if (thinking && tailIsAgent && tailFoldIndex >= 0) {
+        (result.getOrNull(tailFoldIndex) as? TurnPieceItem)?.let { item ->
+            result[tailFoldIndex] = item.copy(
+                processFold = item.processFold?.copy(running = true),
+            )
+        }
+    }
     return result
 }
 
@@ -421,12 +507,19 @@ internal fun ChatTranscript(
     var galleryImageId by rememberSaveable(state.sessionId) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val chatDisplay = app.hapi.companion.di.LocalChatDisplay.current
-    val rawRows = remember(state.blocks, markdownCache, expandedGroups, chatDisplay.foldProcess) {
+    val rawRows = remember(
+        state.blocks,
+        markdownCache,
+        expandedGroups,
+        chatDisplay.foldProcess,
+        state.header.thinking,
+    ) {
         groupTranscriptItems(
             state.blocks,
             { text -> app.hapi.companion.ui.markdown.markdownPieceCount(text, markdownCache) },
             expandedGroups.toSet(),
             foldProcess = chatDisplay.foldProcess,
+            thinking = state.header.thinking,
         )
     }
     // 窗口偶尔会**瞬间清空**（尾部重置 / 重新同步），行列表跟着变空。

@@ -204,6 +204,15 @@ internal fun buildAgentReplySummaries(blocks: List<VisibleChatBlock>): Map<Strin
 }
 
 /** What [ChatScreen] renders. */
+/** 一条待授权请求的精简投影：审批面板展示 + 直接允许/拒绝。 */
+data class PendingApprovalUi(
+    val id: String,
+    val tool: String,
+    /** 参数摘要（命令/路径/描述），没有就为空。 */
+    val preview: String?,
+    val createdAt: Long?,
+)
+
 data class ChatUiState(
     val sessionId: String,
     val header: ChatHeaderUi,
@@ -247,6 +256,12 @@ data class ChatUiState(
      * web `StatusBar`.
      */
     val pendingPermissions: Int = 0,
+    /**
+     * 待授权请求的明细（2026-12-09）：状态条点开的审批面板直接读这里。
+     * 聊天里的审批卡可能因为窗口裁剪或特殊工具（agy/MCP）没有渲染出来，
+     * 面板以 `agentState.requests` 为准，永远能批。
+     */
+    val pendingApprovals: List<PendingApprovalUi> = emptyList(),
     /**
      * 会话分叉能力（`metadata.capabilities.conversationHistory`）——原样来自 hub，
      * **只有 supported 才会是 true，绝不做乐观假设**。决定菜单里出不出「分叉」。
@@ -3297,6 +3312,23 @@ class ChatViewModel(
                 backgroundTasks = inputs.detail?.backgroundTasks,
             ),
             pendingPermissions = agentState?.requests?.size ?: 0,
+            pendingApprovals = agentState?.requests?.entries
+                ?.sortedBy { it.value.createdAt ?: 0L }
+                ?.map { (id, request) ->
+                    PendingApprovalUi(
+                        id = id,
+                        tool = request.tool,
+                        preview = getInputStringAny(
+                            request.arguments,
+                            listOf(
+                                "command", "cmd", "file_path", "path", "url",
+                                "query", "description", "prompt",
+                            ),
+                        ),
+                        createdAt = request.createdAt,
+                    )
+                }
+                .orEmpty(),
             // 分叉能力 / 落点：只看会话详情，摘要里没有这些字段。**不做乐观假设**。
             forkCurrent = history?.forkCurrent == true,
             forkAtMessage = history?.forkAtMessage == true,

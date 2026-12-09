@@ -136,7 +136,7 @@
 
     <string name="settings_section_bubbles">Bubbles &amp; layout</string>
     <string name="settings_section_reading">Reading</string>
-    <string name="settings_section_actions">Message actions</string>
+    <string name="settings_section_actions">Chat &amp; input</string>
     <string name="settings_section_sessions">Session list</string>
     <string name="settings_section_language">Language</string>
     <string name="settings_section_notifications">Notifications</string>
@@ -222,7 +222,7 @@
 
     <!-- Storage dashboard -->
     <string name="settings_storage">Storage</string>
-    <string name="settings_storage_description">Disk footprint of the hub\'s SQLite database (database, write-ahead log, shared memory).</string>
+    <string name="settings_storage_description">Disk footprint of the hub\'s SQLite database (database, write-ahead log, shared memory), plus local copies on this phone. Local items can be cleared one by one.</string>
     <string name="settings_storage_chart_title">SQLite files</string>
     <string name="settings_storage_chart_empty">No storage data reported.</string>
     <string name="settings_storage_database">Database</string>
@@ -486,6 +486,8 @@
 
     <!-- Permission footers (B-M3b) -->
     <string name="chat_perm_allow">Allow</string>
+    <string name="chat_pending_sheet_title">Waiting for approval</string>
+    <string name="chat_pending_sheet_subtitle">Approve or deny right here; same effect as the card in chat.</string>
     <string name="chat_perm_deny">Deny</string>
     <string name="chat_perm_abort">Abort</string>
     <string name="chat_perm_allow_for_session">Allow for this session</string>
@@ -851,7 +853,7 @@
     <string name="chat_status_offline">offline</string>
     <string name="chat_status_permission_required">permission required</string>
     <string name="chat_status_pending_entry">review</string>
-    <string name="chat_status_pending_action">%1$d approval(s) waiting — tap to jump to them</string>
+    <string name="chat_status_pending_action">%1$d approval(s) waiting — tap to review them</string>
     <plurals name="chat_status_background_tasks">
         <item quantity="one">%1$d background task running</item>
         <item quantity="other">%1$d background tasks running</item>
@@ -893,6 +895,9 @@
     <string name="settings_table_preview">Table preview</string>
     <string name="settings_table_preview_description">Wide tables show a full-screen preview button (works in landscape).</string>
     <string name="image_loading">Loading image…</string>
+    <string name="chat_image_stack_page_description">%1$d of %2$d photos, swipe to browse, tap to open</string>
+    <string name="chat_image_stack_action_next">Next photo</string>
+    <string name="chat_image_stack_action_previous">Previous photo</string>
     <string name="image_load_failed">Could not load this image</string>
     <string name="image_page_indicator">%1$d / %2$d</string>
     <string name="image_close">Close</string>
@@ -975,11 +980,12 @@
     <string name="files_download_cancel">Cancel download</string>
     <string name="files_download_cancelled">Download cancelled</string>
     <string name="process_fold_label">Process</string>
+    <string name="process_fold_running">running</string>
     <string name="process_thinking">thinking %1$d</string>
     <string name="process_tools">tools %1$d</string>
     <string name="process_terminal">terminal %1$d</string>
     <string name="settings_fold_process">Fold the process</string>
-    <string name="settings_fold_process_description">Collapse thinking, tools and terminal output of each turn into one line; the agent keeps writing outside it.</string>
+    <string name="settings_fold_process_description">Thinking, tools and terminal output collapse into one Process row pinned at the bottom of the process area; earlier notes and images stay above in order, the reply stays below.</string>
     <string name="media_type_pdf">PDF</string>
     <string name="media_type_sheet">Spreadsheet</string>
     <string name="media_type_slides">Slides</string>
@@ -990,6 +996,38 @@
     <string name="media_more_actions">More actions</string>
     <string name="media_type_image">Image</string>
     <string name="settings_local_media_browse">Browse downloaded files</string>
+    <string name="settings_local_storage_title">On-device storage</string>
+    <string name="settings_local_storage_entry">On-device storage &amp; cleanup</string>
+    <string name="settings_local_storage_entry_desc">Cache, session indexes, diagnostic logs and downloaded files</string>
+    <string name="settings_local_storage_desc">Only copies on this phone are touched; sessions and files on the hub are unaffected. Cache and indexes rebuild on demand.</string>
+    <string name="settings_local_storage_card_title">This phone</string>
+    <string name="settings_local_storage_size_line">%1$s on this phone</string>
+    <string name="settings_local_storage_files_expand">View %1$d files</string>
+    <string name="settings_local_storage_files_collapse">Hide files</string>
+    <string name="settings_local_storage_select_all">Select all</string>
+    <string name="settings_local_storage_select_none">None</string>
+    <string name="settings_local_storage_files_selected">%1$d selected</string>
+    <string name="settings_local_storage_filter_all">All</string>
+    <string name="settings_local_storage_nothing_selected">Nothing selected</string>
+    <string name="settings_local_storage_summary">Will clear %1$d items · about %2$s</string>
+    <string name="settings_local_storage_clear_selected">Clear selected</string>
+    <string name="settings_local_storage_confirm_title">Clear selected items?</string>
+    <string name="settings_local_storage_confirm_body">Removes %1$d categories and %2$d downloaded files. Unchecked files stay on the phone; cache and indexes rebuild on demand.</string>
+    <string name="settings_local_storage_total">Total</string>
+    <string name="settings_local_storage_scanning">Scanning…</string>
+    <string name="settings_local_storage_cache">Cache</string>
+    <string name="settings_local_storage_cache_detail">Chat images, attachments and temp exports · %1$s</string>
+    <string name="settings_local_storage_history">Session index</string>
+    <string name="settings_local_storage_history_detail">%1$d sessions · %2$s</string>
+    <string name="settings_local_storage_diagnostics">Diagnostic logs</string>
+    <string name="settings_local_storage_downloads_detail">%1$d files · %2$s</string>
+    <string name="settings_local_storage_clear">Clear</string>
+    <string name="settings_local_storage_delete">Delete</string>
+    <string name="settings_local_storage_browse">Browse</string>
+    <string name="settings_local_storage_cleared">Cleared %1$d items</string>
+    <string name="settings_local_storage_cleared_size">Freed %1$s</string>
+    <string name="settings_local_storage_history_confirm_title">Clear session indexes?</string>
+    <string name="settings_local_storage_history_confirm_body">Removes the local message index of every session, including archived ones. It rebuilds when you open a session; the hub is unaffected.</string>
     <string name="settings_local_media_title">Downloaded files</string>
     <string name="settings_export_diagnostics">Export diagnostics</string>
     <string name="settings_export_diagnostics_desc">Share the scroll trace so the jump can be diagnosed.</string>
@@ -1163,6 +1201,9 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="chat_queued_retry">Retry</string>
     <string name="settings_group_chimes">Sounds</string>
     <string name="settings_group_chat_behavior">Chat behavior</string>
+    <string name="settings_group_reading_process">Reading &amp; process</string>
+    <string name="settings_group_display">Display</string>
+    <string name="settings_group_input_feedback">Input &amp; sounds</string>
     <string name="chat_parent_session">Parent</string>
     <string name="session_row_children_count">%1$d sub-sessions</string>
     <string name="session_row_children_waiting">%1$d waiting</string>

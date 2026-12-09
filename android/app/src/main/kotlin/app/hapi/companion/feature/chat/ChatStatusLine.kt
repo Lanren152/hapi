@@ -74,8 +74,9 @@ internal fun ChatStatusLine(
     runStatusAvailable: Boolean = false,
     onOpenRunStatus: (() -> Unit)? = null,
     /**
-     * 等待授权时点状态条：跳到会话末尾那张审批卡。
-     * 以前这一行只显示「需要授权」却点不动，用户得自己滑到底。
+     * 等待授权时点状态条：打开待授权面板（2026-12-09）。
+     * 以前是跳到会话末尾那张审批卡；聊天里的卡可能根本不存在（agy/MCP 请求、
+     * 窗口裁剪），面板直接读 `agentState.requests`，永远点得到。
      */
     onOpenPendingApproval: (() -> Unit)? = null,
     /** 上下文用量（网页版 StatusBar 右侧那一栏）。null = 还没有数据，不显示。 */

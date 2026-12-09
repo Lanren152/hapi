@@ -17,15 +17,18 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +56,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -64,8 +68,14 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -86,9 +96,11 @@ import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.chat.GeneratedImageBlock
 import coil.ImageLoader
 import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -205,6 +217,239 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
             modelOf = { entry -> media.modelOf(entry.imageId, entry.fileName) },
             onDismiss = { fallbackViewerOpen = false },
             onShare = { entry -> scope.launch { shareChatImage(context, media, entry) } },
+        )
+    }
+}
+
+/** 照片卡最大高度；行高统一靠它。 */
+private val FanMaxHeight = 196.dp
+
+/** 单张卡片最多占容器宽度的比例。 */
+private const val FanCardWidthFraction = 0.46f
+
+/** 左右两张邻居照片露出的宽度。 */
+private val PeekVisible = 7.dp
+
+/**
+ * 一组连续生成的图片，照微信多图消息的样子摆（2026-12-09 曹大人定稿）。
+ *
+ * - 当前这张立在中间；前后两张各贴着它露出一条边，不旋转——微信正常状态
+ *   就是这样，滑动时的倾斜只是它的动效，不照搬。
+ * - 卡上不挂页码、计数角标，跟微信一致；张数由读屏描述播报。
+ * - 横向滑动翻页，默认停在新的一张；手动翻走后不再自动跟新图。
+ * - 单击整堆打开全屏查看器（整场会话的图，从这里这张开始左右翻）。
+ */
+@Composable
+internal fun ImageStackView(images: List<GeneratedImageBlock>, modifier: Modifier = Modifier) {
+    if (images.isEmpty()) return
+    val count = images.size
+    val media = LocalChatMedia.current
+    val gallery = LocalChatImageGallery.current
+    val openGallery = LocalImageGalleryOpener.current
+    val scope = rememberCoroutineScope()
+    var fallbackBlock by remember { mutableStateOf<GeneratedImageBlock?>(null) }
+    val pagerState = rememberPagerState(initialPage = images.lastIndex) { count }
+    // 跟着最新一张走；用户自己翻到别处就停跟，翻回最后一张再恢复。
+    var followTail by remember(images.first().imageId) { mutableStateOf(true) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) followTail = pagerState.currentPage == pagerState.pageCount - 1
+        }
+    }
+    LaunchedEffect(count) {
+        if (pagerState.currentPage > images.lastIndex) {
+            // 转录重组时这一堆可能变短；页码先夹回去，别让翻页器拿着旧下标。
+            pagerState.scrollToPage(images.lastIndex)
+        } else if (followTail && pagerState.currentPage != images.lastIndex) {
+            pagerState.scrollToPage(images.lastIndex)
+        }
+    }
+    val currentPage = pagerState.currentPage.coerceIn(0, images.lastIndex)
+    val nextLabel = stringResource(R.string.chat_image_stack_action_next)
+    val prevLabel = stringResource(R.string.chat_image_stack_action_previous)
+
+    // 当前这张的实际尺寸：左右邻居照它的尺寸贴边，不自己算比例。
+    var frontSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+
+    // 点击和读屏语义放在翻页页内，不放在外层：外层挂 clickable 会把
+    // 横向拖动吃掉，翻页就滑不动了（2026-12-09 模拟器实测）。
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(FanMaxHeight)
+            .clipToBounds()
+            .testTag("chat-image-stack"),
+    ) {
+        val cardMaxWidth = maxWidth * FanCardWidthFraction
+        // 左右邻居：和当前这张一样大，只各露出一条边，纯装饰、不进读屏。
+        val frontWidthDp = with(density) { frontSize.width.toDp() }
+        val frontHeightDp = with(density) { frontSize.height.toDp() }
+        if (frontSize.width > 0 && frontSize.height > 0) {
+            if (currentPage > 0) {
+                PeekCard(
+                    image = images[currentPage - 1],
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(frontWidthDp, frontHeightDp)
+                        .graphicsLayer { translationX = -PeekVisible.toPx() },
+                )
+            }
+            if (currentPage < images.lastIndex) {
+                PeekCard(
+                    image = images[currentPage + 1],
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(frontWidthDp, frontHeightDp)
+                        .graphicsLayer { translationX = PeekVisible.toPx() },
+                )
+            }
+        }
+        HorizontalPager(
+            state = pagerState,
+            key = { index -> images.getOrNull(index)?.imageId ?: "stack-missing-$index" },
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val pageImage = images.getOrNull(page)
+            if (pageImage == null) return@HorizontalPager
+            val pageDescription = stringResource(
+                R.string.chat_image_stack_page_description,
+                page.coerceAtMost(count - 1) + 1,
+                count,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable {
+                        val target = pageImage
+                        if (openGallery != null) openGallery(target.imageId) else fallbackBlock = target
+                    }
+                    .semantics {
+                        contentDescription = pageDescription
+                        customActions = listOf(
+                            CustomAccessibilityAction(nextLabel) {
+                                if (pagerState.currentPage < images.lastIndex) {
+                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                }
+                                true
+                            },
+                            CustomAccessibilityAction(prevLabel) {
+                                if (pagerState.currentPage > 0) {
+                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                                }
+                                true
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                FanImageCard(
+                    image = pageImage,
+                    maxWidth = cardMaxWidth,
+                    modifier = if (page == pagerState.currentPage) {
+                        Modifier.onSizeChanged { frontSize = it }
+                    } else {
+                        Modifier
+                    },
+                )
+            }
+        }
+    }
+
+    val imageLoader = media.imageLoader
+    if (fallbackBlock != null && imageLoader != null) {
+        val block = fallbackBlock!!
+        val entries = gallery.ifEmpty { listOf(ChatImageEntry(block.imageId, block.fileName)) }
+        val start = entries.indexOfFirst { it.imageId == block.imageId }.coerceAtLeast(0)
+        ImageGalleryDialog(
+            entries = entries,
+            startIndex = start,
+            imageLoader = imageLoader,
+            modelOf = { entry -> media.modelOf(entry.imageId, entry.fileName) },
+            onDismiss = { fallbackBlock = null },
+        )
+    }
+}
+
+/**
+ * 扇形里的一张照片：按原比例、cover 裁切（裁掉的是显示层，点开看全图），
+ * 圆角 6dp，尺寸受 [maxWidth] 和 [FanMaxHeight] 约束。读屏由外层整堆统一播报。
+ */
+@Composable
+private fun FanImageCard(
+    image: GeneratedImageBlock,
+    maxWidth: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val media = LocalChatMedia.current
+    val url = remember(image.imageId) { media.generatedImageUrl(image.imageId) }
+    if (media.imageLoader == null || url == null) return
+    val localState = rememberLocalMedia(image, media)
+    // 先按 3:4 占位，画出来知道真实比例后再校正一次。
+    var ratio by remember(image.imageId) { mutableFloatStateOf(3f / 4f) }
+    SubcomposeAsyncImage(
+        model = localState.file ?: url,
+        imageLoader = media.imageLoader,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .widthIn(max = maxWidth)
+            .heightIn(max = FanMaxHeight)
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clearAndSetSemantics {},
+        loading = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
+        },
+        error = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(R.string.image_load_failed),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
+        },
+        success = { state ->
+            val isz = state.painter.intrinsicSize
+            if (isz.width.isFinite() && isz.height.isFinite() && isz.width > 0f && isz.height > 0f) {
+                // 微信的图片卡是 3:4 到 4:3 之间的窗口：长截图裁成 3:4，
+                // 超宽图裁成 4:3，点开才看全图。
+                val real = (isz.width / isz.height).coerceIn(3f / 4f, 4f / 3f)
+                LaunchedEffect(real) {
+                    if (abs(real - ratio) > 0.001f) ratio = real
+                }
+            }
+            SubcomposeAsyncImageContent()
+        },
+    )
+}
+
+/** 左右的邻居照片：和当前这张同尺寸，cover 裁切，只露一条边。纯装饰，不进读屏。 */
+@Composable
+private fun PeekCard(image: GeneratedImageBlock, modifier: Modifier = Modifier) {
+    val media = LocalChatMedia.current
+    val url = remember(image.imageId) { media.generatedImageUrl(image.imageId) }
+    if (media.imageLoader == null || url == null) return
+    val localState = rememberLocalMedia(image, media)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clearAndSetSemantics {},
+    ) {
+        SubcomposeAsyncImage(
+            model = localState.file ?: url,
+            imageLoader = media.imageLoader,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            loading = {},
+            error = {},
         )
     }
 }

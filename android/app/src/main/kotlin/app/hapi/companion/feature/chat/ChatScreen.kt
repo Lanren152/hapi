@@ -199,6 +199,10 @@ internal fun ChatScreen(
     // 会话设置（权限 + 模型 + 强度）：输入栏入口与右上齿轮开的是同一个面板。
     var configSheetOpen by remember { mutableStateOf(false) }
     var runStatusOpen by remember { mutableStateOf(false) }
+    // 待授权面板（2026-12-09）：状态条「等待授权」直接开面板，不再只跳到末尾
+    // ——聊天里可能根本没有那张卡（agy/MCP 请求、窗口裁剪），面板以 agentState
+    // 的 requests 为准，永远点得到。
+    var pendingApprovalsOpen by remember { mutableStateOf(false) }
     var expandEditorOpen by remember { mutableStateOf(false) }
     var scheduleOpen by rememberSaveable { mutableStateOf(false) }
     var renameDialogOpen by remember { mutableStateOf(false) }
@@ -567,8 +571,8 @@ internal fun ChatScreen(
                         backgroundTaskCount = state.header.backgroundTaskCount,
                         runStatusAvailable = state.runStatus != null,
                         onOpenRunStatus = { runStatusOpen = true },
-                        // 等待授权时直接跳到会话末尾那张审批卡（状态条以前点不动）。
-                        onOpenPendingApproval = { viewModel.jumpToLatest() },
+                        // 等待授权：打开审批面板，直接允许/拒绝（2026-12-09）。
+                        onOpenPendingApproval = { pendingApprovalsOpen = true },
                         // 分母：消息自带 contextWindow 优先（服务端实报），拿不到才按
                         // flavor/model 估；估不出来就只显示 token 数、不显示百分比。
                         contextSize = state.latestUsage?.contextSize,
@@ -843,6 +847,18 @@ internal fun ChatScreen(
                 onDismiss = { runStatusOpen = false },
             )
         }
+    }
+    // 请求都处理完就收起面板；留着空面板会让人以为还没批完。
+    LaunchedEffect(state.pendingApprovals.isEmpty()) {
+        if (state.pendingApprovals.isEmpty()) pendingApprovalsOpen = false
+    }
+    if (pendingApprovalsOpen) {
+        PendingApprovalsSheet(
+            requests = state.pendingApprovals,
+            onAllow = { id -> viewModel.resolvePermission(id, PermissionAction.Allow) },
+            onDeny = { id -> viewModel.resolvePermission(id, PermissionAction.Deny) },
+            onDismiss = { pendingApprovalsOpen = false },
+        )
     }
     if (expandEditorOpen) {
         // 放大编辑：内容与底部输入框共用同一份草稿，关掉即同步。

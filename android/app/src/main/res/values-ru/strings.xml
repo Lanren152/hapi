@@ -174,7 +174,7 @@
 
     <!-- Storage dashboard -->
     <string name="settings_storage">Хранилище</string>
-    <string name="settings_storage_description">Место на диске, занимаемое базой SQLite хаба (база, журнал упреждающей записи, общая память).</string>
+    <string name="settings_storage_description">Место на диске: база SQLite хаба (база, журнал упреждающей записи, общая память) и локальные копии на телефоне. Локальные пункты можно очищать по отдельности.</string>
     <string name="settings_storage_chart_title">Файлы SQLite</string>
     <string name="settings_storage_chart_empty">Данные о хранилище не переданы.</string>
     <string name="settings_storage_database">База данных</string>
@@ -424,6 +424,8 @@
 
     <!-- Permission footers (B-M3b) -->
     <string name="chat_perm_allow">Разрешить</string>
+    <string name="chat_pending_sheet_title">Ожидают одобрения</string>
+    <string name="chat_pending_sheet_subtitle">Одобрить или отклонить прямо здесь; действует так же, как карточка в чате.</string>
     <string name="chat_perm_deny">Отклонить</string>
     <string name="chat_perm_abort">Прервать</string>
     <string name="chat_perm_allow_for_session">Разрешить для этой сессии</string>
@@ -821,6 +823,9 @@
     <string name="chat_queued_retry">Повторить</string>
     <string name="settings_group_chimes">Звуки</string>
     <string name="settings_group_chat_behavior">Поведение чата</string>
+    <string name="settings_group_reading_process">Чтение и процесс</string>
+    <string name="settings_group_display">Отображение</string>
+    <string name="settings_group_input_feedback">Ввод и звуки</string>
     <string name="settings_show_timestamps">Показывать время отправки</string>
     <string name="settings_show_timestamps_description">HH:mm под каждым сообщением; для старых сообщений добавляется дата.</string>
     <string name="chat_parent_session">Родительская сессия</string>
@@ -841,6 +846,9 @@
     <string name="chat_tool_status_running">выполняется</string>
     <string name="chat_tool_status_done">готово</string>
     <string name="image_loading">Изображение загружается…</string>
+    <string name="chat_image_stack_page_description">Фото %1$d из %2$d, смахните для пролистывания, нажмите, чтобы открыть</string>
+    <string name="chat_image_stack_action_next">Следующее фото</string>
+    <string name="chat_image_stack_action_previous">Предыдущее фото</string>
     <string name="image_load_failed">Не удалось загрузить изображение</string>
     <string name="chat_group_expanded">Развёрнуто</string>
     <string name="chat_group_collapsed">Свёрнуто</string>
@@ -849,7 +857,7 @@
     <!-- Паритет с en/zh: переводы, добавленные 2026-11-23 -->
     <string name="settings_section_bubbles">Пузыри и макет</string>
     <string name="settings_section_reading">Чтение</string>
-    <string name="settings_section_actions">Действия с сообщениями</string>
+    <string name="settings_section_actions">Чат и ввод</string>
     <string name="settings_section_sessions">Список сессий</string>
     <string name="settings_section_notifications">Уведомления</string>
     <string name="settings_theme_style">Стиль темы</string>
@@ -992,6 +1000,8 @@
     <string name="chat_status_online">онлайн</string>
     <string name="chat_status_offline">офлайн</string>
     <string name="chat_status_permission_required">требуется разрешение</string>
+    <string name="chat_status_pending_entry">проверить</string>
+    <string name="chat_status_pending_action">Запросов на одобрение: %1$d — нажмите, чтобы обработать</string>
     <string name="chat_expand_editor">Развернуть редактор</string>
     <string name="chat_expand_editor_title">Редактирование сообщения</string>
     <string name="chat_expand_editor_close">Закрыть</string>
@@ -1085,11 +1095,12 @@
     <string name="files_download_cancel">Отменить загрузку</string>
     <string name="files_download_cancelled">Загрузка отменена</string>
     <string name="process_fold_label">Процесс</string>
+    <string name="process_fold_running">выполняется</string>
     <string name="process_thinking">рассуждения %1$d</string>
     <string name="process_tools">инструменты %1$d</string>
     <string name="process_terminal">терминал %1$d</string>
     <string name="settings_fold_process">Сворачивать процесс</string>
-    <string name="settings_fold_process_description">Рассуждения, инструменты и вывод терминала каждого хода собираются в одну строку «Процесс»; текст агента остаётся снаружи.</string>
+    <string name="settings_fold_process_description">Рассуждения, инструменты и вывод терминала собираются в одну строку «Процесс» внизу процесса; заметки и изображения остаются выше по порядку, ответ — ниже.</string>
     <string name="media_type_pdf">PDF</string>
     <string name="media_type_sheet">Таблица</string>
     <string name="media_type_slides">Презентация</string>
@@ -1100,6 +1111,38 @@
     <string name="media_more_actions">Ещё действия</string>
     <string name="media_type_image">Изображение</string>
     <string name="settings_local_media_browse">Просмотр скачанных файлов</string>
+    <string name="settings_local_storage_title">Локальное хранилище</string>
+    <string name="settings_local_storage_entry">Локальное хранилище</string>
+    <string name="settings_local_storage_entry_desc">Кэш, индексы сессий, журналы и скачанные файлы</string>
+    <string name="settings_local_storage_desc">Удаляются только копии на телефоне; сессии и файлы на hub не затрагиваются. Кэш и индексы создаются заново по мере необходимости.</string>
+    <string name="settings_local_storage_card_title">Этот телефон</string>
+    <string name="settings_local_storage_size_line">%1$s на телефоне</string>
+    <string name="settings_local_storage_files_expand">Показать %1$d файлов</string>
+    <string name="settings_local_storage_files_collapse">Скрыть файлы</string>
+    <string name="settings_local_storage_select_all">Все</string>
+    <string name="settings_local_storage_select_none">Ничего</string>
+    <string name="settings_local_storage_files_selected">Выбрано: %1$d</string>
+    <string name="settings_local_storage_filter_all">Все</string>
+    <string name="settings_local_storage_nothing_selected">Ничего не выбрано</string>
+    <string name="settings_local_storage_summary">Будет очищено %1$d пунктов · около %2$s</string>
+    <string name="settings_local_storage_clear_selected">Очистить выбранное</string>
+    <string name="settings_local_storage_confirm_title">Очистить выбранные пункты?</string>
+    <string name="settings_local_storage_confirm_body">Удаляются %1$d категории и %2$d скачанных файлов; неотмеченные файлы остаются на телефоне. Кэш и индексы создаются заново.</string>
+    <string name="settings_local_storage_total">Итого</string>
+    <string name="settings_local_storage_scanning">Считаем…</string>
+    <string name="settings_local_storage_cache">Кэш</string>
+    <string name="settings_local_storage_cache_detail">Изображения чата, вложения и временные файлы · %1$s</string>
+    <string name="settings_local_storage_history">Индекс сессий</string>
+    <string name="settings_local_storage_history_detail">%1$d сессий · %2$s</string>
+    <string name="settings_local_storage_diagnostics">Журналы диагностики</string>
+    <string name="settings_local_storage_downloads_detail">%1$d файлов · %2$s</string>
+    <string name="settings_local_storage_clear">Очистить</string>
+    <string name="settings_local_storage_delete">Удалить</string>
+    <string name="settings_local_storage_browse">Обзор</string>
+    <string name="settings_local_storage_cleared">Очищено: %1$d</string>
+    <string name="settings_local_storage_cleared_size">Освобождено %1$s</string>
+    <string name="settings_local_storage_history_confirm_title">Очистить индексы сессий?</string>
+    <string name="settings_local_storage_history_confirm_body">Удаляет локальный индекс сообщений всех сессий, включая архивные. Он создастся заново при открытии сессии; hub не затрагивается.</string>
     <string name="settings_local_media_title">Скачанные файлы</string>
     <string name="settings_export_diagnostics">Экспорт диагностики</string>
     <string name="settings_export_diagnostics_desc">Поделиться трассировкой прокрутки, чтобы диагностировать скачок.</string>
