@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.393](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.393) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.426](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.426) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
@@ -26,7 +26,7 @@ Android reports a signature mismatch.
 
 这个分支把 Android 伴侣端作为主要产品面，重点补强手机上的会话编排、子窗口追溯、媒体离线、长会话交互和无障碍。Hub、CLI 和 Agent 仍然跑在用户自己的电脑上，数据不经过第三方账号服务器。
 
-富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换和阅读模式；非法块自动回退普通代码块；生成式界面（`openui`）再补一张按数据换形态的卡。会话列表支持多选与按子树批量归档、清理。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md) 与 [`docs/guide/openui.md`](docs/guide/openui.md)。
+富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换和阅读模式；非法块自动回退普通代码块；生成式界面（`openui`）再补一张按数据换形态的卡。聊天表面按手机习惯收过一轮：过程区的碎嘴子与图片按时间顺序留在原位，思考与工具收成一行；连续生成的图片叠成微信式的一张卡（当前这张居中、两侧露邻居边，左右滑翻页，点开看全图）；等待授权时状态条直接打开审批面板，逐条允许或拒绝。会话列表支持多选与按子树批量归档、清理。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md) 与 [`docs/guide/openui.md`](docs/guide/openui.md)。
 
 当前源码已经公开，默认分支为 `release/0.30.7-local`。这个分支保留上游 AGPL-3.0 许可证、作者署名和修改说明。
 
@@ -49,9 +49,17 @@ workflows that are awkward or missing in a browser:
 - **Offline media** — WorkManager prefetch on agent-ready and a 15-minute
   reconciliation pass. Generated images, video, audio and documents share one
   download progress model with determinate and indeterminate states.
+- **A chat surface built for the phone** — process and thinking lines fold into
+  one row at the bottom of the process area, consecutive generated photos stack
+  into one WeChat-style card (current photo centred, neighbours peeking 7 dp,
+  swipe to page, tap for the full-screen viewer at that photo), and the
+  status-bar permission entry opens an Allow/Deny sheet that stays usable when
+  the approval card is off-screen.
 - **Long-conversation ergonomics** — observer-only long-press handling,
   cursor-drag protection, bare-URL linkification, single-URL code-block cards,
-  search, history navigation and scroll-position preservation.
+  prose file paths stay plain text (explicit markdown links and whole-path
+  inline code still open the file viewer), search, history navigation and
+  scroll-position preservation.
 - **Accessibility as a contract** — TalkBack labels, 48 dp hit targets, reduced
   motion support, semantic grouping, and explicit result announcements for
   quick actions.

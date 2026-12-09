@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-06
+日期：2026-12-09（更新到 `0.30.7-local.426`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.342` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.426` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `integrate/upstream-fixes-2026-12-03`，HEAD `e9be321f` |
-| 本地与上游关系 | 本地领先 120 个提交，落后 334 个提交（基于 0.34.x） |
-| 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-75.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.342`（versionCode 1000342） |
+| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.426` |
+| 本地与上游关系 | 本地领先 180 个提交，落后 369 个提交（对照 origin/main，2026-12-09） |
+| 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
+| Android 版本名 | `0.30.7-local.426`（versionCode 1000426） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。
@@ -117,9 +117,9 @@
 
 | ID | 功能 | 用户看到什么 | 证据 |
 |---|---|---|---|
-| F44 | Markdown | 标题、列表、表格、引用、代码块高亮、复制、行号 | `ui/markdown/*` |
+| F44 | Markdown | 标题、列表、表格、引用、代码块高亮、复制、行号；裸文件路径保持纯文本，显式链接与行内代码可点开 | `ui/markdown/*` |
 | F45 | 公式与 Mermaid | 数学公式、流程图/时序图渲染 | `MathMermaidView.kt` |
-| F46 | 图片 | 内联图片、点击放大；生成的媒体见 F47 | `Markdown.kt`、`media_*` |
+| F46 | 图片 | 内联图片、点击放大；连续生成的图片叠成微信式叠放卡：当前这张居中、邻居各露 7dp 直边、左右滑翻页、点开全屏从当前这张起翻 | `GeneratedImageBlockView.kt`、`Markdown.kt`、`media_*` |
 | F47 | 生成媒体 | 生成的图/视频/音频内联预览、播放、下载、分享 | `GeneratedMediaViews.kt` |
 | F48 | 富卡片（rich block） | metrics / 图表 / 表格 / 对比 / 时间线 / 排名 / 行动按钮 / 引用 / 二维码 / 产物卡 | `RichBlockView.kt`、`shared/src/richBlock.ts` |
 | F49 | 文件下载卡 | 大文件生成 https 链接卡，点开即下 | `cli` send_file + `/api/shared-files` |
@@ -135,7 +135,7 @@
 
 | ID | 功能 | 用户看到什么 | 证据 |
 |---|---|---|---|
-| F57 | 工具授权 | 允许 / 拒绝 / 本会话允许 / 允许全部编辑；状态回执 | `PermissionActionViews.kt` |
+| F57 | 工具授权 | 允许 / 拒绝 / 本会话允许 / 允许全部编辑；状态回执；聊天里没有审批卡时，状态条打开审批面板直接批 | `PermissionActionViews.kt`、`PendingApprovalsSheet.kt` |
 | F58 | 选择题工具 | 单选/多选/其他/补充说明，逐题作答 | `QuestionDetailsView.kt` |
 | F59 | 计划卡 | 实施 / 继续 两个动作 | `CodexPlanActions.kt` |
 | F60 | 运行状态面板 | 目标、任务、子代理、后台终端、token 用量 | `ChatRunStatusSheet.kt` |
@@ -197,8 +197,8 @@
 | ID | 功能 | 用户看到什么 | 证据 |
 |---|---|---|---|
 | F93 | 外观 | 四套配色（石墨/书斋/天青/曜黑）、浅色/深色/跟随系统、动效开关、气泡样式 | `HapiPalettes.kt`、`ThemePrefs.kt` |
-| F94 | 阅读与显示 | 阅读模式、富卡浮动开关、时间戳、安静 Markdown、表格预览、纯正文模式、文字缩放四档 | `ChatDisplayPrefs.kt` |
-| F95 | 会话行为 | 时间分组、隐藏归档、自动下载文件 | `SettingsScreen.kt` |
+| F94 | 阅读与过程 | 过程折叠、只听正文、回复详情层级、全文入口、文字缩放四档 | `ChatDisplayPrefs.kt` |
+| F95 | 显示与输入 | 表格预览、长消息折叠、键盘 Enter 发送、发送/完成提示音 | `SettingsScreen.kt` |
 | F96 | 编排设置 | 子会话权限策略（跟随/放行）、调度器模式、运行中子会话入口 | `settings_orchestration_*` |
 | F97 | 新会话默认值 | 默认 Agent/模型/思考强度/权限 | `settings_new_session_*` |
 | F98 | 本地媒体 | 查看占用、条数、一键清理 | `DownloadedFilesPage.kt` |
@@ -211,7 +211,7 @@
 |---|---|---|---|
 | F101 | 供应商额度 | 按 provider 返回的窗口（5 小时 / 本周 / 本月等），双条 + 倒计时 + 手动刷新 | `UsageScreen.kt`、`QuotaWindowFormat.kt` |
 | F102 | 用量统计 | 总 token、非缓存、输入/输出、缓存命中率、请求数、估算花费；按天柱状图；按 Agent / 模型排行 | `UsageBarChart.kt`、`UsageMath.kt` |
-| F103 | 存储空间 | SQLite 数据库/预写日志/共享内存环形图、总量、路径 | `StorageScreen.kt` |
+| F103 | 存储空间 | hub SQLite 环形图；「这台手机」按缓存/本地索引/诊断日志/下载文件逐项勾选清理 | `StorageScreen.kt`、`LocalStoragePage.kt` |
 
 ### N. 多会话与编排
 

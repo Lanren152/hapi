@@ -137,6 +137,16 @@ the schedule identity is not lost while scrolling.
   in memory.
 - Background media prefetch on agent-ready and a 15-minute reconciliation pass.
 - Shared download progress with determinate and indeterminate states.
+- Process and thinking lines fold into one row after the last reasoning/tool
+  block; chatter and generated photos keep their order. Consecutive photos
+  stack into one WeChat-style card — current photo centred with its own aspect
+  ratio (clamped 3:4–4:3), neighbours peeking 7 dp as straight edges, swipe to
+  page, tap for the full-screen viewer at that photo.
+- The status-bar permission entry opens an Allow/Deny sheet backed by
+  `agentState.requests`, so pending requests stay actionable when their card
+  is not rendered in the chat (agy/MCP requests, window trimming).
+- Bare file paths in prose stay plain text; explicit markdown links and
+  whole-path inline code still open the file viewer.
 - Relative and custom schedule times, routine detail screens and direct child
   task lists.
 - Notification categories, background Allow/Deny/Reply, encrypted relay or
