@@ -32,64 +32,23 @@ function linkedPath(node: TestNode): string | null {
     return typeof node.url === 'string' ? decodeFilePathHref(node.url) : null
 }
 
-describe('remarkFilePathLinks', () => {
-    it('links relative code paths and strips line suffixes from the target path', () => {
-        const nodes = transform('Open web/src/router.tsx:42 please')
-        const link = nodes.find((node) => node.type === 'link')
+// ── prose text: bare paths stay plain (2026-12-09) ──────────────────────────
+// A clickable node inside a text block makes TalkBack stop on the whole block
+// and jump into the paragraph; prose paths are for reading, so only explicit
+// markdown links and whole-value inlineCode paths become links.
 
-        expect(link?.children?.[0]?.value).toBe('web/src/router.tsx:42')
-        expect(linkedPath(link!)).toBe('web/src/router.tsx')
-    })
-
-    it('links image and markdown filenames for preview', () => {
-        const nodes = transform('See screenshot.png and README.md')
-        const links = nodes.filter((node) => node.type === 'link')
-
-        expect(links.map(linkedPath)).toEqual(['screenshot.png', 'README.md'])
-    })
-
-    it('autolinks Windows absolute paths as hapi-file-candidate (backslash-safe through hast)', () => {
-        const nodes = transform('Open C:\\Users\\dev\\project\\handoff.md and D:/work/app/src/main.ts:12')
-        const links = nodes.filter((node) => node.type === 'link')
-
-        expect(links.map((n) => n.url)).toEqual([
-            'hapi-file-candidate:' + encodeURIComponent('C:\\Users\\dev\\project\\handoff.md'),
-            'hapi-file-candidate:' + encodeURIComponent('D:/work/app/src/main.ts'),
-        ])
-        for (const link of links) {
-            expect(decodeFilePathHref(link.url as string)).toBeNull()
-        }
-    })
-
-    it('does not link other absolute or parent paths', () => {
-        const nodes = transform('Skip /Users/dev/project/a.png, ~/a.png and ../a.png')
-
-        expect(nodes.some((node) => node.type === 'link')).toBe(false)
-    })
-
-    it('does not rewrite ordinary urls', () => {
-        const nodes = transform('Visit https://example.com/web/src/router.tsx')
-
-        expect(nodes.some((node) => node.type === 'link')).toBe(false)
-    })
-
-    it('links newly allowlisted diagram/doc/config extensions', () => {
-        const nodes = transform('See docs/diagram.mmd, arch.puml, notes.rst, data.csv and app.ini')
-        const links = nodes.filter((node) => node.type === 'link')
-
-        expect(links.map(linkedPath)).toEqual([
-            'docs/diagram.mmd',
-            'arch.puml',
-            'notes.rst',
-            'data.csv',
-            'app.ini'
-        ])
-    })
-
-    it('does not link TLD-lookalike extensions in domains', () => {
-        const nodes = transform('Reach example.org or foo.com for details')
-
-        expect(nodes.some((node) => node.type === 'link')).toBe(false)
+describe('remarkFilePathLinks — prose text', () => {
+    it.each([
+        'Open web/src/router.tsx:42 please',
+        'See screenshot.png and README.md',
+        'Open C:\\Users\\dev\\project\\handoff.md and D:/work/app/src/main.ts:12',
+        'See docs/diagram.mmd, arch.puml, notes.rst, data.csv and app.ini',
+        'Skip /Users/dev/project/a.png, ~/a.png and ../a.png',
+        'Visit https://example.com/web/src/router.tsx',
+        'Reach example.org or foo.com for details'
+    ])('leaves bare paths in prose as plain text: %s', (value) => {
+        const nodes = transform(value)
+        expect(nodes).toEqual([{ type: 'text', value }])
     })
 })
 
@@ -227,8 +186,8 @@ describe('remarkFilePathLinks — explicit markdown links', () => {
 
 // ── standalone gate: rewriteExplicitLinks:false (file-preview surface) ────────
 // The standalone renderer has no HappyChatContext, so a hapi-file: link would
-// collapse to plain text. It disables explicit-link rewrite but keeps bare-path
-// and inlineCode autolinks (already inert on that surface, so no regression).
+// collapse to plain text. It disables explicit-link rewrite; prose text is never
+// linked either way (2026-12-09), and inlineCode autolinks stay inert here.
 
 describe('remarkFilePathLinks — rewriteExplicitLinks:false', () => {
     function transformStandalone(children: TestNode[]): TestNode[] {
@@ -246,12 +205,13 @@ describe('remarkFilePathLinks — rewriteExplicitLinks:false', () => {
         expect(decodeFilePathHref(link.url as string)).toBeNull()
     })
 
-    it('still autolinks bare paths and inlineCode', () => {
+    it('leaves prose paths plain and still links inlineCode', () => {
         const nodes = transformStandalone([
             { type: 'text', value: 'see docs/flow.mmd and ' },
             { type: 'inlineCode', value: 'web/src/router.tsx' }
         ])
         const links = nodes.filter((node) => node.type === 'link')
-        expect(links.map(linkedPath)).toEqual(['docs/flow.mmd', 'web/src/router.tsx'])
+        expect(links.map(linkedPath)).toEqual(['web/src/router.tsx'])
+        expect(nodes[0]).toEqual({ type: 'text', value: 'see docs/flow.mmd and ' })
     })
 })

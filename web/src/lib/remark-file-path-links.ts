@@ -5,7 +5,6 @@ const FILE_PATH_CANDIDATE_HREF_PREFIX = 'hapi-file-candidate:'
 
 const PATH_PATTERN = /(?:[A-Za-z]:[\\/]|\.\/|[A-Za-z0-9_.-]+\/)[^\s`"\'<>]*?\.(?:[A-Za-z0-9]{1,12}|lock)(?::\d+(?::\d+)?)?|(?:[A-Za-z0-9_.-]+\.(?:[A-Za-z0-9]{1,12}|lock))(?::\d+(?::\d+)?)?/g
 
-const TRAILING_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?'])
 // Extensions that autolink to the session file viewer. Kept intentionally
 // allowlisted (not "any dotted word") to avoid turning prose like "Node.js" or
 // domains into dead file links. Additions target formats agents actually cite
@@ -72,33 +71,6 @@ function createFileCandidateHref(path: string): string {
     return `${FILE_PATH_CANDIDATE_HREF_PREFIX}${encodeURIComponent(path)}`
 }
 
-function splitTrailingPunctuation(value: string): { path: string; trailing: string } {
-    let path = value
-    let trailing = ''
-
-    while (path.length > 0) {
-        const last = path[path.length - 1]
-        if (TRAILING_PUNCTUATION.has(last)) {
-            trailing = last + trailing
-            path = path.slice(0, -1)
-            continue
-        }
-        if (last === ')' && path.split('(').length <= path.split(')').length) {
-            trailing = last + trailing
-            path = path.slice(0, -1)
-            continue
-        }
-        if (last === ']' || last === '}') {
-            trailing = last + trailing
-            path = path.slice(0, -1)
-            continue
-        }
-        break
-    }
-
-    return { path, trailing }
-}
-
 function stripLineSuffix(value: string): string {
     return value.replace(/:\d+(?::\d+)?$/, '')
 }
@@ -133,45 +105,10 @@ function createAutolinkHref(filePath: string): string {
 }
 
 function linkTextNode(node: MarkdownNode): MarkdownNode[] {
-    const value = node.value ?? ''
-    const parts: MarkdownNode[] = []
-    let lastIndex = 0
-
-    PATH_PATTERN.lastIndex = 0
-    let match: RegExpExecArray | null
-    while ((match = PATH_PATTERN.exec(value)) !== null) {
-        const rawMatch = match[0]
-        const previousChar = match.index > 0 ? value[match.index - 1] : ''
-        if (previousChar === ':' || previousChar === '/' || previousChar === '\\' || previousChar === '.') {
-            continue
-        }
-        const { path: displayPath, trailing } = splitTrailingPunctuation(rawMatch)
-        const filePath = stripLineSuffix(displayPath)
-
-        if (!shouldLinkPath(filePath)) {
-            continue
-        }
-
-        if (match.index > lastIndex) {
-            parts.push({ type: 'text', value: value.slice(lastIndex, match.index) })
-        }
-        parts.push({
-            type: 'link',
-            url: createAutolinkHref(filePath),
-            title: null,
-            children: [{ type: 'text', value: displayPath }]
-        })
-        if (trailing) {
-            parts.push({ type: 'text', value: trailing })
-        }
-        lastIndex = match.index + rawMatch.length
-    }
-
-    if (parts.length === 0) return [node]
-    if (lastIndex < value.length) {
-        parts.push({ type: 'text', value: value.slice(lastIndex) })
-    }
-    return parts
+    // 2026-12-09：正文裸路径不再自动变链接（与手机端一致）。带链接的文本块在
+    // 无障碍语义树里是可点击节点，读屏会多停一站、朗读从该段起跳；文件引用改走
+    // 显式 markdown 链接与 inlineCode 整条路径（下面两个分支），这里原样返回。
+    return [node]
 }
 
 // Convert an `inlineCode` node whose ENTIRE value is a single linkable file

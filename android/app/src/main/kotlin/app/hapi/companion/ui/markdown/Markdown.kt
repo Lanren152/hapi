@@ -1243,7 +1243,11 @@ private fun AnnotatedString.Builder.appendInlineNode(node: Node, ctx: InlineCont
     when (node) {
         is MdText -> {
             val literal = node.literal.orEmpty()
-            if (insideLink) append(literal) else appendTextWithFilePaths(literal, ctx)
+            // 2026-12-09：正文裸路径不再自动变链接。带点击链接的文本在
+            // 无障碍语义树里是一个可点击节点，TalkBack 会多停一站、朗读从该段
+            // 起跳、触摸时框住整块（曹大人实测）。文件引用改走显式 markdown
+            // 链接和行内代码里的整条路径；裸 http(s) 网址仍保留链接。
+            if (insideLink) append(literal) else appendBareUrls(literal, ctx)
         }
         // Soft breaks collapse to spaces on the assistant surface (web parity;
         // user prompts get a breaks-preserving variant later).
@@ -1264,24 +1268,6 @@ private fun AnnotatedString.Builder.appendInlineNode(node: Node, ctx: InlineCont
         is HtmlInline -> append(node.literal.orEmpty())
         else -> appendInlineChildren(node, ctx, insideLink)
     }
-}
-
-/** Plain prose: workspace file citations and bare http(s) URLs. */
-private fun AnnotatedString.Builder.appendTextWithFilePaths(literal: String, ctx: InlineContext) {
-    val links = MarkdownTransforms.detectFilePathLinks(literal)
-    if (links.isEmpty()) {
-        appendBareUrls(literal, ctx)
-        return
-    }
-    var cursor = 0
-    for (link in links) {
-        if (link.range.first > cursor) {
-            appendBareUrls(literal.substring(cursor, link.range.first), ctx)
-        }
-        appendFilePathLink(link.display, link.path, link.line, ctx, monospace = false)
-        cursor = link.range.last + 1
-    }
-    if (cursor < literal.length) appendBareUrls(literal.substring(cursor), ctx)
 }
 
 /** 只在普通 MdText 文本节点调用；Code / Link 不会进入这里。 */
