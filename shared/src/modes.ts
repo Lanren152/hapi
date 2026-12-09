@@ -213,6 +213,40 @@ export function getAllowAllPermissionModeForFlavor(flavor?: string | null): Perm
 export function getLaunchPermissionModesForFlavor(flavor?: string | null): readonly PermissionMode[] {
     return getPermissionModesForFlavor(flavor).filter(mode => flavor !== 'codex' || mode !== 'safe-yolo')
 }
+
+/**
+ * Translate a permission mode across flavors by meaning (2026-12-09).
+ *
+ * `spawn_session` with the `inherit` policy used to copy the parent's literal
+ * mode name; cross-flavor parents (Claude `bypassPermissions` → agy, whose
+ * equivalent is `always-proceed`) failed the allow-list check and the child
+ * silently fell back to its asking default. Match the class first, then pick
+ * the target flavor's native name for that class.
+ *
+ * Same-flavor (or already-supported) modes pass through untouched.
+ */
+export function translatePermissionModeForFlavor(
+    mode: PermissionMode,
+    targetFlavor?: string | null
+): PermissionMode | undefined {
+    if (isPermissionModeAllowedForFlavor(mode, targetFlavor)) return mode
+    const target = getPermissionModesForFlavor(targetFlavor)
+    if (target.length === 0) return undefined
+    const pick = (...names: PermissionMode[]) => names.find(name => target.includes(name))
+
+    // Allow-all class: every flavor names it differently.
+    if (mode === 'yolo' || mode === 'bypassPermissions' || mode === 'always-proceed') {
+        return getAllowAllPermissionModeForFlavor(targetFlavor)
+    }
+    if (mode === 'acceptEdits') return pick('acceptEdits')
+    if (mode === 'auto') return pick('auto', 'autoReview')
+    if (mode === 'autoReview') return pick('autoReview', 'auto')
+    if (mode === 'plan') return pick('plan')
+    if (mode === 'safe-yolo') return pick('safe-yolo')
+    if (mode === 'read-only') return pick('read-only')
+    // Asking class: `default` and `request-review` are the same thing.
+    return pick('request-review', 'default')
+}
 export function getCodexCollaborationModeOptions(): CodexCollaborationModeOption[] {
     return CODEX_COLLABORATION_MODES.map((mode) => ({
         mode,

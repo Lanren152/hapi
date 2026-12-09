@@ -190,6 +190,24 @@ describe('orchestration spawn-child route', () => {
         expect(calls[0]?.[10]).toBe('default')
     })
 
+    it('translates the inherited mode across flavors instead of dropping to ask', async () => {
+        // Claude parent runs without prompts; an agy child must get agy's native
+        // allow-all name (2026-12-09). Before this, the literal-name check failed
+        // and the child silently fell back to its asking default.
+        const { app, calls } = createApp({
+            parent: createParent({ flavor: 'claude', permissionMode: 'bypassPermissions' }),
+            dataDir: createDataDir('inherit')
+        })
+
+        await app.request('/api/sessions/parent-1/spawn-child', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agent: 'agy' })
+        })
+
+        expect(calls[0]?.[10]).toBe('always-proceed')
+    })
+
     it('rejects parents without a machine', async () => {
         const { app, calls } = createApp({ parent: createParent({ machineId: null }) })
 

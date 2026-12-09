@@ -5,6 +5,7 @@ import {
     getAllowAllPermissionModeForFlavor,
     getPermissionModesForFlavor,
     isPermissionModeAllowedForFlavor,
+    translatePermissionModeForFlavor,
     type AgentFlavor,
     type PermissionMode
 } from '@hapi/protocol'
@@ -98,7 +99,9 @@ export function createOrchestrationRoutes(
 
         // Permission policy: explicit spawn argument wins, then the hub policy.
         // `allow` (default) = flavor's allow-all mode; `inherit` = the parent's
-        // current mode when the child flavor supports it.
+        // current mode, translated to the child flavor's native name when the
+        // parent is another flavor (2026-12-09: Claude bypassPermissions →
+        // agy always-proceed; before this, the child fell back to "ask").
         const policy = await resolvePermissionPolicy()
         let permissionMode: PermissionMode | undefined = parsed.data.permissionMode
         if (permissionMode && !isPermissionModeAllowedForFlavor(permissionMode, agent)) {
@@ -118,8 +121,8 @@ export function createOrchestrationRoutes(
         if (!permissionMode) {
             if (policy === 'allow') {
                 permissionMode = getAllowAllPermissionModeForFlavor(agent)
-            } else if (session.permissionMode && isPermissionModeAllowedForFlavor(session.permissionMode, agent)) {
-                permissionMode = session.permissionMode
+            } else if (session.permissionMode) {
+                permissionMode = translatePermissionModeForFlavor(session.permissionMode, agent)
             }
         }
 

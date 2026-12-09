@@ -9,6 +9,7 @@ import {
     getAllowAllPermissionModeForFlavor,
     getPermissionModesForFlavor,
     isPermissionModeAllowedForFlavor,
+    translatePermissionModeForFlavor,
     isSteeringSupportedForFlavor,
     isSteeringSupportedForSession,
 } from './modes'
@@ -213,5 +214,32 @@ describe('isSteeringSupportedForSession', () => {
     it('rejects non-steerable flavors', () => {
         expect(isSteeringSupportedForSession({ flavor: 'gemini' })).toBe(false)
         expect(isSteeringSupportedForSession(null)).toBe(false)
+    })
+})
+
+describe('translatePermissionModeForFlavor', () => {
+    it('keeps a mode the target flavor already supports', () => {
+        expect(translatePermissionModeForFlavor('acceptEdits', 'claude')).toBe('acceptEdits')
+        expect(translatePermissionModeForFlavor('default', 'claude')).toBe('default')
+        expect(translatePermissionModeForFlavor('request-review', 'agy')).toBe('request-review')
+    })
+
+    it('maps the allow-all class to the target flavor native name', () => {
+        expect(translatePermissionModeForFlavor('bypassPermissions', 'agy')).toBe('always-proceed')
+        expect(translatePermissionModeForFlavor('always-proceed', 'claude')).toBe('bypassPermissions')
+        expect(translatePermissionModeForFlavor('yolo', 'claude')).toBe('bypassPermissions')
+        expect(translatePermissionModeForFlavor('bypassPermissions', 'codex')).toBe('yolo')
+    })
+
+    it('maps the asking class by meaning, not by spelling', () => {
+        expect(translatePermissionModeForFlavor('default', 'agy')).toBe('request-review')
+        expect(translatePermissionModeForFlavor('request-review', 'codex')).toBe('default')
+    })
+
+    it('keeps edit/plan classes when the target has them, drops them otherwise', () => {
+        expect(translatePermissionModeForFlavor('acceptEdits', 'agy')).toBe('acceptEdits')
+        expect(translatePermissionModeForFlavor('plan', 'agy')).toBe('plan')
+        // A flavor with no permission modes gets nothing.
+        expect(translatePermissionModeForFlavor('default', 'pi')).toBeUndefined()
     })
 })
