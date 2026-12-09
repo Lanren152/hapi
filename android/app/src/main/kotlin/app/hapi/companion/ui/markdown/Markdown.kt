@@ -1243,10 +1243,10 @@ private fun AnnotatedString.Builder.appendInlineNode(node: Node, ctx: InlineCont
     when (node) {
         is MdText -> {
             val literal = node.literal.orEmpty()
-            // 2026-12-09：正文裸路径不再自动变链接。带点击链接的文本在
-            // 无障碍语义树里是一个可点击节点，TalkBack 会多停一站、朗读从该段
-            // 起跳、触摸时框住整块（曹大人实测）。文件引用改走显式 markdown
-            // 链接和行内代码里的整条路径；裸 http(s) 网址仍保留链接。
+            // 正文裸路径不自动变链接（2026-12-09 上午）。链接 span 会在语义树里
+            // 给文本加点击动作，TalkBack 先整块停一站再按行读、触摸时框住整块
+            // （晚上用蓝字截图复核：没链接的条目按行停，带链接的整块停）。
+            // 文件引用只走显式 markdown 链接；裸 http(s) 网址仍保留链接。
             if (insideLink) append(literal) else appendBareUrls(literal, ctx)
         }
         // Soft breaks collapse to spaces on the assistant surface (web parity;
@@ -1286,33 +1286,12 @@ private fun AnnotatedString.Builder.appendBareUrls(literal: String, ctx: InlineC
     if (cursor < literal.length) append(literal.substring(cursor))
 }
 
-private fun AnnotatedString.Builder.appendFilePathLink(
-    display: String,
-    path: String,
-    line: Int?,
-    ctx: InlineContext,
-    monospace: Boolean,
-) {
-    val listener = LinkInteractionListener { ctx.handler.onFilePath(path, line) }
-    withLink(LinkAnnotation.Clickable("hapi-file:$path", ctx.linkStyles, listener)) {
-        if (monospace) {
-            withStyle(ctx.codeSpanStyle.copy(color = ctx.colors.link)) { append(display) }
-        } else {
-            append(display)
-        }
-    }
-}
-
-/** Inline code: whole-value file paths become links, everything else is a code span. */
+/** Inline code: always a code span (2026-12-09 晚起不再整条变链接). */
 private fun AnnotatedString.Builder.appendInlineCode(literal: String, ctx: InlineContext, insideLink: Boolean) {
-    val whole = if (insideLink) null else MarkdownTransforms.matchWholeFilePath(literal)
-    if (whole != null) {
-        appendFilePathLink(whole.display, whole.path, whole.line, ctx, monospace = true)
-    } else {
-        // 打标：MarkdownInlineText 据此在文字下面画贴字胶囊。
-        withAnnotation(INLINE_CODE_TAG, "") {
-            withStyle(ctx.codeSpanStyle) { append(literal) }
-        }
+    // 整条路径早先会变成蓝色链接；曹大人实测这种蓝字让整块变成一站焦点。
+    // 现在行内代码一律保持代码样式，文件引用只认显式 markdown 链接。
+    withAnnotation(INLINE_CODE_TAG, "") {
+        withStyle(ctx.codeSpanStyle) { append(literal) }
     }
 }
 

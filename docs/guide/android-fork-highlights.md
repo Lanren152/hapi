@@ -145,8 +145,9 @@ the schedule identity is not lost while scrolling.
 - The status-bar permission entry opens an Allow/Deny sheet backed by
   `agentState.requests`, so pending requests stay actionable when their card
   is not rendered in the chat (agy/MCP requests, window trimming).
-- Bare file paths in prose stay plain text; explicit markdown links and
-  whole-path inline code still open the file viewer.
+- Bare file paths and inline code stay plain text (a linked span turns the
+  whole block into one TalkBack stop); only explicit markdown links open the
+  file viewer.
 - Relative and custom schedule times, routine detail screens and direct child
   task lists.
 - Notification categories, background Allow/Deny/Reply, encrypted relay or

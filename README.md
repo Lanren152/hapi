@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.426](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.426) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.427](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.427) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
@@ -57,9 +57,9 @@ workflows that are awkward or missing in a browser:
   the approval card is off-screen.
 - **Long-conversation ergonomics** — observer-only long-press handling,
   cursor-drag protection, bare-URL linkification, single-URL code-block cards,
-  prose file paths stay plain text (explicit markdown links and whole-path
-  inline code still open the file viewer), search, history navigation and
-  scroll-position preservation.
+  prose file paths and inline code stay plain text (a linked span turns the
+  whole block into one TalkBack stop; only explicit markdown links open the
+  file viewer), search, history navigation and scroll-position preservation.
 - **Accessibility as a contract** — TalkBack labels, 48 dp hit targets, reduced
   motion support, semantic grouping, and explicit result announcements for
   quick actions.
