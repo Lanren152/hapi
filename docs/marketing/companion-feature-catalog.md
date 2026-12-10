@@ -24,7 +24,7 @@
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
 | 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.439` |
-| 本地与上游关系 | 本地领先 184 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
+| 本地与上游关系 | 本地领先 185 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
 | 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
 | Android 版本名 | `0.30.7-local.439`（versionCode 1000439） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
