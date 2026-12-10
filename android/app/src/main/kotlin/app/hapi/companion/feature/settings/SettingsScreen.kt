@@ -174,6 +174,9 @@ fun SettingsScreen(
     onClearMedia: suspend () -> Int = { 0 },
     /** 深链：直接打开某个二级页（目前支持 `orchestration`）。 */
     initialPage: String? = null,
+    /** 自动选线路开关（2026-12-10）；测试/预览用默认值。 */
+    routeAutoEnabled: Boolean = true,
+    onRouteAutoChange: (Boolean) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val theme by viewModel.themeSettings.collectAsState()
@@ -293,6 +296,8 @@ fun SettingsScreen(
                         if (orchestrationMode == "inherit") R.string.settings_orchestration_inherit
                         else R.string.settings_orchestration_allow,
                     ),
+                    autoRouteEnabled = routeAutoEnabled,
+                    onAutoRouteChange = onRouteAutoChange,
                     onOpen = { page = it },
                 )
 
@@ -958,6 +963,9 @@ private fun MainPage(
     orchestrationSupported: Boolean,
     /** 一级页右侧显示的当前权限档位。 */
     permissionLabel: String,
+    /** 自动选线路开关（2026-12-10）。 */
+    autoRouteEnabled: Boolean,
+    onAutoRouteChange: (Boolean) -> Unit,
     onOpen: (SettingsPage) -> Unit,
 ) {
     SettingsSection(title = stringResource(R.string.settings_group_chat)) {
@@ -1008,6 +1016,15 @@ private fun MainPage(
         }
     }
     SettingsSection(title = stringResource(R.string.settings_group_general)) {
+        // 自动选线路（2026-12-10）：放在连通性这一组的最前面，管的是「走哪条路」。
+        HapiSwitchRow(
+            label = stringResource(R.string.settings_route_auto),
+            description = stringResource(R.string.settings_route_auto_description),
+            checked = autoRouteEnabled,
+            enabled = true,
+            onCheckedChange = onAutoRouteChange,
+        )
+        SettingsDivider()
         SettingsRow(
             label = stringResource(R.string.settings_section_language),
             value = languageValue,

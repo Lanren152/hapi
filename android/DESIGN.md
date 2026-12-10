@@ -621,6 +621,15 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 
 只记「改了什么、为什么」，不记过程。最近在上。
 
+### 2026-12-10 自动选线路
+
+- **自动选线路（曹大人）**：同一台 Hub 常有三条线路（局域网 HTTP、Tailscale、VPS 反代）。App 现在把它们归成**线路组**：只有 `POST /api/auth` 用当前 Hub 的 access token 换到 JWT 的 origin 才算同一台（401 归为另一个 hub，绝不自动切；凭证不同的 origin 连试都不试）。每轮用 `GET /health` 探活（1.5s 超时，最多三次取中位数），**按实测延迟排名**，局域网/100.64/`.ts.net` 这类直连线路给 150ms 容差；当前线路连续两轮失败立即降级，别的线路快 30% 且差 150ms 以上、连续两轮才切。前台每 60 秒一轮，回前台/网络变化/名单变化即时触发；全不可达时退回 60 秒节奏。
+- **不打断阅读**：聊天页打开时只允许故障降级，速度切换推迟到离开聊天页；切线路时导航按**线路组键**判断，组内换 origin 不弹回会话列表。本地快照、草稿、已下载媒体、列表排序、例程管家偏好都按组键共享（`HubGraph.dataKey`），换线路不丢数据。
+- **手动优先**：在 Hub 切换器里手动选过就暂停自动，设置 › 通用 ›「自动选线路」重新打开；切线路时读屏播报「已切到 <host>，延迟 N 毫秒」。同一 Hub 的其它线路在切换器里标成「<host>（同一 hub 线路）」，读屏不会把它当成第二台电脑。
+- **退出一组**：退出登录按线路组处理，组内所有 origin 一起删（先删非活动线路，最后删活动线路，避免中途换图重建）；只删当前 origin 的话，探测器会从兄弟线路切回来，按钮看起来没反应。
+- **组键即数据键，必须稳**：首次成组沿用最早配对的 origin；新配线路先向「同一 access token 的同伴」认领组键（`adopted route group`），不抢新键；两组相遇合并到现有键。组键追链解析，退出登录剪掉只剩自映射的残键。同 Hub 校验用独立客户端（5s），不再被 1.5s 健康探测超时误杀。红米真机把这些问题全踩了一遍。
+- 新增 `core/data/route`（`HubRouteStore`、`RoutePolicy`）与 `app/di/RouteSelector`；`HubGraph` 增加 `storageKey/dataKey`；`HandleActiveHubNavigation` 改为按组键比较。不改 sing-box、不改 hub。
+
 ### 2026-12-10
 
 - **阅读模式成为唯一排版，经典款删除（曹大人）**：聊天页不再有「消息气泡」开关和「阅读模式」开关，Agent 回复一律直接铺在画布上（无外层气泡），用户消息仍是气泡；「阅读模式下的富卡悬浮」一并删除。代码层删除：`ChatDisplaySettings` 的 `bubbles` / `readingMode` / `readingRichBlocksFloating` 三个字段与偏好键、设置页三行开关、`AgentTurnGroupView` 的气泡分支与圆角拼接、`MessageFrame` 的 Agent 气泡路径、`RichCard` 的悬浮/阴影分支、Markdown 表格的非阅读样式、转录区新消息入场动画（`appendedRowIds` / `Animatable` / `translateY`）。富卡固定 `surfaceContainerLow` + 0.5dp `outlineVariant` 无阴影；表格固定透明底 + 同款细边框。三个字符串键在 values / zh-rCN / ru 中删除。旧用户升级后偏好值残留但不读取。

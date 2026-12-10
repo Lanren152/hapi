@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-10（更新到 `0.30.7-local.428`）
+日期：2026-12-10（更新到 `0.30.7-local.438`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.428` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.438` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.428` |
-| 本地与上游关系 | 本地领先 182 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
+| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.438` |
+| 本地与上游关系 | 本地领先 184 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
 | 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.428`（versionCode 1000428） |
+| Android 版本名 | `0.30.7-local.438`（versionCode 1000438） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。
@@ -57,6 +57,7 @@
 | F06 | 断线重连与连接横幅 | 顶部提示、自动重连、失败重试 | `feature/shared/ConnectionBanner.kt` |
 | F07 | Hub 健康与协议版本 | 设置里看 Hub 可达性、协议版本不匹配时的升级提示 | `SettingsScreen.kt` |
 | F08 | Runner 版本偏差提示 | 电脑端 runner 过旧时顶部横幅 | `feature/home/RunnerSkewBanner.kt` |
+| F112 | 自动选线路 | 同一 Hub 的 LAN / Tailscale / VPS 线路自动测速切换，失败自动降级；手动选过暂停，设置里重新打开 | `RouteSelector.kt`、`core/data/route/*` |
 
 ### B. 会话总览
 
@@ -236,7 +237,7 @@
 | F110 | 系统分享入口 | 别的 App 分享文本/图片/文件给 HAPI | `AndroidManifest.xml`、`ShareIntake.kt` |
 | F111 | 文件保存 | 大文件下载到系统下载目录 | `DownloadsSink.kt` |
 
-总计 111 项。演示时至少覆盖：F09/F10、F30/F31、F48、F57、F66/F69、F75/F77/F79、F88/F89、F101/F102、F93/F94、F01。
+总计 112 项。演示时至少覆盖：F09/F10、F30/F31、F48、F57、F66/F69、F75/F77/F79、F88/F89、F101/F102、F93/F94、F01。
 
 ---
 
@@ -268,6 +269,7 @@
 
 - 供应商额度：会话配置与用量页双条展示，蓝条=剩余额度、绿条=距重置、带倒计时，可手动刷新。
 - 富卡片体系（metrics/图表/表格/时间线/对比/产物卡）在手机端完整渲染。
+- 自动选线路：同一 Hub 的局域网 / Tailscale / VPS 三条线路按实测延迟自动挑最快，失败自动降级，读屏播报切换结果。
 - 阅读排版：Agent 正文直接铺在页面上，富卡浅底细框，长报告可以当文档读。
 - 例程中心：管家对话建例程、Windows 事件日志/文件变化触发器、失败诊断一键开会话。
 - 通知内直接审批与回复。

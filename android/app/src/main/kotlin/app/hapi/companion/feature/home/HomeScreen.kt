@@ -71,6 +71,9 @@ fun HomeScreen(
     onSwitchHub: (String) -> Unit,
     onPairAnotherHub: () -> Unit,
     onSignOut: () -> Unit,
+    /** 自动选线路（2026-12-10）：同一 Hub 的其它线路在切换菜单里点明，免得当成两台机器。 */
+    activeHubGroupKey: String? = null,
+    routeGroupOf: (String) -> String? = { null },
     onOpenSession: (sessionId: String) -> Unit,
     /** 跨会话内容搜索命中消息：打开会话并滚到那条。 */
     onOpenSessionAt: ((sessionId: String, messageId: String) -> Unit)? = null,
@@ -118,6 +121,8 @@ fun HomeScreen(
             HomeTopBar(
                 activeHubUrl = activeHubUrl,
                 pairedHubs = pairedHubs,
+                activeHubGroupKey = activeHubGroupKey,
+                routeGroupOf = routeGroupOf,
                 // 角标看「任一过滤条件或非默认排序」（2026-11-22 上游口径）。
                 hasActiveFilter = state.isCustomized,
                 searchOpen = searchOpen,
@@ -301,6 +306,8 @@ internal fun HomeTopBar(
     activeHubUrl: String,
     pairedHubs: List<String>,
     hasActiveFilter: Boolean,
+    activeHubGroupKey: String? = null,
+    routeGroupOf: (String) -> String? = { null },
     onOpenFilters: () -> Unit,
     onSwitchHub: (String) -> Unit,
     onPairAnotherHub: () -> Unit,
@@ -346,8 +353,23 @@ internal fun HomeTopBar(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     pairedHubs.forEach { hub ->
+                        // 同一 Hub 的其它线路单独点明：两行都是同一台电脑，别让读屏只念两个地址。
+                        val peerRoute = activeHubGroupKey != null &&
+                            hub != activeHubUrl &&
+                            routeGroupOf(hub) == activeHubGroupKey
                         DropdownMenuItem(
-                            text = { Text(Uri.parse(hub).authority ?: hub, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            text = {
+                                val label = Uri.parse(hub).authority ?: hub
+                                Text(
+                                    if (peerRoute) {
+                                        stringResource(R.string.home_hub_route_peer, label)
+                                    } else {
+                                        label
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             trailingIcon = { if (hub == activeHubUrl) Icon(Icons.Default.Check, contentDescription = null) },
                             modifier = Modifier.semantics { selected = hub == activeHubUrl },
                             onClick = {

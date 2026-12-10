@@ -152,6 +152,14 @@ class MainActivity : AppCompatActivity() {
                     LocalChatDisplay provides chatDisplay,
                     LocalMessageTextScale provides chatDisplay.textScale,
                 ) {
+                    // 自动切线路的读屏播报（2026-12-10）：主动说一句，不指望
+                    // 用户自己发现连接换了。
+                    val rootView = androidx.compose.ui.platform.LocalView.current
+                    androidx.compose.runtime.LaunchedEffect(appGraph) {
+                        appGraph.routeAnnouncements.collect { message ->
+                            rootView.announceForAccessibility(message)
+                        }
+                    }
                     // 根层浮层宿主（2026-11-28）：页面缩放/圆角和底部浮层都要在
                     // 同一个 composition 里才能做（M-14）。导航和通知说明卡都放进
                     // 宿主内容，浮层打开时一起退到后面。

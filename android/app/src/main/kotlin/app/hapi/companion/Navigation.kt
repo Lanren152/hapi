@@ -245,6 +245,7 @@ fun HapiNavigation() {
     val navController = rememberNavController()
     val registryState by graph.hubRegistry.state.collectAsState()
     val activeHubGraph by graph.activeHubGraph.collectAsState()
+    val activeHubGroupKey by graph.activeHubGroupKey.collectAsState()
     val startDestination = remember {
         if (graph.hubRegistry.activeHubUrl == null) Routes.PAIRING else Routes.HOME
     }
@@ -334,7 +335,7 @@ fun HapiNavigation() {
         }
     }
 
-    HandleActiveHubNavigation(navController, registryState.activeHubUrl)
+    HandleActiveHubNavigation(navController, registryState.activeHubUrl, activeHubGroupKey)
 
     PageTransitionProvider(navController) {
     NavHost(
@@ -374,7 +375,17 @@ fun HapiNavigation() {
                 viewModel = holder.forHub(hubGraph),
                 activeHubUrl = activeHubUrl,
                 pairedHubs = registryState.hubs,
-                onSwitchHub = { hub -> scope.launch { graph.hubRegistry.setActiveHub(hub) } },
+                activeHubGroupKey = activeHubGroupKey,
+                routeGroupOf = graph::routeGroupOf,
+                // 手动选 Hub/线路 = 暂停自动选线，直到设置里重新打开。
+                onSwitchHub = { hub ->
+                    scope.launch {
+                        if (hub != activeHubUrl) {
+                            graph.hubRegistry.setActiveHub(hub)
+                            graph.hubRouteStore.setAutoEnabled(false)
+                        }
+                    }
+                },
                 onPairAnotherHub = { navController.navigate(Routes.PAIRING) },
                 onSignOut = { scope.launch { graph.signOut(activeHubUrl) } },
                 // launchSingleTop：同一会话连点两下不会压第二层聊天页、也不重播转场。
@@ -574,6 +585,7 @@ fun HapiNavigation() {
                 key = "settings:${hubGraph.hubUrl}",
                 factory = viewModelFactory { SettingsViewModelHolder(graph, hubGraph) },
             )
+            val routeAuto by graph.hubRouteStore.state.collectAsState()
             SettingsScreen(
                 viewModel = holder.viewModel,
                 onOpenUsage = { navController.navigate(Routes.SETTINGS_USAGE) },
@@ -582,6 +594,8 @@ fun HapiNavigation() {
                 mediaStore = hubGraph.downloadedMedia,
                 onClearMedia = { hubGraph.clearMediaCaches() },
                 initialPage = entry.arguments?.getString("page"),
+                routeAutoEnabled = routeAuto.autoEnabled,
+                onRouteAutoChange = graph::setAutoRouteEnabled,
             )
         }
 
@@ -1148,7 +1162,7 @@ private class SessionListViewModelHolder(
             parentStampStore = hubGraph.parentStampStore,
             treePrefs = treePrefs,
             scope = nextScope,
-            hubKey = hubGraph.hubUrl,
+            hubKey = hubGraph.dataKey,
             connectionNotice = hubGraph.sseEngine
                 .connectionState(SseSubscriptionKey.Global)
                 .reconnectNotice { System.currentTimeMillis() },
@@ -1169,7 +1183,7 @@ private class SessionListViewModelHolder(
             searchContent = { query ->
                 hubGraph.session.api.searchSessionContent(query)
             },
-            orderStore = orderStoreForHub(hubGraph.hubUrl),
+            orderStore = orderStoreForHub(hubGraph.dataKey),
             // 会话行的「任务窗口」标记要日程数据；列表进入/刷新时轻量拉一次。
             refreshSchedules = { hubGraph.scheduleStore.refresh() },
         ).also { model = it }
@@ -1196,7 +1210,7 @@ private class ChatViewModelHolder(
         machineStore = hubGraph.machineStore,
         lastSeenStore = hubGraph.lastSeenStore,
         parentStampStore = hubGraph.parentStampStore,
-        hubKey = hubGraph.hubUrl,
+        hubKey = hubGraph.dataKey,
         markRead = { id, revision, expected ->
             val response = hubGraph.session.api.putReadState(
                 id,
@@ -1517,20 +1531,28 @@ private val hubScopedSessionRoutes =
  * 切 Hub 时清掉旧 Hub 的会话页；同一个 Hub 的进程重建不动已恢复的返回栈。
  * `rememberSaveable` 把「上次处理的 Hub」一起存进 saved state，重建后
  * 首次组合不会再误判成切换（移植上游 #2572，2026-12-06）。
+ *
+ * 2026-12-10：判断单位从 origin 改成**线路组**——自动选线路在同一台 hub 的
+ * LAN/Tailscale/VPS 之间切换时，组键不变，聊天页不该被弹回列表。
  */
 @Composable
-internal fun HandleActiveHubNavigation(navController: NavHostController, activeHubUrl: String?) {
-    var lastHandledHubUrl by rememberSaveable { mutableStateOf(activeHubUrl) }
-    LaunchedEffect(activeHubUrl) {
-        val hubChanged = lastHandledHubUrl != activeHubUrl
-        lastHandledHubUrl = activeHubUrl
+internal fun HandleActiveHubNavigation(
+    navController: NavHostController,
+    activeHubUrl: String?,
+    activeGroupKey: String?,
+) {
+    val scopeKey = activeGroupKey ?: activeHubUrl
+    var lastHandledGroupKey by rememberSaveable { mutableStateOf(scopeKey) }
+    LaunchedEffect(activeHubUrl, scopeKey) {
+        val groupChanged = lastHandledGroupKey != scopeKey
+        lastHandledGroupKey = scopeKey
         if (activeHubUrl == null) {
             val onPairing = navController.currentDestination
                 ?.hierarchy?.any { it.route == Routes.PAIRING } == true
             if (!onPairing) {
                 navController.navigateClearingBackStack(Routes.PAIRING)
             }
-        } else if (hubChanged) {
+        } else if (groupChanged) {
             if (navController.currentDestination?.route in hubScopedSessionRoutes) {
                 navController.popBackStack(Routes.HOME, inclusive = false)
             }

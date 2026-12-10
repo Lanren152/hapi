@@ -55,6 +55,7 @@
     <string name="home_hub">Хаб</string>
     <string name="home_hub_menu">Хабы и настройки</string>
     <string name="home_switch_hub">Переключить хаб</string>
+    <string name="home_hub_route_peer">%1$s (тот же хаб)</string>
     <string name="home_pair_another">Сопрячь другой хаб…</string>
     <string name="home_sign_out">Выйти</string>
     <string name="home_sign_out_message">Удалить сопряжение с этим хабом? Сохранённые учётные данные будут удалены с устройства (сам хаб не затрагивается).</string>
@@ -135,6 +136,9 @@
     <string name="settings_theme_dark">Тёмная</string>
 
     <string name="settings_section_language">Язык</string>
+    <string name="settings_route_auto">Автовыбор маршрута</string>
+    <string name="settings_route_auto_description">Если один хаб доступен по нескольким маршрутам (LAN, Tailscale, VPS), приложение измеряет задержку и переключается на самый быстрый доступный. Ручной выбор хаба приостанавливает это до повторного включения.</string>
+    <string name="route_switched_announcement">Переключено на %1$s, %2$d мс</string>
     <string name="settings_language">Язык приложения</string>
     <string name="settings_language_system">Как в системе</string>
 

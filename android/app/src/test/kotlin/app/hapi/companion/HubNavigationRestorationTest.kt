@@ -64,6 +64,19 @@ class HubNavigationRestorationTest {
         compose.runOnIdle { assertNull(navController.previousBackStackEntry) }
     }
 
+    /** 线路自动切换（2026-12-10）：同一线路组内换 origin 不许把聊天弹回列表。 */
+    @Test fun aRouteSwitchInsideTheSameGroupKeepsTheStack() {
+        withNavigation(groupKey = ROUTE_GROUP) {
+            openChat()
+            compose.runOnIdle { navController.navigate(Routes.files(SESSION)) }
+            assertDestination(Routes.FILES, SESSION)
+
+            compose.runOnIdle { activeHubUrl.value = HUB_B }
+
+            assertDestination(Routes.FILES, SESSION)
+        }
+    }
+
     @Test fun removingTheLastHubStillClearsTheStackAndShowsPairing() = withNavigation {
         openChat()
 
@@ -78,14 +91,18 @@ class HubNavigationRestorationTest {
         compose.runOnIdle { assertNull(navController.previousBackStackEntry) }
     }
 
-    private fun withNavigation(block: (ActivityScenario<ComponentActivity>) -> Unit) {
+    private fun withNavigation(groupKey: String? = null, block: (ActivityScenario<ComponentActivity>) -> Unit) {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            scenario.mountNavigation()
+            scenario.mountNavigation(groupKey = groupKey)
             block(scenario)
         }
     }
 
-    private fun ActivityScenario<ComponentActivity>.mountNavigation(hubUrl: String? = activeHubUrl.value) {
+    private fun ActivityScenario<ComponentActivity>.mountNavigation(
+        hubUrl: String? = activeHubUrl.value,
+        /** 固定线路组键；不传时按「单线路 Hub」处理，组键跟着 origin 走。 */
+        groupKey: String? = null,
+    ) {
         onActivity { activity ->
             firstComposedDestination = null
             activeHubUrl.value = hubUrl
@@ -93,7 +110,7 @@ class HubNavigationRestorationTest {
                 val nav = rememberNavController()
                 val hub = activeHubUrl.value
                 val start = remember { if (hub == null) Routes.PAIRING else Routes.HOME }
-                HandleActiveHubNavigation(nav, hub)
+                HandleActiveHubNavigation(nav, hub, groupKey ?: hub)
                 NavHost(nav, startDestination = start) {
                     composable(Routes.HOME) { BasicText("Sessions") }
                     composable(Routes.CHAT) { BasicText("Chat") }
@@ -129,6 +146,8 @@ class HubNavigationRestorationTest {
     private companion object {
         const val HUB_A = "https://a.example.test"
         const val HUB_B = "https://b.example.test"
+        /** Two origins of one hub share this route-group key. */
+        const val ROUTE_GROUP = "https://a.example.test"
         const val SESSION = "session-a"
     }
 }

@@ -55,6 +55,7 @@
     <string name="home_hub">Hub</string>
     <string name="home_hub_menu">Hubs and settings</string>
     <string name="home_switch_hub">Switch hub</string>
+    <string name="home_hub_route_peer">%1$s (same hub)</string>
     <string name="home_pair_another">Pair another hub…</string>
     <string name="home_sign_out">Sign out</string>
     <string name="home_sign_out_message">Remove this hub pairing? The stored credentials are deleted from this device (the hub itself is untouched).</string>
@@ -138,6 +139,9 @@
     <string name="settings_section_reading">Reading</string>
     <string name="settings_section_actions">Chat &amp; input</string>
     <string name="settings_section_sessions">Session list</string>
+    <string name="settings_route_auto">Auto-pick route</string>
+    <string name="settings_route_auto_description">When the same hub is reachable through several routes (LAN, Tailscale, VPS), probe them in the background and switch to the fastest reachable one. Picking a hub manually pauses this until you turn it back on.</string>
+    <string name="route_switched_announcement">Switched to %1$s, %2$d ms</string>
     <string name="settings_section_language">Language</string>
     <string name="settings_section_notifications">Notifications</string>
     <string name="settings_theme_style">Theme style</string>

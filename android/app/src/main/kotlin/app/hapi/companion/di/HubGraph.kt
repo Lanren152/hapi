@@ -58,6 +58,12 @@ class HubGraph(
     authEvents: AuthEvents,
     /** Application context: Coil loader + cache/files roots derive from it. */
     context: Context,
+    /**
+     * Canonical route-group key for **local data** (2026-12-10). Multiple
+     * origins of the same hub share one key so switching routes keeps
+     * snapshots, drafts and downloads; defaults to the origin itself.
+     */
+    private val storageKey: String = hubUrl,
 ) : Closeable {
 
     /** Child of nothing on purpose: cancelled explicitly in [close]. */
@@ -67,11 +73,17 @@ class HubGraph(
         hubUrl = hubUrl,
         credentialStore = credentialStore,
         authEvents = authEvents,
-        imageCacheDir = File(File(context.cacheDir, "hub-images"), dirNameFor(hubUrl)),
+        imageCacheDir = File(File(context.cacheDir, "hub-images"), dirNameFor(storageKey)),
     )
 
     /** Normalized origin (via [HubSession]'s own normalization). */
     val hubUrl: String get() = session.hubUrl
+
+    /**
+     * Key for **local** per-hub data (snapshots, drafts, order prefs). All
+     * routes of the same hub share it; never use [hubUrl] for persistence.
+     */
+    val dataKey: String get() = storageKey
 
     val sseEngine: SseEngine = SseEngine(
         baseUrl = session.hubUrl,
@@ -83,14 +95,14 @@ class HubGraph(
     private val networkMonitor = AndroidNetworkMonitor(context, sseEngine::networkChanged)
 
     /** Per-hub snapshot root (filesDir — survives cache pressure). */
-    private val snapshotDir: File = File(File(context.filesDir, "hubs"), dirNameFor(session.hubUrl))
+    private val snapshotDir: File = File(File(context.filesDir, "hubs"), dirNameFor(storageKey))
 
     /**
      * 会话里 agent 发来的媒体的**本地副本**（filesDir，不随缓存被清掉）。
      * 默认自动下载，电脑断联之后历史里的文件照样能打开。
      */
     val downloadedMedia: DownloadedMediaStore = DownloadedMediaStore(
-        File(File(context.filesDir, "downloaded-media"), dirNameFor(session.hubUrl)),
+        File(File(context.filesDir, "downloaded-media"), dirNameFor(storageKey)),
     )
 
     /**
@@ -373,24 +385,24 @@ class HubGraph(
     fun scratchlistAttachmentUrl(sessionId: String, attachmentId: String): String =
         "${session.hubUrl}/api/sessions/$sessionId/scratchlist/attachments/$attachmentId"
 
-    /** Per-session composer drafts, keyed under this hub (process-wide DataStore). */
-    val chatDrafts: ChatDrafts = DataStoreChatDrafts(context.chatDraftsDataStore, hubKey = session.hubUrl)
+    /** Per-session composer drafts, keyed under this hub's route group. */
+    val chatDrafts: ChatDrafts = DataStoreChatDrafts(context.chatDraftsDataStore, hubKey = storageKey)
 
-    /** `$` 补全的最近使用：按 hub 隔离，个人 Hub 用固定 namespace。 */
+    /** `$` 补全的最近使用：按 hub（线路组）隔离，个人 Hub 用固定 namespace。 */
     val recentSkills: app.hapi.companion.feature.chat.composer.RecentSkills =
         app.hapi.companion.feature.chat.composer.DataStoreRecentSkills(
             dataStore = context.chatDraftsDataStore,
-            hubUrl = session.hubUrl,
+            hubUrl = storageKey,
             namespace = kotlinx.coroutines.flow.flowOf("default"),
         )
 
-    /** 「例程管家」固定会话 id（按 hub，DataStore）。 */
+    /** 「例程管家」固定会话 id（按 hub 线路组，DataStore）。 */
     val scheduleButler: ScheduleButlerStore =
-        ScheduleButlerStore(context.scheduleButlerDataStore, hubKey = session.hubUrl, scope = scope)
+        ScheduleButlerStore(context.scheduleButlerDataStore, hubKey = storageKey, scope = scope)
 
-    /** 日程页范围筛选偏好（在用/全部/需处理）。 */
+    /** 日程页范围筛选偏好（在使用/全部/需处理）。 */
     val scheduleListPrefs: ScheduleListPrefs =
-        ScheduleListPrefs(context.scheduleListPrefsDataStore, hubKey = session.hubUrl, scope = scope)
+        ScheduleListPrefs(context.scheduleListPrefsDataStore, hubKey = storageKey, scope = scope)
 
     override fun close() {
         networkMonitor.close()

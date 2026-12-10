@@ -30,6 +30,7 @@ import app.hapi.data.push.ApiPushDeviceGateway
 import app.hapi.data.push.DeviceRegistrar
 import app.hapi.data.push.PushActionRunner
 import app.hapi.data.push.PushHubAccess
+import app.hapi.data.route.HubRouteStore
 import app.hapi.protocol.pairing.BindLink
 import app.hapi.protocol.wire.AuthResponse
 import app.hapi.protocol.wire.HapiJson
@@ -50,6 +51,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -204,6 +207,46 @@ class AppGraph(context: Context) {
     /** One-line banner for the pairing screen ("signed out because …"). */
     val pairingNotice = MutableStateFlow<String?>(null)
 
+    // --------------------------------------------------- route groups (2026-12-10) --
+
+    /**
+     * 同一台 hub 常有多条线路（LAN / Tailscale / VPS 反代）。这里记住哪些
+     * origin 属于同一组；本地快照、草稿、下载都按组键共享，切线路不丢数据。
+     * 成员只在 `POST /api/auth` 用当前 hub 的 token 验过之后才写入。
+     */
+    val hubRouteStore: HubRouteStore = HubRouteStore(DataStoreHubRouteStorage(appContext.hapiDataStore))
+
+    private val mutableRouteAnnouncements = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** 自动切线路时的读屏播报（MainActivity 收集后 announceForAccessibility）。 */
+    val routeAnnouncements: SharedFlow<String> = mutableRouteAnnouncements.asSharedFlow()
+
+    private val mutableActiveHubGroupKey = MutableStateFlow<String?>(null)
+
+    /** 当前生效的线路组键；组内换线路时它不变，导航栈不该被清。 */
+    val activeHubGroupKey: StateFlow<String?> = mutableActiveHubGroupKey.asStateFlow()
+
+    val routeSelector: RouteSelector = RouteSelector(
+        context = appContext,
+        scope = scope,
+        registry = hubRegistry,
+        credentials = credentialStore,
+        routes = hubRouteStore,
+        openChatSessionId = openChatSessionId,
+        announce = { message -> mutableRouteAnnouncements.tryEmit(message) },
+    )
+
+    /** 设置页的「自动选线路」开关。手动选 Hub 走 [HubRouteStore.setAutoEnabled] 暂停。 */
+    fun setAutoRouteEnabled(enabled: Boolean) {
+        scope.launch {
+            hubRouteStore.setAutoEnabled(enabled)
+            if (enabled) routeSelector.requestEvaluation()
+        }
+    }
+
+    /** 同一 Hub 的线路归组键；没归组时返回 null（Hub 切换菜单用它区分线路与另一台机器）。 */
+    fun routeGroupOf(origin: String): String? = hubRouteStore.groupKeyOf(origin)
+
     /**
      * Bare client for the two pre-pairing endpoints (`GET /health`,
      * `POST /api/auth`) — no interceptors: there are no credentials yet.
@@ -295,6 +338,9 @@ class AppGraph(context: Context) {
         }
         scope.launch {
             hubRegistry.load()
+            // Route groups load before the first graph swap: the group key is
+            // what decides where local data lives.
+            hubRouteStore.load()
             mutableReady.value = true
             // Roster is loaded: the registrar's first emission re-registers
             // every persisted hub (cheap upsert), then fresh pairings as added.
@@ -304,6 +350,20 @@ class AppGraph(context: Context) {
                 .distinctUntilChanged()
                 .collect { activeHubUrl -> swapActiveHub(activeHubUrl) }
         }
+        // Auto route selection (2026-12-10): probes every route of the active
+        // hub's group and keeps the fastest reachable one active.
+        routeSelector.start()
+        // The group key doubles as the local-data key. Discovery can move the
+        // active route into a group (or a merge can repoint it) after the graph
+        // was already built on its bare origin, so rebuild on key changes —
+        // otherwise drafts and downloads would look lost behind the old key.
+        scope.launch {
+            hubRouteStore.state.collect {
+                val active = hubRegistry.state.value.activeHubUrl ?: return@collect
+                val key = hubRouteStore.groupKeyOf(active) ?: active
+                if (key != mutableActiveHubGroupKey.value) swapActiveHub(active)
+            }
+        }
     }
 
     /**
@@ -312,15 +372,41 @@ class AppGraph(context: Context) {
      * could ever authenticate the DELETE), then credentials wiped and the
      * roster entry dropped (the registry auto-activates the next hub, or
      * none). The active [HubGraph] swap follows via the registry observer.
+     *
+     * Routes of the same hub are one pairing (2026-12-10): signing out of one
+     * origin drops every route in its group, otherwise the selector would
+     * simply fail over to the sibling route and the button would look broken.
      */
     suspend fun signOut(hubUrl: String) {
+        val canonical = hubRouteStore.groupKeyOf(hubUrl) ?: hubUrl
+        val roster = hubRegistry.state.value.hubs
+        val routes = roster.filter { it == hubUrl || hubRouteStore.groupKeyOf(it) == canonical }
         withTimeoutOrNull(UNREGISTER_TIMEOUT_MS) { deviceRegistrar.unregisterHub(hubUrl) }
-        withContext(Dispatchers.IO) { credentialStore.delete(hubUrl) }
-        hubRegistry.removeHub(hubUrl)
+        withContext(Dispatchers.IO) {
+            for (origin in routes) {
+                credentialStore.delete(origin)
+                hubRouteStore.removeOrigin(origin)
+            }
+        }
+        // Peers first, the active origin last: removing the active hub makes
+        // the registry activate a remaining route and rebuild its graph for a
+        // frame, which is wasted work in the middle of a sign-out.
+        for (origin in routes.sortedBy { it == hubUrl }) hubRegistry.removeHub(origin)
     }
 
-    /** Sequential by construction: only the [start] collector calls this. */
-    private fun swapActiveHub(activeHubUrl: String?) {
+    /** Serialized by [swapMutex]: registry and route-group observers may both call it. */
+    private val swapMutex = Mutex()
+
+    private suspend fun swapActiveHub(activeHubUrl: String?) = swapMutex.withLock {
+        // Routes of the same hub share one local-data key; a plain hub is its
+        // own key. Resolution happens before the graph is built.
+        val groupKey = activeHubUrl?.let { url -> hubRouteStore.groupKeyOf(url) ?: url }
+        val current = mutableActiveHubGraph.value
+        if (current?.hubUrl == activeHubUrl && current?.dataKey == (groupKey ?: activeHubUrl)) {
+            mutableActiveHubGroupKey.value = groupKey
+            return@withLock
+        }
+        mutableActiveHubGroupKey.value = groupKey
         mutableActiveHubGraph.value?.close()
         mutableActiveHubGraph.value = activeHubUrl?.let { hubUrl ->
             HubGraph(
@@ -328,6 +414,7 @@ class AppGraph(context: Context) {
                 credentialStore = credentialStore,
                 authEvents = authEvents,
                 context = appContext,
+                storageKey = groupKey ?: hubUrl,
             ).also { graph ->
                 // A hub activated while backgrounded must not burn retries.
                 if (!isForeground) graph.setLifecycleForeground(false)
@@ -348,6 +435,7 @@ class AppGraph(context: Context) {
     fun setForeground(foreground: Boolean) {
         isForeground = foreground
         mutableActiveHubGraph.value?.setLifecycleForeground(foreground)
+        routeSelector.setForeground(foreground)
     }
 
     private companion object {
