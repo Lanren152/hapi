@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.438](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.438) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.439](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.439) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
@@ -71,8 +71,11 @@ workflows that are awkward or missing in a browser:
   access token authenticates them, probes `GET /health`, ranks by measured
   latency (direct LAN/overlay routes get a 150 ms tolerance), fails over on two
   consecutive misses and switches for speed only with sustained evidence. A
-  manual pick pauses it; a chat on screen is never interrupted by a speed
-  switch. Snapshots, drafts and downloads are shared across a hub's routes —
+  manual pick pauses it; speed switches step aside while a reply is generating,
+  while a download/upload is in flight, and in the background (a chat merely
+  being open does not block). Settings › General › Route status shows the
+  current route, per-route latency and the last switch, with a Check-now
+  button. Snapshots, drafts and downloads are shared across a hub's routes —
   the group key stays the first-paired origin, so adding a route never moves
   local data.
 - **Rich structured output** — 19 `hapi-block` types render natively instead of
@@ -147,8 +150,8 @@ locally for this release:
 | Check | Result |
 |---|---|
 | TypeScript typecheck (cli, hub, web, relay) | passed |
-| Android debug build | passed (0.30.7-local.438) |
-| Android unit tests | 643 passed, 6 environment failures (DataStore temp files) |
+| Android debug build | passed (0.30.7-local.439) |
+| Android unit tests | 646 passed, 6 environment failures (DataStore temp files) |
 | CLI/hub suites touching live agents | not a gate locally — cursor, opencode and kimi cases need those CLIs installed; CI covers them |
 
 Reproduce the main checks:

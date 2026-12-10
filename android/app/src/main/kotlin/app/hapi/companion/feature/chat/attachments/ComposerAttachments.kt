@@ -102,6 +102,8 @@ class ComposerAttachments(
     private val streamThresholdBytes: Long = AttachmentPolicy.STREAM_SOURCE_THRESHOLD_BYTES,
     /** 上传失败诊断出口；默认走项目现有 DiagnosticTrace。 */
     private val diagnosticLog: (String, String) -> Unit = DiagnosticTrace::log,
+    /** 传输登记（2026-12-10）：自动选线路在上传中不切速度。 */
+    private val transfers: app.hapi.companion.di.TransferRegistry? = null,
 ) {
     private class Entry(
         val ui: ComposerAttachmentUi,
@@ -256,6 +258,7 @@ class ComposerAttachments(
         }
         scope.launch {
             uploadsInFlight.add(id)
+            val transfer = transfers?.begin()
             // 每跨过 1% 才刷一次状态，避免大文件每 12KB 触发一次重组。
             var lastPercent = -1
             val reportProgress: (Long, Long) -> Unit = { done, total ->
@@ -365,6 +368,7 @@ class ComposerAttachments(
                 }
             } finally {
                 uploadsInFlight.remove(id)
+                transfer?.end()
             }
         }
     }

@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-10（更新到 `0.30.7-local.438`）
+日期：2026-12-10（更新到 `0.30.7-local.439`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.438` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.439` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.438` |
+| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.439` |
 | 本地与上游关系 | 本地领先 184 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
 | 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.438`（versionCode 1000438） |
+| Android 版本名 | `0.30.7-local.439`（versionCode 1000439） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。
@@ -57,7 +57,7 @@
 | F06 | 断线重连与连接横幅 | 顶部提示、自动重连、失败重试 | `feature/shared/ConnectionBanner.kt` |
 | F07 | Hub 健康与协议版本 | 设置里看 Hub 可达性、协议版本不匹配时的升级提示 | `SettingsScreen.kt` |
 | F08 | Runner 版本偏差提示 | 电脑端 runner 过旧时顶部横幅 | `feature/home/RunnerSkewBanner.kt` |
-| F112 | 自动选线路 | 同一 Hub 的 LAN / Tailscale / VPS 线路自动测速切换，失败自动降级；手动选过暂停，设置里重新打开 | `RouteSelector.kt`、`core/data/route/*` |
+| F112 | 自动选线路 | 同一 Hub 的 LAN / Tailscale / VPS 线路自动测速切换，失败自动降级；生成/发送、下载/上传、后台时速度切换让路；手动选过暂停，设置里重新打开；设置 › 通用 › 线路状态可自检（当前线路、各线延迟、上次切换、立即检测） | `RouteSelector.kt`、`core/data/route/*`、`TransferRegistry.kt`、`SettingsScreen.kt` |
 
 ### B. 会话总览
 

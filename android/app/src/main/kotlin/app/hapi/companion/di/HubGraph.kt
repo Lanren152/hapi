@@ -64,6 +64,8 @@ class HubGraph(
      * snapshots, drafts and downloads; defaults to the origin itself.
      */
     private val storageKey: String = hubUrl,
+    /** 传输登记（2026-12-10）：跨线路共享，自动选线据此避让下载/上传。 */
+    val transfers: TransferRegistry = TransferRegistry(),
 ) : Closeable {
 
     /** Child of nothing on purpose: cancelled explicitly in [close]. */
@@ -103,6 +105,7 @@ class HubGraph(
      */
     val downloadedMedia: DownloadedMediaStore = DownloadedMediaStore(
         File(File(context.filesDir, "downloaded-media"), dirNameFor(storageKey)),
+        transfers = transfers,
     )
 
     /**

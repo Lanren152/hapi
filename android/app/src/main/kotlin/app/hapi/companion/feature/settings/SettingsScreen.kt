@@ -93,6 +93,7 @@ import app.hapi.companion.R
 import app.hapi.companion.feature.shared.pageTitleFocus
 import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.ui.components.HapiSwitchRow
+import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.ChoiceOption
 import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.ChoiceSheet
@@ -139,6 +140,7 @@ private enum class SettingsPage(val titleRes: Int) {
     NewSessionDefaults(R.string.settings_new_session_defaults),
     Files(R.string.settings_section_files),
     Downloads(R.string.settings_local_media_title),
+    RouteHealth(R.string.settings_route_health),
     Language(R.string.settings_section_language),
     Notifications(R.string.settings_section_notifications),
     Insights(R.string.settings_section_insights),
@@ -177,6 +179,9 @@ fun SettingsScreen(
     /** 自动选线路开关（2026-12-10）；测试/预览用默认值。 */
     routeAutoEnabled: Boolean = true,
     onRouteAutoChange: (Boolean) -> Unit = {},
+    /** 线路自检快照（2026-12-10）；null = 测试/预览。 */
+    routeHealth: app.hapi.companion.di.RouteHealth? = null,
+    onRouteCheck: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val theme by viewModel.themeSettings.collectAsState()
@@ -282,8 +287,7 @@ fun SettingsScreen(
             ) {
             Spacer(Modifier.height(padding.calculateTopPadding()))
             when (current) {
-                SettingsPage.Main -> MainPage(
-                    themeLabel = stringResource(
+                SettingsPage.Main -> MainPage(                    themeLabel = stringResource(
                         R.string.settings_theme_summary,
                         stringResource(paletteLabelRes(theme.palette)),
                         stringResource(themeModeLabelRes(theme.mode)),
@@ -298,7 +302,14 @@ fun SettingsScreen(
                     ),
                     autoRouteEnabled = routeAutoEnabled,
                     onAutoRouteChange = onRouteAutoChange,
+                    routeHealth = routeHealth,
                     onOpen = { page = it },
+                )
+
+                SettingsPage.RouteHealth -> RouteHealthPage(
+                    health = routeHealth,
+                    autoEnabled = routeAutoEnabled,
+                    onCheck = onRouteCheck,
                 )
 
                 SettingsPage.Appearance -> {
@@ -966,6 +977,8 @@ private fun MainPage(
     /** 自动选线路开关（2026-12-10）。 */
     autoRouteEnabled: Boolean,
     onAutoRouteChange: (Boolean) -> Unit,
+    /** 线路自检快照；自检入口行显示当前线路。 */
+    routeHealth: app.hapi.companion.di.RouteHealth?,
     onOpen: (SettingsPage) -> Unit,
 ) {
     SettingsSection(title = stringResource(R.string.settings_group_chat)) {
@@ -1023,6 +1036,14 @@ private fun MainPage(
             checked = autoRouteEnabled,
             enabled = true,
             onCheckedChange = onAutoRouteChange,
+        )
+        SettingsDivider()
+        // 自检入口（2026-12-10）：当前线路、各线延迟、上次切换一页看完，出问题截图即可。
+        SettingsRow(
+            label = stringResource(R.string.settings_route_health),
+            value = routeHealth?.activeOrigin?.let(::routeDisplayOrigin).orEmpty(),
+            onClick = { onOpen(SettingsPage.RouteHealth) },
+            testTag = "settings-page-route-health",
         )
         SettingsDivider()
         SettingsRow(
@@ -1336,6 +1357,104 @@ private fun LocalMediaSection(
         )
     }
 }
+
+/**
+ * 线路自检（2026-12-10）：当前线路、各线最近延迟、上次切换原因一页看完。
+ *
+ * 用户不用复现场景——出问题就进这页截图。文案全部是可读句子，不画图表。
+ */
+@Composable
+private fun RouteHealthPage(
+    health: app.hapi.companion.di.RouteHealth?,
+    autoEnabled: Boolean,
+    onCheck: () -> Unit,
+) {
+    val timeFormat = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
+    SettingsSection(title = stringResource(R.string.route_health_section)) {
+        SettingsRow(
+            label = stringResource(R.string.settings_route_auto),
+            value = stringResource(
+                if (autoEnabled) R.string.route_health_auto_on else R.string.route_health_auto_off,
+            ),
+        )
+        SettingsDivider()
+        SettingsRow(
+            label = stringResource(R.string.route_health_active),
+            value = health?.activeOrigin?.let(::routeDisplayOrigin)
+                ?: stringResource(R.string.route_health_none),
+        )
+        SettingsDivider()
+        SettingsRow(
+            label = stringResource(R.string.route_health_last_round),
+            value = health?.lastRoundAtMs
+                ?.let { timeFormat.format(java.util.Date(it)) }
+                ?: stringResource(R.string.route_health_none),
+        )
+        SettingsDivider()
+        SettingsRow(
+            label = stringResource(R.string.route_health_last_decision),
+            value = when (health?.lastDecision) {
+                app.hapi.data.route.RouteDecision.STAY -> stringResource(R.string.route_health_decision_stay)
+                app.hapi.data.route.RouteDecision.SPEED_SWITCH -> stringResource(R.string.route_health_decision_speed)
+                app.hapi.data.route.RouteDecision.FAILOVER -> stringResource(R.string.route_health_decision_failover)
+                null -> stringResource(R.string.route_health_none)
+            },
+        )
+    }
+
+    val switchedAt = health?.lastSwitchAtMs
+    if (switchedAt != null) {
+        val from = health.lastSwitchFrom?.let(::routeDisplayOrigin).orEmpty()
+        val to = health.lastSwitchTo?.let(::routeDisplayOrigin).orEmpty()
+        val reason = when (health.lastSwitchReason) {
+            app.hapi.data.route.RouteDecision.SPEED_SWITCH -> stringResource(R.string.route_health_decision_speed)
+            app.hapi.data.route.RouteDecision.FAILOVER -> stringResource(R.string.route_health_decision_failover)
+            else -> stringResource(R.string.route_health_none)
+        }
+        SettingsSection(title = stringResource(R.string.route_health_last_switch)) {
+            SettingsRow(
+                label = timeFormat.format(java.util.Date(switchedAt)),
+                value = "$from → $to · $reason",
+            )
+        }
+    }
+
+    SettingsSection(title = stringResource(R.string.route_health_routes)) {
+        val entries = health?.entries.orEmpty()
+        if (entries.isEmpty()) {
+            SettingsRow(label = stringResource(R.string.route_health_no_routes), value = "")
+        } else {
+            entries.forEachIndexed { index, entry ->
+                if (index > 0) SettingsDivider()
+                val cls = stringResource(
+                    when (entry.routeClass) {
+                        app.hapi.data.route.RouteClass.LAN -> R.string.route_health_class_lan
+                        app.hapi.data.route.RouteClass.OVERLAY -> R.string.route_health_class_overlay
+                        app.hapi.data.route.RouteClass.PUBLIC -> R.string.route_health_class_public
+                    },
+                )
+                val median = entry.medianMs
+                val value = when {
+                    median == null -> stringResource(R.string.route_health_unreachable)
+                    entry.isActive -> stringResource(R.string.route_health_current_value, median)
+                    else -> stringResource(R.string.route_health_other_value, median)
+                }
+                SettingsRow(label = "${routeDisplayOrigin(entry.origin)} · $cls", value = value)
+            }
+        }
+    }
+
+    HapiPrimaryButton(
+        text = stringResource(R.string.route_health_check),
+        onClick = onCheck,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.lg),
+    )
+}
+
+/** `https://host:port` → `host:port`（自检页不显示协议）。 */
+private fun routeDisplayOrigin(origin: String): String = origin.substringAfter("://").trimEnd('/')
 
 /**
  * 微信式分组：灰底上的**灰色小标题** + 通栏白块，分组之间由页面底色自然隔开。

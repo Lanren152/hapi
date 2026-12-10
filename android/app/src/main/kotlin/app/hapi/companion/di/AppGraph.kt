@@ -226,15 +226,44 @@ class AppGraph(context: Context) {
     /** 当前生效的线路组键；组内换线路时它不变，导航栈不该被清。 */
     val activeHubGroupKey: StateFlow<String?> = mutableActiveHubGroupKey.asStateFlow()
 
+    /** 传输登记（2026-12-10）：下载/上传在跑时自动选线不切速度。 */
+    val transferRegistry = TransferRegistry()
+
+    private val busyChatSession = MutableStateFlow<String?>(null)
+
+    /**
+     * 有会话正在生成或发送（只打开聊天页不算）。自动选线路按它避让——
+     * 用户长期停在聊天页，按「打开即冻结」会让自动选线形同不存在。
+     */
+    val openChatBusy: StateFlow<Boolean> = busyChatSession
+        .map { it != null }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** ChatHost 上报入口（2026-12-10）。多会话切换时按 sessionId 对账，旧页面退出不清新会话的忙状态。 */
+    fun setChatBusy(sessionId: String, busy: Boolean) {
+        if (busy) {
+            busyChatSession.value = sessionId
+        } else if (busyChatSession.value == sessionId) {
+            busyChatSession.value = null
+        }
+    }
+
     val routeSelector: RouteSelector = RouteSelector(
         context = appContext,
         scope = scope,
         registry = hubRegistry,
         credentials = credentialStore,
         routes = hubRouteStore,
-        openChatSessionId = openChatSessionId,
+        openChatBusy = openChatBusy,
+        transfers = transferRegistry.active,
         announce = { message -> mutableRouteAnnouncements.tryEmit(message) },
     )
+
+    /** 自检页（设置 › 通用 › 线路状态）：当前线路、各线路延迟、上次切换。 */
+    val routeHealth: StateFlow<RouteHealth> get() = routeSelector.health
+
+    /** 自检页的「立即检测」。 */
+    fun requestRouteCheck() = routeSelector.requestEvaluation()
 
     /** 设置页的「自动选线路」开关。手动选 Hub 走 [HubRouteStore.setAutoEnabled] 暂停。 */
     fun setAutoRouteEnabled(enabled: Boolean) {
@@ -415,6 +444,7 @@ class AppGraph(context: Context) {
                 authEvents = authEvents,
                 context = appContext,
                 storageKey = groupKey ?: hubUrl,
+                transfers = transferRegistry,
             ).also { graph ->
                 // A hub activated while backgrounded must not burn retries.
                 if (!isForeground) graph.setLifecycleForeground(false)

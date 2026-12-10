@@ -562,6 +562,8 @@ class ChatViewModel(
     private val uploadTempDir: java.io.File? = null,
     /** 读会话工作区文件（artifact 卡片的下载按钮）；null = 测试/预览。 */
     private val readSessionFile: (suspend (String) -> app.hapi.protocol.wire.FileReadResponse?)? = null,
+    /** 传输登记（2026-12-10）：上传中不切线路，速度切换让路。 */
+    private val transfers: app.hapi.companion.di.TransferRegistry? = null,
     private val pipelineDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val pipelineIntervalMs: Long = PIPELINE_INTERVAL_MS,
     private val draftSaveDebounceMs: Long = DRAFT_SAVE_DEBOUNCE_MS,
@@ -677,6 +679,7 @@ class ChatViewModel(
         sessionId = sessionId,
         scope = scope,
         uploadTempDir = uploadTempDir,
+        transfers = transfers,
     )
     private val queuedOpPending = MutableStateFlow(false)
     private val permissionOverrides = MutableStateFlow<Map<String, PermissionRowOverride>>(emptyMap())
@@ -845,6 +848,16 @@ class ChatViewModel(
             caret = caret.coerceIn(0, text.length),
         )
     }.stateIn(scope, SharingStarted.Eagerly, ComposerUiState(text = "", isSending = false, canSteer = false))
+
+    /**
+     * 自动选线路的「此刻不能切」信号（2026-12-10）：生成中或发送中。
+     *
+     * 只打开聊天页不算忙——读历史时允许换线，代价是重建后回到最新；用户
+     * 长期泡在聊天里，按「打开就冻结」会让自动选线名存实亡。
+     */
+    val chatBusy: StateFlow<Boolean> = combine(sessionStateFlow(), composer) { live, composer ->
+        (live.active && live.thinking) || composer.isSending
+    }.stateIn(scope, SharingStarted.Eagerly, false)
 
     /** Uninvoked sends for the queued bar, ordered like the web (immediate first, then scheduled). */
     @OptIn(ExperimentalCoroutinesApi::class)

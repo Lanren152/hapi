@@ -514,6 +514,7 @@ fun HapiNavigation() {
             )
             ChatHost(
                 viewModel = holder.viewModel,
+                onBusyChange = graph::setChatBusy,
                 media = remember(hubGraph, target) {
                     ChatMedia(
                         imageLoader = hubGraph.imageLoader,
@@ -586,6 +587,7 @@ fun HapiNavigation() {
                 factory = viewModelFactory { SettingsViewModelHolder(graph, hubGraph) },
             )
             val routeAuto by graph.hubRouteStore.state.collectAsState()
+            val routeHealth by graph.routeHealth.collectAsState()
             SettingsScreen(
                 viewModel = holder.viewModel,
                 onOpenUsage = { navController.navigate(Routes.SETTINGS_USAGE) },
@@ -596,6 +598,8 @@ fun HapiNavigation() {
                 initialPage = entry.arguments?.getString("page"),
                 routeAutoEnabled = routeAuto.autoEnabled,
                 onRouteAutoChange = graph::setAutoRouteEnabled,
+                routeHealth = routeHealth,
+                onRouteCheck = graph::requestRouteCheck,
             )
         }
 
@@ -698,6 +702,7 @@ fun HapiNavigation() {
                 enterSettled = chatTransitionSettled,
                 onOpenOrchestrationSettings = { navController.navigate(Routes.settings("orchestration")) },
                 initialJumpMessageId = initialJumpMessageId,
+                onBusyChange = graph::setChatBusy,
                 viewModel = holder.viewModel,
                 media = remember(hubGraph, sessionId) {
                     ChatMedia(
@@ -1211,6 +1216,7 @@ private class ChatViewModelHolder(
         lastSeenStore = hubGraph.lastSeenStore,
         parentStampStore = hubGraph.parentStampStore,
         hubKey = hubGraph.dataKey,
+        transfers = hubGraph.transfers,
         markRead = { id, revision, expected ->
             val response = hubGraph.session.api.putReadState(
                 id,

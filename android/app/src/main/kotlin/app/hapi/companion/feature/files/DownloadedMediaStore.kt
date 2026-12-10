@@ -33,6 +33,8 @@ class DownloadedMediaStore(
     private val root: File,
     /** 下载用的作用域。HubGraph 关闭时收掉；不随任何列表行生死。 */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** 传输登记（2026-12-10）：自动选线路在下载中不切速度。 */
+    private val transfers: app.hapi.companion.di.TransferRegistry? = null,
 ) {
     /** 正在下的那些：同一个 imageId 只跑一个任务。 */
     private val inFlight = HashMap<String, Deferred<File?>>()
@@ -136,17 +138,22 @@ class DownloadedMediaStore(
         val generation = ++progressSlot.generation
         val transferProgress = progressSlot.state
         transferProgress.value = 0
+        val transfer = transfers?.begin()
         val job = scope.async {
-            downloadStreamingNow(
-                imageId = imageId,
-                fileName = fileName,
-                fetch = fetch,
-                generation = generation,
-                isCurrentGeneration = { progressSlot.generation == generation },
-                progress = { percent ->
-                    if (progressSlot.generation == generation) transferProgress.value = percent
-                },
-            )
+            try {
+                downloadStreamingNow(
+                    imageId = imageId,
+                    fileName = fileName,
+                    fetch = fetch,
+                    generation = generation,
+                    isCurrentGeneration = { progressSlot.generation == generation },
+                    progress = { percent ->
+                        if (progressSlot.generation == generation) transferProgress.value = percent
+                    },
+                )
+            } finally {
+                transfer?.end()
+            }
         }
         inFlight[imageId] = job
         // 完成时把自己摘掉。回调可能在锁内同步触发（任务已结束），

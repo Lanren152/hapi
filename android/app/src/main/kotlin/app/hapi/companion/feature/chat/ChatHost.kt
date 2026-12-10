@@ -72,6 +72,11 @@ internal fun ChatHost(
     initialDraft: String? = null,
     /** 任务管家 / 任务目标会话标记，用于删除确认的二次提醒。 */
     sessionTag: app.hapi.companion.feature.sessions.SessionTag? = null,
+    /**
+     * 自动选线路（2026-12-10）：把「这个会话正在生成/发送」上报给 AppGraph。
+     * 只打开聊天页不报忙，读历史时允许换线。
+     */
+    onBusyChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
@@ -79,6 +84,12 @@ internal fun ChatHost(
     val transcriptList = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val state by viewModel.uiState.collectAsState()
+    LaunchedEffect(viewModel) {
+        viewModel.chatBusy.collect { onBusyChange(viewModel.sessionId, it) }
+    }
+    DisposableEffect(viewModel) {
+        onDispose { onBusyChange(viewModel.sessionId, false) }
+    }
     LaunchedEffect(viewModel, routinePreamble) {
         viewModel.setRoutinePreamble(routinePreamble)
     }

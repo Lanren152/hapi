@@ -8,9 +8,11 @@ import app.hapi.data.auth.HubCredentials
 import app.hapi.data.auth.HubRegistry
 import app.hapi.data.route.DIRECT_TOLERANCE_MS
 import app.hapi.data.route.HubRouteStore
+import app.hapi.data.route.RouteClass
 import app.hapi.data.route.RouteDecision
 import app.hapi.data.route.RouteProbe
 import app.hapi.data.route.RouteSwitchPolicy
+import app.hapi.data.route.classifyHubOrigin
 import app.hapi.data.route.pickBestRoute
 import app.hapi.data.sse.AndroidNetworkMonitor
 import app.hapi.protocol.wire.AuthRequest
@@ -24,7 +26,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,20 +56,52 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * 3. applies [pickBestRoute] + [RouteSwitchPolicy] and swaps the active hub
  *    when the current route fails twice or a challenger wins clearly twice.
  *
- * Speed switches are suppressed while a chat is open (a route switch rebuilds
- * the hub graph and reloads the transcript). Failover always runs. A manual
- * hub pick turns [HubRouteStore.autoEnabled] off until the user re-enables it.
+ * Speed switches are suppressed while a chat is generating or sending, or
+ * while a download/upload is in flight (a route switch rebuilds the hub graph
+ * and closes the old client). Having a chat **open** does not block: a reader
+ * who lives in the chat would otherwise never benefit. Failover always runs.
+ * A manual hub pick turns [HubRouteStore.autoEnabled] off until re-enabled.
  *
  * Probe cadence: every 60 s in foreground, plus app foreground, network
  * change, and roster changes (debounced).
  */
+/**
+ * Self-check snapshot for Settings › 线路状态 (2026-12-10).
+ *
+ * One row per route of the active hub plus the last round/decision, so the
+ * user can screenshot the page instead of reproducing a network scenario.
+ */
+data class RouteHealthEntry(
+    val origin: String,
+    val medianMs: Long?,
+    val reachable: Boolean,
+    val isActive: Boolean,
+    val routeClass: RouteClass,
+)
+
+data class RouteHealth(
+    val autoEnabled: Boolean = true,
+    val activeOrigin: String? = null,
+    val probing: Boolean = false,
+    val entries: List<RouteHealthEntry> = emptyList(),
+    val lastRoundAtMs: Long? = null,
+    val lastDecision: RouteDecision? = null,
+    val lastSwitchAtMs: Long? = null,
+    val lastSwitchFrom: String? = null,
+    val lastSwitchTo: String? = null,
+    val lastSwitchReason: RouteDecision? = null,
+)
+
 class RouteSelector(
     private val context: Context,
     private val scope: CoroutineScope,
     private val registry: HubRegistry,
     private val credentials: CredentialStore,
     private val routes: HubRouteStore,
-    private val openChatSessionId: StateFlow<String?>,
+    /** 有会话正在生成/发送；只打开聊天页不算（2026-12-10 改）。 */
+    private val openChatBusy: StateFlow<Boolean>,
+    /** 下载/上传中的数量；不为 0 时速度切换让路。 */
+    private val transfers: StateFlow<Int>,
     private val announce: (String) -> Unit,
 ) {
 
@@ -89,6 +126,11 @@ class RouteSelector(
 
     /** Origins already token-verified during this process (avoid re-POSTing). */
     private val verified = mutableSetOf<String>()
+
+    private val mutableHealth = MutableStateFlow(RouteHealth())
+
+    /** 自检页快照（设置 › 通用 › 线路状态）：每轮探测后更新。 */
+    val health: StateFlow<RouteHealth> = mutableHealth.asStateFlow()
 
     @Volatile private var foreground = true
 
@@ -142,7 +184,10 @@ class RouteSelector(
         evaluationMutex.withLock {
             val roster = registry.state.value
             val active = roster.activeHubUrl ?: return
-            if (!routes.state.value.autoEnabled) return
+            if (!routes.state.value.autoEnabled) {
+                mutableHealth.update { it.copy(autoEnabled = false, activeOrigin = active, probing = false) }
+                return
+            }
             val activeCredentials = credentials.get(active) ?: run {
                 Log.i(TAG, "no credential for active ${hostOf(active)}; skipping")
                 return
@@ -152,6 +197,7 @@ class RouteSelector(
                 "round: active=$active hubs=${roster.hubs.size} " +
                     "key=${routes.groupKeyOf(active)}",
             )
+            mutableHealth.update { it.copy(autoEnabled = true, activeOrigin = active, probing = true) }
 
             discoverSameHubRoutes(roster.hubs, active, activeCredentials.accessToken)
 
@@ -161,6 +207,7 @@ class RouteSelector(
                 .take(MAX_ROUTES)
             if (candidates.size < 2) {
                 policy.reset()
+                publishRound(active, listOf(RouteProbe(active, null)), decision = null)
                 return
             }
 
@@ -171,6 +218,7 @@ class RouteSelector(
                 ?: RouteProbe(active, null)
             val best = pickBestRoute(probes, DIRECT_TOLERANCE_MS)
             val decision = policy.onRound(current, best)
+            publishRound(active, probes, decision)
             Log.d(
                 TAG,
                 "probes " + probes.joinToString(", ") {
@@ -192,13 +240,27 @@ class RouteSelector(
             if (decision == RouteDecision.STAY || best == null) return
 
             if (decision == RouteDecision.SPEED_SWITCH && !canSwitchForSpeed()) {
-                return // keep the streak; a later round with no open chat will act
+                Log.i(
+                    TAG,
+                    "speed switch deferred: foreground=$foreground " +
+                        "chatBusy=${openChatBusy.value} transfers=${transfers.value}",
+                )
+                return // keep the streak; a later idle round will act
             }
             if (best.origin == active) return
 
             Log.i(TAG, "route ${decision.name}: $active -> ${best.origin} (${best.medianMs}ms)")
             if (!registry.setActiveHub(best.origin)) return
             policy.reset()
+            mutableHealth.update {
+                it.copy(
+                    activeOrigin = best.origin,
+                    lastSwitchAtMs = System.currentTimeMillis(),
+                    lastSwitchFrom = active,
+                    lastSwitchTo = best.origin,
+                    lastSwitchReason = decision,
+                )
+            }
             announce(
                 context.getString(
                     R.string.route_switched_announcement,
@@ -209,8 +271,36 @@ class RouteSelector(
         }
     }
 
-    /** A chat rebuild on switch is disruptive; only failover may do that. */
-    private fun canSwitchForSpeed(): Boolean = foreground && openChatSessionId.value == null
+    private fun publishRound(active: String, probes: List<RouteProbe>, decision: RouteDecision?) {
+        val now = System.currentTimeMillis()
+        mutableHealth.update { current ->
+            current.copy(
+                autoEnabled = routes.state.value.autoEnabled,
+                activeOrigin = active,
+                probing = false,
+                entries = probes
+                    .map { probe ->
+                        RouteHealthEntry(
+                            origin = probe.origin,
+                            medianMs = probe.medianMs,
+                            reachable = probe.reachable,
+                            isActive = probe.origin == active,
+                            routeClass = classifyHubOrigin(probe.origin),
+                        )
+                    }
+                    .sortedWith(compareBy({ !it.isActive }, { it.medianMs ?: Long.MAX_VALUE })),
+                lastRoundAtMs = now,
+                lastDecision = decision,
+            )
+        }
+    }
+
+    /**
+     * 速度切换在「有会话生成/发送」「有下载/上传」时让路：换线路会重建
+     * HubGraph 并关掉旧的传输。只打开聊天页不算忙（2026-12-10 改）。
+     */
+    private fun canSwitchForSpeed(): Boolean =
+        foreground && !openChatBusy.value && transfers.value == 0
 
     /**
      * Adds roster origins that accept the active hub's access token to the

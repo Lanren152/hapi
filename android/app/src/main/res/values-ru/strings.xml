@@ -139,6 +139,27 @@
     <string name="settings_route_auto">Автовыбор маршрута</string>
     <string name="settings_route_auto_description">Если один хаб доступен по нескольким маршрутам (LAN, Tailscale, VPS), приложение измеряет задержку и переключается на самый быстрый доступный. Ручной выбор хаба приостанавливает это до повторного включения.</string>
     <string name="route_switched_announcement">Переключено на %1$s, %2$d мс</string>
+    <string name="settings_route_health">Состояние маршрутов</string>
+    <string name="route_health_section">Автовыбор маршрута</string>
+    <string name="route_health_auto_on">Включён</string>
+    <string name="route_health_auto_off">Приостановлен</string>
+    <string name="route_health_active">Текущий маршрут</string>
+    <string name="route_health_last_round">Последняя проверка</string>
+    <string name="route_health_last_decision">Результат</string>
+    <string name="route_health_decision_stay">Оставить текущий маршрут</string>
+    <string name="route_health_decision_speed">Переключение на более быстрый</string>
+    <string name="route_health_decision_failover">Текущий маршрут отказал, резерв</string>
+    <string name="route_health_last_switch">Последнее переключение</string>
+    <string name="route_health_routes">Маршруты этого хаба</string>
+    <string name="route_health_none">—</string>
+    <string name="route_health_no_routes">Данных о маршрутах пока нет — нажмите «Проверить сейчас».</string>
+    <string name="route_health_class_lan">LAN</string>
+    <string name="route_health_class_overlay">Tailscale</string>
+    <string name="route_health_class_public">Интернет</string>
+    <string name="route_health_unreachable">Недоступен</string>
+    <string name="route_health_current_value">Текущий · %1$d мс</string>
+    <string name="route_health_other_value">Резервный · %1$d мс</string>
+    <string name="route_health_check">Проверить сейчас</string>
     <string name="settings_language">Язык приложения</string>
     <string name="settings_language_system">Как в системе</string>
 
