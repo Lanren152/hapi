@@ -820,19 +820,14 @@ private fun MarkdownTable(table: TableBlock) {
         var previewOpen by rememberSaveable { mutableStateOf(false) }
 
         Column {
-            val readingMode = LocalChatDisplay.current.readingMode
+            // 2026-12-10：阅读排版是唯一排版——透明底 + 0.5dp 细边框，不抢正文。
             PlainSurface(
-                color = if (readingMode) {
-                    Color.Transparent
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                },
+                color = Color.Transparent,
                 shape = RoundedCornerShape(MaterialTheme.radii.card),
-                border = if (readingMode) {
-                    androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                } else {
-                    androidx.compose.foundation.BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
-                },
+                border = androidx.compose.foundation.BorderStroke(
+                    0.5.dp,
+                    MaterialTheme.colorScheme.outlineVariant,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column {

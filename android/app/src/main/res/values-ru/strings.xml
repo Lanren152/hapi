@@ -945,10 +945,6 @@
     <string name="settings_chat_background_system">Как в теме</string>
     <string name="settings_chat_background_wechat">Серый WeChat</string>
     <string name="settings_chat_background_paper">Тёплая бумага</string>
-    <string name="settings_chat_bubbles">Пузыри сообщений</string>
-    <string name="settings_chat_bubbles_description">Ответы агента — в пузыре слева, ваши — справа. Выкл. — ответы агента на всю ширину. В режиме чтения пузырей у ответов агента нет.</string>
-    <string name="settings_reading_mode">Режим чтения</string>
-    <string name="settings_reading_mode_description">Ответы агента лежат прямо на странице (без карточки), вызовы инструментов становятся тонкими строками. Ваши пузыри остаются.</string>
     <string name="settings_text_scale">Размер текста сообщений</string>
     <string name="settings_text_scale_small">Меньше</string>
     <string name="settings_text_scale_default">Стандартный</string>

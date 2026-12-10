@@ -64,7 +64,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.share.ShareTurnDialog
@@ -529,29 +528,6 @@ internal fun ChatTranscript(
     var stickyRows by remember(state.sessionId) { mutableStateOf(rawRows) }
     if (rawRows.isNotEmpty()) stickyRows = rawRows
     val rows = if (rawRows.isEmpty() && stickyRows.isNotEmpty() && state.hasMore) stickyRows else rawRows
-    // 新消息入场的候选行（2026-11-23）：只认「尾部追加」——上一帧的行还在原位，
-    // 新行接在最后一个旧行之后。历史翻页（旧行插到头部）、窗口换页、滚动带入
-    // 视野的行都不算；重进会话时 previousRowIds 还是 null，也不播。
-    // 行类型只取「完整一条消息 / 回合起点」：用户消息 SingleItem 或回合第一片；
-    // 回合内的后续分片属于流式增量，不播。
-    var previousRowIds by remember(state.sessionId) { mutableStateOf<Set<String>?>(null) }
-    val appendedRowIds = remember(rows) {
-        val previous = previousRowIds ?: return@remember emptySet()
-        if (previous.isEmpty()) return@remember emptySet()
-        val lastPreviousIndex = rows.indexOfLast { it.id in previous }
-        if (lastPreviousIndex < 0) return@remember emptySet()
-        rows.drop(lastPreviousIndex + 1).asSequence()
-            .filter { row ->
-                when (row) {
-                    is SingleItem -> row.block is UserTextBlock
-                    is TurnPieceItem -> row.pieceIndex == 0
-                }
-            }
-            .mapTo(mutableSetOf()) { it.id }
-    }
-    LaunchedEffect(rows) { previousRowIds = rows.map { it.id }.toSet() }
-    // 系统关动画（开发者选项 / 省电模式把时长缩放置 0）直接终态。
-    val motionAllowed = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
     // 「首帧跳位」修复（2026-10-09 用户实测）：LazyColumn 的初始布局在顶部
     // （上面还露着「加载更早的消息」），尾随校正随后才把视图拽到最新——用户
     // 看到的是一段文字先跳一下。落位前把转录区透明，落位即原样显示；本来
@@ -953,42 +929,8 @@ internal fun ChatTranscript(
             }
             items(rows, key = { it.id }, contentType = { it.contentKind }) { row ->
                 rowState.SaveableStateProvider(row.id) {
-                    // 新消息入场（2026-11-23）：本帧尾部新追加、且此刻已组合的行，
-                    // 播一次 160ms 淡入 + 8dp 上移。行首次组合才取值，晚些才滚进
-                    // 视野的旧行拿不到动画；阅读模式 / 系统关动画直接终态。
-                    val entrance = remember(row.id) {
-                        row.id in appendedRowIds && !chatDisplay.readingMode && motionAllowed
-                    }
-                    val enterProgress = remember(row.id) {
-                        androidx.compose.animation.core.Animatable(if (entrance) 0f else 1f)
-                    }
-                    LaunchedEffect(row.id) {
-                        if (enterProgress.value < 1f) {
-                            enterProgress.animateTo(
-                                1f,
-                                app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Quick),
-                            )
-                        }
-                    }
+                    // 新消息入场动画随阅读模式定稿删除（2026-12-10）：行直接终态上屏。
                     val rowModifier = Modifier
-                        .animateItem(
-                            fadeInSpec = if (entrance) {
-                                app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Quick)
-                            } else {
-                                androidx.compose.animation.core.snap()
-                            },
-                            placementSpec = if (entrance) {
-                                app.hapi.companion.ui.theme.Motion.spec<androidx.compose.ui.unit.IntOffset>(
-                                    app.hapi.companion.ui.theme.Motion.Quick,
-                                )
-                            } else {
-                                androidx.compose.animation.core.snap()
-                            },
-                            fadeOutSpec = androidx.compose.animation.core.snap(),
-                        )
-                        .graphicsLayer {
-                            translationY = (1f - enterProgress.value) * 8.dp.toPx()
-                        }
                         .onSizeChanged {
                             heights[row.id] = it.height
                             // 布局动过 → 重新计时防抖，稳定后再清一次读屏缓存。

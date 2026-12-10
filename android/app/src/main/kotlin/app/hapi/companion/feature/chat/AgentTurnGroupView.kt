@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -42,7 +40,6 @@ import app.hapi.companion.feature.chat.blocks.AgentReasoningBlockView
 import app.hapi.companion.feature.chat.blocks.CliOutputBlockView
 import app.hapi.companion.feature.chat.blocks.ImageStackView
 import app.hapi.companion.ui.components.CollapsibleDetailSection
-import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeShort
 import app.hapi.companion.ui.markdown.MarkdownPiece
@@ -56,17 +53,13 @@ import app.hapi.protocol.chat.CliOutputBlock
 import app.hapi.protocol.chat.VisibleChatBlock
 
 /**
- * 一次 Agent 回复 = 一个一级大气泡。
+ * 一次 Agent 回复直接铺在画布上（2026-12-10 起唯一排版，旧的气泡款已删）。
  *
- * 层次（用户定稿）：
- * - **一级气泡**：整轮回复的外壳，浅色描边感的大圆角（左下角收窄成尾巴）。
- * - **二级气泡**：正文（agent 文本 / 思考 / 事件 / CLI 输出）各自一个内凹小气泡，
- *   与一级底色差一档，形成「凹陷」的层次。
- * - **工具调用**：直接在**一级气泡这一层**平铺显示（`flat = true`），不再套二级气泡。
+ * 正文（agent 文本 / 思考 / 事件 / CLI 输出）不再套外层气泡；工具调用照旧
+ * 平铺（`flat = true`）。
  *
- * 焦点规则不变：气泡用 [PlainSurface] 自绘（没有 `pointerInput`、没有语义容器），
- * 正文里的**每个自然段仍是各自的焦点**；只有工具摘要行、链接、尾部的复制按钮是
- * 可点元素。
+ * 焦点规则不变：容器不注册手势也不产生语义节点，正文里的**每个自然段仍是
+ * 各自的焦点**；只有工具摘要行、链接、尾部的复制按钮是可点元素。
  *
  * 设置里的「只听回复正文」打开后，思考与终端输出折叠为一行摘要——长会话里读屏
  * 不再被大段执行细节淹没，只听 Agent 真正说的话。
@@ -74,11 +67,10 @@ import app.hapi.protocol.chat.VisibleChatBlock
 /**
  * 拆行后的「回合片」渲染（2026-10-08）。
  *
- * 每片是独立的 LazyColumn 行；气泡背景按片拼接——首片画上圆角、末片画下圆角、
- * 中间为方角，片与片紧挨着，视觉上与拆行前的一整个气泡一致。
- * 行距（与上一个转录行之间）留在**气泡之外**，与旧的列表间距相同。
+ * 每片是独立的 LazyColumn 行；行距（与上一个转录行之间）留在内容之外，
+ * 与列表间距一致。
  *
- * 焦点规则不变：气泡用 [PlainSurface] 自绘，正文里的每个自然段仍是各自的焦点，
+ * 焦点规则不变：正文里的每个自然段仍是各自的焦点，
  * 只有工具摘要行、链接、尾部的复制按钮是可点元素。
  */
 @Composable
@@ -94,14 +86,6 @@ internal fun TurnPieceView(
     val proseOnly = display.proseOnly
     val first = item.pieceIndex == 0
     val last = item.pieceIndex == item.pieceCount - 1
-    val shape = when {
-        item.pieceCount == 1 -> RoundedCornerShape(
-            topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp,
-        )
-        first -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-        last -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 4.dp)
-        else -> RectangleShape
-    }
 
     val body: @Composable () -> Unit = {
         Column(
@@ -175,22 +159,8 @@ internal fun TurnPieceView(
 
     Column(Modifier.fillMaxWidth()) {
         if (first) Spacer(Modifier.height(10.dp))
-        if (display.bubbles && !display.readingMode) {
-            // 加一道 0.5dp 描边（2026-11-11 曹大人反馈「Agent 背景没变化」）：
-            // 浅色主题里纸白卡压在近白页面上只有 1.2:1，没有描边就看不见边界，
-            // 开关阅读模式看起来像什么都没发生。
-            PlainSurface(
-                color = hapi.agentBubble,
-                contentColor = hapi.onAgentBubble,
-                shape = shape,
-                border = app.hapi.companion.ui.theme.hapiCardBorder(),
-                modifier = Modifier.fillMaxWidth(),
-                content = body,
-            )
-        } else {
-            // Full-width mode: no outer bubble, prose stays on the canvas.
-            Column(Modifier.fillMaxWidth(), content = { body() })
-        }
+        // 正文直接铺在画布上（2026-12-10 起唯一排版）：没有外层气泡。
+        Column(Modifier.fillMaxWidth(), content = { body() })
         // 操作行放在气泡**外面**（2026-11-11 曹大人）：用户消息的「⋯」和时间
         // 一直在气泡下方，Agent 却包在卡片里，两种消息读起来不统一。
         // 2026-11-23：尾行固定为「复制 → ⋯ → 时间」；回复详情收进 ⋯ 菜单。

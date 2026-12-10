@@ -44,8 +44,8 @@ class SessionMarkDialogTest {
                     cascadeEnabled = true,
                     destructive = destructive,
                     warning = warning,
-                    onSingle = onSingle,
-                    onCascade = {},
+                    onSingle = { onSingle() },
+                    onCascade = { _ -> },
                     onDismiss = {},
                 )
             }

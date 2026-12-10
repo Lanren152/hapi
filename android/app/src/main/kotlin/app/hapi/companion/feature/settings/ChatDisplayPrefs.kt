@@ -48,30 +48,12 @@ data class ChatDisplaySettings(
      * 打开这个开关就把它们从列表里收起来（2026-10-09，默认开）。
      */
     val hideArchived: Boolean = true,
-    /**
-     * WeChat-style two-sided layout: agent prose gets a left, light bubble and
-     * the operator a right, tinted one. Off keeps the original full-width
-     * markdown for the agent (better for wide tables/code).
-     */
-    val bubbles: Boolean = true,
     /** Full-message entry is opt-in until retained Agent text snapshots are available. */
     val showFullTextEntry: Boolean = false,
     /** Default expansion depth for an Agent reply details page. */
     val agentDetailLevel: AgentDetailLevel = AgentDetailLevel.SUMMARY,
     /** Use a quiet outlined Markdown/code container and hide inline copy controls. */
     val quietMarkdownBlocks: Boolean = true,
-    /**
-     * 「阅读模式」（2026-11-04）：Agent 的回复不再套一层卡片，正文直接排在页面上，
-     * 工具行也变细行。用户气泡保持。默认关，经典款不变。
-     */
-    val readingMode: Boolean = false,
-    /**
-     * 「阅读模式下的富表达悬浮卡片」：阅读模式里原本用浅色平底区分富表达块；
-     * 打开后用更高一层的面色加轻阴影，做成悬浮卡片。默认关。
-     */
-    val readingRichBlocksFloating: Boolean = false,
-    /** Show copy/export action in fenced-code headers. */
-    val codeBlockActions: Boolean = false,
     /** HH:mm stamp under every message. */
     val showTimestamps: Boolean = true,
     /** Body-text scale for messages (0.85–1.3). */
@@ -145,7 +127,6 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
                 sessionTimeGroups = prefs[SESSION_TIME_GROUPS_KEY] ?: true,
                 showSessionPath = prefs[SHOW_SESSION_PATH_KEY] ?: false,
                 hideArchived = prefs[HIDE_ARCHIVED_KEY] ?: true,
-                bubbles = prefs[BUBBLES_KEY] ?: true,
                 showFullTextEntry = prefs[SHOW_FULL_TEXT_ENTRY_KEY] ?: false,
                 agentDetailLevel = AgentDetailLevel.fromStorageKey(prefs[AGENT_DETAIL_LEVEL_KEY]),
                 quietMarkdownBlocks = prefs[QUIET_MARKDOWN_BLOCKS_KEY] ?: true,
@@ -159,8 +140,6 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
                 autoDownloadFiles = prefs[AUTO_DOWNLOAD_FILES_KEY] ?: true,
                 collapseLongUserMessages = prefs[COLLAPSE_LONG_USER_MESSAGES_KEY] ?: true,
                 hardwareEnterSends = prefs[HARDWARE_ENTER_SENDS_KEY] ?: false,
-                readingMode = prefs[READING_MODE_KEY] ?: false,
-                readingRichBlocksFloating = prefs[READING_RICH_BLOCKS_FLOATING_KEY] ?: false,
             )
         }
         .distinctUntilChanged()
@@ -175,10 +154,6 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setHideArchived(enabled: Boolean) {
         dataStore.edit { it[HIDE_ARCHIVED_KEY] = enabled }
-    }
-
-    suspend fun setBubbles(enabled: Boolean) {
-        dataStore.edit { it[BUBBLES_KEY] = enabled }
     }
 
     suspend fun setShowFullTextEntry(enabled: Boolean) {
@@ -233,19 +208,10 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[HARDWARE_ENTER_SENDS_KEY] = enabled }
     }
 
-    suspend fun setReadingMode(enabled: Boolean) {
-        dataStore.edit { it[READING_MODE_KEY] = enabled }
-    }
-
-    suspend fun setReadingRichBlocksFloating(enabled: Boolean) {
-        dataStore.edit { it[READING_RICH_BLOCKS_FLOATING_KEY] = enabled }
-    }
-
     companion object {
         val SESSION_TIME_GROUPS_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("sessions_time_groups")
         val SHOW_SESSION_PATH_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("show_session_path")
         val HIDE_ARCHIVED_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("sessions_hide_archived")
-        val BUBBLES_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_bubbles")
         val SHOW_FULL_TEXT_ENTRY_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_show_full_text_entry")
         val AGENT_DETAIL_LEVEL_KEY: Preferences.Key<String> = stringPreferencesKey("chat_agent_detail_level")
         val QUIET_MARKDOWN_BLOCKS_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_quiet_markdown_blocks")
@@ -261,10 +227,6 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
             booleanPreferencesKey("chat_collapse_long_user_messages")
         val HARDWARE_ENTER_SENDS_KEY: Preferences.Key<Boolean> =
             booleanPreferencesKey("chat_hardware_enter_sends")
-        val READING_MODE_KEY: Preferences.Key<Boolean> =
-            booleanPreferencesKey("chat_reading_mode")
-        val READING_RICH_BLOCKS_FLOATING_KEY: Preferences.Key<Boolean> =
-            booleanPreferencesKey("chat_reading_rich_blocks_floating")
 
         const val MIN_TEXT_SCALE = 0.85f
         const val MAX_TEXT_SCALE = 1.3f

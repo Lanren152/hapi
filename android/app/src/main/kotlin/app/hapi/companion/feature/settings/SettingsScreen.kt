@@ -329,30 +329,6 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setAmbientMotion,
                         )
                         SettingsDivider()
-                        HapiSwitchRow(
-                            label = stringResource(R.string.settings_chat_bubbles),
-                            description = stringResource(R.string.settings_chat_bubbles_description),
-                            checked = chatDisplay.bubbles,
-                            enabled = true,
-                            onCheckedChange = viewModel::setBubbles,
-                        )
-                        SettingsDivider()
-                        HapiSwitchRow(
-                            label = stringResource(R.string.settings_reading_mode),
-                            description = stringResource(R.string.settings_reading_mode_description),
-                            checked = chatDisplay.readingMode,
-                            enabled = true,
-                            onCheckedChange = viewModel::setReadingMode,
-                        )
-                        SettingsDivider()
-                        HapiSwitchRow(
-                            label = stringResource(R.string.settings_reading_rich_blocks_floating),
-                            description = stringResource(R.string.settings_reading_rich_blocks_floating_description),
-                            checked = chatDisplay.readingRichBlocksFloating,
-                            enabled = chatDisplay.readingMode,
-                            onCheckedChange = viewModel::setReadingRichBlocksFloating,
-                        )
-                        SettingsDivider()
                         if (isOwner && richBlocks != null) {
                             HapiSwitchRow(
                                 label = stringResource(R.string.settings_rich_blocks),

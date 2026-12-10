@@ -111,8 +111,8 @@ code blocks and `render_block` rejects with a field path error.
   darkest, later ones lighter; reversed in dark mode). Line and bar series can
   be toggled from the legend. Each data point is a separate TalkBack focus that
   reads the category and value.
-- **Cards** share one surface language: a content surface plus border in normal
-  mode; transparent with a thin border in reading mode. Pending approval cards
+- **Cards** share one surface language: a content surface with a thin border;
+  tables stay transparent with the same thin border. Pending approval cards
   use a distinct warm border.
 - **Action buttons** follow their count: one action takes the full width, two
   sit side by side (secondary left, primary/danger right), three or more stack

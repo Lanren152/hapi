@@ -26,7 +26,7 @@ Android reports a signature mismatch.
 
 这个分支把 Android 伴侣端作为主要产品面，重点补强手机上的会话编排、子窗口追溯、媒体离线、长会话交互和无障碍。Hub、CLI 和 Agent 仍然跑在用户自己的电脑上，数据不经过第三方账号服务器。
 
-富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换和阅读模式；非法块自动回退普通代码块；生成式界面（`openui`）再补一张按数据换形态的卡。聊天表面按手机习惯收过一轮：过程区的碎嘴子与图片按时间顺序留在原位，思考与工具收成一行；连续生成的图片叠成微信式的一张卡（当前这张居中、两侧露邻居边，左右滑翻页，点开看全图）；等待授权时状态条直接打开审批面板，逐条允许或拒绝。会话列表支持多选与按子树批量归档、清理。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md) 与 [`docs/guide/openui.md`](docs/guide/openui.md)。
+富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换；聊天表面统一按阅读排版，Agent 回复直接铺在页面上，只有用户消息用气泡；非法块自动回退普通代码块；生成式界面（`openui`）再补一张按数据换形态的卡。聊天表面按手机习惯收过一轮：过程区的碎嘴子与图片按时间顺序留在原位，思考与工具收成一行；连续生成的图片叠成微信式的一张卡（当前这张居中、两侧露邻居边，左右滑翻页，点开看全图）；等待授权时状态条直接打开审批面板，逐条允许或拒绝。会话列表支持多选与按子树批量归档、清理。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md) 与 [`docs/guide/openui.md`](docs/guide/openui.md)。
 
 当前源码已经公开，默认分支为 `release/0.30.7-local`。这个分支保留上游 AGPL-3.0 许可证、作者署名和修改说明。
 
@@ -69,8 +69,9 @@ workflows that are awkward or missing in a browser:
 - **Rich structured output** — 19 `hapi-block` types render natively instead of
   falling back to code blocks: content-sized tables with full-screen preview,
   charts with a Y axis and luminance-stepped series, per-bar TalkBack focus,
-  legend toggles, and a reading mode that drops card fills. Invalid blocks fall
-  back to ordinary code blocks. See
+  legend toggles, and thin-bordered cards on a full-width reading layout
+  (agent replies sit directly on the page; only your own messages use bubbles).
+  Invalid blocks fall back to ordinary code blocks. See
   [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md).
 - **Generative UI** — agents can also answer with an `openui` program: one card,
   15 semantic components, and the client picks the shape from the data. On the

@@ -65,7 +65,7 @@ class CopyHitDiagnosticTest {
         id = id, localId = null, createdAt = 1L, invokedAt = null, text = text, meta = null,
     )
 
-    private fun mount(blocks: List<VisibleChatBlock>, bubbles: Boolean = true) {
+    private fun mount(blocks: List<VisibleChatBlock>) {
         markdown.prepare(blocks.mapNotNull { (it as? AgentTextBlock)?.text }.toSet())
         val state = ChatUiState(
             sessionId = "copy-diagnostic",
@@ -79,7 +79,7 @@ class CopyHitDiagnosticTest {
             HapiTheme(darkTheme = false) {
                 CompositionLocalProvider(
                     LocalMarkdownRenderCache provides markdown,
-                    LocalChatDisplay provides ChatDisplaySettings(bubbles = bubbles),
+                    LocalChatDisplay provides ChatDisplaySettings(),
                 ) {
                     ChatTranscript(
                         state = state,
@@ -248,13 +248,13 @@ class CopyHitDiagnosticTest {
     }
 
     /** 一个尺寸档：点按钮，报告命中与触发。 */
-    private fun hitProbe(chars: Int, bubbles: Boolean = true) {
+    private fun hitProbe(chars: Int) {
         val probe = app.hapi.companion.ui.components.TapProbe
         probe.enabled = true
         probe.lines.clear()
         try {
             val text = "Long agent paragraph. ".repeat(chars / 21 + 1)
-            mount(listOf(agent("size$chars", text)), bubbles = bubbles)
+            mount(listOf(agent("size$chars", text)))
             val bounds = compose.onNodeWithContentDescription(copyLabel()).fetchSemanticsNode().boundsInRoot
             probe.lines.clear()
             resetClipboard()
@@ -262,7 +262,7 @@ class CopyHitDiagnosticTest {
             compose.waitForIdle()
             val touched = probe.lines.any { it.contains("TOUCH copy:") }
             val fired = probe.lines.any { it.contains("FIRE copy:") }
-            Log.i("CopyDiag", "size=$chars bubbles=$bubbles bounds=$bounds touchedCopy=$touched fired=$fired")
+            Log.i("CopyDiag", "size=$chars bounds=$bounds touchedCopy=$touched fired=$fired")
         } finally {
             probe.enabled = false
         }
@@ -272,7 +272,4 @@ class CopyHitDiagnosticTest {
     @Test fun step9b_hitAt2600() = hitProbe(2600)
     @Test fun step9c_hitAt6000() = hitProbe(6000)
     @Test fun step9d_hitAt12000() = hitProbe(12000)
-    /** 同尺寸关掉气泡（无圆角裁剪层）：若变可点，元凶就是裁剪层。 */
-    @Test fun step10a_flatAt6000() = hitProbe(6000, bubbles = false)
-    @Test fun step10b_flatAt12000() = hitProbe(12000, bubbles = false)
 }

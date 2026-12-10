@@ -81,7 +81,7 @@ class A11yFocusScrollTest {
             HapiTheme {
                 CompositionLocalProvider(
                     LocalMarkdownRenderCache provides markdown,
-                    LocalChatDisplay provides ChatDisplaySettings(bubbles = true),
+                    LocalChatDisplay provides ChatDisplaySettings(),
                 ) {
                     ChatTranscript(
                         state = state,

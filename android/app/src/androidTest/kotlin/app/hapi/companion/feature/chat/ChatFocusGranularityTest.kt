@@ -99,7 +99,7 @@ class ChatFocusGranularityTest {
             HapiTheme(darkTheme = false) {
                 CompositionLocalProvider(
                     LocalMarkdownRenderCache provides markdown,
-                    LocalChatDisplay provides ChatDisplaySettings(bubbles = true, foldProcess = false),
+                    LocalChatDisplay provides ChatDisplaySettings(foldProcess = false),
                 ) {
                     ChatTranscript(
                         state = state,

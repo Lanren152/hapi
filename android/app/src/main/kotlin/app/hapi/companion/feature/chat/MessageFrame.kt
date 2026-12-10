@@ -47,7 +47,7 @@ import java.util.Locale
 /**
  * 消息外壳的三种形态。
  *
- * - [BUBBLE]：独立消息，自带左右对齐的一级气泡（用户右、Agent 左）。
+ * - [BUBBLE]：用户消息的气泡（右对齐，尾巴在右下）；Agent 消息不套气泡。
  * - [INNER]：Agent 大气泡内部的二级气泡（凹陷底色），只包正文。
  * - [NONE]：不画底色，仅承载内容（工具行等）。
  */
@@ -81,7 +81,6 @@ internal fun MessageFrame(
     onMore: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val display = LocalChatDisplay.current
     val hapi = MaterialTheme.hapi
 
     val trailing: @Composable ColumnScope.() -> Unit = {
@@ -124,18 +123,16 @@ internal fun MessageFrame(
                     horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                     modifier = Modifier.widthIn(max = maxBubbleWidth),
                 ) {
-                    if (display.bubbles && (isUser || !display.readingMode)) {
+                    if (isUser) {
                         PlainSurface(
-                            color = hapiCardColor(
-                                if (isUser) hapi.userBubble else hapi.agentBubble,
-                            ),
-                            contentColor = if (isUser) hapi.onUserBubble else hapi.onAgentBubble,
+                            color = hapiCardColor(hapi.userBubble),
+                            contentColor = hapi.onUserBubble,
                             border = hapiCardBorder(),
                             shape = RoundedCornerShape(
                                 topStart = MaterialTheme.radii.bubble,
                                 topEnd = MaterialTheme.radii.bubble,
-                                bottomStart = if (isUser) MaterialTheme.radii.bubble else MaterialTheme.radii.bubbleTail,
-                                bottomEnd = if (isUser) MaterialTheme.radii.bubbleTail else MaterialTheme.radii.bubble,
+                                bottomStart = MaterialTheme.radii.bubble,
+                                bottomEnd = MaterialTheme.radii.bubbleTail,
                             ),
                         ) {
                             Column(
@@ -144,7 +141,7 @@ internal fun MessageFrame(
                             )
                         }
                     } else {
-                        // Full-width reading mode keeps the original layout.
+                        // Agent 消息直接铺在画布上（2026-12-10 起唯一排版）。
                         Column(content = content)
                     }
                     trailing()

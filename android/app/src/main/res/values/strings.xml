@@ -789,12 +789,6 @@
     <string name="settings_chat_background_system">Follow theme</string>
     <string name="settings_chat_background_wechat">WeChat gray</string>
     <string name="settings_chat_background_paper">Warm paper</string>
-    <string name="settings_chat_bubbles">Message bubbles</string>
-    <string name="settings_chat_bubbles_description">Agent replies in a left bubble, yours on the right. Off keeps agent replies full width. With Reading mode on, agent replies have no bubble.</string>
-    <string name="settings_reading_mode">Reading mode</string>
-    <string name="settings_reading_mode_description">Agent replies sit directly on the page (no card); tool calls become slim rows. Your own bubbles stay.</string>
-    <string name="settings_reading_rich_blocks_floating">Floating rich cards in reading mode</string>
-    <string name="settings_reading_rich_blocks_floating_description">Give metrics, charts and tables an elevated surface with a soft shadow so they stand apart from prose. Only applies in reading mode.</string>
     <string name="settings_show_timestamps">Show send time</string>
     <string name="settings_show_timestamps_description">HH:mm under each message; older messages add a date.</string>
     <string name="settings_text_scale">Message text size</string>

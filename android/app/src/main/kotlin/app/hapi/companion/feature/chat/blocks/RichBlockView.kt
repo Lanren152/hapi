@@ -55,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -97,7 +96,6 @@ import app.hapi.companion.feature.files.formatFileSize
 import app.hapi.companion.feature.files.mimeTypeFor
 import app.hapi.companion.feature.files.saveToDownloads
 import app.hapi.companion.feature.files.sharedFileDownloadUrl
-import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.ui.components.HapiDownloadIcon
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
@@ -2812,28 +2810,15 @@ internal fun RichCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val display = LocalChatDisplay.current
-    val readingMode = display.readingMode
-    val floating = readingMode && display.readingRichBlocksFloating
+    // 2026-12-10：阅读排版是唯一排版——浅底色 + 细边框把块和正文分开，不加阴影。
     val shape = RoundedCornerShape(MaterialTheme.radii.card)
-    val effectiveBorder = border ?: when {
-        floating -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-        // 阅读模式：用浅底色把块和正文分开，边框收细，不抢正文。
-        readingMode -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-        else -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
-    }
     PlainSurface(
-        color = when {
-            floating -> MaterialTheme.colorScheme.surfaceContainerHigh
-            readingMode -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-        border = effectiveBorder,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = border ?: BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = shape,
         modifier = Modifier
             .fillMaxWidth()
-            .then(modifier)
-            .then(if (floating) Modifier.shadow(2.dp, shape, clip = false) else Modifier),
+            .then(modifier),
     ) {
         Column(
             modifier = Modifier

@@ -270,10 +270,6 @@ class SettingsViewModel(
         scope.launch { notificationPrefs.setScheduleDigest(enabled) }
     }
 
-    fun setBubbles(enabled: Boolean) {
-        scope.launch { chatDisplayPrefs.setBubbles(enabled) }
-    }
-
     fun setShowFullTextEntry(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setShowFullTextEntry(enabled) }
     }
@@ -324,14 +320,6 @@ class SettingsViewModel(
 
     fun setHardwareEnterSends(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setHardwareEnterSends(enabled) }
-    }
-
-    fun setReadingMode(enabled: Boolean) {
-        scope.launch { chatDisplayPrefs.setReadingMode(enabled) }
-    }
-
-    fun setReadingRichBlocksFloating(enabled: Boolean) {
-        scope.launch { chatDisplayPrefs.setReadingRichBlocksFloating(enabled) }
     }
 
     fun setLanguage(language: AppLanguage) {
