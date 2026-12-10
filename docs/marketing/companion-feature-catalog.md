@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-10（更新到 `0.30.7-local.439`）
+日期：2026-12-10（更新到 `0.30.7-local.440`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.439` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.440` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.439` |
-| 本地与上游关系 | 本地领先 185 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
+| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.440` |
+| 本地与上游关系 | 本地领先 187 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
 | 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.439`（versionCode 1000439） |
+| Android 版本名 | `0.30.7-local.440`（versionCode 1000440） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。
@@ -123,7 +123,7 @@
 | F46 | 图片 | 内联图片、点击放大；连续生成的图片叠成微信式叠放卡：当前这张居中、邻居各露 7dp 直边、左右滑翻页、点开全屏从当前这张起翻 | `GeneratedImageBlockView.kt`、`Markdown.kt`、`media_*` |
 | F47 | 生成媒体 | 生成的图/视频/音频内联预览、播放、下载、分享 | `GeneratedMediaViews.kt` |
 | F48 | 富卡片（rich block） | metrics / 图表 / 表格 / 对比 / 时间线 / 排名 / 行动按钮 / 引用 / 二维码 / 产物卡 | `RichBlockView.kt`、`shared/src/richBlock.ts` |
-| F49 | 文件下载卡 | 大文件生成 https 链接卡，点开即下 | `cli` send_file + `/api/shared-files` |
+| F49 | 文件下载卡 | 大文件生成 https 链接卡；卡片出现即自动下载到本地副本（默认仅 Wi-Fi），退聊天页/换线路不中断，换线路失败自动重试新线路；整行点按打开，图标保存到系统下载（从本地副本复制）或分享 | `cli` send_file + `/api/shared-files`、`SharedFileStore.kt` |
 | F50 | Artifact HTML | 沙箱内预览 HTML 产物，脚本/外链默认关闭 | `HtmlSandbox.kt` |
 | F51 | 工具卡 | 工具调用分组、状态（运行/完成/失败）、输入输出折叠、diff 展示 | `ToolCallBlockView.kt`、`DiffView.kt` |
 | F52 | Codex 审查卡 | review findings 列表，显示文件与行号区间 | `CodexReviewBlockView.kt` |
@@ -235,7 +235,7 @@
 | ID | 功能 | 用户看到什么 | 证据 |
 |---|---|---|---|
 | F110 | 系统分享入口 | 别的 App 分享文本/图片/文件给 HAPI | `AndroidManifest.xml`、`ShareIntake.kt` |
-| F111 | 文件保存 | 大文件下载到系统下载目录 | `DownloadsSink.kt` |
+| F111 | 文件保存 | 大文件从本地副本复制到系统下载目录，不再重新下载 | `DownloadsSink.kt`、`SharedFileFetch.saveLocalToDownloads` |
 
 总计 112 项。演示时至少覆盖：F09/F10、F30/F31、F48、F57、F66/F69、F75/F77/F79、F88/F89、F101/F102、F93/F94、F01。
 
