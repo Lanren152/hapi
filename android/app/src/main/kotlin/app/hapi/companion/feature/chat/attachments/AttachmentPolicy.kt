@@ -13,6 +13,10 @@ import java.util.Base64
  * photos, so images above [IMAGE_COMPRESS_THRESHOLD_BYTES] are downscaled
  * to [MAX_IMAGE_DIMENSION] px and re-encoded as JPEG ([COMPRESS_JPEG_QUALITY])
  * before upload. Non-image files always keep their original bytes.
+ *
+ * PNG 例外（2026-12-10，曹大人）：PNG/APNG 永远按原字节上传。JPEG 重编码会丢
+ * 透明通道和像素精度，PNG 又多是截图/设计稿——把无损格式转成有损属于破坏性
+ * 转换，和「照片省流量」是两回事。超过上传上限才拒绝。
  */
 object AttachmentPolicy {
 
@@ -59,16 +63,22 @@ object AttachmentPolicy {
 
     /**
      * Formats that are safe to decode + re-encode as a still JPEG. GIFs are
-     * excluded (recompression would drop animation) and SVG/unknown types
-     * are not bitmap-decodable — those upload as originals or get rejected.
+     * excluded (recompression would drop animation), PNG/APNG are excluded
+     * (lossless format — re-encoding would drop alpha and exact pixels), and
+     * SVG/unknown types are not bitmap-decodable.
      */
     private val RECOMPRESSIBLE_IMAGE_MIMES = setOf(
         "image/jpeg",
         "image/jpg",
-        "image/png",
         "image/webp",
         "image/heic",
         "image/heif",
+    )
+
+    /** 无损格式：永远原字节上传（上限内），不做 JPEG 重编码。 */
+    private val LOSSLESS_IMAGE_MIMES = setOf(
+        "image/png",
+        "image/apng",
     )
 
     /** What the preparer should do with a picked file. */
@@ -91,6 +101,8 @@ object AttachmentPolicy {
      * under the cap (the post-compression size is re-checked by the preparer).
      */
     fun planFor(mimeType: String, sizeBytes: Long): Plan = when {
+        isLosslessImageMime(mimeType) && sizeBytes <= MAX_UPLOAD_BYTES -> Plan.KeepOriginal
+        isLosslessImageMime(mimeType) -> Plan.Reject
         isRecompressibleImageMime(mimeType) && sizeBytes > IMAGE_COMPRESS_THRESHOLD_BYTES ->
             Plan.CompressImage
         sizeBytes > MAX_UPLOAD_BYTES -> Plan.Reject
@@ -98,10 +110,17 @@ object AttachmentPolicy {
     }
 
     /** How many bytes to read at most before giving up on a pick as too large. */
-    fun readCapFor(mimeType: String): Long =
-        if (isRecompressibleImageMime(mimeType)) MAX_IMAGE_SOURCE_BYTES else MAX_UPLOAD_BYTES
+    fun readCapFor(mimeType: String): Long = when {
+        // 无损格式不解码，按上传上限直读（超过 8 MB 走流式）。
+        isLosslessImageMime(mimeType) -> MAX_UPLOAD_BYTES
+        isRecompressibleImageMime(mimeType) -> MAX_IMAGE_SOURCE_BYTES
+        else -> MAX_UPLOAD_BYTES
+    }
 
     fun isImageMime(mimeType: String): Boolean = mimeType.startsWith("image/")
+
+    fun isLosslessImageMime(mimeType: String): Boolean =
+        mimeType.lowercase() in LOSSLESS_IMAGE_MIMES
 
     fun isRecompressibleImageMime(mimeType: String): Boolean =
         mimeType.lowercase() in RECOMPRESSIBLE_IMAGE_MIMES

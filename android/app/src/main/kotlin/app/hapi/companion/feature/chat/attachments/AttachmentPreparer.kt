@@ -51,9 +51,11 @@ class CameraCapture(val uri: Uri, val file: File) {
  * Compression stance (differs from web, which uploads originals): images over
  * [AttachmentPolicy.IMAGE_COMPRESS_THRESHOLD_BYTES] are downscaled to
  * [AttachmentPolicy.MAX_IMAGE_DIMENSION] px JPEG — phone photos are 5–15 MB
- * of mostly-wasted agent context on mobile data. Non-image files always keep
- * their original bytes; anything still over 100 MB is rejected. Large
- * originals are copied to a cache file and uploaded through the streaming API.
+ * of mostly-wasted agent context on mobile data. PNG/APNG are exempt: they
+ * upload byte-for-byte (2026-12-10, 曹大人), because a JPEG re-encode would
+ * drop alpha and exact pixels. Non-image files always keep their original
+ * bytes; anything still over the wire cap is rejected. Large originals are
+ * copied to a cache file and uploaded through the streaming API.
  */
 class AttachmentPreparer(
     context: Context,

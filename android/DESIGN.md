@@ -621,6 +621,11 @@ hub 在 `metadata.parentSessionId` 写父会话、`metadata.name` 写派发时�
 
 只记「改了什么、为什么」，不记过程。最近在上。
 
+### 2026-12-10 PNG 无损上传
+
+- **PNG/APNG 永远原字节上传（曹大人）**：手机发图对超过 4 MB 的图片做「缩到 2048px + JPEG 85」压缩，PNG 也被卷进去——透明通道和像素精度直接丢。现在 PNG/APNG 一律跳过重编码，按原文件上传（8 MB 以上走流式，上限仍是 300 MB）；超过上限才拒绝。JPEG/WebP/HEIC 的省流量压缩不变。系统相册选择器的「原图」勾选从此真的能送出去原图。
+- `AttachmentPolicy` 新增 `LOSSLESS_IMAGE_MIMES` / `isLosslessImageMime`；`planFor` 与 `readCapFor` 先判无损格式。单测补 6 条（12 MB/250 MB/边界/超限/readCap）。
+
 ### 2026-12-10 文件卡自动下载与设置文案
 
 - **文件卡进自动下载（曹大人报「自动下载形同虚设」）**：根因是 hapi-block `file` 卡走 `RichFileCard`，下载挂在 `rememberCoroutineScope()` 上——退出聊天页协程被取消，而且它从来不看「自动下载附件」开关，只能手点。新增 `SharedFileStore`：按线路组托管、自己的作用域、URL 哈希分目录、`.part-<generation>` 临时文件、进度共享 `StateFlow`、并发请求合并、`TransferRegistry` 登记。卡片一出现就自动下载（受「自动下载附件」与「仅 Wi-Fi 自动下载」两道开关约束），退页面、退 App、换线路都不取消。

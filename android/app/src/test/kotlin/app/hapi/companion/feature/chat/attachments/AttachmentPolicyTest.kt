@@ -23,10 +23,29 @@ class AttachmentPolicyTest {
     @Test
     fun `images over the 4MB threshold are compressed`() {
         assertEquals(Plan.CompressImage, AttachmentPolicy.planFor("image/jpeg", 5 * MB))
-        assertEquals(Plan.CompressImage, AttachmentPolicy.planFor("image/png", 12 * MB))
+        assertEquals(Plan.CompressImage, AttachmentPolicy.planFor("image/heic", 12 * MB))
         assertEquals(Plan.CompressImage, AttachmentPolicy.planFor("image/webp", 4 * MB + 1))
         // Case-insensitive mime match.
         assertEquals(Plan.CompressImage, AttachmentPolicy.planFor("image/JPEG", 5 * MB))
+    }
+
+    @Test
+    fun `PNG keeps its original bytes at any size`() {
+        // 2026-12-10：PNG 是无损格式，重编码为 JPEG 会丢透明通道和像素精度。
+        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("image/png", 12 * MB))
+        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("image/PNG", 250 * MB))
+        assertEquals(Plan.KeepOriginal, AttachmentPolicy.planFor("image/apng", 50 * MB))
+        assertEquals(
+            Plan.KeepOriginal,
+            AttachmentPolicy.planFor("image/png", AttachmentPolicy.MAX_UPLOAD_BYTES),
+        )
+        assertEquals(
+            Plan.Reject,
+            AttachmentPolicy.planFor("image/png", AttachmentPolicy.MAX_UPLOAD_BYTES + 1),
+        )
+        // 不解码，直读上限就是上传上限（超过 8 MB 走流式）。
+        assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("image/png"))
+        assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("image/apng"))
     }
 
     @Test
@@ -69,6 +88,7 @@ class AttachmentPolicyTest {
     @Test
     fun `read cap allows oversized sources only for recompressible images`() {
         assertEquals(AttachmentPolicy.MAX_IMAGE_SOURCE_BYTES, AttachmentPolicy.readCapFor("image/jpeg"))
+        assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("image/png"))
         assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("image/gif"))
         assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("video/mp4"))
         assertEquals(AttachmentPolicy.MAX_UPLOAD_BYTES, AttachmentPolicy.readCapFor("application/pdf"))

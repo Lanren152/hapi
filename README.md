@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.440](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.440) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.441](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.441) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
@@ -44,8 +44,9 @@ workflows that are awkward or missing in a browser:
   archives or deletes the selection. Archived sessions have a cleanup sheet
   with an inactivity window, select-all and the same subtree rule.
 - **Phone-sized attachment workflow** — 300 MiB ordinary attachments, streaming
-  upload above 8 MiB, image compression before upload, and a clear failure path
-  instead of holding a whole file in memory.
+  upload above 8 MiB, image compression before upload (PNG/APNG keep their
+  original bytes — the picker's "original" option now really arrives lossless),
+  and a clear failure path instead of holding a whole file in memory.
 - **Offline media** — WorkManager prefetch on agent-ready and a 15-minute
   reconciliation pass. Generated images, video, audio and documents share one
   download progress model with determinate and indeterminate states. File cards
@@ -156,8 +157,8 @@ locally for this release:
 | Check | Result |
 |---|---|
 | TypeScript typecheck (cli, hub, web, relay) | passed |
-| Android debug build | passed (0.30.7-local.440) |
-| Android unit tests | 648 passed, 7 environment failures (DataStore temp files, one order-dependent coroutine leak) |
+| Android debug build | passed (0.30.7-local.441) |
+| Android unit tests | 649 passed, 7 environment failures (DataStore temp files, one order-dependent coroutine leak) |
 | CLI/hub suites touching live agents | not a gate locally — cursor, opencode and kimi cases need those CLIs installed; CI covers them |
 
 Reproduce the main checks:
