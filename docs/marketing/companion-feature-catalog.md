@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-09（更新到 `0.30.7-local.427`）
+日期：2026-12-10（更新到 `0.30.7-local.428`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.427` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.428` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.427` |
-| 本地与上游关系 | 本地领先 181 个提交，落后 369 个提交（对照 origin/main，2026-12-09） |
+| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.428` |
+| 本地与上游关系 | 本地领先 182 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
 | 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.427`（versionCode 1000427） |
+| Android 版本名 | `0.30.7-local.428`（versionCode 1000428） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。

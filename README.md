@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.427](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.427) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.428](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.428) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
@@ -138,7 +138,7 @@ locally for this release:
 | Check | Result |
 |---|---|
 | TypeScript typecheck (cli, hub, web, relay) | passed |
-| Android debug build | passed (0.30.7-local.326) |
+| Android debug build | passed (0.30.7-local.428) |
 | Android unit tests | 466 passed, 3 environment failures (DataStore temp files) |
 | CLI/hub suites touching live agents | not a gate locally — cursor, opencode and kimi cases need those CLIs installed; CI covers them |
 
