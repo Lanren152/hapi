@@ -42,6 +42,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.LocalChatMedia
 import app.hapi.companion.feature.files.SharedFileFetch
+import app.hapi.companion.feature.files.autoDownloadAllowed
 import app.hapi.companion.feature.files.formatFileSize
 import app.hapi.companion.feature.files.mimeTypeFor
 import app.hapi.companion.feature.files.saveToDownloads
@@ -1795,8 +1798,12 @@ private fun RichLink(block: RichBlock.Link) {
 private enum class FileTransfer { IDLE, RUNNING, DONE, FAILED }
 
 /**
- * 文件下载卡片（2026-12-07）：hub 能力链接直接下到手机，不再跳浏览器。
- * 整行点按 = 下载；右侧两个图标是下载/分享，视觉 22dp、命中区 48dp。
+ * 文件下载卡片（2026-12-07，2026-12-10 改为本地副本库）。
+ *
+ * 自动下载开启时，卡片一出现就把文件落到本地副本（仅 Wi-Fi 默认开）；
+ * 下载归 SharedFileStore 管，**退出聊天页、自动换线路都不中断**，回来时
+ * 进度和结果都还在。整行点按 = 打开；右侧两个图标 = 保存到系统「下载」
+ * （从本地副本复制，不再重新下）与分享。
  */
 @Composable
 private fun RichFileCard(block: RichBlock.File) {
@@ -1804,16 +1811,26 @@ private fun RichFileCard(block: RichBlock.File) {
     val scope = rememberCoroutineScope()
     val snackbar = LocalChatSnackbar.current
     val hubUrl = LocalChatHubUrl.current
+    val media = LocalChatMedia.current
+    val store = media.sharedFiles
+    val display = app.hapi.companion.di.LocalChatDisplay.current
     val downloadUrl = remember(block.url, hubUrl) { sharedFileDownloadUrl(block.url, hubUrl) }
     val mime = remember(block.fileName) { mimeTypeFor(block.fileName) }
     val style = fileTypeStyle(block.fileName, mime)
-    var download by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
-    var share by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
-    var percent by remember(block.url) { mutableStateOf<Int?>(null) }
+    // 库按**原始能力链接**存：换线路后仍是同一份，重试自动改写 origin。
+    var localFile by remember(block.url, store) { mutableStateOf(store?.fileFor(block.url)) }
+    var saveState by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
+    var shareState by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
+    val progressFlow = remember(block.url, store) {
+        store?.progressFor(block.url) ?: kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+    }
+    val progress: Int? by progressFlow.collectAsState()
+    val running = progress != null
     val sizeText = remember(block.size) { formatFileSize(block.size) }
     val meta = listOfNotNull(style.label, sizeText, block.description).joinToString(" · ")
-    val savedText = stringResource(R.string.rich_file_saved)
     val failedText = stringResource(R.string.rich_file_download_failed)
+    val savedText = stringResource(R.string.rich_file_saved)
+    val saveLabel = stringResource(R.string.rich_file_save)
 
     fun notify(text: String) {
         val host = snackbar
@@ -1824,37 +1841,83 @@ private fun RichFileCard(block: RichBlock.File) {
         }
     }
 
-    fun startDownload() {
-        if (download == FileTransfer.RUNNING || download == FileTransfer.DONE) return
+    // 自动下载：退页面不取消（任务在库自己的作用域里跑），回来接上同一个任务。
+    LaunchedEffect(block.url, store, display.autoDownloadFiles, display.autoDownloadWifiOnly) {
+        val library = store ?: return@LaunchedEffect
+        if (!display.autoDownloadFiles || localFile != null) return@LaunchedEffect
+        if (!autoDownloadAllowed(context, display.autoDownloadWifiOnly)) return@LaunchedEffect
+        val file = library.request(block.url, block.fileName, block.size ?: 0L).await()
+        if (file != null) localFile = file
+    }
+
+    // 进度归零后补一次对账：任务可能在页面不在时已经下完。
+    LaunchedEffect(progress, block.url) {
+        if (progress == null && localFile == null) {
+            localFile = store?.fileFor(block.url)
+        }
+    }
+
+    /** 确保本地有一份，然后把它交给 [onReady]（可能先下载）。 */
+    fun ensureLocal(onReady: (java.io.File?) -> Unit) {
+        localFile?.let { onReady(it); return }
+        val library = store
+        if (library == null) {
+            // 预览/测试环境没有库：退回一次性下载，只写系统「下载」。
+            scope.launch {
+                val ok = runCatching {
+                    SharedFileFetch.saveToDownloads(context, downloadUrl, block.fileName, block.size ?: 0L) { _, _ -> }
+                }.getOrDefault(false)
+                notify(if (ok) savedText else failedText)
+            }
+            return
+        }
         scope.launch {
-            download = FileTransfer.RUNNING
-            percent = null
-            val ok = runCatching {
-                SharedFileFetch.saveToDownloads(context, downloadUrl, block.fileName, block.size ?: 0L) { done, total ->
-                    if (total > 0) {
-                        val next = (done * 100 / total).toInt().coerceIn(0, 100)
-                        if (next != percent) percent = next
-                    }
-                }
-            }.getOrDefault(false)
-            percent = null
-            download = if (ok) FileTransfer.DONE else FileTransfer.FAILED
-            notify(if (ok) savedText else failedText)
+            val file = library.request(block.url, block.fileName, block.size ?: 0L).await()
+            if (file != null) localFile = file
+            onReady(file)
+        }
+    }
+
+    fun openFile() {
+        ensureLocal { file ->
+            if (file != null) {
+                SharedFileFetch.openWith(context, file, mime)
+            } else {
+                notify(failedText)
+            }
+        }
+    }
+
+    /** 保存到系统「下载」：从本地副本复制，不重新走网络。 */
+    fun saveToSystemDownloads() {
+        if (saveState == FileTransfer.RUNNING) return
+        saveState = FileTransfer.RUNNING
+        ensureLocal { file ->
+            if (file == null) {
+                saveState = FileTransfer.FAILED
+                notify(failedText)
+                return@ensureLocal
+            }
+            scope.launch {
+                val ok = runCatching { SharedFileFetch.saveLocalToDownloads(context, file, block.fileName) }
+                    .getOrDefault(false)
+                saveState = if (ok) FileTransfer.DONE else FileTransfer.FAILED
+                notify(
+                    if (ok) context.getString(R.string.rich_file_saved_path, block.fileName) else failedText,
+                )
+            }
         }
     }
 
     fun startShare() {
-        if (share == FileTransfer.RUNNING) return
-        scope.launch {
-            share = FileTransfer.RUNNING
-            val file = runCatching {
-                SharedFileFetch.cacheForShare(context, downloadUrl, block.fileName, block.size ?: 0L) { _, _ -> }
-            }.getOrNull()
+        if (shareState == FileTransfer.RUNNING) return
+        shareState = FileTransfer.RUNNING
+        ensureLocal { file ->
             if (file != null) {
                 SharedFileFetch.share(context, file, mime)
-                share = FileTransfer.IDLE
+                shareState = FileTransfer.IDLE
             } else {
-                share = FileTransfer.FAILED
+                shareState = FileTransfer.FAILED
                 notify(failedText)
             }
         }
@@ -1865,7 +1928,7 @@ private fun RichFileCard(block: RichBlock.File) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button) { startDownload() }
+                .clickable(role = Role.Button) { openFile() }
                 .heightIn(min = 64.dp),
         ) {
             Box(
@@ -1901,28 +1964,26 @@ private fun RichFileCard(block: RichBlock.File) {
                 )
             }
             ArtifactIconButton(
-                icon = if (download == FileTransfer.DONE) Icons.Filled.Check else HapiDownloadIcon,
-                description = stringResource(
-                    when (download) {
-                        FileTransfer.IDLE -> R.string.rich_file_download
-                        FileTransfer.RUNNING -> R.string.rich_file_downloading
-                        FileTransfer.DONE -> R.string.rich_file_downloaded
-                        FileTransfer.FAILED -> R.string.rich_file_download_failed
-                    },
-                ),
-                running = download == FileTransfer.RUNNING,
-                tint = when (download) {
-                    FileTransfer.DONE -> MaterialTheme.colorScheme.primary
-                    FileTransfer.FAILED -> MaterialTheme.colorScheme.error
+                icon = if (saveState == FileTransfer.DONE) Icons.Filled.Check else HapiDownloadIcon,
+                description = when {
+                    running -> stringResource(R.string.rich_file_downloading)
+                    saveState == FileTransfer.DONE -> stringResource(R.string.rich_file_downloaded)
+                    saveState == FileTransfer.FAILED -> stringResource(R.string.rich_file_download_failed)
+                    else -> saveLabel
+                },
+                running = running || saveState == FileTransfer.RUNNING,
+                tint = when {
+                    saveState == FileTransfer.DONE -> MaterialTheme.colorScheme.primary
+                    saveState == FileTransfer.FAILED -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                onClick = { startDownload() },
+                onClick = { saveToSystemDownloads() },
             )
             ArtifactIconButton(
                 icon = Icons.Filled.Share,
                 description = stringResource(R.string.rich_file_share),
-                running = share == FileTransfer.RUNNING,
-                tint = if (share == FileTransfer.FAILED) {
+                running = shareState == FileTransfer.RUNNING,
+                tint = if (shareState == FileTransfer.FAILED) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -1930,8 +1991,8 @@ private fun RichFileCard(block: RichBlock.File) {
                 onClick = { startShare() },
             )
         }
-        if (download == FileTransfer.RUNNING) {
-            MediaDownloadProgress(percent = percent)
+        if (running) {
+            MediaDownloadProgress(percent = progress)
         }
     }
 }

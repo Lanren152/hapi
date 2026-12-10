@@ -95,6 +95,11 @@ data class ChatDisplaySettings(
      */
     val autoDownloadFiles: Boolean = true,
     /**
+     * 「仅 Wi-Fi 自动下载」（2026-12-10，默认开）：自动下载只在不计费的网络上跑。
+     * 关掉后移动数据下也会自动下，流量自己看着办。
+     */
+    val autoDownloadWifiOnly: Boolean = true,
+    /**
      * 「长消息折叠」（2026-10-18，默认开）：用户发的多行消息超过 5 行就先收起，
      * 给一个「展开更多」。十几行的提示词在列表里占满屏，翻起来很累。
      */
@@ -138,6 +143,7 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
                 completionChime = prefs[COMPLETION_CHIME_KEY] ?: true,
                 sendChime = prefs[SEND_CHIME_KEY] ?: true,
                 autoDownloadFiles = prefs[AUTO_DOWNLOAD_FILES_KEY] ?: true,
+                autoDownloadWifiOnly = prefs[AUTO_DOWNLOAD_WIFI_ONLY_KEY] ?: true,
                 collapseLongUserMessages = prefs[COLLAPSE_LONG_USER_MESSAGES_KEY] ?: true,
                 hardwareEnterSends = prefs[HARDWARE_ENTER_SENDS_KEY] ?: false,
             )
@@ -200,6 +206,10 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[AUTO_DOWNLOAD_FILES_KEY] = enabled }
     }
 
+    suspend fun setAutoDownloadWifiOnly(enabled: Boolean) {
+        dataStore.edit { it[AUTO_DOWNLOAD_WIFI_ONLY_KEY] = enabled }
+    }
+
     suspend fun setCollapseLongUserMessages(enabled: Boolean) {
         dataStore.edit { it[COLLAPSE_LONG_USER_MESSAGES_KEY] = enabled }
     }
@@ -223,6 +233,8 @@ class ChatDisplayPrefs(private val dataStore: DataStore<Preferences>) {
         val COMPLETION_CHIME_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_completion_chime")
         val SEND_CHIME_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_send_chime")
         val AUTO_DOWNLOAD_FILES_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("chat_auto_download_files")
+        val AUTO_DOWNLOAD_WIFI_ONLY_KEY: Preferences.Key<Boolean> =
+            booleanPreferencesKey("chat_auto_download_wifi_only")
         val COLLAPSE_LONG_USER_MESSAGES_KEY: Preferences.Key<Boolean> =
             booleanPreferencesKey("chat_collapse_long_user_messages")
         val HARDWARE_ENTER_SENDS_KEY: Preferences.Key<Boolean> =

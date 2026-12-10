@@ -172,6 +172,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     /** 本地媒体副本（自动下载的图片/视频/文档）。null = 测试/预览，不显示这一页。 */
     mediaStore: app.hapi.companion.feature.files.DownloadedMediaStore? = null,
+    /** 共享文件卡的本地副本（2026-12-10）；并进「已下载」页。 */
+    sharedFileStore: app.hapi.companion.feature.files.SharedFileStore? = null,
     /** 清理：本地副本 + 图片缓存；返回删掉的文件数。 */
     onClearMedia: suspend () -> Int = { 0 },
     /** 深链：直接打开某个二级页（目前支持 `orchestration`）。 */
@@ -277,6 +279,7 @@ fun SettingsScreen(
             if (current == SettingsPage.Downloads) {
                 DownloadedFilesPage(
                     store = mediaStore,
+                    sharedStore = sharedFileStore,
                     modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
                 )
             } else {
@@ -575,7 +578,16 @@ fun SettingsScreen(
                     )
                     if (!isClaude) {
                         Text(
-                            text = stringResource(R.string.settings_new_session_other_hint),
+                            // Antigravity（agy）的模型不在手机端选：新建表单对它不
+                            // 给模型，聊天面板也不给，写「去新建表单里选」是错的
+                            // （2026-12-10 曹大人指出）。
+                            text = stringResource(
+                                if (defaultsAgent == "agy") {
+                                    R.string.settings_new_session_agy_hint
+                                } else {
+                                    R.string.settings_new_session_other_hint
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.xs),
@@ -623,9 +635,18 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setAutoDownloadFiles,
                     )
                     SettingsDivider()
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_auto_download_wifi_only),
+                        description = stringResource(R.string.settings_auto_download_wifi_only_description),
+                        checked = chatDisplay.autoDownloadWifiOnly,
+                        enabled = chatDisplay.autoDownloadFiles,
+                        onCheckedChange = viewModel::setAutoDownloadWifiOnly,
+                    )
+                    SettingsDivider()
                     // 清理入口统一在「设置 → 用量 → 存储空间」页，和 hub sqlite 占用同屏。
                     LocalMediaSection(
                         mediaStore = mediaStore,
+                        sharedStore = sharedFileStore,
                         onClear = onClearMedia,
                         onBrowse = { page = SettingsPage.Downloads },
                     )
@@ -672,6 +693,7 @@ fun SettingsScreen(
                     val channelStates = remember(refreshTick) {
                         notificationChannelStates(context, systemEnabled)
                     }
+                    val closedChannels = channelStates.values.count { !it.enabled }
 
                     SettingsSection(title = stringResource(R.string.settings_notify_system)) {
                         SettingsRow(
@@ -813,6 +835,23 @@ fun SettingsScreen(
                                 checked = settings.replyPreview,
                                 enabled = true,
                                 onCheckedChange = viewModel::setReplyPreview,
+                            )
+                        }
+                    }
+
+                    // 系统渠道汇总（2026-12-10）：每类渠道的开关状态原来铺在每行
+                    // 下面，重复三行还挡读屏。现在只在关着时出红字，这里给一行总账。
+                    SettingsSection(title = stringResource(R.string.settings_notify_channels_section)) {
+                        SettingsBlock {
+                            SettingsRow(
+                                label = stringResource(R.string.settings_notify_channels_row),
+                                value = if (closedChannels == 0) {
+                                    stringResource(R.string.settings_notify_channels_all_on)
+                                } else {
+                                    stringResource(R.string.settings_notify_channels_closed, closedChannels)
+                                },
+                                onClick = { openSystemNotificationSettings(context) },
+                                testTag = "settings-notify-channel-summary",
                             )
                         }
                     }
@@ -1166,7 +1205,11 @@ private fun NotificationCategoryRow(
                     },
                 )
                 .clearAndSetSemantics {
-                    contentDescription = "$label，$description，$statusText"
+                    contentDescription = if (systemReady) {
+                        "$label，$description"
+                    } else {
+                        "$label，$description，$statusText"
+                    }
                     if (systemReady) {
                         role = Role.Switch
                         toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
@@ -1206,32 +1249,34 @@ private fun NotificationCategoryRow(
                 ),
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenSystemChannel)
-                .heightIn(min = 48.dp)
-                .clearAndSetSemantics {
-                    contentDescription = "$statusText，$openLabel"
-                    role = Role.Button
-                    onClick {
-                        onOpenSystemChannel()
-                        true
+        // 渠道关着才出这一行（2026-12-10）：开着时每行底下重复「系统渠道：已开启」
+        // 纯属噪音，读屏还要多停一次。关着时红字可直接跳系统设置。
+        if (!systemReady) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenSystemChannel)
+                    .heightIn(min = 44.dp)
+                    .clearAndSetSemantics {
+                        contentDescription = "$statusText，$openLabel"
+                        role = Role.Button
+                        onClick {
+                            onOpenSystemChannel()
+                            true
+                        }
                     }
-                }
-                .padding(start = MaterialTheme.spacing.xxxl, end = MaterialTheme.spacing.xxxl, bottom = MaterialTheme.spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (systemReady) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-            )
-            if (!systemReady) {
+                    .padding(
+                        start = MaterialTheme.spacing.xxxl,
+                        end = MaterialTheme.spacing.xxxl,
+                        bottom = MaterialTheme.spacing.lg,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
@@ -1277,6 +1322,7 @@ private fun shareDiagnostics(context: android.content.Context) {
 @Composable
 private fun LocalMediaSection(
     mediaStore: app.hapi.companion.feature.files.DownloadedMediaStore?,
+    sharedStore: app.hapi.companion.feature.files.SharedFileStore? = null,
     onClear: suspend () -> Int,
     onBrowse: () -> Unit,
 ) {
@@ -1287,9 +1333,17 @@ private fun LocalMediaSection(
     val stats by produceState<app.hapi.companion.feature.files.DownloadedMediaStore.Stats?>(
         initialValue = null,
         mediaStore,
+        sharedStore,
         refreshKey,
     ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { mediaStore.stats() }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val media = mediaStore.stats()
+            val shared = sharedStore?.list().orEmpty()
+            app.hapi.companion.feature.files.DownloadedMediaStore.Stats(
+                count = media.count + shared.size,
+                bytes = media.bytes + shared.sumOf { it.sizeBytes },
+            )
+        }
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {

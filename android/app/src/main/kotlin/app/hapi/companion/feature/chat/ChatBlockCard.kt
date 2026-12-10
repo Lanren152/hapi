@@ -51,6 +51,11 @@ data class ChatMedia(
     /** 本地副本存取（自动下载 / 离线打开）。null = 预览/测试环境。 */
     val mediaStore: app.hapi.companion.feature.files.DownloadedMediaStore? = null,
     /**
+     * 共享文件卡（hapi-block `file`）的本地副本库（2026-12-10）。自动下载、
+     * 离线打开、保存到系统下载都从这里取；null = 退回旧的一次性下载。
+     */
+    val sharedFiles: app.hapi.companion.feature.files.SharedFileStore? = null,
+    /**
      * 流式写出生成媒体的原始字节（视频/音频保存、分享用，几十 MB 不进内存）。
      * 成功返回 true；取消协程即中断。null ⇒ 退回 [fetchBytes]。
      */

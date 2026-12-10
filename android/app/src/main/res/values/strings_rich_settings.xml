@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_rich_blocks">Structured output</string>
-    <string name="settings_rich_blocks_description">Let new agent sessions answer with cards: tables, charts, comparisons and steps, redrawn from the card header without another turn. Applies to sessions started after the change.</string>
+    <string name="settings_rich_blocks_description">New sessions answer with cards for tables, charts and steps, switchable on the card; applies to sessions started afterwards</string>
 </resources>

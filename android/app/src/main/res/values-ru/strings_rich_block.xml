@@ -24,7 +24,9 @@
     <string name="rich_file_download">Скачать</string>
     <string name="rich_file_downloading">Скачивание…</string>
     <string name="rich_file_downloaded">Скачано</string>
-    <string name="rich_file_download_failed">Не удалось скачать</string>
+    <string name="rich_file_download_failed">Не удалось скачать. Проверьте сеть и повторите.</string>
+    <string name="rich_file_save">Сохранить в «Загрузки»</string>
+    <string name="rich_file_saved_path">Сохранено в «Загрузки»/%1$s</string>
     <string name="rich_file_share">Поделиться файлом</string>
     <string name="rich_file_saved">Сохранено в «Загрузки»</string>
     <string name="rich_table_download">Скачать таблицу</string>

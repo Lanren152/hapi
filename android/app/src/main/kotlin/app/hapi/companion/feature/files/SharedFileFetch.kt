@@ -69,6 +69,29 @@ internal object SharedFileFetch {
         }
     }
 
+    /**
+     * 流式取一份能力链接到任意 sink（2026-12-10，文件卡自动下载）。
+     * 返回 false 表示 HTTP 失败或写盘出错；协程取消照常抛 CancellationException。
+     */
+    internal suspend fun streamTo(
+        url: String,
+        out: OutputStream,
+        knownTotal: Long = 0L,
+        onProgress: (Long, Long) -> Unit,
+    ): Boolean = fetch(url, out, knownTotal, onProgress)
+
+    /** 把本地副本原样复制进系统「下载」，不再走网络。 */
+    suspend fun saveLocalToDownloads(
+        context: Context,
+        file: File,
+        fileName: String,
+    ): Boolean = saveToDownloads(context, fileName, mimeTypeFor(fileName)) { out ->
+        withContext(Dispatchers.IO) {
+            file.inputStream().use { input -> input.copyTo(out) }
+        }
+        true
+    }
+
     /** Bytes produced in memory (CSV, chart PNG, QR PNG) → cache file handed to share. */
     suspend fun cacheBytes(context: Context, fileName: String, bytes: ByteArray): File? =
         withContext(Dispatchers.IO) {

@@ -12,9 +12,13 @@
     <string name="settings_notify_background_master_desc">Поддерживает соединение с хабом в фоне, чтобы вовремя приходили запросы подтверждения, ответы и напоминания. Выключение останавливает фоновое прослушивание. Расходует батарею; в MIUI разрешите автозапуск и отключите оптимизацию батареи для HAPI.</string>
 
     <string name="notify_channel_status_on">Системный канал: вкл. · %1$s</string>
-    <string name="notify_channel_status_off">Системный канал: выкл. · нажмите, чтобы включить</string>
-    <string name="notify_channel_status_missing">Системный канал не создан · нажмите, чтобы проверить</string>
+    <string name="notify_channel_status_off">Канал выключен. Нажмите, чтобы открыть настройки.</string>
+    <string name="notify_channel_status_missing">Канал не создан. Нажмите, чтобы проверить.</string>
     <string name="notify_channel_open_a11y">Открыть системные настройки уведомлений</string>
+    <string name="settings_notify_channels_section">Системные каналы</string>
+    <string name="settings_notify_channels_row">Каналы уведомлений</string>
+    <string name="settings_notify_channels_all_on">Все включены</string>
+    <string name="settings_notify_channels_closed">Выключено: %1$d</string>
     <string name="notify_importance_high">Высокая</string>
     <string name="notify_importance_default">Обычная</string>
     <string name="notify_importance_low">Низкая</string>

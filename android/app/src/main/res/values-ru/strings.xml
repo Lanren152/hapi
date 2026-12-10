@@ -754,6 +754,7 @@
     <string name="settings_new_session_yolo_desc">Новые сессии выполняют команды и меняют файлы без подтверждения.</string>
     <string name="settings_new_session_follow_default">Как у агента</string>
     <string name="settings_new_session_other_hint">Модель и усилие этого агента выбираются в форме новой сессии.</string>
+    <string name="settings_new_session_agy_hint">Модель Antigravity задаётся на компьютере. Телефон её не задаёт.</string>
     <string name="chat_context_remaining_only">осталось %1$d%%</string>
     <string name="chat_perm_open_signin_failed">Не удалось открыть страницу входа</string>
     <string name="session_row_waiting_background">Фоновые задачи: %1$d</string>
@@ -1203,8 +1204,10 @@
     <string name="chat_search_date_count">Сообщений: %1$d</string>
     <string name="chat_search_file_count">Файлов: %1$d</string>
     <string name="settings_section_files">Файлы и загрузки</string>
-    <string name="settings_auto_download_files">Автоматически скачивать отправленные файлы</string>
-    <string name="settings_auto_download_files_description">Хранить локальную копию каждого фото, видео и документа от агента, чтобы они открывались без компьютера. Скачивается один раз.</string>
+    <string name="settings_auto_download_files">Автозагрузка вложений</string>
+    <string name="settings_auto_download_files_description">Хранит копию изображений и файлов из чата для работы офлайн</string>
+    <string name="settings_auto_download_wifi_only">Автозагрузка только по Wi-Fi</string>
+    <string name="settings_auto_download_wifi_only_description">В мобильной сети не скачивается; нажмите карточку, чтобы загрузить</string>
     <string name="settings_collapse_long_user_messages">Сворачивать длинные сообщения</string>
     <string name="settings_collapse_long_user_messages_description">Ваши длинные запросы сворачиваются после 5 строк с кнопкой «Показать больше».</string>
     <string name="settings_hardware_enter_sends">Enter отправляет (внешняя клавиатура)</string>
@@ -1212,6 +1215,7 @@
     <string name="settings_local_media_usage">Локальные копии</string>
     <string name="settings_local_media_count">Файлов: %1$d</string>
     <string name="settings_local_media_empty">Пока ничего не скачано.</string>
+    <string name="settings_local_files_downloading">Скачивание</string>
     <string name="settings_local_media_clear">Очистить скачанные файлы</string>
     <string name="settings_local_media_clear_confirm_title">Очистить скачанные файлы?</string>
     <string name="settings_local_media_clear_confirm_body">Удалит локальные копии на этом телефоне (фото, видео, документы). Разговор останется; для повторного открытия файла понадобится компьютер онлайн.</string>

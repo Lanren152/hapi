@@ -314,6 +314,10 @@ class SettingsViewModel(
         scope.launch { chatDisplayPrefs.setAutoDownloadFiles(enabled) }
     }
 
+    fun setAutoDownloadWifiOnly(enabled: Boolean) {
+        scope.launch { chatDisplayPrefs.setAutoDownloadWifiOnly(enabled) }
+    }
+
     fun setCollapseLongUserMessages(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setCollapseLongUserMessages(enabled) }
     }

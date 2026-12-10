@@ -12,6 +12,11 @@
     <files-path
         name="downloaded_media"
         path="downloaded-media/" />
+    <!-- 共享文件卡的本地副本（hapi-block file，2026-12-10）：
+         存在 filesDir/shared-files/<线路组>/<url 哈希>/ 下。 -->
+    <files-path
+        name="shared_files"
+        path="shared-files/" />
     <!-- 临时诊断日志（滚动闪跳排查），分享出去用；定位完删掉。 -->
     <files-path
         name="diagnostics"

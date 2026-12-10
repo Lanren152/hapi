@@ -527,6 +527,7 @@ fun HapiNavigation() {
                         streamHeaders = { hubGraph.mediaStreamHeaders() },
                         fetchSize = { imageId -> hubGraph.fetchGeneratedMediaSize(target, imageId) },
                         mediaStore = hubGraph.downloadedMedia,
+                        sharedFiles = hubGraph.sharedFiles,
                         streamBytes = { imageId, sink, onProgress ->
                             hubGraph.streamGeneratedMediaTo(target, imageId, sink, onProgress)
                         },
@@ -594,6 +595,7 @@ fun HapiNavigation() {
                 onOpenStorage = { navController.navigate(Routes.SETTINGS_STORAGE) },
                 onBack = { navController.popBackStack() },
                 mediaStore = hubGraph.downloadedMedia,
+                sharedFileStore = hubGraph.sharedFiles,
                 onClearMedia = { hubGraph.clearMediaCaches() },
                 initialPage = entry.arguments?.getString("page"),
                 routeAutoEnabled = routeAuto.autoEnabled,
@@ -716,6 +718,7 @@ fun HapiNavigation() {
                         streamHeaders = { hubGraph.mediaStreamHeaders() },
                         fetchSize = { imageId -> hubGraph.fetchGeneratedMediaSize(sessionId, imageId) },
                         mediaStore = hubGraph.downloadedMedia,
+                        sharedFiles = hubGraph.sharedFiles,
                         streamBytes = { imageId, sink, onProgress ->
                             hubGraph.streamGeneratedMediaTo(sessionId, imageId, sink, onProgress)
                         },

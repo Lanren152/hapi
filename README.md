@@ -15,7 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.439](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.439) — local debug-signed sideload build, not a Play Store package.
+- [Android 0.30.7-local.440](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.440) — local debug-signed sideload build, not a Play Store package.
 - [All releases](https://github.com/Lanren152/hapi/releases)
 
 The APK keeps the same local signing certificate as the previous sideload builds,
@@ -48,7 +48,13 @@ workflows that are awkward or missing in a browser:
   instead of holding a whole file in memory.
 - **Offline media** — WorkManager prefetch on agent-ready and a 15-minute
   reconciliation pass. Generated images, video, audio and documents share one
-  download progress model with determinate and indeterminate states.
+  download progress model with determinate and indeterminate states. File cards
+  (`hapi-block` `file`) join the same library: the card downloads on sight
+  (Wi-Fi only by default), the transfer is owned by the hub's route group so
+  leaving the chat, backgrounding the app or switching routes does not cancel
+  it, and a failed attempt retries through whichever route is active next.
+  Saving copies the local file into system Downloads; Settings › Files lists
+  everything with live progress.
 - **A chat surface built for the phone** — process and thinking lines fold into
   one row at the bottom of the process area, consecutive generated photos stack
   into one WeChat-style card (current photo centred, neighbours peeking 7 dp,
@@ -150,8 +156,8 @@ locally for this release:
 | Check | Result |
 |---|---|
 | TypeScript typecheck (cli, hub, web, relay) | passed |
-| Android debug build | passed (0.30.7-local.439) |
-| Android unit tests | 646 passed, 6 environment failures (DataStore temp files) |
+| Android debug build | passed (0.30.7-local.440) |
+| Android unit tests | 648 passed, 7 environment failures (DataStore temp files, one order-dependent coroutine leak) |
 | CLI/hub suites touching live agents | not a gate locally — cursor, opencode and kimi cases need those CLIs installed; CI covers them |
 
 Reproduce the main checks:

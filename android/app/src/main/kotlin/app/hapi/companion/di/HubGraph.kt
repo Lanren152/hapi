@@ -66,6 +66,12 @@ class HubGraph(
     private val storageKey: String = hubUrl,
     /** 传输登记（2026-12-10）：跨线路共享，自动选线据此避让下载/上传。 */
     val transfers: TransferRegistry = TransferRegistry(),
+    /**
+     * 本地副本库（2026-12-10）：由 [AppGraph] 按线路组托管。换线路会重建
+     * 本类，但传进来的库还是同一份，在飞的下载不中断。null = 自建（测试/预览）。
+     */
+    downloadedMedia: DownloadedMediaStore? = null,
+    sharedFiles: app.hapi.companion.feature.files.SharedFileStore? = null,
 ) : Closeable {
 
     /** Child of nothing on purpose: cancelled explicitly in [close]. */
@@ -103,17 +109,32 @@ class HubGraph(
      * 会话里 agent 发来的媒体的**本地副本**（filesDir，不随缓存被清掉）。
      * 默认自动下载，电脑断联之后历史里的文件照样能打开。
      */
-    val downloadedMedia: DownloadedMediaStore = DownloadedMediaStore(
+    val downloadedMedia: DownloadedMediaStore = downloadedMedia ?: DownloadedMediaStore(
         File(File(context.filesDir, "downloaded-media"), dirNameFor(storageKey)),
         transfers = transfers,
     )
 
+    private val ownsDownloadedMedia = downloadedMedia == null
+
+    /**
+     * 共享文件卡（hapi-block `file`）的本地副本库。和媒体库同规则：自动下载、
+     * 离线可开、按线路组共享；由 AppGraph 托管时换线路不中断。
+     */
+    val sharedFiles: app.hapi.companion.feature.files.SharedFileStore =
+        sharedFiles ?: app.hapi.companion.feature.files.SharedFileStore(
+            File(File(context.filesDir, "shared-files"), dirNameFor(storageKey)),
+            transfers = transfers,
+        )
+
+    private val ownsSharedFiles = sharedFiles == null
+
     /**
      * 清理：本地副本 + Coil 的磁盘/内存缓存。前者是我们主动存的，
      * 后者是浏览时留下的缩略图与原图，都算手机空间。
+     * 2026-12-10：共享文件卡的本地副本一起清。
      */
     suspend fun clearMediaCaches(): Int {
-        val deleted = downloadedMedia.clearAll()
+        val deleted = downloadedMedia.clearAll() + sharedFiles.clearAll()
         withContext(Dispatchers.IO) {
             runCatching { imageLoader.diskCache?.clear() }
             runCatching { imageLoader.memoryCache?.clear() }
@@ -409,14 +430,16 @@ class HubGraph(
 
     override fun close() {
         networkMonitor.close()
-        downloadedMedia.close()
+        // 托管给 AppGraph 的库不属于本图：换线路时它们还要接着跑在飞的下载。
+        if (ownsDownloadedMedia) downloadedMedia.close()
+        if (ownsSharedFiles) sharedFiles.close()
         scope.cancel()
         imageLoader.shutdown()
         markdownImageLoader.shutdown()
         session.close()
     }
 
-    private companion object {
+    internal companion object {
         const val MAX_MEDIA_BYTES = 26L * 1024 * 1024
         /**
          * Filesystem-safe per-hub directory name. Distinct hubs must map to

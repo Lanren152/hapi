@@ -17,6 +17,9 @@ import app.hapi.protocol.chat.NormalizedAgentContent
 import app.hapi.protocol.chat.NormalizedMessage
 import app.hapi.protocol.chat.normalizeDecryptedMessage
 import app.hapi.companion.feature.settings.ChatDisplaySettings
+import app.hapi.companion.ui.markdown.RichBlock
+import app.hapi.companion.ui.markdown.RichBlockDocumentPart
+import app.hapi.companion.ui.markdown.splitRichBlockMarkdown
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -60,7 +63,12 @@ class MediaPrefetchWorker(
 
     private suspend fun prefetch(): Result {
         appGraph.awaitReady()
-        if (!appGraph.chatDisplayPrefs.settings.first().autoDownloadFiles) return Result.success()
+        val settings = appGraph.chatDisplayPrefs.settings.first()
+        if (!settings.autoDownloadFiles) return Result.success()
+        // 仅 Wi-Fi（2026-12-10）：移动数据下不预取，等下一次联网或点卡片。
+        if (!autoDownloadAllowed(applicationContext, settings.autoDownloadWifiOnly)) {
+            return Result.success()
+        }
 
         val graph = appGraph.activeHubGraph.value ?: return Result.success()
         val sessionId = inputData.getString(KEY_SESSION_ID)?.takeIf { it.isNotBlank() }
@@ -116,6 +124,33 @@ class MediaPrefetchWorker(
                 ) { requestedId, sink, progress ->
                     graph.streamGeneratedMediaTo(id, requestedId, sink, progress)
                 }.await()
+                if (downloaded == null) failed = true
+            }
+
+            // 文件卡（2026-12-10）：hapi-block `file` 的本地副本一起补扫，
+            // 否则只有打开过的那条消息会自动下载，翻回去才补。
+            val files = page.messages
+                .asSequence()
+                .sortedByDescending { it.positionAt }
+                .mapNotNull { normalizeDecryptedMessage(it) }
+                .filterIsInstance<NormalizedMessage.Agent>()
+                .filterNot { it.isSidechain }
+                .flatMap { it.content.asSequence() }
+                .filterIsInstance<NormalizedAgentContent.Text>()
+                .flatMap { splitRichBlockMarkdown(it.text).asSequence() }
+                .filterIsInstance<RichBlockDocumentPart.Rich>()
+                .map { it.block }
+                .filterIsInstance<RichBlock.File>()
+                .distinctBy { it.url }
+                .toList()
+
+            for (block in files) {
+                if (mediaAttempted >= MAX_MEDIA_PER_RUN) break
+                if (!appGraph.chatDisplayPrefs.settings.first().autoDownloadFiles) return Result.success()
+                val url = block.url
+                if (graph.sharedFiles.fileFor(url) != null) continue
+                mediaAttempted += 1
+                val downloaded = graph.sharedFiles.request(url, block.fileName, block.size ?: 0L).await()
                 if (downloaded == null) failed = true
             }
         }

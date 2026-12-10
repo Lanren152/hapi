@@ -229,6 +229,47 @@ class AppGraph(context: Context) {
     /** 传输登记（2026-12-10）：下载/上传在跑时自动选线不切速度。 */
     val transferRegistry = TransferRegistry()
 
+    // ---------------------------------------------- 本地副本库（2026-12-10） --
+    //
+    // 下载必须活得比页面和线路长：退聊天页、自动换线路都不能把在飞的传输
+    // 掐掉。所以库按**线路组**（dataKey）托管在这里，HubGraph 只是借用；
+    // 只有退出登录、整组配对被删掉时才 close。
+
+    private val storeLock = Any()
+    private val mediaStores = mutableMapOf<String, app.hapi.companion.feature.files.DownloadedMediaStore>()
+    private val sharedFileStores = mutableMapOf<String, app.hapi.companion.feature.files.SharedFileStore>()
+
+    private fun mediaStoreFor(dataKey: String): app.hapi.companion.feature.files.DownloadedMediaStore =
+        synchronized(storeLock) {
+            mediaStores.getOrPut(dataKey) {
+                app.hapi.companion.feature.files.DownloadedMediaStore(
+                    java.io.File(java.io.File(appContext.filesDir, "downloaded-media"), HubGraph.dirNameFor(dataKey)),
+                    transfers = transferRegistry,
+                )
+            }
+        }
+
+    private fun sharedFileStoreFor(dataKey: String): app.hapi.companion.feature.files.SharedFileStore =
+        synchronized(storeLock) {
+            sharedFileStores.getOrPut(dataKey) {
+                app.hapi.companion.feature.files.SharedFileStore(
+                    java.io.File(java.io.File(appContext.filesDir, "shared-files"), HubGraph.dirNameFor(dataKey)),
+                    // 每次尝试按当前生效线路改写能力链接：换线路后重试走新线路。
+                    origin = { hubRegistry.state.value.activeHubUrl },
+                    transfers = transferRegistry,
+                )
+            }
+        }
+
+    /** 整组配对被删：收掉这组的下载库，在飞任务取消。 */
+    private fun closeStoresFor(dataKey: String) {
+        val (media, shared) = synchronized(storeLock) {
+            mediaStores.remove(dataKey) to sharedFileStores.remove(dataKey)
+        }
+        media?.close()
+        shared?.close()
+    }
+
     private val busyChatSession = MutableStateFlow<String?>(null)
 
     /**
@@ -421,6 +462,9 @@ class AppGraph(context: Context) {
         // the registry activate a remaining route and rebuild its graph for a
         // frame, which is wasted work in the middle of a sign-out.
         for (origin in routes.sortedBy { it == hubUrl }) hubRegistry.removeHub(origin)
+        // 配对整组删掉：本地副本库随之关闭。下载文件本身留在磁盘上，
+        // 重新配对同一台 hub 时按组键还能找回来。
+        closeStoresFor(canonical)
     }
 
     /** Serialized by [swapMutex]: registry and route-group observers may both call it. */
@@ -438,13 +482,16 @@ class AppGraph(context: Context) {
         mutableActiveHubGroupKey.value = groupKey
         mutableActiveHubGraph.value?.close()
         mutableActiveHubGraph.value = activeHubUrl?.let { hubUrl ->
+            val dataKey = groupKey ?: hubUrl
             HubGraph(
                 hubUrl = hubUrl,
                 credentialStore = credentialStore,
                 authEvents = authEvents,
                 context = appContext,
-                storageKey = groupKey ?: hubUrl,
+                storageKey = dataKey,
                 transfers = transferRegistry,
+                downloadedMedia = mediaStoreFor(dataKey),
+                sharedFiles = sharedFileStoreFor(dataKey),
             ).also { graph ->
                 // A hub activated while backgrounded must not burn retries.
                 if (!isForeground) graph.setLifecycleForeground(false)

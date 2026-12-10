@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,20 +77,50 @@ internal fun groupByCategory(
  * 分类按扩展名分（离线时没有 mime 可查）；点一行交给系统应用打开——
  * 图片进相册、PDF 进阅读器、视频进播放器，不用在 App 里重造每一个阅读器。
  * 已经存到 `filesDir/downloaded-media/`，所以断网也打得开。
+ *
+ * 2026-12-10：共享文件卡（hapi-block `file`）的本地副本也并进这一页，正在
+ * 下载的排在最上面带进度——「自动下载的东西去哪了」在这里一次看全。
  */
 @Composable
 internal fun DownloadedFilesPage(
     store: DownloadedMediaStore?,
     modifier: Modifier = Modifier,
+    sharedStore: app.hapi.companion.feature.files.SharedFileStore? = null,
 ) {
     val context = LocalContext.current
-    // 每次进页面扫一遍盘：文件是别的页面下进来的，缓存一份容易和磁盘对不上。
-    val items by produceState<List<DownloadedMediaStore.Media>>(emptyList(), store) {
-        value = store?.list().orEmpty()
+
+    fun listAll(): List<DownloadedMediaStore.Media> {
+        val media = store?.list().orEmpty()
+        val shared = sharedStore?.list().orEmpty().map { entry ->
+            // imageId 只是行键，加前缀避免和媒体 id 撞车。
+            DownloadedMediaStore.Media(imageId = "shared:" + entry.key, file = entry.file)
+        }
+        return (media + shared).sortedByDescending { it.file.lastModified() }
     }
 
-    if (store == null) return
-    if (items.isEmpty()) {
+    if (store == null && sharedStore == null) return
+
+    // 每次进页面扫一遍盘：文件是别的页面下进来的，缓存一份容易和磁盘对不上。
+    var items by androidx.compose.runtime.remember(store, sharedStore) {
+        androidx.compose.runtime.mutableStateOf(listAll())
+    }
+    var pending by androidx.compose.runtime.remember(store, sharedStore) {
+        androidx.compose.runtime.mutableStateOf(sharedStore?.pending().orEmpty())
+    }
+    // 有下载在跑时轮询（只读内存里的进度表）；跑完再扫一次盘把新文件收进来。
+    androidx.compose.runtime.LaunchedEffect(sharedStore) {
+        val library = sharedStore ?: return@LaunchedEffect
+        var lastPending = pending.size
+        while (true) {
+            val now = library.pending()
+            pending = now
+            if (now.isEmpty() && lastPending > 0) items = listAll()
+            lastPending = now.size
+            kotlinx.coroutines.delay(700)
+        }
+    }
+
+    if (items.isEmpty() && pending.isEmpty()) {
         app.hapi.companion.ui.components.EmptyView(
             icon = androidx.compose.material.icons.Icons.Filled.List,
             title = stringResource(R.string.settings_local_media_title),
@@ -100,6 +131,19 @@ internal fun DownloadedFilesPage(
     }
 
     LazyColumn(modifier = modifier.fillMaxSize()) {
+        if (pending.isNotEmpty()) {
+            item(key = "pending-header") {
+                Text(
+                    text = stringResource(R.string.settings_local_files_downloading) + " · " + pending.size,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.hapi.hint,
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
+                )
+            }
+            items(pending, key = { "pending:" + it.key }) { entry ->
+                PendingFileRow(entry)
+            }
+        }
         groupByCategory(items).forEach { (category, group) ->
             item(key = "cat:" + category.name) {
                 Text(
@@ -112,6 +156,51 @@ internal fun DownloadedFilesPage(
             items(group, key = { it.imageId }) { media ->
                 DownloadedFileRow(media) { openDownloadedFile(context, media.file) }
             }
+        }
+    }
+}
+
+@Composable
+private fun PendingFileRow(entry: app.hapi.companion.feature.files.SharedFileStore.Pending) {
+    val category = categoryOf(entry.fileName)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(badgeColor(entry.fileName, category), RoundedCornerShape(MaterialTheme.radii.small)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = entry.fileName.substringAfterLast('.', "").take(4).uppercase().ifEmpty { "FILE" },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.size(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = entry.fileName,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = when {
+                    entry.percent == null -> stringResource(R.string.settings_local_files_downloading)
+                    entry.percent < 0 -> stringResource(R.string.settings_local_files_downloading)
+                    else -> entry.percent.toString() + "%"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+                maxLines = 1,
+            )
         }
     }
 }
