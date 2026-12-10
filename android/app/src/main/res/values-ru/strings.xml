@@ -1083,6 +1083,9 @@
     <string name="media_tap_for_actions">нажмите для действий</string>
     <string name="media_pause">нажмите, чтобы приостановить</string>
     <string name="media_play">нажмите, чтобы воспроизвести</string>
+    <string name="media_audio_state_playing">Играет</string>
+    <string name="media_audio_state_paused">Пауза</string>
+    <string name="media_audio_state_loading">Загрузка</string>
     <string name="media_close">Закрыть</string>
     <string name="media_action_preview">Открыть в приложении</string>
     <string name="media_action_open">Открыть в другом приложении</string>

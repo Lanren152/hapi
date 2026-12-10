@@ -54,6 +54,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -702,6 +706,36 @@ private fun VideoPlayerDialog(
 
 // ------------------------------------------------------------------- audio --
 
+/**
+ * 同一时刻只放一条音频（2026-12-10 曹大人）。
+ *
+ * 每张音频卡有自己的 MediaPlayer；没有协调的话，点第二张卡两张一起响。
+ * 开始播之前把上一张暂停，并让它把按钮状态改回「播放」。
+ */
+internal object AudioPlaybackFocus {
+    private var activeOwner: Any? = null
+    private var pauseActive: (() -> Unit)? = null
+
+    fun take(owner: Any, pause: () -> Unit) {
+        var previous: (() -> Unit)? = null
+        synchronized(this) {
+            previous = if (activeOwner !== owner) pauseActive else null
+            activeOwner = owner
+            pauseActive = pause
+        }
+        // 锁外调用：被暂停的那张卡会改自己的 Compose 状态。
+        previous?.invoke()
+    }
+
+    @Synchronized
+    fun release(owner: Any) {
+        if (activeOwner === owner) {
+            activeOwner = null
+            pauseActive = null
+        }
+    }
+}
+
 /** 音频卡片：卡片内播放/暂停，走 MediaPlayer（带鉴权头）。 */
 @Composable
 internal fun AudioBlockView(
@@ -722,27 +756,42 @@ internal fun AudioBlockView(
     val localState = rememberLocalMedia(block, media)
     val localFile = localState.file
     val mime = block.mimeType.orEmpty()
+    val playbackOwner = remember { Any() }
     val actions = remember(block.imageId, localFile) {
         MediaActionController(context, media, block, mime, localFile, scope, snackbar)
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            AudioPlaybackFocus.release(playbackOwner)
             player?.release()
             player = null
         }
     }
 
     fun togglePlayback() {
+        if (loading) return
         if (playing) {
             player?.pause()
             playing = false
+            AudioPlaybackFocus.release(playbackOwner)
             return
         }
         val existing = player
         if (existing != null) {
-            existing.start()
-            playing = true
+            val started = runCatching { existing.start() }.isSuccess
+            if (started) {
+                AudioPlaybackFocus.take(playbackOwner) {
+                    player?.pause()
+                    playing = false
+                }
+                playing = true
+            } else {
+                // 播放器进了错误状态：放掉重来，别在坏实例上反复 start。
+                runCatching { existing.release() }
+                player = null
+                playing = false
+            }
             return
         }
         loading = true
@@ -761,14 +810,24 @@ internal fun AudioBlockView(
                     mp.setOnPreparedListener {
                         loading = false
                         durationMs = it.duration.toLong().coerceAtLeast(0)
+                        AudioPlaybackFocus.take(playbackOwner) {
+                            player?.pause()
+                            playing = false
+                        }
                         it.start()
                         playing = true
                     }
                     mp.setOnCompletionListener {
                         playing = false
                         positionMs = durationMs
+                        AudioPlaybackFocus.release(playbackOwner)
                     }
-                    mp.setOnErrorListener { _, _, _ -> loading = false; playing = false; true }
+                    mp.setOnErrorListener { _, _, _ ->
+                        loading = false
+                        playing = false
+                        AudioPlaybackFocus.release(playbackOwner)
+                        true
+                    }
                     mp.prepareAsync()
                     player = mp
                 }.onFailure { loading = false }
@@ -786,6 +845,14 @@ internal fun AudioBlockView(
         }
     }
 
+    val stateText = stringResource(
+        when {
+            loading -> R.string.media_audio_state_loading
+            playing -> R.string.media_audio_state_playing
+            else -> R.string.media_audio_state_paused
+        },
+    )
+
     MediaCardRow(
         fileName = block.fileName,
         style = fileTypeStyle(block.fileName, block.mimeType.orEmpty()),
@@ -794,6 +861,8 @@ internal fun AudioBlockView(
         trailing = MediaTrailing.Play,
         trailingSpinner = loading || localState.downloading || actions.busy,
         trailingPercent = actions.percent ?: localState.percent,
+        trailingPlaying = playing,
+        stateText = stateText,
         showProgress = localState.downloading || actions.downloading,
         onMore = actions::openMenu,
         onSave = actions::save,
@@ -1170,6 +1239,10 @@ private fun MediaCardRow(
     trailing: MediaTrailing = MediaTrailing.Chevron,
     trailingSpinner: Boolean = false,
     trailingPercent: Int? = null,
+    /** 音频卡正在播放时右侧圆圈换成暂停图标（2026-12-10：卡片状态要和播放键一致）。 */
+    trailingPlaying: Boolean = false,
+    /** 读屏要念的播放状态（正在播放/已暂停/加载中）；null 不加这层语义。 */
+    stateText: String? = null,
     /** 下载中在卡片底部画唯一一条进度条；spinner 仍可保留。 */
     showProgress: Boolean = false,
     /** 非空 = 右侧多一个「⋯」打开操作菜单（点整行是直接打开）。 */
@@ -1204,6 +1277,17 @@ private fun MediaCardRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(rowClick)
+                .then(
+                    if (stateText != null) {
+                        Modifier.semantics {
+                            stateDescription = stateText
+                            // 播放状态变化要让读屏主动播报（点卡片、被别的卡暂停都算）。
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 .heightIn(min = 64.dp)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1260,7 +1344,11 @@ private fun MediaCardRow(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                            imageVector = if (trailingPlaying) {
+                                app.hapi.companion.ui.components.HapiPauseIcon
+                            } else {
+                                Icons.Filled.PlayArrow
+                            },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),

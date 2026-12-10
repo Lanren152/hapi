@@ -965,6 +965,9 @@
     <string name="media_tap_for_actions">tap for actions</string>
     <string name="media_pause">tap to pause</string>
     <string name="media_play">tap to play</string>
+    <string name="media_audio_state_playing">Playing</string>
+    <string name="media_audio_state_paused">Paused</string>
+    <string name="media_audio_state_loading">Loading</string>
     <string name="media_close">Close</string>
     <string name="media_action_preview">Preview in app</string>
     <string name="media_action_open">Open with another app</string>

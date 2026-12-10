@@ -966,6 +966,9 @@
     <string name="media_tap_for_actions">点击操作</string>
     <string name="media_pause">点击暂停</string>
     <string name="media_play">点击播放</string>
+    <string name="media_audio_state_playing">正在播放</string>
+    <string name="media_audio_state_paused">已暂停</string>
+    <string name="media_audio_state_loading">加载中</string>
     <string name="media_close">关闭</string>
     <string name="media_action_preview">在应用内预览</string>
     <string name="media_action_open">用其他应用打开</string>
