@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-10（更新到 `0.30.7-local.440`）
+日期：2026-12-10（更新到 `0.30.7-local.441`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.440` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.441` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.440` |
-| 本地与上游关系 | 本地领先 187 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
+| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.441` |
+| 本地与上游关系 | 本地领先 189 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
 | 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.440`（versionCode 1000440） |
+| Android 版本名 | `0.30.7-local.441`（versionCode 1000441） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。
@@ -95,7 +95,7 @@
 | ID | 功能 | 用户看到什么 | 证据 |
 |---|---|---|---|
 | F30 | 流式对话 | 实时增量、工具卡、完成后落定 | `ChatScreen.kt` |
-| F31 | 附件 | 相册/拍照/文件，单文件上限 300 MiB，上传进度与重试 | `AttachmentPickerSheet.kt`、`AttachmentPolicy.kt` |
+| F31 | 附件 | 相册/拍照/文件，单文件上限 300 MiB，上传进度与重试；PNG/APNG 原字节上传（不转 JPEG、保透明），大照片才按 2048px/JPEG 85 压缩 | `AttachmentPickerSheet.kt`、`AttachmentPolicy.kt` |
 | F32 | 语音输入 | 录音后交给 Hub 转写再发送；不可用时按钮隐藏并说明 | `MediaRecorderDictation.kt` |
 | F33 | 斜杠命令 | `/compact`、`/model`、`/cost` 等，带中文说明，含项目/用户/插件命令 | `SlashCommands.kt` |
 | F34 | 会话提及 | `@` 提另一个会话/子会话 | `SessionMentions.kt` |
