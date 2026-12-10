@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-10（更新到 `0.30.7-local.441`）
+日期：2026-12-10（更新到 `0.30.7-local.442`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.441` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.442` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.441` |
-| 本地与上游关系 | 本地领先 189 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
+| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.442` |
+| 本地与上游关系 | 本地领先 192 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
 | 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.441`（versionCode 1000441） |
+| Android 版本名 | `0.30.7-local.442`（versionCode 1000442） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。
@@ -121,7 +121,7 @@
 | F44 | Markdown | 标题、列表、表格、引用、代码块高亮、复制、行号；裸文件路径与行内代码保持纯文本（蓝色链接会让读屏整块停一站），只有显式 markdown 链接可点开 | `ui/markdown/*` |
 | F45 | 公式与 Mermaid | 数学公式、流程图/时序图渲染 | `MathMermaidView.kt` |
 | F46 | 图片 | 内联图片、点击放大；连续生成的图片叠成微信式叠放卡：当前这张居中、邻居各露 7dp 直边、左右滑翻页、点开全屏从当前这张起翻 | `GeneratedImageBlockView.kt`、`Markdown.kt`、`media_*` |
-| F47 | 生成媒体 | 生成的图/视频/音频内联预览、播放、下载、分享 | `GeneratedMediaViews.kt` |
+| F47 | 生成媒体 | 生成的图/视频/音频内联预览、播放、下载、分享；音频卡与卡内播放键同一状态，多张卡同一时刻只放一条（起播第二张自动暂停第一张），读屏播报播放/暂停/加载中 | `GeneratedMediaViews.kt` |
 | F48 | 富卡片（rich block） | metrics / 图表 / 表格 / 对比 / 时间线 / 排名 / 行动按钮 / 引用 / 二维码 / 产物卡 | `RichBlockView.kt`、`shared/src/richBlock.ts` |
 | F49 | 文件下载卡 | 大文件生成 https 链接卡；卡片出现即自动下载到本地副本（默认仅 Wi-Fi），退聊天页/换线路不中断，换线路失败自动重试新线路；整行点按打开，图标保存到系统下载（从本地副本复制）或分享 | `cli` send_file + `/api/shared-files`、`SharedFileStore.kt` |
 | F50 | Artifact HTML | 沙箱内预览 HTML 产物，脚本/外链默认关闭 | `HtmlSandbox.kt` |
