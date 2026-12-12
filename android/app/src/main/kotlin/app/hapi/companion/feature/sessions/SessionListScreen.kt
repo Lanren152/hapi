@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -2819,15 +2820,23 @@ internal fun SessionRow(
                         .size(48.dp)
                         .semantics { stateDescription = toggleStateLabel },
                 ) {
-                    Icon(
-                        imageVector = if (collapsed) {
-                            Icons.Filled.KeyboardArrowDown
+                    // 折叠/展开用同一个箭头转 180°（M-01 组件档），不再换图标闪一下。
+                    val chevronMotion = LocalAmbientMotion.current &&
+                        android.animation.ValueAnimator.areAnimatorsEnabled()
+                    val chevron by animateFloatAsState(
+                        targetValue = if (collapsed) 0f else 180f,
+                        animationSpec = if (chevronMotion) {
+                            Motion.spatialIn(Motion.Short)
                         } else {
-                            Icons.Filled.KeyboardArrowUp
+                            snap()
                         },
+                        label = "children-chevron",
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
                         contentDescription = toggleLabel,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(20.dp).rotate(chevron),
                     )
                 }
             }
