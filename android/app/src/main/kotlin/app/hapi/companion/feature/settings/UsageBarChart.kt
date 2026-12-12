@@ -209,9 +209,11 @@ private fun DrawScope.drawDailyBars(
     }
 
     val slot = plotWidth / bars.size
-    val gap = max(2.dp.toPx(), slot * 0.15f).coerceAtMost(slot / 2)
+    // 柱子收窄到槽宽一半多一点（2026-12-12）：15% 缝时七根柱读成一排色块，
+    // 42% 缝才有「列」的呼吸；窄屏被挤到 2dp 下限时仍看得见。
+    val gap = max(2.dp.toPx(), slot * 0.42f).coerceAtMost(slot / 2)
     val barWidth = max(slot - gap, 1f)
-    val corner = CornerRadius(min(4.dp.toPx(), barWidth / 2f), min(4.dp.toPx(), barWidth / 2f))
+    val corner = CornerRadius(min(3.dp.toPx(), barWidth / 2f), min(3.dp.toPx(), barWidth / 2f))
 
     bars.forEachIndexed { index, bar ->
         if (bar.totalTokens <= 0) return@forEachIndexed

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -189,13 +191,17 @@ internal fun UsageQuotaSection(quotas: List<ProviderQuota>) {
             PlainSurface(
                 shape = MaterialTheme.shapes.medium,
                 // 二八配色：全屏只让“使用中”的额度卡透色，其余保持中性。
+                // 主色先叠到卡片底色上再画：浅色下直接铺半透明主色会透出页底
+                // 渐变，卡面比旁边白卡暗一档，看着像两种材质（2026-12-12 实机）。
                 color = if (quota.isActive) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                        .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerLow
                 },
                 border = if (quota.isActive) {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                    // 1dp 的整圈绿叶边在深色上像选中框；退回半像素，只留一层薄边。
+                    BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
                 } else {
                     null
                 },
@@ -276,7 +282,10 @@ internal fun UsageSummaryContent(
             } else {
                 DailyBarChart(
                     bars = dailyBars,
-                    modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.xl),
+                    modifier = Modifier.padding(
+                        horizontal = MaterialTheme.spacing.xxl,
+                        vertical = MaterialTheme.spacing.xl,
+                    ),
                 )
             }
         }
@@ -296,29 +305,140 @@ internal fun UsageSummaryContent(
     }
 }
 
-/** The eight headline tiles, two per row (web tile grid twin). */
+/**
+ * 用量数字（2026-12-12 重排）：九个等重小卡读起来像仪表盘，改了层级——
+ * 一张卡里先给「总 Token」和「估算花费」，下面 6 个次级数字成网格，
+ * 缓存命中率独占一行带一条细量条。数字用 Light 字重的大字号，深色下不刺眼。
+ */
 @Composable
 internal fun UsageStatTiles(summary: UsageSummaryResponse) {
     val totals = summary.totals
-    val tiles: List<Pair<Int, String>> = listOf(
-        R.string.settings_usage_total to UsageMath.formatTokens(totals.totalTokens),
-        R.string.settings_usage_uncached to UsageMath.formatTokens(totals.uncachedTokens),
-        R.string.settings_usage_input to UsageMath.formatTokens(totals.inputTokens),
-        R.string.settings_usage_output to UsageMath.formatTokens(totals.outputTokens),
-        R.string.settings_usage_cache_read to UsageMath.formatTokens(totals.cacheReadTokens),
-        R.string.settings_usage_cache_creation to UsageMath.formatTokens(totals.cacheCreationTokens),
-        R.string.settings_usage_cache_hit_rate to UsageMath.cacheHitRate(totals),
-        R.string.settings_usage_requests to UsageMath.formatTokens(totals.requests),
-        R.string.settings_usage_cost to UsageMath.formatUsd(totals.costUsd),
+    val grid: List<List<Pair<Int, String>>> = listOf(
+        listOf(
+            R.string.settings_usage_input to UsageMath.formatTokens(totals.inputTokens),
+            R.string.settings_usage_output to UsageMath.formatTokens(totals.outputTokens),
+        ),
+        listOf(
+            R.string.settings_usage_cache_read to UsageMath.formatTokens(totals.cacheReadTokens),
+            R.string.settings_usage_cache_creation to UsageMath.formatTokens(totals.cacheCreationTokens),
+        ),
+        listOf(
+            R.string.settings_usage_uncached to UsageMath.formatTokens(totals.uncachedTokens),
+            R.string.settings_usage_requests to UsageMath.formatTokens(totals.requests),
+        ),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
-        tiles.chunked(2).forEach { rowTiles ->
-            Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
-                rowTiles.forEach { (labelRes, value) ->
-                    StatTile(
-                        label = stringResource(labelRes),
-                        value = value,
+    val hitFraction = if (totals.inputTokens > 0) {
+        (totals.cacheReadTokens.toDouble() / totals.inputTokens).coerceIn(0.0, 1.0).toFloat()
+    } else {
+        0f
+    }
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (MaterialTheme.hapi.isDark) 0.55f else 0.5f)
+    PlainSurface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = MaterialTheme.spacing.xxl,
+                        end = MaterialTheme.spacing.xxl,
+                        top = MaterialTheme.spacing.xxl,
+                        bottom = MaterialTheme.spacing.xl,
+                    ),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) { },
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_usage_total),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = UsageMath.formatTokens(totals.totalTokens),
+                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.semantics(mergeDescendants = true) { },
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_usage_cost),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = UsageMath.formatUsd(totals.costUsd),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(bottom = MaterialTheme.spacing.xs),
+                    )
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl),
+                thickness = 0.5.dp,
+                color = dividerColor,
+            )
+            grid.forEachIndexed { index, rowTiles ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    rowTiles.forEach { (labelRes, value) ->
+                        StatCell(
+                            label = stringResource(labelRes),
+                            value = value,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (index < grid.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl),
+                        thickness = 0.5.dp,
+                        color = dividerColor,
+                    )
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl),
+                thickness = 0.5.dp,
+                color = dividerColor,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.xl)
+                    .semantics(mergeDescendants = true) { },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.settings_usage_cache_hit_rate),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = UsageMath.cacheHitRate(totals),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = MaterialTheme.spacing.md)
+                        .height(4.dp)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(2.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(hitFraction)
+                            .height(4.dp)
+                            .background(MaterialTheme.hapi.progress, RoundedCornerShape(2.dp)),
                     )
                 }
             }
@@ -326,27 +446,26 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
     }
 }
 
+/** 网格单元：一个标签 + 一个数字，读屏合成一个焦点（「输入，17M」）。 */
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    PlainSurface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier,
+private fun StatCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.xl)
+            .semantics(mergeDescendants = true) { },
     ) {
-        Column(modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.lg)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                modifier = Modifier.padding(top = MaterialTheme.spacing.xxs),
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.padding(top = MaterialTheme.spacing.xxs),
+        )
     }
 }
 

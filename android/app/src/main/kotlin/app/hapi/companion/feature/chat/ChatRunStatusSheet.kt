@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
@@ -175,15 +174,12 @@ private fun TasksSection(todos: List<TodoItem>) {
                 Text(
                     text = todo.content,
                     style = MaterialTheme.typography.bodyMedium,
+                    // S-43：完成不画删除线。勾选符号 + 降一档的文字色已经说清
+                    // 「做完了」，一条横杠划在中文上只剩「被否决」的观感。
                     color = if (todo.status == "completed") {
                         MaterialTheme.hapi.hint
                     } else {
                         MaterialTheme.colorScheme.onSurface
-                    },
-                    textDecoration = if (todo.status == "completed") {
-                        TextDecoration.LineThrough
-                    } else {
-                        null
                     },
                 )
             }

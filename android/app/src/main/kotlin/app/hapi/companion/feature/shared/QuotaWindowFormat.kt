@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.hapi
-import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.protocol.wire.ProviderUsageWindow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -38,10 +37,12 @@ import kotlinx.coroutines.delay
 internal const val LOW_QUOTA_PERCENT = 15.0
 
 /**
- * 一个额度窗口：名字 + 剩余百分比 + 蓝色配额条 + 绿色时间条 + 距重置时间。
+ * 一个额度窗口：名字 + 剩余百分比 + 一条配额条 + 距重置时间。
  * 会话配置面板和用量统计共用这一份，避免两处样式慢慢走散。
- * 两条等粗、各管一件事：蓝条=还剩多少额度，绿条=距离重置还有多久。
- * 只画填充段，不铺底轨。读屏整行一次读完。
+ *
+ * 2026-12-12 去掉了第二条绿色的「距离重置」时间条：三条窗口乘三张卡就是十八条
+ * 彩色条，一屏读成两道互相矛盾的进度。时间信息由下面的倒计时文字原样保留，
+ * 读屏本来也只念这条文字。
  */
 @Composable
 internal fun QuotaWindowProgress(
@@ -51,7 +52,6 @@ internal fun QuotaWindowProgress(
     val percent = window.remainingPercent
     val now = rememberMinuteClock()
     val reset = resetCountdown(window.resetsAt, now)
-    val timeFraction = resetTimeFraction(window.id, window.resetsAt, now)
     val depleted = percent != null && percent < LOW_QUOTA_PERCENT
     val quotaColor = if (depleted) MaterialTheme.colorScheme.error else MaterialTheme.hapi.progress
     val percentText = percent?.let { "${it.roundToInt()}%" } ?: window.remainingText ?: "—"
@@ -86,22 +86,16 @@ internal fun QuotaWindowProgress(
             // 自绘 6dp 圆角条：不用 LinearProgressIndicator，避免它自带的
             // 端点圆点和轨道读成「第二条进度条」（2026-12-06 曹大人报）。
             // 只画已用进度，不铺底轨容器。
+            val fraction = (percent.coerceIn(0.0, 100.0) / 100.0).toFloat()
             QuotaBar(
-                fraction = (percent.coerceIn(0.0, 100.0) / 100.0).toFloat(),
+                fraction = fraction,
                 color = quotaColor,
-            )
-        }
-        if (timeFraction != null) {
-            Spacer(Modifier.height(5.dp))
-            // 时间和额度等粗（6dp）：绿=距重置还有多久，蓝=还剩多少额度。
-            // 两条都只画填充段，不再铺满宽空轨。
-            QuotaBar(
-                fraction = timeFraction,
-                color = MaterialTheme.hapiSemantic.success,
+                // 0% 没有填充段，留一条浅红槽，别让这一行看起来像少画了一条。
+                trackColor = if (fraction <= 0f) MaterialTheme.colorScheme.errorContainer else null,
             )
         }
         if (reset != null) {
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = reset,
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
@@ -111,14 +105,15 @@ internal fun QuotaWindowProgress(
     }
 }
 
-/** 自绘的 6dp 圆角条，只画填充段，不带轨道容器和端点圆点。 */
+/** 自绘的 6dp 圆角条，只画填充段；trackColor 只在空槽（0%）时铺。 */
 @Composable
-private fun QuotaBar(fraction: Float, color: Color) {
+private fun QuotaBar(fraction: Float, color: Color, trackColor: Color? = null) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(6.dp)
-            .clip(RoundedCornerShape(3.dp)),
+            .clip(RoundedCornerShape(3.dp))
+            .then(if (trackColor != null) Modifier.background(trackColor) else Modifier),
     ) {
         Box(
             modifier = Modifier
@@ -163,21 +158,4 @@ internal fun resetCountdown(resetsAt: String?, now: Long): String? {
     val days = hours / 24
     val restHours = hours % 24
     return if (restHours == 0L) "$days 天后重置" else "$days 天 $restHours 小时后重置"
-}
-
-/**
- * 距离重置还剩多少比例（1 = 刚重置，0 = 马上重置）。
- * provider 只给重置时刻，窗口长度按类型反推：rolling/5h 五小时、weekly 七天、
- * monthly 三十天滚动。类型不认识或时间解析失败就返回 null，宁可不画。
- */
-internal fun resetTimeFraction(windowId: String, resetsAt: String?, now: Long): Float? {
-    val period = when (windowId.substringAfterLast(':')) {
-        "rolling", "5h" -> 5 * 60 * 60_000L
-        "weekly" -> 7 * 24 * 60 * 60_000L
-        "monthly" -> 30 * 24 * 60 * 60_000L
-        else -> return null
-    }
-    val resetAt = parseResetInstant(resetsAt)?.toEpochMilli() ?: return null
-    val remaining = (resetAt - now).coerceIn(0L, period)
-    return remaining.toFloat() / period.toFloat()
 }
