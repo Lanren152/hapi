@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
@@ -446,7 +447,7 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
 
 /**
  * 折叠态宽屏：左半是身份、状态，以及最紧那根什么时候恢复；
- * 右半是等宽迷你条，百分比在上、条居中、周期名在下。
+ * 右半三排等宽，每排「周期名 + 条 + 百分比」。
  */
 @Composable
 private fun QuotaSplitRow(
@@ -501,13 +502,12 @@ private fun QuotaSplitRow(
             }
         }
         Spacer(Modifier.width(MaterialTheme.spacing.md))
-        Row(
+        // 右半三排等宽：每排「周期名 + 条 + 百分比」，条长同比例，横着排数字太碎。
+        Column(
             modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            windows.forEach { window ->
-                QuotaSplitCell(window = window, modifier = Modifier.weight(1f))
-            }
+            windows.forEach { window -> QuotaSplitLine(window = window) }
         }
         Icon(
             imageVector = Icons.Filled.KeyboardArrowDown,
@@ -681,90 +681,72 @@ private fun QuotaMiniCell(
             )
         }
         Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .then(
-                    if (percent != null && percent <= 0.0) {
-                        Modifier.background(MaterialTheme.colorScheme.errorContainer)
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            if (percent != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth((percent.coerceIn(0.0, 100.0) / 100.0).toFloat())
-                        .height(4.dp)
-                        .background(
-                            if (depleted) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.hapi.progress
-                            },
-                        ),
-                )
-            }
-        }
+        QuotaMiniBar(percent = percent, depleted = depleted, modifier = Modifier.fillMaxWidth())
     }
 }
 
-/** 分栏卡右半的一格：百分比在上、4dp 条居中、周期名在下。 */
+/** 分栏卡右半的一排：周期名、条、百分比；三排条长同比例。 */
 @Composable
-private fun QuotaSplitCell(
-    window: ProviderUsageWindow,
-    modifier: Modifier = Modifier,
-) {
+private fun QuotaSplitLine(window: ProviderUsageWindow) {
     val percent = window.remainingPercent
     val percentText = percent?.let { "${it.roundToInt()}%" } ?: window.remainingText ?: "—"
     val depleted = percent != null && percent < LOW_QUOTA_PERCENT
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = percentText,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            color = if (depleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .then(
-                    if (percent != null && percent <= 0.0) {
-                        Modifier.background(MaterialTheme.colorScheme.errorContainer)
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            if (percent != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth((percent.coerceIn(0.0, 100.0) / 100.0).toFloat())
-                        .height(4.dp)
-                        .background(
-                            if (depleted) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.hapi.progress
-                            },
-                        ),
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = quotaWindowTitle(window),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.hapi.hint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(42.dp),
         )
+        Spacer(Modifier.width(6.dp))
+        QuotaMiniBar(percent = percent, depleted = depleted, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = percentText,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = if (depleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(36.dp),
+        )
+    }
+}
+
+/** 4dp 迷你条：0% 铺浅红槽，低于阈值整条转红。 */
+@Composable
+private fun QuotaMiniBar(
+    percent: Double?,
+    depleted: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .then(
+                if (percent != null && percent <= 0.0) {
+                    Modifier.background(MaterialTheme.colorScheme.errorContainer)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        if (percent != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((percent.coerceIn(0.0, 100.0) / 100.0).toFloat())
+                    .height(4.dp)
+                    .background(
+                        if (depleted) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.hapi.progress
+                        },
+                    ),
+            )
+        }
     }
 }
 
