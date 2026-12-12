@@ -1382,8 +1382,36 @@ private class UsageViewModelHolder(hubGraph: HubGraph) : ViewModel() {
             for (machine in machines) {
                 for (flavor in listOf("claude", "codex", "agy")) {
                     val response = runCatching {
-                        api.getMachineProviderUsage(machine.id, flavor, model = null, force = force)
+                        api.getMachineProviderUsage(
+                            machine.id,
+                            flavor,
+                            model = null,
+                            force = force,
+                            all = true,
+                        )
                     }.getOrNull() ?: continue
+                    val entries = response.entries
+                    if (response.success && !entries.isNullOrEmpty()) {
+                        // One row per plan; claude and codex entries of the same
+                        // account collapse by accountKey so a plan is listed once.
+                        for (entry in entries) {
+                            val key = entry.accountKey
+                                ?: entry.providerId
+                                ?: "${entry.flavor}|${entry.providerName}"
+                            rows.putIfAbsent(
+                                key,
+                                ProviderQuota(
+                                    flavor = entry.flavor.ifBlank { flavor },
+                                    providerName = entry.providerName,
+                                    windows = entry.windows,
+                                    isActive = entry.isActive == true,
+                                    isCurrent = entry.isCurrent == true,
+                                ),
+                            )
+                        }
+                        continue
+                    }
+                    // Older runner: no entries, keep the single-row contract.
                     val windows = response.windows.orEmpty()
                     if (!response.success || windows.isEmpty()) continue
                     rows.putIfAbsent(
@@ -1392,7 +1420,10 @@ private class UsageViewModelHolder(hubGraph: HubGraph) : ViewModel() {
                     )
                 }
             }
-            rows.values.toList()
+            rows.values.sortedWith(
+                compareByDescending<ProviderQuota> { it.isActive }
+                    .thenByDescending { it.isCurrent }
+            )
         },
     )
 

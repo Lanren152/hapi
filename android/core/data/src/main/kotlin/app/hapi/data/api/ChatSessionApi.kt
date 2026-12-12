@@ -163,6 +163,8 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
         model: String?,
         /** Manual refresh: the CLI re-reads the live config instead of its 60s cache. */
         force: Boolean,
+        /** Usage dashboard: list every plan in the provider family, not just the active one. */
+        all: Boolean = false,
     ): ProviderUsageResponse
 
     /**

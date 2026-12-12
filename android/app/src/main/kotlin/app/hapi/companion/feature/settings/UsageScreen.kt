@@ -205,6 +205,21 @@ internal fun UsageQuotaSection(quotas: List<ProviderQuota>) {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        if (quota.isActive) {
+                            Text(
+                                text = stringResource(R.string.settings_usage_provider_active),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = MaterialTheme.spacing.sm),
+                            )
+                        } else if (quota.isCurrent) {
+                            Text(
+                                text = stringResource(R.string.settings_usage_provider_primary),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = MaterialTheme.spacing.sm),
+                            )
+                        }
                         if (quota.providerName != null &&
                             quota.providerName != quotaFlavorLabel(quota.flavor)
                         ) {

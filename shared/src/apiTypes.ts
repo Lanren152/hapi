@@ -1165,6 +1165,21 @@ export type ProviderUsageWindow = {
     resetsAt: string | null
 }
 
+/** One provider plan in the active provider's family (dashboard view). */
+export type ProviderUsageEntry = {
+    /** CC Switch provider id. */
+    providerId?: string
+    providerName: string
+    flavor: string
+    windows: ProviderUsageWindow[]
+    /** CC Switch's configured primary for this app type. */
+    isCurrent?: boolean
+    /** Served the latest successful request; the plan actually in use. */
+    isActive?: boolean
+    /** Short hash of the API key, used to collapse claude/codex rows of one plan. */
+    accountKey?: string
+}
+
 export type ProviderUsageResponse = {
     success: boolean
     /** Agent flavor whose provider was queried. */
@@ -1172,6 +1187,8 @@ export type ProviderUsageResponse = {
     /** Provider display name, e.g. `OpenCode Go`. */
     providerName?: string
     windows?: ProviderUsageWindow[]
+    /** Every plan in the same provider family (dashboard requests only). */
+    entries?: ProviderUsageEntry[]
     /** When the numbers were collected (ISO). */
     fetchedAt?: string
     /** Why nothing could be read; the client hides the row instead of guessing. */

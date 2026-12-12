@@ -831,11 +831,13 @@ class HapiApi internal constructor(
         flavor: String,
         model: String?,
         force: Boolean,
+        all: Boolean,
     ): ProviderUsageResponse {
         val builder = url("api", "machines", machineId, "provider-usage")
             .addQueryParameter("flavor", flavor)
         if (!model.isNullOrBlank()) builder.addQueryParameter("model", model)
         if (force) builder.addQueryParameter("force", "true")
+        if (all) builder.addQueryParameter("all", "true")
         return request("GET", builder.build())
     }
 

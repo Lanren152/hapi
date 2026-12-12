@@ -230,6 +230,8 @@
     <string name="settings_usage">用量统计</string>
     <string name="settings_usage_refresh">刷新用量</string>
     <string name="settings_usage_providers">供应商额度</string>
+    <string name="settings_usage_provider_active">使用中</string>
+    <string name="settings_usage_provider_primary">主用</string>
     <string name="settings_usage_range_7d">近 7 天</string>
     <string name="settings_usage_range_30d">近 30 天</string>
     <string name="settings_usage_range_all">全部时间</string>

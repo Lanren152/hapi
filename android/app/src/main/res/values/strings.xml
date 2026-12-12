@@ -223,6 +223,8 @@
     <string name="settings_usage">Usage</string>
     <string name="settings_usage_refresh">Refresh usage</string>
     <string name="settings_usage_providers">Provider quota</string>
+    <string name="settings_usage_provider_active">In use</string>
+    <string name="settings_usage_provider_primary">Primary</string>
     <string name="settings_usage_range_7d">7 days</string>
     <string name="settings_usage_range_30d">30 days</string>
     <string name="settings_usage_range_all">All time</string>

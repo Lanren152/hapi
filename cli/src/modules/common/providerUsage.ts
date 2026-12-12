@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -7,6 +8,7 @@ import { getAgentLaunchCommand } from '@/agent/agentLaunchCommand'
 import { logger } from '@/ui/logger'
 import type {
     ListProviderUsageResponse,
+    ProviderUsageEntry,
     ProviderUsageWindow
 } from '@hapi/protocol/apiTypes'
 
@@ -33,6 +35,12 @@ export type ProviderUsageRequest = {
     model?: string | null
     /** Manual refresh: ignore the 60s cache and re-read the live config. */
     force?: boolean
+    /**
+     * Usage dashboard: return every plan in the same provider family
+     * (`entries`), not just the one CC Switch is routing to. The session
+     * badge leaves this off and gets the active provider only.
+     */
+    all?: boolean
 }
 
 type CacheEntry = {
@@ -43,7 +51,7 @@ type CacheEntry = {
 const cache = new Map<string, CacheEntry>()
 
 function cacheKey(request: ProviderUsageRequest): string {
-    return `${request.flavor ?? ''}|${request.model ?? ''}`
+    return `${request.flavor ?? ''}|${request.model ?? ''}|${request.all === true ? 'all' : 'one'}`
 }
 
 function unavailable(flavor: string, reason: NonNullable<ListProviderUsageResponse['reason']>, error?: string): ListProviderUsageResponse {
@@ -186,75 +194,124 @@ async function readAgyUsage(model: string | null | undefined): Promise<ListProvi
 // ---------------------------------------------------------------------------
 
 export type CcSwitchProvider = {
+    id: string
     name: string
     appType: string
     baseUrl: string | null
     apiKey: string | null
+    isCurrent: boolean
+    inFailoverQueue: boolean
     /** `usage_script` and friends — how CC Switch itself reads this provider. */
     meta: Record<string, unknown>
 }
 
 type ProviderRow = {
+    id?: string
     name?: string
     app_type?: string
     settings_config?: string
     meta?: string
+    is_current?: number
+    in_failover_queue?: number
 }
 
 function ccSwitchDbPath(): string {
     return join(homedir(), '.cc-switch', 'cc-switch.db')
 }
 
-async function readCurrentProvider(appType: string): Promise<CcSwitchProvider | null> {
+function parseProviderRow(row: ProviderRow, appType: string): CcSwitchProvider | null {
+    if (!row.id || !row.settings_config) return null
+
+    let config: Record<string, unknown> = {}
+    try {
+        config = JSON.parse(row.settings_config) as Record<string, unknown>
+    } catch {
+        return null
+    }
+    let meta: Record<string, unknown> = {}
+    if (typeof row.meta === 'string' && row.meta.trim()) {
+        try {
+            const parsed = JSON.parse(row.meta) as unknown
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                meta = parsed as Record<string, unknown>
+            }
+        } catch {
+            meta = {}
+        }
+    }
+    const env = (config.env ?? {}) as Record<string, unknown>
+    const auth = (config.auth ?? {}) as Record<string, unknown>
+    // Codex keeps its endpoint inside the TOML block, not in `env`.
+    const configText = typeof config.config === 'string' ? config.config : ''
+    const tomlBase = /base_url\s*=\s*"([^"]+)"/.exec(configText)?.[1]
+    const baseUrl = firstString(env.ANTHROPIC_BASE_URL, env.OPENAI_BASE_URL, config.base_url, tomlBase)
+    const apiKey = firstString(
+        env.ANTHROPIC_API_KEY,
+        env.OPENAI_API_KEY,
+        auth.OPENAI_API_KEY,
+        config.api_key
+    )
+    return {
+        id: row.id,
+        name: row.name ?? appType,
+        appType: row.app_type ?? appType,
+        baseUrl: baseUrl ?? null,
+        apiKey: apiKey ?? null,
+        isCurrent: row.is_current === 1,
+        inFailoverQueue: row.in_failover_queue === 1,
+        meta
+    }
+}
+
+/**
+ * CC Switch's configured candidates for one app type plus the provider that
+ * actually served the latest successful request. `is_current` is only the
+ * configured primary: when the proxy fails over, the primary stays put, so
+ * using it as "in use" shows an exhausted plan while another one is serving.
+ */
+async function readCcSwitchState(appType: string): Promise<{ providers: CcSwitchProvider[]; activeId: string | null }> {
     const dbPath = ccSwitchDbPath()
-    if (!existsSync(dbPath)) return null
+    if (!existsSync(dbPath)) return { providers: [], activeId: null }
 
     // Bun ships node:sqlite; a plain Node runtime without it must not crash the
     // session, so the import is dynamic and every failure degrades to `null`.
     const { DatabaseSync } = await import('node:sqlite')
     const db = new DatabaseSync(dbPath, { readOnly: true })
     try {
-        const row = db
-            .prepare('select name, app_type, settings_config, meta from providers where app_type = ? and is_current = 1 limit 1')
-            .get(appType) as ProviderRow | undefined
-        if (!row?.settings_config) return null
+        const rows = db
+            .prepare(`select id, name, app_type, settings_config, meta, is_current, in_failover_queue
+                      from providers
+                      where app_type = ? and (is_current = 1 or in_failover_queue = 1)
+                      order by is_current desc, coalesce(sort_index, 9999), name`)
+            .all(appType) as ProviderRow[]
+        const providers = rows
+            .map((row) => parseProviderRow(row, appType))
+            .filter((provider): provider is CcSwitchProvider => provider !== null)
 
-        let config: Record<string, unknown> = {}
+        let activeId: string | null = null
         try {
-            config = JSON.parse(row.settings_config) as Record<string, unknown>
+            const last = db
+                .prepare(`select provider_id from proxy_request_logs
+                          where app_type = ? and status_code between 200 and 299
+                          order by created_at desc limit 1`)
+                .get(appType) as { provider_id?: string } | undefined
+            activeId = last?.provider_id ?? null
         } catch {
-            return null
+            activeId = null
         }
-        let meta: Record<string, unknown> = {}
-        if (typeof row.meta === 'string' && row.meta.trim()) {
+        if (!activeId) {
             try {
-                const parsed = JSON.parse(row.meta) as unknown
-                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                    meta = parsed as Record<string, unknown>
-                }
+                const healthy = db
+                    .prepare(`select provider_id from provider_health
+                              where app_type = ? and is_healthy = 1
+                              order by last_success_at desc limit 1`)
+                    .get(appType) as { provider_id?: string } | undefined
+                activeId = healthy?.provider_id ?? null
             } catch {
-                meta = {}
+                activeId = null
             }
         }
-        const env = (config.env ?? {}) as Record<string, unknown>
-        const auth = (config.auth ?? {}) as Record<string, unknown>
-        // Codex keeps its endpoint inside the TOML block, not in `env`.
-        const configText = typeof config.config === 'string' ? config.config : ''
-        const tomlBase = /base_url\s*=\s*"([^"]+)"/.exec(configText)?.[1]
-        const baseUrl = firstString(env.ANTHROPIC_BASE_URL, env.OPENAI_BASE_URL, config.base_url, tomlBase)
-        const apiKey = firstString(
-            env.ANTHROPIC_API_KEY,
-            env.OPENAI_API_KEY,
-            auth.OPENAI_API_KEY,
-            config.api_key
-        )
-        return {
-            name: row.name ?? appType,
-            appType: row.app_type ?? appType,
-            baseUrl: baseUrl ?? null,
-            apiKey: apiKey ?? null,
-            meta
-        }
+        return { providers, activeId }
     } finally {
         db.close()
     }
@@ -798,10 +855,8 @@ const CODING_PLAN_ADAPTERS: Record<string, (provider: CcSwitchProvider) => Promi
     xiaomi_mimo_token_plan: (provider) => readMimoTokenPlan(provider)
 }
 
-async function readCcSwitchUsage(flavor: string): Promise<ListProviderUsageResponse> {
-    const provider = await readCurrentProvider(flavor)
-    if (!provider) return unavailable(flavor, 'not-configured')
-
+async function readProviderUsageFor(provider: CcSwitchProvider): Promise<ListProviderUsageResponse> {
+    const flavor = provider.appType
     // No custom base URL means CC Switch points at the vendor's own
     // subscription; read the CLI's OAuth login instead of an API key.
     if (!provider.baseUrl) {
@@ -866,13 +921,81 @@ async function readCcSwitchUsage(flavor: string): Promise<ListProviderUsageRespo
     return unavailable(flavor, 'unsupported-provider', provider.baseUrl)
 }
 
+/** Providers that share the active provider's API root are one plan family. */
+export function sameBaseFamily(providers: CcSwitchProvider[], anchor: CcSwitchProvider): CcSwitchProvider[] {
+    if (!anchor.baseUrl) return [anchor]
+    const root = rootOf(anchor.baseUrl).toLowerCase()
+    const family = providers.filter(
+        (provider) => provider.baseUrl && rootOf(provider.baseUrl).toLowerCase() === root
+    )
+    return family.length > 0 ? family : [anchor]
+}
+
+/** Stable, non-reversible account id so the phone can collapse claude/codex rows. */
+function providerAccountKey(provider: CcSwitchProvider): string | undefined {
+    if (!provider.apiKey) return undefined
+    return createHash('sha256').update(provider.apiKey).digest('hex').slice(0, 12)
+}
+
+async function readCcSwitchUsage(flavor: string, all: boolean): Promise<ListProviderUsageResponse> {
+    const state = await readCcSwitchState(flavor)
+    if (state.providers.length === 0) return unavailable(flavor, 'not-configured')
+
+    const active = state.providers.find((provider) => provider.id === state.activeId) ?? null
+    const primary = state.providers.find((provider) => provider.isCurrent) ?? state.providers[0]
+    const anchor = active ?? primary
+
+    // Dashboard: every plan sharing the active provider's endpoint. Session
+    // badge: the active provider, falling back to the configured primary.
+    const candidates = all
+        ? sameBaseFamily(state.providers, anchor)
+        : [anchor, primary].filter((provider, index, list) =>
+            list.findIndex((entry) => entry.id === provider.id) === index
+        )
+
+    const entries: ProviderUsageEntry[] = []
+    let lastFailure: ListProviderUsageResponse | null = null
+    for (const provider of candidates) {
+        const result = await readProviderUsageFor(provider)
+        if (result.success && result.windows && result.windows.length > 0) {
+            entries.push({
+                providerId: provider.id,
+                providerName: result.providerName ?? provider.name,
+                flavor,
+                windows: result.windows,
+                isCurrent: provider.isCurrent,
+                isActive: provider.id === active?.id,
+                accountKey: providerAccountKey(provider)
+            })
+        } else if (!lastFailure) {
+            lastFailure = result
+        }
+    }
+    if (entries.length === 0) return lastFailure ?? unavailable(flavor, 'unavailable')
+
+    entries.sort((a, b) =>
+        Number(b.isActive === true) - Number(a.isActive === true)
+        || Number(b.isCurrent === true) - Number(a.isCurrent === true)
+        || a.providerName.localeCompare(b.providerName)
+    )
+    const top = entries[0]
+    return {
+        success: true,
+        flavor,
+        providerName: top.providerName,
+        windows: top.windows,
+        entries: all ? entries : undefined,
+        fetchedAt: new Date().toISOString()
+    }
+}
+
 // ---------------------------------------------------------------------------
 
 export async function listProviderUsage(request: ProviderUsageRequest): Promise<ListProviderUsageResponse> {
     const flavor = request.flavor?.trim().toLowerCase() ?? ''
     if (!flavor) return unavailable('', 'not-configured')
 
-    const key = cacheKey({ flavor, model: request.model })
+    const key = cacheKey({ flavor, model: request.model, all: request.all })
     const cached = cache.get(key)
     if (request.force !== true && cached && Date.now() - cached.at < CACHE_TTL_MS) {
         return cached.value
@@ -883,7 +1006,7 @@ export async function listProviderUsage(request: ProviderUsageRequest): Promise<
         if (flavor === 'agy') {
             value = await readAgyUsage(request.model ?? null)
         } else if (flavor === 'claude' || flavor === 'codex') {
-            value = await readCcSwitchUsage(flavor)
+            value = await readCcSwitchUsage(flavor, request.all === true)
         } else {
             value = unavailable(flavor, 'unsupported-provider')
         }

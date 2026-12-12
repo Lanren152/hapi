@@ -37,6 +37,10 @@ data class ProviderQuota(
     val flavor: String,
     val providerName: String?,
     val windows: List<ProviderUsageWindow>,
+    /** This plan served the latest successful request. */
+    val isActive: Boolean = false,
+    /** CC Switch's configured primary, which may be rate-limited while a backup serves. */
+    val isCurrent: Boolean = false,
 )
 
 /** Transport seam: machines × flavors → readable quota windows. [force] bypasses caches. */

@@ -353,6 +353,18 @@ data class ProviderUsageWindow(
     val resetsAt: String? = null,
 )
 
+/** One provider plan in the active provider's family (dashboard view). */
+@Serializable
+data class ProviderUsageEntry(
+    val providerId: String? = null,
+    val providerName: String,
+    val flavor: String,
+    val windows: List<ProviderUsageWindow> = emptyList(),
+    val isCurrent: Boolean? = null,
+    val isActive: Boolean? = null,
+    val accountKey: String? = null,
+)
+
 /** `GET /api/machines/:id/provider-usage` (RPC-wrapped: check [success]). */
 @Serializable
 data class ProviderUsageResponse(
@@ -360,6 +372,7 @@ data class ProviderUsageResponse(
     val flavor: String? = null,
     val providerName: String? = null,
     val windows: List<ProviderUsageWindow>? = null,
+    val entries: List<ProviderUsageEntry>? = null,
     val fetchedAt: String? = null,
     /** `unsupported-provider` / `not-configured` / `auth-failed` / `unavailable`. */
     val reason: String? = null,

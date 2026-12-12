@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseAgyUsage, runUsageScript, type CcSwitchProvider } from './providerUsage'
+import { parseAgyUsage, runUsageScript, sameBaseFamily, type CcSwitchProvider } from './providerUsage'
 
 const FIXTURE = JSON.stringify({
     command: {
@@ -48,12 +48,40 @@ describe('parseAgyUsage', () => {
     })
 })
 
+describe('sameBaseFamily', () => {
+    const base = {
+        appType: 'claude',
+        apiKey: null,
+        isCurrent: false,
+        inFailoverQueue: true,
+        meta: {}
+    }
+    it('keeps only plans on the anchor API root', () => {
+        const providers: CcSwitchProvider[] = [
+            { ...base, id: 'a', name: 'OpenCode Go 11.30', baseUrl: 'https://opencode.ai/zen/go' },
+            { ...base, id: 'b', name: 'OpenCode Go 12.2', baseUrl: 'https://opencode.ai/zen/go/' },
+            { ...base, id: 'c', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/anthropic' }
+        ]
+        expect(sameBaseFamily(providers, providers[0]).map((p) => p.id)).toEqual(['a', 'b'])
+    })
+
+    it('keeps the anchor alone when it has no base URL', () => {
+        const providers: CcSwitchProvider[] = [
+            { ...base, id: 'official', name: 'Claude Official', baseUrl: null }
+        ]
+        expect(sameBaseFamily(providers, providers[0]).map((p) => p.id)).toEqual(['official'])
+    })
+})
+
 describe('runUsageScript', () => {
     const provider: CcSwitchProvider = {
+        id: 'test',
         name: 'Xiaomi MiMo',
         appType: 'claude',
         baseUrl: 'https://api.xiaomimimo.com/anthropic',
         apiKey: 'test-key',
+        isCurrent: true,
+        inFailoverQueue: false,
         meta: {}
     }
 
