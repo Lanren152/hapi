@@ -68,4 +68,31 @@ class UsageQuotaOrderTest {
             quotaWindowTitle(ProviderUsageWindow(id = "balance", label = "余额")),
         )
     }
+
+    @Test
+    fun `tightest window is the lowest remaining percent`() {
+        val windows = listOf(
+            ProviderUsageWindow(id = "monthly", label = "本月", remainingPercent = 12.0),
+            ProviderUsageWindow(id = "weekly", label = "本周", remainingPercent = 55.0),
+            ProviderUsageWindow(id = "5h", label = "5 小时", remainingPercent = 40.0),
+        )
+        assertEquals("monthly", quotaTightestWindow(windows)?.id)
+    }
+
+    @Test
+    fun `tightest tie goes to the longer period`() {
+        val windows = listOf(
+            ProviderUsageWindow(id = "5h", label = "5 小时", remainingPercent = 12.0),
+            ProviderUsageWindow(id = "monthly", label = "本月", remainingPercent = 12.0),
+        )
+        assertEquals("monthly", quotaTightestWindow(windows)?.id)
+    }
+
+    @Test
+    fun `tightest falls back to the first window when nothing reports a percent`() {
+        val windows = listOf(
+            ProviderUsageWindow(id = "balance", label = "余额", remainingText = "—"),
+        )
+        assertEquals("balance", quotaTightestWindow(windows)?.id)
+    }
 }

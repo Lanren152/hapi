@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -384,68 +387,189 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
                 }
             },
     ) {
-        Column(
-            modifier = Modifier
-                .animateContentSize()
-                .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
-        ) {
-            // 第一行只放供应商名：名字是这行的身份，不能被状态标签挤成省略号。
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.hapi.hint,
-                    modifier = Modifier.size(18.dp).rotate(chevron),
-                )
-            }
-            // 状态和 agent 另起一行；没有状态也没有 agent 名时不占位。
-            val showFlavor = quota.providerName != null && quota.providerName != flavor
-            if (quota.isActive || quota.isCurrent || showFlavor) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val status = when {
-                        quota.isActive -> activeLabel to MaterialTheme.colorScheme.primary
-                        quota.isCurrent -> primaryLabel to MaterialTheme.colorScheme.onSurfaceVariant
-                        else -> null
-                    }
-                    status?.let { (label, color) ->
+        BoxWithConstraints {
+            // 单模型、三根以内、够宽、字号没放到夸张时才左右分栏；其余保持上下排。
+            val canSplit = groups.size == 1 &&
+                groups.first().windows.size in 1..3 &&
+                maxWidth >= 300.dp &&
+                LocalDensity.current.fontScale < 1.3f
+            Column(
+                modifier = Modifier
+                    .animateContentSize()
+                    .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+            ) {
+                if (!expanded && canSplit) {
+                    QuotaSplitRow(
+                        title = title,
+                        quota = quota,
+                        flavor = flavor,
+                        windows = groups.first().windows,
+                        activeLabel = activeLabel,
+                        primaryLabel = primaryLabel,
+                        now = now,
+                        chevron = chevron,
+                    )
+                } else {
+                    // 第一行只放供应商名：名字是这行的身份，不能被状态标签挤成省略号。
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = color,
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.hapi.hint,
+                            modifier = Modifier.size(18.dp).rotate(chevron),
                         )
                     }
-                    if (status != null && showFlavor) {
-                        Text(
-                            text = " · ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.hapi.hint,
-                        )
-                    }
-                    if (showFlavor) {
-                        Text(
-                            text = flavor,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    QuotaStatusRow(
+                        quota = quota,
+                        flavor = flavor,
+                        activeLabel = activeLabel,
+                        primaryLabel = primaryLabel,
+                    )
+                    if (expanded) {
+                        ordered.forEach { window -> QuotaWindowProgress(window = window) }
+                    } else {
+                        QuotaMiniRows(groups = groups)
                     }
                 }
-            }
-            if (expanded) {
-                ordered.forEach { window -> QuotaWindowProgress(window = window) }
-            } else {
-                QuotaMiniRows(groups = groups)
             }
         }
     }
 }
+
+/**
+ * 折叠态宽屏：左半是身份、状态，以及最紧那根什么时候恢复；
+ * 右半是等宽迷你条，百分比在上、条居中、周期名在下。
+ */
+@Composable
+private fun QuotaSplitRow(
+    title: String,
+    quota: ProviderQuota,
+    flavor: String,
+    windows: List<ProviderUsageWindow>,
+    activeLabel: String,
+    primaryLabel: String,
+    now: Long,
+    chevron: Float,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier.weight(1.1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            QuotaStatusRow(
+                quota = quota,
+                flavor = flavor,
+                activeLabel = activeLabel,
+                primaryLabel = primaryLabel,
+            )
+            val tightest = remember(windows) { quotaTightestWindow(windows) }
+            val tightestText = tightest?.let { window ->
+                val countdown = resetCountdown(window.resetsAt, now)
+                val percent = window.remainingPercent
+                when {
+                    countdown != null -> "${window.label} $countdown"
+                    percent != null -> "${window.label} 剩 ${percent.roundToInt()}%"
+                    else -> window.label
+                }
+            }
+            if (tightestText != null) {
+                Text(
+                    text = tightestText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if ((tightest?.remainingPercent ?: 100.0) < LOW_QUOTA_PERCENT) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.hapi.hint
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(MaterialTheme.spacing.md))
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+        ) {
+            windows.forEach { window ->
+                QuotaSplitCell(window = window, modifier = Modifier.weight(1f))
+            }
+        }
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.hapi.hint,
+            modifier = Modifier
+                .padding(start = MaterialTheme.spacing.xs)
+                .size(18.dp)
+                .rotate(chevron),
+        )
+    }
+}
+
+/** 状态和 agent 一行；没有状态也没有 agent 名时不占位。 */
+@Composable
+private fun QuotaStatusRow(
+    quota: ProviderQuota,
+    flavor: String,
+    activeLabel: String,
+    primaryLabel: String,
+) {
+    val showFlavor = quota.providerName != null && quota.providerName != flavor
+    if (!quota.isActive && !quota.isCurrent && !showFlavor) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val status = when {
+            quota.isActive -> activeLabel to MaterialTheme.colorScheme.primary
+            quota.isCurrent -> primaryLabel to MaterialTheme.colorScheme.onSurfaceVariant
+            else -> null
+        }
+        status?.let { (label, color) ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+            )
+        }
+        if (status != null && showFlavor) {
+            Text(
+                text = " · ",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+            )
+        }
+        if (showFlavor) {
+            Text(
+                text = flavor,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 最紧的一根：剩余最少；持平取周期更长的（月 > 周 > 5 小时）。 */
+internal fun quotaTightestWindow(windows: List<ProviderUsageWindow>): ProviderUsageWindow? =
+    windows
+        .filter { it.remainingPercent != null }
+        .minWithOrNull(
+            compareBy<ProviderUsageWindow> { it.remainingPercent ?: 101.0 }
+                .thenByDescending { quotaPeriodRank(it.id) },
+        )
+        ?: windows.firstOrNull()
 
 /** 一个模型（或单模型供应商）的一组窗口，按周期从大到小。 */
 internal data class QuotaWindowGroup(
@@ -585,6 +709,62 @@ private fun QuotaMiniCell(
                 )
             }
         }
+    }
+}
+
+/** 分栏卡右半的一格：百分比在上、4dp 条居中、周期名在下。 */
+@Composable
+private fun QuotaSplitCell(
+    window: ProviderUsageWindow,
+    modifier: Modifier = Modifier,
+) {
+    val percent = window.remainingPercent
+    val percentText = percent?.let { "${it.roundToInt()}%" } ?: window.remainingText ?: "—"
+    val depleted = percent != null && percent < LOW_QUOTA_PERCENT
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = percentText,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = if (depleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .then(
+                    if (percent != null && percent <= 0.0) {
+                        Modifier.background(MaterialTheme.colorScheme.errorContainer)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (percent != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((percent.coerceIn(0.0, 100.0) / 100.0).toFloat())
+                        .height(4.dp)
+                        .background(
+                            if (depleted) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.hapi.progress
+                            },
+                        ),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = quotaWindowTitle(window),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.hapi.hint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
