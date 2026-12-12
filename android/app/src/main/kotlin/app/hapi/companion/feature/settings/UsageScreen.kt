@@ -323,13 +323,16 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
     val collapsedLabel = stringResource(R.string.settings_usage_quota_collapsed)
     val activeLabel = stringResource(R.string.settings_usage_provider_active)
     val primaryLabel = stringResource(R.string.settings_usage_provider_primary)
-    // 读屏一句话念完：供应商、状态、三个窗口各自剩多少、什么时候重置。
+    // 周期间从大到小（月 → 周 → 5 小时），多模型按模型分组；展开、读屏、迷你条同一份顺序。
+    val groups = remember(quota.windows) { quotaWindowGroups(quota.windows) }
+    val ordered = remember(groups) { groups.flatMap { it.windows } }
+    // 读屏一句话念完：供应商、状态、各个窗口剩多少、什么时候重置。
     val spoken = buildString {
         append(title)
         if (title != flavor) append("，").append(flavor)
         if (quota.isActive) append("，").append(activeLabel)
         else if (quota.isCurrent) append("，").append(primaryLabel)
-        quota.windows.forEach { window ->
+        ordered.forEach { window ->
             append("；").append(window.label).append(" ")
             val percent = window.remainingPercent
             append(
@@ -436,31 +439,90 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
                 }
             }
             if (expanded) {
-                quota.windows.forEach { window -> QuotaWindowProgress(window = window) }
+                ordered.forEach { window -> QuotaWindowProgress(window = window) }
             } else {
-                QuotaMiniRows(windows = quota.windows)
+                QuotaMiniRows(groups = groups)
             }
         }
+    }
+}
+
+/** 一个模型（或单模型供应商）的一组窗口，按周期从大到小。 */
+internal data class QuotaWindowGroup(
+    val model: String?,
+    val windows: List<ProviderUsageWindow>,
+)
+
+/** 周期序号：月 3 > 周 2 > 5 小时 / rolling 1 > 其他 0。越大排越前（2026-12-13 曹大人定）。 */
+internal fun quotaPeriodRank(id: String): Int = when (id.substringAfterLast(':')) {
+    "monthly" -> 3
+    "weekly" -> 2
+    "5h", "rolling" -> 1
+    else -> 0
+}
+
+/** agy 的窗口 id 带模型前缀（`gemini:5h`）；普通供应商没有冒号。 */
+private fun quotaModelPrefix(id: String): String? =
+    id.takeIf { it.contains(':') }?.substringBeforeLast(':')?.takeIf { it.isNotBlank() }
+
+/** 单元格只写「5 小时 / 本周」；模型名提到分组标题，不再每格重复。 */
+internal fun quotaWindowTitle(window: ProviderUsageWindow): String =
+    if (quotaModelPrefix(window.id) != null) {
+        window.label.substringAfter(' ', window.label)
+    } else {
+        window.label
+    }
+
+/**
+ * 窗口分组：先按周期从大到小排，再按模型拆组。
+ * 单模型供应商一组（模型名为 null）；Antigravity 这类两个模型拆成两组，
+ * 一组一行，列数取最多的那组，保证每格等宽。
+ */
+internal fun quotaWindowGroups(windows: List<ProviderUsageWindow>): List<QuotaWindowGroup> {
+    val ordered = windows.sortedByDescending { quotaPeriodRank(it.id) }
+    val prefixes = ordered.mapNotNull { quotaModelPrefix(it.id) }.distinct()
+    if (prefixes.size <= 1) return listOf(QuotaWindowGroup(model = null, windows = ordered))
+    return prefixes.map { prefix ->
+        val groupWindows = ordered.filter { quotaModelPrefix(it.id) == prefix }
+        val model = groupWindows.first().label.substringBefore(' ').takeIf { it.isNotBlank() }
+        QuotaWindowGroup(model = model, windows = groupWindows)
     }
 }
 
 /**
- * 折叠态的一行三窗口：标签 + 百分比 + 4dp 迷你条。
- * 超过三个窗口时按每行三个折行（Antigravity 有四个），不再挤成一排。
+ * 折叠态：每组一行（多模型时先给一行模型名），标签 + 百分比 + 4dp 迷你条。
+ * 列数按最多的一组定，所有格子等宽；单组超过三个窗口折两列。
  * 迷你条只是给眼睛扫的，读屏由父卡片一次念完。
  */
 @Composable
-private fun QuotaMiniRows(windows: List<ProviderUsageWindow>) {
-    // 三家以内横排三格；四家（Antigravity）改两列折行，标签不会被截成「Claude/…」。
-    val columns = if (windows.size > 3) 2 else 3
-    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs)) {
-        windows.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
-                row.forEach { window ->
-                    QuotaMiniCell(window = window, modifier = Modifier.weight(1f))
+private fun QuotaMiniRows(groups: List<QuotaWindowGroup>) {
+    if (groups.isEmpty()) return
+    val columns = when {
+        groups.size > 1 -> groups.maxOf { it.windows.size }.coerceIn(2, 3)
+        else -> if (groups.first().windows.size > 3) 2 else 3
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm)) {
+        groups.forEach { group ->
+            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs)) {
+                if (group.model != null) {
+                    Text(
+                        text = group.model,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.hapi.hint,
+                        maxLines = 1,
+                    )
                 }
-                repeat(columns - row.size) {
-                    Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
+                    group.windows.forEach { window ->
+                        QuotaMiniCell(
+                            window = window,
+                            title = quotaWindowTitle(window),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - group.windows.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -468,14 +530,18 @@ private fun QuotaMiniRows(windows: List<ProviderUsageWindow>) {
 }
 
 @Composable
-private fun QuotaMiniCell(window: ProviderUsageWindow, modifier: Modifier = Modifier) {
+private fun QuotaMiniCell(
+    window: ProviderUsageWindow,
+    title: String,
+    modifier: Modifier = Modifier,
+) {
     val percent = window.remainingPercent
     val percentText = percent?.let { "${it.roundToInt()}%" } ?: window.remainingText ?: "—"
     val depleted = percent != null && percent < LOW_QUOTA_PERCENT
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = window.label,
+                text = title,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.hapi.hint,
                 maxLines = 1,
