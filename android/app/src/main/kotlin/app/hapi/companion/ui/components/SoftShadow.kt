@@ -42,3 +42,33 @@ fun CacheDrawScope.softShadow(
         }
     }
 }
+
+/**
+ * 两层投影（V-14，2026-12-12）：贴边的近影压出接触感，散开的远影交代高度，
+ * 两层共用同一个光源方向（正下方略偏），只给浅色主题的浮起容器用。
+ *
+ * 深色主题不投影：黑影压在墨绿底上只会糊成一圈脏边，层次靠沿口。
+ */
+fun CacheDrawScope.softShadowTwoLayer(
+    fill: Color,
+    cornerRadius: Dp,
+    contactAlpha: Float = 0.06f,
+    ambientAlpha: Float = 0.05f,
+): DrawResult {
+    val radius = cornerRadius.toPx()
+    val contact = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fill.toArgb()
+        setShadowLayer(4.dp.toPx(), 0f, 1.dp.toPx(), Color.Black.copy(alpha = contactAlpha).toArgb())
+    }
+    val ambient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fill.toArgb()
+        setShadowLayer(18.dp.toPx(), 0f, 6.dp.toPx(), Color.Black.copy(alpha = ambientAlpha).toArgb())
+    }
+    return onDrawBehind {
+        drawIntoCanvas { canvas ->
+            // 先远后近：远影的填充会被近影盖住，只有散开的部分留在外面。
+            canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
+            canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+        }
+    }
+}

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -56,9 +57,7 @@ fun hapiCardColor(base: Color): Color = base
  */
 @Composable
 fun hapiCardBorder(): BorderStroke {
-    val signature = MaterialTheme.hapi.signature
-    val color = signature?.copy(alpha = 0.28f) ?: MaterialTheme.colorScheme.outlineVariant
-    return BorderStroke(0.5.dp, color)
+    return BorderStroke(0.5.dp, hapiPaperMaterial().rimMiddle)
 }
 
 /**
@@ -161,40 +160,13 @@ fun Modifier.hapiMenuGlassSurface(): Modifier {
     } else {
         Modifier.background(tint, shape)
     }
-    val rim = if (dark) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.55f),
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.10f),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White,
-                Color.White.copy(alpha = 0.60f),
-                Color.Black.copy(alpha = 0.08f),
-            ),
-        )
-    }
+    val material = hapiGlassMaterial()
     return this
         .clip(shape)
         .then(haze)
         .drawWithContent {
-            val sheenHeight = 56.dp.toPx()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (dark) 0.10f else 0.40f),
-                        Color.Transparent,
-                    ),
-                    startY = 0f,
-                    endY = sheenHeight,
-                ),
-                size = Size(size.width, sheenHeight),
-            )
-            drawRect(brush = hapiGrainBrush(), alpha = HAPI_GLASS_GRAIN_ALPHA)
+            drawGlassEdgeLight(material = material, sheenHeight = 20.dp.toPx())
+            drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
             val hairline = 1.dp.toPx()
             drawLine(
                 color = Color.White.copy(alpha = if (dark) 0.26f else 0.90f),
@@ -204,7 +176,7 @@ fun Modifier.hapiMenuGlassSurface(): Modifier {
             )
             drawContent()
         }
-        .border(0.8.dp, rim, shape)
+        .border(0.8.dp, material.rimBrush(), shape)
 }
 
 /**
@@ -230,27 +202,71 @@ private fun hapiSheetShape(): RoundedCornerShape = RoundedCornerShape(
 /** 浮层背后的页面采样状态；由 HapiOverlayHost 提供，没有 Host 的场合为 null。 */
 val LocalHapiHazeState = staticCompositionLocalOf<HazeState?> { null }
 
-/** 92–95% 不透明；文字对比度不靠背后模糊。 */
-private const val HAPI_GLASS_SURFACE_ALPHA = 0.94f
-private const val HAPI_GLASS_GRAIN_ALPHA = 0.03f
-private const val HAPI_GLASS_TOP_HIGHLIGHT_ALPHA = 0.10f
-private const val HAPI_GLASS_BORDER_WIDTH_DP = 0.5f
+/**
+ * 玻璃沿口的光照层（2026-12-12 定稿）。
+ *
+ * 液态玻璃的形态是「边缘把背后的东西轻轻弯折、中间保持清晰」。没有离屏折射
+ * 的成本档里只剩三件能画的东西：顶沿一道窄雾、底沿一圈内阴影，加上调用方
+ * 那圈 0.5dp 受光沿口；1px 顶高光由调用方画。四件都是静态的——玻璃的「液态」
+ * 来自沿口曲线的连续，不来自反光漂移。V-01 要求发光只表达状态和层级，
+ * 没有信息量的漂移光池属于装饰，2026-12-12 删掉。
+ *
+ * 调用方负责 clip 到形状；这里只绘制，不改测量、不注册语义。
+ */
+private fun DrawScope.drawGlassEdgeLight(
+    material: HapiMaterial,
+    sheenHeight: Float,
+) {
+    // 顶沿薄雾：只占顶部一条窄带，越往下越透明，中间区域一点不压。
+    if (material.sheenAlpha > 0f) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = material.sheenAlpha),
+                    Color.Transparent,
+                ),
+                startY = 0f,
+                endY = sheenHeight,
+            ),
+            size = Size(size.width, sheenHeight),
+        )
+    }
+    // 底沿内阴影：最后 1dp–2dp 压暗，玻璃才有厚度，不是一张贴纸。
+    if (material.innerShadeAlpha > 0f) {
+        val shadeHeight = (size.height * 0.10f).coerceAtMost(2.dp.toPx()).coerceAtLeast(1.dp.toPx())
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.Black.copy(alpha = material.innerShadeAlpha),
+                ),
+                startY = size.height - shadeHeight,
+                endY = size.height,
+            ),
+            topLeft = Offset(0f, size.height - shadeHeight),
+            size = Size(size.width, shadeHeight),
+        )
+    }
+}
+
+/** 玻璃沿口：从上到下的三档受光，直接给 `border` 用。 */
+private fun HapiMaterial.rimBrush(): Brush = Brush.verticalGradient(
+    listOf(rimTop, rimMiddle, rimBottom),
+)
 
 /**
  * 假玻璃浮层（GlassSurface 的 faux 版，2026-11-23）。
  *
- * 纸张家族：`surfaceContainerHigh` 94%；琉璃：`glassSurface`（深 90% 近黑 /
- * 浅 91% 奶白）。统一加 0.5dp 描边 + 顶部 1px 高光 + 3% 静态颗粒。
+ * 纸张家族：`surfaceContainerHigh` 94%；琉璃：`glassSurface`（深 50% 墨绿灰 /
+ * 浅 90% 白）。统一加 0.5dp 描边 + 顶部 1px 高光 + 3% 静态颗粒。
  * 不承诺折射、不用 RenderEffect/Blur，API 26 全支持。只给底部浮层的容器用，
  * 不铺卡片/页面。真玻璃的 backdrop blur 需要 API 31+ 离屏合成，本版不做。
  */
 @Composable
 fun Modifier.hapiGlassSurface(): Modifier {
-    val fallbackOutline = MaterialTheme.hapi.signature?.copy(alpha = 0.28f)
-        ?: MaterialTheme.colorScheme.outlineVariant
-    // 玻璃家族给的是近黑/奶白的深色半透层；纸张家族继续用 94% 容器色。
-    val container = MaterialTheme.hapi.glassSurface
-        ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = HAPI_GLASS_SURFACE_ALPHA)
+    // 玻璃家族给的是半透墨绿灰/白；纸张家族退回 94% 容器色。
+    val material = hapiGlassMaterial()
+    val container = material.fill
     val shape = hapiSheetShape()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
@@ -272,46 +288,19 @@ fun Modifier.hapiGlassSurface(): Modifier {
         Modifier.background(container, shape)
     }
 
-    // 沿口受光：上亮下暗的一圈细边，配合顶部柔光罩做出玻璃的厚度感。
-    val rim = if (dark) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.55f),
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.10f),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White,
-                Color.White.copy(alpha = 0.60f),
-                Color.Black.copy(alpha = 0.08f),
-            ),
-        )
-    }
-
     return this
         .clip(shape)
         .then(haze)
         .drawWithContent {
-            // 顶部柔光罩：受光面压在模糊层上、文字下。
-            val sheenHeight = 88.dp.toPx()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (dark) 0.10f else 0.40f),
-                        Color.Transparent,
-                    ),
-                    startY = 0f,
-                    endY = sheenHeight,
-                ),
-                size = Size(size.width, sheenHeight),
+            drawGlassEdgeLight(
+                material = material,
+                // 浮层大、受光带要窄：88dp 时第一行像换了块底，收到 24dp 只剩一道亮沿。
+                sheenHeight = 24.dp.toPx(),
             )
             // 颗粒压在底色上、文字下；SrcOver + 逐像素 alpha，API 26 稳定。
             drawRect(
                 brush = hapiGrainBrush(),
-                alpha = HAPI_GLASS_GRAIN_ALPHA,
+                alpha = material.grainAlpha,
             )
             val hairline = 1.dp.toPx()
             drawLine(
@@ -322,5 +311,28 @@ fun Modifier.hapiGlassSurface(): Modifier {
             )
             drawContent()
         }
-        .border(0.8.dp, rim, shape)
+        .border(0.8.dp, material.rimBrush(), shape)
+}
+
+/**
+ * 液态玻璃条（2026-12-12）：贴在页面里的常驻玻璃，比如输入条。
+ *
+ * 和浮层玻璃的区别：不采背景模糊——常驻表面每帧离屏采样太重；靠半透底色 +
+ * 顶沿薄雾 + 底沿内阴影 + 0.5dp 受光沿口立住，中间完全清晰，内容全部画在
+ * 光之上。全部静态，不进环境时钟。纸张家族没有 `glassSurface`，原样返回，
+ * 调用方继续走卡面那套。
+ */
+@Composable
+fun Modifier.hapiLiquidGlass(shape: Shape): Modifier {
+    if (MaterialTheme.hapi.glassSurface == null) return this
+    val material = hapiGlassMaterial()
+    return this
+        .clip(shape)
+        .background(material.fill, shape)
+        .drawWithContent {
+            drawGlassEdgeLight(material = material, sheenHeight = 16.dp.toPx())
+            drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
+            drawContent()
+        }
+        .border(0.5.dp, material.rimBrush(), shape)
 }

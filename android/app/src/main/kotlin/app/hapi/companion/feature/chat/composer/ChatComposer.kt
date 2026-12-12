@@ -37,6 +37,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyRow
@@ -56,6 +57,7 @@ import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.hapiPressScale
 import app.hapi.companion.ui.components.softShadow
+import app.hapi.companion.ui.components.softShadowTwoLayer
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeBounds
 import androidx.compose.material3.Text
@@ -115,6 +117,7 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiActionGlow
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.protocol.wire.SlashCommand
@@ -227,19 +230,34 @@ fun ChatComposer(
             val fieldShape = RoundedCornerShape(MaterialTheme.radii.field)
             val fieldRadius = MaterialTheme.radii.field
             val cardFill = app.hapi.companion.ui.theme.hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+            // 琉璃：输入条是页面里唯一的常驻玻璃（2026-12-12）。顶沿薄雾、
+            // 底沿内阴影、0.5dp 受光沿口都由 hapiLiquidGlass 画，中间保持清晰，
+            // 内容压在光之上。纸张家族没有玻璃色，继续走卡面 + 投影那套。
+            val glassField = MaterialTheme.hapi.glassSurface != null
+            // 浅色主题的玻璃容器要落影（V-14 两层）：白玻璃压在白页上，
+            // 只有沿口会看丢；深色主题不投影，黑影在墨绿底上会糊成脏边。
+            val glassFill = MaterialTheme.hapi.glassSurface
+                ?.compositeOver(MaterialTheme.colorScheme.background)
             PlainSurface(
-                color = cardFill,
+                color = if (glassField) Color.Transparent else cardFill,
                 shape = fieldShape,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = if (glassField) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 // A12（2026-11-22）：Material elevation 的底边暗影改成 iOS 式均匀投影；
                 // 深色不投影，靠面色差 + 描边立住（§4 材质）。
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (MaterialTheme.hapi.isDark) {
-                            Modifier
-                        } else {
-                            Modifier.drawWithCache { softShadow(cardFill, fieldRadius) }
+                        when {
+                            glassField -> Modifier
+                                .then(
+                                    if (MaterialTheme.hapi.isDark || glassFill == null) Modifier
+                                    else Modifier.drawWithCache {
+                                        softShadowTwoLayer(fill = glassFill, cornerRadius = fieldRadius)
+                                    },
+                                )
+                                .hapiLiquidGlass(fieldShape)
+                            MaterialTheme.hapi.isDark -> Modifier
+                            else -> Modifier.drawWithCache { softShadow(cardFill, fieldRadius) }
                         },
                     ),
             ) {

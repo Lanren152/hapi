@@ -124,20 +124,20 @@ class HapiThemePaletteTest {
         assertEquals(Color(0xFF050505), HapiPalette.OBSIDIAN.previewBackground(dark = true))
         assertEquals(Color(0xFF8C6F32), HapiPalette.OBSIDIAN.signatureColor(dark = false))
         assertEquals(Color(0xFFC9A96E), HapiPalette.OBSIDIAN.signatureColor(dark = true))
-        assertEquals(Color(0xFFF5F3EE), HapiPalette.GRAPHITE.previewBackground(dark = false))
-        assertEquals(Color(0xFF060908), HapiPalette.GRAPHITE.previewBackground(dark = true))
+        assertEquals(Color(0xFFF8F7F4), HapiPalette.GRAPHITE.previewBackground(dark = false))
+        assertEquals(Color(0xFF0E1512), HapiPalette.GRAPHITE.previewBackground(dark = true))
     }
 
     @Test
     fun `existing palette anchors remain unchanged`() {
-        assertEquals(Color(0xFFF5F3EE), hapiThemeTokens(HapiPalette.GRAPHITE, false).scheme.background)
-        assertEquals(Color(0xFF060908), hapiThemeTokens(HapiPalette.GRAPHITE, true).scheme.background)
+        assertEquals(Color(0xFFF8F7F4), hapiThemeTokens(HapiPalette.GRAPHITE, false).scheme.background)
+        assertEquals(Color(0xFF0E1512), hapiThemeTokens(HapiPalette.GRAPHITE, true).scheme.background)
         assertEquals(Color(0xFFF5E9D6), hapiThemeTokens(HapiPalette.STUDY, false).scheme.background)
         assertEquals(Color(0xFF1B140D), hapiThemeTokens(HapiPalette.STUDY, true).scheme.background)
         assertEquals(Color(0xFFD9EAF7), hapiThemeTokens(HapiPalette.SKY, false).scheme.background)
         assertEquals(Color(0xFF0E1A27), hapiThemeTokens(HapiPalette.SKY, true).scheme.background)
 
-        assertEquals(Color(0xFFDCE9E1), hapiThemeTokens(HapiPalette.GRAPHITE, false).extended.userBubble)
+        assertEquals(Color(0xFFDFEAE4), hapiThemeTokens(HapiPalette.GRAPHITE, false).extended.userBubble)
         assertEquals(Color(0xCC1E3A30), hapiThemeTokens(HapiPalette.GRAPHITE, true).extended.userBubble)
         assertEquals(Color(0xFFEAD7B4), hapiThemeTokens(HapiPalette.STUDY, false).extended.userBubble)
         assertEquals(Color(0xFF45351F), hapiThemeTokens(HapiPalette.STUDY, true).extended.userBubble)
@@ -146,42 +146,46 @@ class HapiThemePaletteTest {
     }
 
     @Test
-    fun `graphite light is warm porcelain with additive lights`() {
+    fun `graphite light is true white with a hair of warmth`() {
         val tokens = hapiThemeTokens(HapiPalette.GRAPHITE, dark = false)
         val backdrop = tokens.backdrop
-        assertEquals(Color(0xFFF5F3EE), backdrop.top)
-        assertEquals(Color(0xFFEDEAE3), backdrop.bottom)
-        assertEquals(0.012f, backdrop.grainAlpha)
+        assertEquals(Color(0xFFF8F7F4), backdrop.top)
+        assertEquals(Color(0xFFF3F1EC), backdrop.bottom)
+        assertEquals(0.030f, backdrop.grainAlpha)
         assertEquals(3, backdrop.lights.size)
-        assertEquals(Color(0x26FFFFFF), backdrop.lights[0].color)
+        assertEquals(Color(0x2AFFFFFF), backdrop.lights[0].color)
         assertEquals(Color(0x14E6F5EE), backdrop.lights[1].color)
-        assertEquals(Color(0x0CFBF4E7), backdrop.lights[2].color)
+        assertEquals(Color(0x0DFBF4E7), backdrop.lights[2].color)
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Still })
         assertEquals(Color(0xFF1E6B53), tokens.scheme.primary)
-        assertEquals(Color(0xFFDCE9E1), tokens.extended.userBubble)
+        assertEquals(Color(0xFFDFEAE4), tokens.extended.userBubble)
+        // 正白不是纯白：画布要压住 1.5% 的暖，卡面才是纯白（V-04 两级明度差）。
+        assertEquals(Color(0xFFFFFFFF), tokens.scheme.surfaceContainerLow)
     }
 
     @Test
-    fun `graphite dark is ink jade with two restrained lights`() {
+    fun `graphite dark is a deep jade room with two restrained lights`() {
         val tokens = hapiThemeTokens(HapiPalette.GRAPHITE, dark = true)
         val backdrop = tokens.backdrop
-        assertEquals(Color(0xFF060908), backdrop.top)
-        assertEquals(Color(0xFF040605), backdrop.bottom)
-        assertEquals(0.010f, backdrop.grainAlpha)
+        assertEquals(Color(0xFF0E1512), backdrop.top)
+        assertEquals(Color(0xFF0B110E), backdrop.bottom)
+        assertEquals(0.030f, backdrop.grainAlpha)
         assertEquals(2, backdrop.lights.size)
-        assertEquals(Color(0x0A2F8B6F), backdrop.lights[0].color)
-        assertEquals(Color(0x04C9A46A), backdrop.lights[1].color)
+        assertEquals(Color(0x0C2F8B6F), backdrop.lights[0].color)
+        assertEquals(Color(0x05C9A46A), backdrop.lights[1].color)
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Still })
         assertEquals(Color(0xFF7CC7A4), tokens.scheme.primary)
         assertEquals(Color(0xCC1E3A30), tokens.extended.userBubble)
+        // 卡片是实色 #151D19，比底亮 3%：层次靠明度，不再靠 5% 白半透。
+        assertEquals(Color(0xFF151D19), tokens.scheme.surfaceContainerLow)
     }
 
     @Test
     fun `graphite selector swatches carry the jade signature`() {
         assertEquals(Color(0xFF1E6B53), HapiPalette.GRAPHITE.signatureColor(dark = false))
         assertEquals(Color(0xFF7CC7A4), HapiPalette.GRAPHITE.signatureColor(dark = true))
-        assertEquals(Color(0xFFF5F3EE), HapiPalette.GRAPHITE.previewBackground(dark = false))
-        assertEquals(Color(0xFF060908), HapiPalette.GRAPHITE.previewBackground(dark = true))
+        assertEquals(Color(0xFFF8F7F4), HapiPalette.GRAPHITE.previewBackground(dark = false))
+        assertEquals(Color(0xFF0E1512), HapiPalette.GRAPHITE.previewBackground(dark = true))
     }
 
     private fun assertSchemeEquals(expected: ColorScheme, actual: ColorScheme) {
