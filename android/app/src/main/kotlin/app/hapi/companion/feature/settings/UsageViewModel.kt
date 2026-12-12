@@ -92,6 +92,11 @@ class UsageViewModel(
 
     val quotas: StateFlow<List<ProviderQuota>> = mutableQuotas.asStateFlow()
 
+    /** True while the quota request is in flight; distinct from "loaded, nothing to show". */
+    private val mutableQuotasLoading = MutableStateFlow(true)
+
+    val quotasLoading: StateFlow<Boolean> = mutableQuotasLoading.asStateFlow()
+
     private var loadJob: Job? = null
 
     private var quotaJob: Job? = null
@@ -120,6 +125,7 @@ class UsageViewModel(
 
     private fun loadQuotas(force: Boolean = false) {
         quotaJob?.cancel()
+        mutableQuotasLoading.value = true
         quotaJob = scope.launch {
             mutableQuotas.value = try {
                 providerQuotaGateway.quotas(force)
@@ -129,6 +135,7 @@ class UsageViewModel(
                 // Quota is a bonus row; a dead provider must not break the dashboard.
                 emptyList()
             }
+            mutableQuotasLoading.value = false
         }
     }
 

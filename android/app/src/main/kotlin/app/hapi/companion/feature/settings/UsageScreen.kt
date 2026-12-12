@@ -1,20 +1,26 @@
 package app.hapi.companion.feature.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,29 +36,51 @@ import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.shared.InlineLoading
+import app.hapi.companion.feature.shared.LOW_QUOTA_PERCENT
 import app.hapi.companion.feature.shared.QuotaWindowProgress
+import app.hapi.companion.feature.shared.rememberMinuteClock
+import app.hapi.companion.feature.shared.resetCountdown
+import app.hapi.companion.ui.theme.LocalAmbientMotion
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.protocol.wire.ProviderUsageWindow
 import app.hapi.protocol.wire.UsageSummaryBucket
 import app.hapi.protocol.wire.UsageSummaryResponse
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Owner-only token-usage dashboard (web `web/src/routes/settings/usage.tsx`
@@ -69,6 +97,7 @@ fun UsageScreen(
     val range by viewModel.range.collectAsState()
     val state by viewModel.state.collectAsState()
     val quotas by viewModel.quotas.collectAsState()
+    val quotasLoading by viewModel.quotasLoading.collectAsState()
 
     HapiOverlayScaffold(
         topBar = {
@@ -100,53 +129,114 @@ fun UsageScreen(
             )
         },
     ) { padding ->
+        var tabIndex by rememberSaveable { mutableIntStateOf(0) }
+        val tab = UsageTab.entries[tabIndex.coerceIn(0, UsageTab.entries.lastIndex)]
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
-                .verticalScroll(rememberScrollState())
-                .padding(MaterialTheme.spacing.xxl),
-            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl),
+                .padding(top = padding.calculateTopPadding()),
         ) {
-            UsageQuotaSection(quotas)
-
-            UsageRangeControl(selected = range, onSelect = viewModel::setRange)
-
-            // 加载 → 内容 / 出错之间淡换（2026-11-04），别一帧硬切。
-            // 按阶段做 key，不按整个 state：刷新时数据对象会换新，按对象
-            // 做 key 会让内容无端闪一下。
-            val phase = when (state) {
-                is UsageUiState.Loading -> UsagePhase.Loading
-                is UsageUiState.Error -> UsagePhase.Error
-                is UsageUiState.Data -> UsagePhase.Data
-            }
-            InlineLoading(
-                loading = phase == UsagePhase.Loading,
-                label = stringResource(R.string.components_loading_reading),
-                slowLabel = stringResource(R.string.components_loading_usage_slow),
+            // 三块内容固定分栏（2026-12-13）：额度、统计、分布是三个问题，
+            // 分开放之后每块最多一屏多，切一次就到，不用一路往下滚。
+            PillTabs(
+                labels = UsageTab.entries.map { stringResource(it.labelRes) },
+                selectedIndex = tabIndex,
+                onSelect = { tabIndex = it },
+                modifier = Modifier.padding(
+                    start = MaterialTheme.spacing.xxl,
+                    end = MaterialTheme.spacing.xxl,
+                    top = MaterialTheme.spacing.md,
+                    bottom = MaterialTheme.spacing.sm,
+                ),
             )
             Crossfade(
-                targetState = phase,
-                animationSpec = tween(Motion.Standard),
-                label = "usage-state",
-            ) { currentPhase ->
-                when (currentPhase) {
-                    UsagePhase.Loading -> Unit
+                targetState = tab,
+                animationSpec = tween(Motion.Quick),
+                label = "usage-tab",
+            ) { current ->
+                when (current) {
+                    UsageTab.OVERVIEW, UsageTab.BREAKDOWN -> UsageDashboardTab(
+                        tab = current,
+                        range = range,
+                        onRange = viewModel::setRange,
+                        state = state,
+                        onRetry = viewModel::retry,
+                    )
 
-                    UsagePhase.Error -> (state as? UsageUiState.Error)?.let { error ->
-                        DashboardError(
-                            isForbidden = error.isForbidden,
-                            message = error.message,
-                            onRetry = viewModel::retry,
-                        )
-                    }
+                    UsageTab.QUOTA -> UsageQuotaSection(
+                        quotas = quotas,
+                        loading = quotasLoading,
+                    )
+                }
+            }
+        }
+    }
+}
 
-                    UsagePhase.Data -> (state as? UsageUiState.Data)?.let { data ->
-                        UsageSummaryContent(
-                            summary = data.summary,
-                            dailyBars = data.dailyBars,
-                        )
-                    }
+/** 用量页的三块内容：概览、分布、额度（2026-12-13 曹大人定）。 */
+private enum class UsageTab(val labelRes: Int) {
+    OVERVIEW(R.string.settings_usage_tab_overview),
+    BREAKDOWN(R.string.settings_usage_tab_breakdown),
+    QUOTA(R.string.settings_usage_tab_quota),
+}
+
+/**
+ * 概览 / 分布共用的滚动容器：时段控件只作用于这两块，额度页不出现。
+ * 数据阶段（加载、出错、内容）沿用原来的三段淡换。
+ */
+@Composable
+private fun UsageDashboardTab(
+    tab: UsageTab,
+    range: UsageRange,
+    onRange: (UsageRange) -> Unit,
+    state: UsageUiState,
+    onRetry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MaterialTheme.spacing.xxl)
+            .padding(bottom = MaterialTheme.spacing.xxl),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl),
+    ) {
+        UsageRangeControl(selected = range, onSelect = onRange)
+
+        // 加载 → 内容 / 出错之间淡换（2026-11-04），别一帧硬切。
+        // 按阶段做 key，不按整个 state：刷新时数据对象会换新，按对象
+        // 做 key 会让内容无端闪一下。
+        val phase = when (state) {
+            is UsageUiState.Loading -> UsagePhase.Loading
+            is UsageUiState.Error -> UsagePhase.Error
+            is UsageUiState.Data -> UsagePhase.Data
+        }
+        InlineLoading(
+            loading = phase == UsagePhase.Loading,
+            label = stringResource(R.string.components_loading_reading),
+            slowLabel = stringResource(R.string.components_loading_usage_slow),
+        )
+        Crossfade(
+            targetState = phase,
+            animationSpec = tween(Motion.Standard),
+            label = "usage-state",
+        ) { currentPhase ->
+            when (currentPhase) {
+                UsagePhase.Loading -> Unit
+
+                UsagePhase.Error -> (state as? UsageUiState.Error)?.let { error ->
+                    DashboardError(
+                        isForbidden = error.isForbidden,
+                        message = error.message,
+                        onRetry = onRetry,
+                    )
+                }
+
+                UsagePhase.Data -> (state as? UsageUiState.Data)?.let { data ->
+                    UsageSummaryContent(
+                        summary = data.summary,
+                        dailyBars = data.dailyBars,
+                        part = if (tab == UsageTab.OVERVIEW) UsagePart.OVERVIEW else UsagePart.BREAKDOWN,
+                    )
                 }
             }
         }
@@ -174,85 +264,259 @@ private fun rangeLabelRes(range: UsageRange): Int = when (range) {
 }
 
 /**
- * Remaining provider quota (2026-12-05), above the token dashboard: the window
- * you check before a long run, not something you scroll to. Reads nothing when
- * no provider answered — the section disappears instead of showing dashes.
+ * 额度页（2026-12-13 曹大人定）：每家供应商一行摘要 + 三根迷你条，点开才是
+ * 完整三窗口。
+ *
+ * 原来五家 × 三窗口 × 两行要滚两屏多，读屏每家 4 个焦点。收成一行后一屏
+ * 能比完，读屏每家一个焦点、一次念完三个窗口；展开只给眼睛看细节，
+ * 信息不藏在点击后。
  */
 @Composable
-internal fun UsageQuotaSection(quotas: List<ProviderQuota>) {
-    if (quotas.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
+internal fun UsageQuotaSection(
+    quotas: List<ProviderQuota>,
+    loading: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MaterialTheme.spacing.xxl)
+            .padding(bottom = MaterialTheme.spacing.xxl),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
+    ) {
         Text(
-            text = stringResource(R.string.settings_usage_providers),
-            style = MaterialTheme.typography.titleSmall,
+            text = stringResource(R.string.settings_usage_quota_caption),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.hapi.hint,
             modifier = Modifier.padding(start = MaterialTheme.spacing.xs),
         )
-        quotas.forEach { quota ->
-            PlainSurface(
-                shape = MaterialTheme.shapes.medium,
-                // 二八配色：全屏只让“使用中”的额度卡透色，其余保持中性。
-                // 主色先叠到卡片底色上再画：浅色下直接铺半透明主色会透出页底
-                // 渐变，卡面比旁边白卡暗一档，看着像两种材质（2026-12-12 实机）。
-                color = if (quota.isActive) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                        .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
+        when {
+            quotas.isEmpty() && loading -> InlineLoading(
+                label = stringResource(R.string.components_loading_reading),
+            )
+
+            quotas.isEmpty() -> Text(
+                text = stringResource(R.string.settings_usage_quota_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(
+                    horizontal = MaterialTheme.spacing.xs,
+                    vertical = MaterialTheme.spacing.xl,
+                ),
+            )
+
+            else -> quotas.forEach { quota -> CompactQuotaCard(quota) }
+        }
+    }
+}
+
+/** 一行供应商：标题行 + 三根迷你条；点开换成完整的三窗口详情。 */
+@Composable
+private fun CompactQuotaCard(quota: ProviderQuota) {
+    var expanded by rememberSaveable(quota.flavor, quota.providerName) { mutableStateOf(false) }
+    val title = quota.providerName ?: quotaFlavorLabel(quota.flavor)
+    val flavor = quotaFlavorLabel(quota.flavor)
+    val now = rememberMinuteClock()
+    val expandLabel = stringResource(R.string.settings_usage_quota_expand)
+    val collapseLabel = stringResource(R.string.settings_usage_quota_collapse)
+    val expandedLabel = stringResource(R.string.settings_usage_quota_expanded)
+    val collapsedLabel = stringResource(R.string.settings_usage_quota_collapsed)
+    val activeLabel = stringResource(R.string.settings_usage_provider_active)
+    val primaryLabel = stringResource(R.string.settings_usage_provider_primary)
+    // 读屏一句话念完：供应商、状态、三个窗口各自剩多少、什么时候重置。
+    val spoken = buildString {
+        append(title)
+        if (title != flavor) append("，").append(flavor)
+        if (quota.isActive) append("，").append(activeLabel)
+        else if (quota.isCurrent) append("，").append(primaryLabel)
+        quota.windows.forEach { window ->
+            append("；").append(window.label).append(" ")
+            val percent = window.remainingPercent
+            append(
+                if (percent != null) {
+                    "剩余 ${percent.roundToInt()}%"
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
+                    window.remainingText ?: "—"
                 },
-                border = if (quota.isActive) {
-                    // 1dp 的整圈绿叶边在深色上像选中框；退回半像素，只留一层薄边。
-                    BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
-                } else {
-                    null
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(
-                        horizontal = MaterialTheme.spacing.xxl,
-                        vertical = MaterialTheme.spacing.xl,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = quota.providerName ?: quotaFlavorLabel(quota.flavor),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (quota.isActive) {
-                            Text(
-                                text = stringResource(R.string.settings_usage_provider_active),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = MaterialTheme.spacing.sm),
-                            )
-                        } else if (quota.isCurrent) {
-                            Text(
-                                text = stringResource(R.string.settings_usage_provider_primary),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = MaterialTheme.spacing.sm),
-                            )
-                        }
-                        if (quota.providerName != null &&
-                            quota.providerName != quotaFlavorLabel(quota.flavor)
-                        ) {
-                            Text(
-                                text = quotaFlavorLabel(quota.flavor),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = MaterialTheme.spacing.md),
-                            )
-                        }
+            )
+            resetCountdown(window.resetsAt, now)?.let { append("，").append(it) }
+        }
+    }
+    val motionEnabled = LocalAmbientMotion.current &&
+        android.animation.ValueAnimator.areAnimatorsEnabled()
+    val chevron by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (motionEnabled) Motion.spatialIn(Motion.Quick) else snap(),
+        label = "quota-chevron",
+    )
+    val shape = MaterialTheme.shapes.medium
+    PlainSurface(
+        shape = shape,
+        // 二八配色：全屏只让“使用中”的额度卡透色，其余保持中性。
+        color = if (quota.isActive) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = if (quota.isActive) {
+            BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+        } else {
+            null
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = LocalIndication.current,
+            ) { expanded = !expanded }
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = Role.Button
+                stateDescription = if (expanded) expandedLabel else collapsedLabel
+                onClick(label = if (expanded) collapseLabel else expandLabel) {
+                    expanded = !expanded
+                    true
+                }
+            },
+    ) {
+        Column(
+            modifier = Modifier
+                .animateContentSize()
+                .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+        ) {
+            // 第一行只放供应商名：名字是这行的身份，不能被状态标签挤成省略号。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.hapi.hint,
+                    modifier = Modifier.size(18.dp).rotate(chevron),
+                )
+            }
+            // 状态和 agent 另起一行；没有状态也没有 agent 名时不占位。
+            val showFlavor = quota.providerName != null && quota.providerName != flavor
+            if (quota.isActive || quota.isCurrent || showFlavor) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val status = when {
+                        quota.isActive -> activeLabel to MaterialTheme.colorScheme.primary
+                        quota.isCurrent -> primaryLabel to MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> null
                     }
-                    quota.windows.forEach { window ->
-                        // 配额条 + 蓝色时间条 + 重置倒计时，与会话配置面板同一份组件。
-                        QuotaWindowProgress(window = window)
+                    status?.let { (label, color) ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = color,
+                        )
+                    }
+                    if (status != null && showFlavor) {
+                        Text(
+                            text = " · ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.hapi.hint,
+                        )
+                    }
+                    if (showFlavor) {
+                        Text(
+                            text = flavor,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
+            }
+            if (expanded) {
+                quota.windows.forEach { window -> QuotaWindowProgress(window = window) }
+            } else {
+                QuotaMiniRows(windows = quota.windows)
+            }
+        }
+    }
+}
+
+/**
+ * 折叠态的一行三窗口：标签 + 百分比 + 4dp 迷你条。
+ * 超过三个窗口时按每行三个折行（Antigravity 有四个），不再挤成一排。
+ * 迷你条只是给眼睛扫的，读屏由父卡片一次念完。
+ */
+@Composable
+private fun QuotaMiniRows(windows: List<ProviderUsageWindow>) {
+    // 三家以内横排三格；四家（Antigravity）改两列折行，标签不会被截成「Claude/…」。
+    val columns = if (windows.size > 3) 2 else 3
+    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs)) {
+        windows.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
+                row.forEach { window ->
+                    QuotaMiniCell(window = window, modifier = Modifier.weight(1f))
+                }
+                repeat(columns - row.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuotaMiniCell(window: ProviderUsageWindow, modifier: Modifier = Modifier) {
+    val percent = window.remainingPercent
+    val percentText = percent?.let { "${it.roundToInt()}%" } ?: window.remainingText ?: "—"
+    val depleted = percent != null && percent < LOW_QUOTA_PERCENT
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = window.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.hapi.hint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = percentText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = if (depleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .then(
+                    if (percent != null && percent <= 0.0) {
+                        Modifier.background(MaterialTheme.colorScheme.errorContainer)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (percent != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((percent.coerceIn(0.0, 100.0) / 100.0).toFloat())
+                        .height(4.dp)
+                        .background(
+                            if (depleted) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.hapi.progress
+                            },
+                        ),
+                )
             }
         }
     }
@@ -267,34 +531,44 @@ private fun quotaFlavorLabel(flavor: String): String = when (flavor) {
     else -> flavor
 }
 
+/** 用量页内容分区：概览只给总量和趋势，分布只给 Agent / 模型两份排名。 */
+internal enum class UsagePart { ALL, OVERVIEW, BREAKDOWN }
+
 /** The loaded dashboard body — also the preview entry point. */
 @Composable
 internal fun UsageSummaryContent(
     summary: UsageSummaryResponse,
     dailyBars: List<UsageMath.DailyBar>,
+    part: UsagePart = UsagePart.ALL,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl)) {
-        UsageStatTiles(summary = summary)
+        if (part != UsagePart.BREAKDOWN) {
+            UsageStatTiles(summary = summary)
+        }
 
-        UsageSection(title = stringResource(R.string.settings_usage_daily_title)) {
-            if (summary.daily.isEmpty()) {
-                EmptyHint()
-            } else {
-                DailyBarChart(
-                    bars = dailyBars,
-                    modifier = Modifier.padding(
-                        horizontal = MaterialTheme.spacing.xxl,
-                        vertical = MaterialTheme.spacing.xl,
-                    ),
-                )
+        if (part != UsagePart.BREAKDOWN) {
+            UsageSection(title = stringResource(R.string.settings_usage_daily_title)) {
+                if (summary.daily.isEmpty()) {
+                    EmptyHint()
+                } else {
+                    DailyBarChart(
+                        bars = dailyBars,
+                        modifier = Modifier.padding(
+                            horizontal = MaterialTheme.spacing.xxl,
+                            vertical = MaterialTheme.spacing.xl,
+                        ),
+                    )
+                }
             }
         }
 
-        UsageSection(title = stringResource(R.string.settings_usage_by_agent)) {
-            UsageBarList(rows = summary.byAgent)
-        }
-        UsageSection(title = stringResource(R.string.settings_usage_by_model)) {
-            UsageBarList(rows = summary.byModel)
+        if (part != UsagePart.OVERVIEW) {
+            UsageSection(title = stringResource(R.string.settings_usage_by_agent)) {
+                UsageBarList(rows = summary.byAgent)
+            }
+            UsageSection(title = stringResource(R.string.settings_usage_by_model)) {
+                UsageBarList(rows = summary.byModel)
+            }
         }
 
         Text(

@@ -223,6 +223,15 @@
     <string name="settings_usage">Usage</string>
     <string name="settings_usage_refresh">Refresh usage</string>
     <string name="settings_usage_providers">Provider quota</string>
+    <string name="settings_usage_tab_overview">Overview</string>
+    <string name="settings_usage_tab_breakdown">Breakdown</string>
+    <string name="settings_usage_tab_quota">Quota</string>
+    <string name="settings_usage_quota_caption">Current state; not affected by the stats range</string>
+    <string name="settings_usage_quota_empty">No provider reported quota</string>
+    <string name="settings_usage_quota_expand">Show window details</string>
+    <string name="settings_usage_quota_collapse">Hide window details</string>
+    <string name="settings_usage_quota_expanded">Window details shown</string>
+    <string name="settings_usage_quota_collapsed">Window details hidden</string>
     <string name="settings_usage_provider_active">In use</string>
     <string name="settings_usage_provider_primary">Primary</string>
     <string name="settings_usage_range_7d">7 days</string>

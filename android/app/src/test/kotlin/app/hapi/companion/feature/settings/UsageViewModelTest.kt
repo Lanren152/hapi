@@ -162,7 +162,10 @@ class UsageViewModelTest {
             },
         )
         viewModel.start()
+        // 额度页靠这个标志区分「还在读」和「读完了但一家都没回」。
+        assertTrue(viewModel.quotasLoading.value)
         advanceUntilIdle()
+        assertFalse(viewModel.quotasLoading.value)
         assertEquals(listOf(quota), viewModel.quotas.value)
 
         failQuota = true
@@ -170,6 +173,7 @@ class UsageViewModelTest {
         advanceUntilIdle()
         // A dead provider drops the section; the token dashboard still loads.
         assertTrue(viewModel.quotas.value.isEmpty())
+        assertFalse(viewModel.quotasLoading.value)
         assertTrue(viewModel.state.value is UsageUiState.Data)
         // Manual retry bypasses both the CLI and the client cache.
         assertEquals(listOf(false, true), forceFlags)

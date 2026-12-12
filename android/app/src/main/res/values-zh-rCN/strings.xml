@@ -230,6 +230,15 @@
     <string name="settings_usage">用量统计</string>
     <string name="settings_usage_refresh">刷新用量</string>
     <string name="settings_usage_providers">供应商额度</string>
+    <string name="settings_usage_tab_overview">概览</string>
+    <string name="settings_usage_tab_breakdown">分布</string>
+    <string name="settings_usage_tab_quota">额度</string>
+    <string name="settings_usage_quota_caption">当前状态，与统计时段无关</string>
+    <string name="settings_usage_quota_empty">没有供应商返回额度</string>
+    <string name="settings_usage_quota_expand">展开窗口详情</string>
+    <string name="settings_usage_quota_collapse">收起窗口详情</string>
+    <string name="settings_usage_quota_expanded">已展开窗口详情</string>
+    <string name="settings_usage_quota_collapsed">已收起窗口详情</string>
     <string name="settings_usage_provider_active">使用中</string>
     <string name="settings_usage_provider_primary">主用</string>
     <string name="settings_usage_range_7d">近 7 天</string>
