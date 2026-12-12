@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.chat
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import app.hapi.companion.ui.components.rememberFullTextCopy
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiCardColor
 import app.hapi.companion.ui.theme.radii
-import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeBounds
 import app.hapi.companion.ui.components.probeShort
@@ -127,7 +127,14 @@ internal fun MessageFrame(
                         PlainSurface(
                             color = hapiCardColor(hapi.userBubble),
                             contentColor = hapi.onUserBubble,
-                            border = hapiCardBorder(),
+                            // 气泡的边界用主色细线，和 fill 同色相；中性描边在浅玉底上
+                            // 几乎看不见（2026-12-12 真机比对）。
+                            border = BorderStroke(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.primary.copy(
+                                    alpha = if (hapi.isDark) 0.24f else 0.16f,
+                                ),
+                            ),
                             shape = RoundedCornerShape(
                                 topStart = MaterialTheme.radii.bubble,
                                 topEnd = MaterialTheme.radii.bubble,

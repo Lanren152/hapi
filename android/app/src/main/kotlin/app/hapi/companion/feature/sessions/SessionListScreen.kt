@@ -2536,6 +2536,7 @@ internal fun SessionRow(
     // 玻璃家族的分组卡：首尾行各带一半圆角，中间行直角；同组行之间不留缝，
     // 只留组与组之间的 4/6dp。纸张家族不进这条分支，布局原样。
     val rowCarded = carded && MaterialTheme.hapi.glassSurface != null
+    val rowDark = MaterialTheme.hapi.isDark
     val cardShape = RoundedCornerShape(
         topStart = if (cardedTop) MaterialTheme.radii.card else 0.dp,
         topEnd = if (cardedTop) MaterialTheme.radii.card else 0.dp,
@@ -2559,6 +2560,17 @@ internal fun SessionRow(
                         .clip(cardShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                        // 玻璃组的顶沿受光：只在深色首行画 1px 白线，浅色白卡上不画。
+                        .drawBehind {
+                            if (cardedTop && rowDark) {
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.10f),
+                                    start = Offset(0f, 0.5.dp.toPx()),
+                                    end = Offset(size.width, 0.5.dp.toPx()),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            }
+                        }
                 } else {
                     Modifier
                 },
@@ -2783,6 +2795,8 @@ internal fun SessionRow(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(
                     horizontalAlignment = Alignment.End,
+                    // 不锁最小宽度：锁 64dp 会让长标题提前截断（2026-12-12 实测
+                    // 「《理性消费三词》口播剪辑制作」被吃掉两个字）。信息优先。
                     modifier = Modifier.clearAndSetSemantics { },
                 ) {
                     Text(
@@ -2818,6 +2832,18 @@ internal fun SessionRow(
                 }
             }
         }
+        // 组内行分隔线：只画在卡片内部，起点跟着文字缩进，末行不画。
+        if (rowCarded && !cardedBottom) {
+            HorizontalDivider(
+                modifier = Modifier.padding(
+                    start = rowStart,
+                    end = MaterialTheme.spacing.xxxl,
+                ),
+                thickness = 0.5.dp,
+                // 浅色纸面上 0.7 会读成表格线；压到 0.4 只留一道呼吸缝。
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (rowDark) 0.7f else 0.4f),
+            )
+        }
     }
 }
 
@@ -2830,12 +2856,11 @@ private fun SessionTagPill(label: String) {
     val shape = RoundedCornerShape(percent = 50)
     val dark = MaterialTheme.hapi.isDark
     val primary = MaterialTheme.colorScheme.primary
-    val textColor = if (dark) Color.White.copy(alpha = 0.95f) else primary
-    // 浅色下白胶囊在白纸上看不见：底色/描边/圆点都改跟主色走，
-    // 深色仍是原来的白光点。
-    val pillFill = if (dark) Color.White.copy(alpha = 0.08f) else primary.copy(alpha = 0.08f)
-    val pillBorder = if (dark) Color.White.copy(alpha = 0.20f) else primary.copy(alpha = 0.22f)
-    val dotColor = if (dark) Color.White else primary
+    // 信息标签不该读成按钮：填充/描边/文字全走中性，只有圆点保留一点玉色。
+    val textColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val pillFill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
+    val pillBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)
+    val dotColor = primary.copy(alpha = 0.85f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
