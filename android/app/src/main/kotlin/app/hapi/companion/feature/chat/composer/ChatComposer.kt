@@ -1125,8 +1125,10 @@ private fun PrimaryActionButton(
             ComposerPrimaryAction.Stop -> ComposerActionButton(
                 contentDescription = stringResource(R.string.chat_composer_abort),
                 onClick = onAbort,
-                color = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
+                // 停止是「正在发生」的例外动作，不该比整页主色更响：
+                // 用 errorContainer 的浅底 + error 图标，红留在符号上。
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.error,
                 spotlight = true,
                 glow = true,
             ) {

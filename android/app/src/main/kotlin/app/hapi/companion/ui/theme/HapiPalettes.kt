@@ -59,8 +59,8 @@ fun hapiThemeTokens(palette: HapiPalette, dark: Boolean): HapiThemeTokens = when
 
 /** 设置页色块用：家族签名色（装饰层），深色版提亮、浅色版压暗。 */
 fun HapiPalette.signatureColor(dark: Boolean): Color = when (this) {
-    // 琉璃的签名色是家族绿：开关、选中、发送都落在这一支上。
-    HapiPalette.GRAPHITE -> if (dark) Color(0xFF46B87A) else Color(0xFF2F7A44)
+    // 琉璃的签名色是墨玉绿：开关、选中、发送都落在这一支上。
+    HapiPalette.GRAPHITE -> if (dark) Color(0xFF7CC7A4) else Color(0xFF1E6B53)
     HapiPalette.STUDY -> if (dark) Color(0xFFD9A45F) else Color(0xFFB07A3C)
     HapiPalette.SKY -> if (dark) Color(0xFF8CC0D8) else Color(0xFF2E6F8E)
     HapiPalette.OBSIDIAN -> if (dark) Color(0xFFC9A96E) else Color(0xFF8C6F32)
@@ -68,7 +68,7 @@ fun HapiPalette.signatureColor(dark: Boolean): Color = when (this) {
 
 /** 设置页色块用：家族底色。和 scheme.background 保持一致，别单独跑偏。 */
 fun HapiPalette.previewBackground(dark: Boolean): Color = when (this) {
-    HapiPalette.GRAPHITE -> if (dark) Color(0xFF000000) else Color(0xFFF1F3F6)
+    HapiPalette.GRAPHITE -> if (dark) Color(0xFF060908) else Color(0xFFF5F3EE)
     HapiPalette.STUDY -> if (dark) Color(0xFF1B140D) else Color(0xFFF5E9D6)
     HapiPalette.SKY -> if (dark) Color(0xFF0E1A27) else Color(0xFFD9EAF7)
     HapiPalette.OBSIDIAN -> if (dark) Color(0xFF050505) else Color(0xFFF4F2EC)
@@ -77,161 +77,168 @@ fun HapiPalette.previewBackground(dark: Boolean): Color = when (this) {
 // ---------------------------------------------------------------- 琉璃 --
 
 /**
- * 琉璃（2026-12-07，接替石墨成为默认家族）。
+ * 琉璃（2026-12-07 接替石墨成为默认家族；2026-12-12 改为「墨玉」方向）。
  *
- * 黑是画布，不是颜色：页面底纯黑，光从底下透上来；卡片是 4%–18% 的白色
- * 半透层，压出「一块玻璃贴在黑纸上」的层次。主色换成 HyperOS 那种冷蓝——
- * 开关、进度、选中都在这支蓝上；绿只留给成功，红只留给失败。
+ * 一套两季，共用一个色相家族：
+ * - 白天是素瓷：暖白纸面，纯白卡片靠明度差分落上去，深玉绿只出现在
+ *   开关、选中、发送这些真正要人看的地方；黄铜只做第三层点缀。
+ * - 夜里是墨玉：近黑但带一点青绿底色，光不从正面打，从纸背后慢慢透上来。
+ *   卡片仍是 4%–18% 的白玻璃，但罩子从冷灰换成墨绿灰，和底色同温。
+ *
+ * 三条克制：全局只留两个低频光场（一片玉色顶光 + 一点黄铜地光），
+ * 不再铺五团冷蓝；装饰色只出现在背景层，控件上仍是纯色；阴影核取
+ * 表面色的同色相，不用灰。
  *
  * 没有真模糊：Android 31+ 的离屏 backdrop blur 代价高，长聊天列表一滚就掉帧。
  * 全部用「半透底 + 顶沿 1px 高光 + 细描边 + 颗粒」这套假玻璃，API 26 一致。
  */
 
 private val GlassLightScheme: ColorScheme = LightColorScheme.copy(
-    // 白天照 HyperOS 的做法：浅灰画布 + 纯白卡面，靠底色差分层。
-    // 半透白叠在浅灰上几乎看不出，浅色这一版就该是「白卡落在灰纸上」。
-    primary = Color(0xFF2F7A44),
+    // 白天是素瓷：暖白画布 + 纯白卡面，靠明度差分分层，不用冷蓝灰。
+    // 深玉绿只落在交互件上；黄铜（tertiary）做第三层点缀，不抢主色。
+    primary = Color(0xFF1E6B53),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD7F0C4),
-    onPrimaryContainer = Color(0xFF14310A),
-    secondary = Color(0xFF4C5866),
+    primaryContainer = Color(0xFFD9E7DF),
+    onPrimaryContainer = Color(0xFF0E2A21),
+    secondary = Color(0xFF56615B),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE9EDF3),
-    onSecondaryContainer = Color(0xFF131A22),
-    tertiary = Color(0xFFA65A00),
+    secondaryContainer = Color(0xFFE6E8E2),
+    onSecondaryContainer = Color(0xFF1A211D),
+    tertiary = Color(0xFF8A6A3A),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFE9CC),
-    onTertiaryContainer = Color(0xFF3A2200),
-    background = Color(0xFFF1F3F6),
-    onBackground = Color(0xFF0D1117),
-    surface = Color(0xFFF1F3F6),
-    onSurface = Color(0xFF0D1117),
-    surfaceVariant = Color(0xFFE9EDF2),
-    onSurfaceVariant = Color(0xFF4C5866),
+    tertiaryContainer = Color(0xFFF1E5D2),
+    onTertiaryContainer = Color(0xFF2E1F0A),
+    background = Color(0xFFF5F3EE),
+    onBackground = Color(0xFF161A17),
+    surface = Color(0xFFF5F3EE),
+    onSurface = Color(0xFF161A17),
+    surfaceVariant = Color(0xFFE9E8E1),
+    onSurfaceVariant = Color(0xFF55605A),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xE6FFFFFF),
-    surfaceContainerHigh = Color(0xF2FFFFFF),
-    surfaceContainerHighest = Color(0xFFE7EBF1),
+    surfaceContainer = Color(0xFFFCFAF6),
+    surfaceContainerHigh = Color(0xFFF8F6F1),
+    surfaceContainerHighest = Color(0xFFEEEDE6),
     surfaceBright = Color(0xFFFFFFFF),
-    surfaceDim = Color(0xFFE3E8EF),
-    outline = Color(0xFFD6DCE6),
-    outlineVariant = Color(0xFFE6EAF0),
-    error = Color(0xFFC62828),
+    surfaceDim = Color(0xFFE6E4DD),
+    outline = Color(0xFFD6D4CC),
+    outlineVariant = Color(0xFFE6E4DC),
+    error = Color(0xFFB23A3A),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF7D6D6),
-    onErrorContainer = Color(0xFF5C1010),
-    inverseSurface = Color(0xFF20262E),
-    inverseOnSurface = Color(0xFFF4F7FA),
-    inversePrimary = Color(0xFF9FE870),
+    errorContainer = Color(0xFFF6DADA),
+    onErrorContainer = Color(0xFF4A0F0F),
+    inverseSurface = Color(0xFF222824),
+    inverseOnSurface = Color(0xFFF4F1EA),
+    inversePrimary = Color(0xFF8FD3B2),
     scrim = Color(0xFF000000),
 )
 
 private val GlassDarkScheme: ColorScheme = DarkColorScheme.copy(
-    // 夜里是黑玻璃：底纯黑，容器全是白色半透层。container 档比纸张时代
-    // 高一点（8%），否则下拉菜单和输入区在纯黑上会糊成一片。
-    primary = Color(0xFF46B87A),
-    onPrimary = Color(0xFF06210F),
-    primaryContainer = Color(0xFF1F3D2C),
-    onPrimaryContainer = Color(0xFFCDEBD9),
-    secondary = Color(0xFFA9B4C2),
-    onSecondary = Color(0xFF0A1018),
-    secondaryContainer = Color(0xFF1B2430),
-    onSecondaryContainer = Color(0xFFE6EDF5),
-    tertiary = Color(0xFFE8B269),
-    onTertiary = Color(0xFF2E1C00),
-    tertiaryContainer = Color(0xFF33260F),
-    onTertiaryContainer = Color(0xFFFFE2B8),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF2F5F8),
-    surface = Color(0xFF000000),
-    onSurface = Color(0xFFF2F5F8),
-    surfaceVariant = Color(0xFF10151B),
-    onSurfaceVariant = Color(0xFFA5AFBA),
-    // 卡片仍是 6% 的浅白层；浮窗（菜单/对话框）用 72%–80% 的烟灰罩子，
-    // 半透明但不至于在黑底上糊成一片。
-    surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0x0FFFFFFF),
-    surfaceContainer = Color(0xB83F444D),
-    surfaceContainerHigh = Color(0xC2464B55),
-    surfaceContainerHighest = Color(0xCC4C515C),
+    // 夜里是墨玉：底近黑带青绿，容器全是白色半透层。container 档比纸张时代
+    // 高一点（8%），否则下拉菜单和输入区在近黑上会糊成一片；烟灰罩子换墨绿灰，
+    // 保证浮层和底色同温，不再露出一块冷灰。
+    primary = Color(0xFF7CC7A4),
+    onPrimary = Color(0xFF062018),
+    primaryContainer = Color(0xFF173A2D),
+    onPrimaryContainer = Color(0xFFC9E9D9),
+    secondary = Color(0xFFA7B3AC),
+    onSecondary = Color(0xFF0B1210),
+    secondaryContainer = Color(0xFF1A2420),
+    onSecondaryContainer = Color(0xFFE2EAE5),
+    tertiary = Color(0xFFD9B57C),
+    onTertiary = Color(0xFF2A1D06),
+    tertiaryContainer = Color(0xFF332815),
+    onTertiaryContainer = Color(0xFFF3E2C4),
+    background = Color(0xFF060908),
+    onBackground = Color(0xFFEAF0EB),
+    surface = Color(0xFF060908),
+    onSurface = Color(0xFFEAF0EB),
+    surfaceVariant = Color(0xFF101613),
+    onSurfaceVariant = Color(0xFFA3AFA8),
+    // 卡片仍是 6% 的浅白层；浮窗用 72%–80% 的墨绿灰罩子，半透明但不糊。
+    surfaceContainerLowest = Color(0xFF040705),
+    surfaceContainerLow = Color(0x0EE8F2EC),
+    surfaceContainer = Color(0xB826302B),
+    surfaceContainerHigh = Color(0xC22E3832),
+    surfaceContainerHighest = Color(0xCC37423B),
     surfaceBright = Color(0x40FFFFFF),
-    surfaceDim = Color(0xFF000000),
+    surfaceDim = Color(0xFF040605),
     outline = Color(0x4DFFFFFF),
-    outlineVariant = Color(0x33FFFFFF),
-    error = Color(0xFFFF7A7A),
-    onError = Color(0xFF3B0000),
-    errorContainer = Color(0xFF4A1418),
-    onErrorContainer = Color(0xFFFFD9D9),
-    inverseSurface = Color(0xFFF2F5F8),
-    inverseOnSurface = Color(0xFF10151B),
-    inversePrimary = Color(0xFF2F7A44),
+    outlineVariant = Color(0x2EFFFFFF),
+    error = Color(0xFFE08A8A),
+    onError = Color(0xFF3A0A0A),
+    errorContainer = Color(0xFF451518),
+    onErrorContainer = Color(0xFFFFDADA),
+    inverseSurface = Color(0xFFEAF0EB),
+    inverseOnSurface = Color(0xFF101613),
+    inversePrimary = Color(0xFF1E6B53),
     scrim = Color(0xFF000000),
 )
 
 private val GlassLightExtended: HapiExtendedColors = HapiLightExtendedColors.copy(
-    codeBackground = Color(0xFFF1F5FA),
-    codeHeaderBackground = Color(0xFFE9EFF7),
-    codeHeaderForeground = Color(0xFF55677C),
-    codeBorder = Color(0xFFD7E0EB),
-    lineNumber = Color(0xFF8FA0B2),
-    textDisabled = Color(0xFFB4C0CC),
-    inlineCodeBackground = Color(0xFFE6EDF6),
-    inlineCodeForeground = Color(0xFF0F1620),
-    blockquoteBackground = Color(0xFFEDF2F8),
-    blockquoteBar = Color(0xFFC9D6E5),
-    blockquoteForeground = Color(0xFF4E5F70),
-    tableBackground = Color(0xFFF5F8FC),
-    tableHeaderBackground = Color(0xFFEAF0F7),
-    divider = Color(0xFFD8E1EB),
-    diffAddBackground = Color(0xFFE2F5EA),
+    codeBackground = Color(0xFFEFEDE6),
+    codeHeaderBackground = Color(0xFFE8E5DC),
+    codeHeaderForeground = Color(0xFF5A655F),
+    codeBorder = Color(0xFFD9D6CC),
+    lineNumber = Color(0xFF9AA39D),
+    textDisabled = Color(0xFFB5B8B1),
+    inlineCodeBackground = Color(0xFFE9E6DD),
+    inlineCodeForeground = Color(0xFF1B211D),
+    blockquoteBackground = Color(0xFFEFEDE6),
+    blockquoteBar = Color(0xFFC9D3CC),
+    blockquoteForeground = Color(0xFF55605A),
+    tableBackground = Color(0xFFFAF8F3),
+    tableHeaderBackground = Color(0xFFEFEDE6),
+    divider = Color(0xFFDCD9D0),
+    diffAddBackground = Color(0xFFE4F1E8),
     diffAddText = Color(0xFF14532D),
-    diffRemoveBackground = Color(0xFFFDE7E7),
+    diffRemoveBackground = Color(0xFFF8E5E2),
     diffRemoveText = Color(0xFF8C2F2A),
-    diffHunkBackground = Color(0xFFE9EFF7),
-    link = Color(0xFF1D4ED8),
-    progress = Color(0xFF2563EB),
-    hint = Color(0xFF5B6675),
-    userBubble = Color(0xFFD8EFC9),
-    onUserBubble = Color(0xFF17351F),
+    diffHunkBackground = Color(0xFFE8E5DC),
+    // 链接用低饱和的青蓝，和玉绿同处一个冷暖带，不再跳出一支网页蓝。
+    link = Color(0xFF2A6A86),
+    progress = Color(0xFF4E8FA6),
+    hint = Color(0xFF5F6A64),
+    userBubble = Color(0xFFDCE9E1),
+    onUserBubble = Color(0xFF143028),
     agentBubble = Color(0xFFFFFFFF),
-    onAgentBubble = Color(0xFF101419),
-    agentBubbleInner = Color(0xFFF4F6F9),
-    // 浮层玻璃：88% 白，底下的字和色能透上来。
-    glassSurface = Color(0xE0FFFFFF),
+    onAgentBubble = Color(0xFF161A17),
+    agentBubbleInner = Color(0xFFF7F5EF),
+    // 浮层玻璃：88% 暖白，底下的字和色能透上来。
+    glassSurface = Color(0xE0FCFAF5),
 )
 
 private val GlassDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
-    codeBackground = Color(0xFF0B0F14),
-    codeHeaderBackground = Color(0xFF121821),
-    codeHeaderForeground = Color(0xFF9FB0C4),
-    codeBorder = Color(0xFF23303E),
-    lineNumber = Color(0xFF5F6E7E),
-    textDisabled = Color(0xFF525E6A),
-    inlineCodeBackground = Color(0xFF17212C),
-    inlineCodeForeground = Color(0xFFDDE8F4),
-    blockquoteBackground = Color(0xFF0E141B),
-    blockquoteBar = Color(0xFF2E4055),
-    blockquoteForeground = Color(0xFFA9B9C8),
-    tableBackground = Color(0xFF0B0F14),
-    tableHeaderBackground = Color(0xFF121821),
-    divider = Color(0xFF1F2A36),
+    codeBackground = Color(0xFF0B100E),
+    codeHeaderBackground = Color(0xFF121815),
+    codeHeaderForeground = Color(0xFF9DAAA3),
+    codeBorder = Color(0xFF222B27),
+    lineNumber = Color(0xFF5E6A64),
+    textDisabled = Color(0xFF515A55),
+    inlineCodeBackground = Color(0xFF161E1A),
+    inlineCodeForeground = Color(0xFFDCE7E1),
+    blockquoteBackground = Color(0xFF0E1411),
+    blockquoteBar = Color(0xFF2C3B34),
+    blockquoteForeground = Color(0xFFA3AFA8),
+    tableBackground = Color(0xFF0B100E),
+    tableHeaderBackground = Color(0xFF121815),
+    divider = Color(0xFF1E2622),
     diffAddBackground = Color(0xFF0F2A1C),
     diffAddText = Color(0xFF7FE0AA),
     diffRemoveBackground = Color(0xFF341A1E),
     diffRemoveText = Color(0xFFF2A0A6),
-    diffHunkBackground = Color(0xFF16202B),
-    link = Color(0xFF7FB2FF),
-    progress = Color(0xFF6FA8FF),
-    hint = Color(0xFF97A3AF),
-    // 「我说的话」统一用 HAPI 绿：80% 的绿玻璃，和浅色的绿 tint 同一支。
-    userBubble = Color(0xCC2A4C39),
-    onUserBubble = Color(0xFFDCEFE1),
+    diffHunkBackground = Color(0xFF151D19),
+    link = Color(0xFF86B7CC),
+    progress = Color(0xFF7FB9CF),
+    hint = Color(0xFF97A39C),
+    // 「我说的话」统一用家族玉绿：80% 的玉玻璃，和浅色的玉 tint 同一支。
+    userBubble = Color(0xCC1E3A30),
+    onUserBubble = Color(0xFFD8EDE3),
     agentBubble = Color(0x12FFFFFF),
-    onAgentBubble = Color(0xFFEAF0F6),
+    onAgentBubble = Color(0xFFE5EDE8),
     agentBubbleInner = Color(0x1CFFFFFF),
-    // 浮层玻璃：72% 的烟灰罩子，和菜单/对话框同一档。
-    glassSurface = Color(0x7A3F444D),
+    // 浮层玻璃：72% 的墨绿灰罩子，和菜单/对话框同一档。
+    glassSurface = Color(0x7A2A312D),
 )
 
 private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
@@ -245,64 +252,47 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             // 页顶必须等于 background：顶栏遮罩用 background，两者不同就会
             // 露出一块「压在玻璃上的黑板」。
             top = GlassDarkScheme.background,
-            bottom = Color(0xFF04060A),
-            grainAlpha = 0.028f,
+            bottom = Color(0xFF040605),
+            grainAlpha = 0.010f,
             lights = listOf(
-                // 顶部一大片冷蓝辉光，模拟 HyperOS 控制中心后面那层光。
+                // 顶部一片玉色低频顶光：光从纸背后透上来，不是正面打光。
                 HapiLight(
-                    Color(0x0F4E8CFF), x = 0.5f, y = 0.04f, radius = 0.95f,
-                    scaleX = 1.25f, scaleY = 0.55f,
-                    angleDegrees = -6f, angleAmpDegrees = 3f, anglePeriodSeconds = 60f,
-                    scaleAmp = 0.06f, scalePeriodSeconds = 34f,
-                    colorAlt = Color(0xFF6AA6FF), colorPeriodSeconds = 58f,
+                    Color(0x0A2F8B6F), x = 0.5f, y = 0.0f, radius = 1.0f,
+                    scaleX = 1.35f, scaleY = 0.36f,
+                    angleDegrees = -6f, angleAmpDegrees = 3f, anglePeriodSeconds = 64f,
+                    scaleAmp = 0.05f, scalePeriodSeconds = 38f,
+                    colorAlt = Color(0xFF49A882), colorPeriodSeconds = 56f,
                 ),
-                // 斜向反光：一条极淡的宽白带，压在顶部——玻璃表面总有一道高光。
+                // 左下一点黄铜地光：给黑一个暖侧，不做第二强调色。
                 HapiLight(
-                    Color(0x0AFFFFFF), x = 0.28f, y = 0.02f, radius = 0.9f,
-                    scaleX = 1.6f, scaleY = 0.32f,
-                    angleDegrees = -24f, angleAmpDegrees = 2f, anglePeriodSeconds = 70f,
-                    scaleAmp = 0.03f, scalePeriodSeconds = 48f,
-                ),
-                // 左下冷光锚：钉住不动，只呼吸——玻璃要有一侧始终亮着。
-                HapiLight(
-                    Color(0x0B4E8CFF), x = 0.1f, y = 0.92f, radius = 0.55f,
-                    scaleX = 1.05f, scaleY = 0.9f,
-                    scaleAmp = 0.04f, scalePeriodSeconds = 38f,
-                    colorAlt = Color(0xFF3D8BFF), colorPeriodSeconds = 60f,
-                ),
-                // 右下一点青，让黑有冷暖两层；不作方向色，只作环境。
-                HapiLight(
-                    Color(0x0A39C6E0), x = 0.92f, y = 0.86f, radius = 0.8f,
-                    scaleX = 0.9f, scaleY = 0.75f,
-                    scaleAmp = 0.05f, scalePeriodSeconds = 46f,
-                ),
-                // 底层大光：半径 1.5 屏、4%，只负责「有空气」。
-                HapiLight(
-                    Color(0x063D8BFF), x = 0.5f, y = 0.6f, radius = 1.4f,
-                    scaleAmp = 0.08f, scalePeriodSeconds = 60f,
+                    Color(0x04C9A46A), x = 0.14f, y = 0.92f, radius = 0.7f,
+                    scaleX = 1.1f, scaleY = 0.5f,
+                    scaleAmp = 0.04f, scalePeriodSeconds = 44f,
+                    colorAlt = Color(0xFFDDBE7E), colorPeriodSeconds = 60f,
                 ),
             ),
         )
     } else {
         HapiBackdropColors(
             top = GlassLightScheme.background,
-            bottom = Color(0xFFE9EEF5),
-            grainAlpha = 0.02f,
+            bottom = Color(0xFFEDEAE3),
+            grainAlpha = 0.012f,
             lights = listOf(
-                // 白天几乎是一张干净的浅灰纸：右上留一点天光，左下一点冷蓝。
+                // 白天的光只能是「加白」：右上窗光，左下淡玉，底部一层香槟。
+                // 浅底上直接叠深色灯会把纸压脏，这是 2026-12-12 调色时踩到的坑。
                 HapiLight(
-                    Color(0x26FFFFFF), x = 0.72f, y = 0.06f, radius = 1.1f,
-                    scaleX = 1.3f, scaleY = 0.65f,
-                    scaleAmp = 0.04f, scalePeriodSeconds = 38f,
-                    colorAlt = Color(0xFFF4F8FF), colorPeriodSeconds = 56f,
+                    Color(0x26FFFFFF), x = 0.68f, y = 0.05f, radius = 1.1f,
+                    scaleX = 1.35f, scaleY = 0.55f,
+                    scaleAmp = 0.04f, scalePeriodSeconds = 40f,
+                    colorAlt = Color(0xFFFFF8EC), colorPeriodSeconds = 56f,
                 ),
                 HapiLight(
-                    Color(0x0A5B8FE0), x = 0.1f, y = 0.9f, radius = 0.75f,
-                    scaleX = 1.05f, scaleY = 0.85f,
-                    scaleAmp = 0.04f, scalePeriodSeconds = 42f,
+                    Color(0x14E6F5EE), x = 0.12f, y = 0.9f, radius = 0.8f,
+                    scaleX = 1.05f, scaleY = 0.9f,
+                    scaleAmp = 0.04f, scalePeriodSeconds = 44f,
                 ),
                 HapiLight(
-                    Color(0x074E7FC0), x = 0.5f, y = 0.6f, radius = 1.5f,
+                    Color(0x0CFBF4E7), x = 0.5f, y = 0.62f, radius = 1.4f,
                     scaleAmp = 0.06f, scalePeriodSeconds = 60f,
                 ),
             ),
