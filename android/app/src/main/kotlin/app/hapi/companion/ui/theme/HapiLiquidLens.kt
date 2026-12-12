@@ -11,9 +11,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
 
 /**
@@ -75,6 +80,38 @@ internal data class HapiLensRegion(
 private fun Float.snapToHalfPixel(): Float = (this * 2f).roundToInt() / 2f
 
 val LocalHapiLiquidLens = staticCompositionLocalOf<HapiLiquidLensState?> { null }
+
+/** 这块表面能不能接真折射：琉璃家族 + API 33+ + 有 key。 */
+@Composable
+fun hapiLensAvailable(key: Any?): Boolean =
+    key != null &&
+        LocalHapiLiquidLens.current?.isSupported == true &&
+        LocalHapiPalette.current == HapiPalette.GRAPHITE
+
+/**
+ * 登记一块玻璃的矩形给根部着色器；自己不画任何东西。
+ * 玻璃的底色、沿口、内容仍由调用方负责，这里只负责「让背后的画面弯起来」。
+ */
+@Composable
+fun Modifier.hapiLensRegion(
+    key: Any?,
+    radius: Dp,
+    edge: Dp,
+    tint: Color,
+): Modifier {
+    val lensState = LocalHapiLiquidLens.current
+    if (key == null || lensState == null || !lensState.isSupported) return this
+    if (LocalHapiPalette.current != HapiPalette.GRAPHITE) return this
+    val density = LocalDensity.current
+    val radiusPx = with(density) { radius.toPx() }
+    val edgePx = with(density) { edge.toPx() }
+    DisposableEffect(lensState, key) {
+        onDispose { lensState.remove(key) }
+    }
+    return this.onGloballyPositioned { coordinates ->
+        lensState.update(key, coordinates.boundsInWindow(), radiusPx, edgePx, tint)
+    }
+}
 
 /** 挂在根部的效果宿主：不画任何东西，只维护视图上的 RenderEffect。 */
 @Composable

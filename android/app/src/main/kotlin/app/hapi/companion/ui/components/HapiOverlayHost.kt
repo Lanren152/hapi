@@ -464,7 +464,12 @@ private fun HapiMenuLayer(host: HapiOverlayHostState, entry: HapiMenuEntry) {
                             transformOrigin = TransformOrigin(if (spec.anchorAtEnd) 1f else 0f, 0f)
                         }
                         .shadow(12.dp, shape, clip = false)
-                        .hapiMenuGlassSurface()
+                        .hapiMenuGlassSurface(
+                            lensKey = entry,
+                            lensRadius = MaterialTheme.radii.card,
+                            // 带子压在菜单 8dp 的内边距里，不弯条目文字。
+                            lensEdge = 8.dp,
+                        )
                         .focusRequester(focusRequester)
                         .verticalScroll(rememberScrollState())
                         .focusable()

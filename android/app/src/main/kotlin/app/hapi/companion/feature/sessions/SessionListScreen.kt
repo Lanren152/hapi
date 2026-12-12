@@ -209,6 +209,7 @@ import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.hapiActionGlow
 import app.hapi.companion.ui.theme.hapiFloatingChipBorder
 import app.hapi.companion.ui.theme.hapiFloatingChipColor
+import app.hapi.companion.ui.theme.hapiLensRegion
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.protocol.wire.AttachedJob
@@ -3901,8 +3902,9 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
     } else {
         stringResource(R.string.sessions_archived_a11y_open, count)
     }
+    val chipColor = hapiFloatingChipColor()
     PlainSurface(
-        color = hapiFloatingChipColor(),
+        color = chipColor,
         contentColor = contentColor,
         shape = CircleShape,
         border = hapiFloatingChipBorder(),
@@ -3911,6 +3913,13 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
             // 「已归档 · 28 个」↔「返回全部会话」文案变长时宽度平滑过渡。
             .animateContentSize(Motion.spec(Motion.Quick))
             .clip(CircleShape)
+            // API 33+ 的琉璃：胶囊沿口也接真折射，带子压在文字外侧的内边距里。
+            .hapiLensRegion(
+                key = "sessions-archived-pill",
+                radius = 24.dp,
+                edge = 6.dp,
+                tint = chipColor,
+            )
             .clickable(onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = spoken

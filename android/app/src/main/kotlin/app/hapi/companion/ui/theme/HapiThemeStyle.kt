@@ -10,7 +10,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,9 +27,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -146,10 +142,19 @@ fun hapiFloatingChipBorder(): BorderStroke {
  * 30dp 背景模糊 + 菜单烟熏色 + 上亮下暗沿口 + 顶部柔光。
  */
 @Composable
-fun Modifier.hapiMenuGlassSurface(): Modifier {
+fun Modifier.hapiMenuGlassSurface(
+    lensKey: Any? = null,
+    lensRadius: Dp = 24.dp,
+    lensEdge: Dp = 8.dp,
+): Modifier {
     val shape = RoundedCornerShape(MaterialTheme.radii.card)
     val tint = hapiMenuSurfaceColor()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val lensModifier = if (hapiLensAvailable(lensKey)) {
+        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, tint)
+    } else {
+        Modifier
+    }
     val hazeState = LocalHapiHazeState.current
     val haze = if (hazeState != null) {
         Modifier.hazeEffect(
@@ -168,6 +173,7 @@ fun Modifier.hapiMenuGlassSurface(): Modifier {
     val material = hapiGlassMaterial()
     return this
         .clip(shape)
+        .then(lensModifier)
         .then(haze)
         .drawWithContent {
             drawGlassEdgeLight(material = material, sheenHeight = 20.dp.toPx())
@@ -280,29 +286,16 @@ fun Modifier.hapiGlassSurface(
     val shape = hapiSheetShape()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     // API 33+ 的浮层也接真折射：沿口内侧那圈弯折背后的模糊画面。
-    val lensState = LocalHapiLiquidLens.current
-    val density = LocalDensity.current
     // 真折射是琉璃家族的特性；纸张家族保持它们自己的纸面语言。
-    val activeKey = lensKey?.takeIf {
-        lensState?.isSupported == true && LocalHapiPalette.current == HapiPalette.GRAPHITE
-    }
-    val lensModifier = if (activeKey != null && lensState != null) {
-        val radiusPx = with(density) { lensRadius.toPx() }
-        val edgePx = with(density) { lensEdge.toPx() }
-        Modifier.onGloballyPositioned { coordinates ->
-            lensState.update(activeKey, coordinates.boundsInWindow(), radiusPx, edgePx, material.fill)
-        }
+    val lensOn = hapiLensAvailable(lensKey)
+    val lensModifier = if (lensOn) {
+        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, material.fill)
     } else {
         Modifier
     }
-    if (activeKey != null && lensState != null) {
-        DisposableEffect(lensState, activeKey) {
-            onDispose { lensState.remove(activeKey) }
-        }
-    }
     // 有真折射时罩子要更透：模糊交给 Haze，边缘弯折交给着色器，
     // 底色只负责把字托住，不负责把页面盖死。
-    val tint = if (activeKey != null) {
+    val tint = if (lensOn) {
         container.copy(alpha = container.alpha * 0.5f)
     } else {
         container
@@ -374,28 +367,17 @@ fun Modifier.hapiLiquidGlass(
 ): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
-    val lensState = LocalHapiLiquidLens.current
-    val density = LocalDensity.current
-    val activeKey = lensKey?.takeIf { lensState?.isSupported == true }
+    val lensOn = hapiLensAvailable(lensKey)
     // 有真折射时玻璃可以更清：中间的清晰度交给透镜，不靠厚底罩。
-    val fill = if (activeKey != null) {
+    val fill = if (lensOn) {
         material.fill.copy(alpha = material.fill.alpha * 0.62f)
     } else {
         material.fill
     }
-    val lensModifier = if (activeKey != null && lensState != null) {
-        val radiusPx = with(density) { lensRadius.toPx() }
-        val edgePx = with(density) { lensEdge.toPx() }
-        Modifier.onGloballyPositioned { coordinates ->
-            lensState.update(activeKey, coordinates.boundsInWindow(), radiusPx, edgePx, material.fill)
-        }
+    val lensModifier = if (lensOn) {
+        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, material.fill)
     } else {
         Modifier
-    }
-    if (activeKey != null && lensState != null) {
-        DisposableEffect(lensState, activeKey) {
-            onDispose { lensState.remove(activeKey) }
-        }
     }
     // 聚焦是一条状态：沿口提亮（上沿最明显），不换色、不加光晕（V-01）。
     val rim = if (focused) {
