@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -25,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.softShadowTwoLayer
 import app.hapi.companion.ui.theme.hapi
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +76,23 @@ fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier = Modifier
                 )
             }
             itemsIndexed(pages.pages) { index, bitmap ->
+                // 白纸页压在页面底上（I-90）：浅色给一张纸该有的落影和细沿；
+                // 深色不投影——黑影压在深青玉底上看不见，还会让长文档滚动掉帧，
+                // 边界交给 0.5dp 细沿。纸面不铺玻璃，内容优先。
+                val pageFill = MaterialTheme.colorScheme.surfaceContainerLowest
+                val pageShape = RoundedCornerShape(3.dp)
+                val pageShadow = if (MaterialTheme.hapi.isDark) {
+                    Modifier
+                } else {
+                    Modifier.drawWithCache {
+                        softShadowTwoLayer(
+                            fill = pageFill,
+                            cornerRadius = 3.dp,
+                            contactAlpha = 0.09f,
+                            ambientAlpha = 0.07f,
+                        )
+                    }
+                }
                 Image(
                     bitmap = bitmap,
                     contentDescription = stringResource(
@@ -79,7 +101,11 @@ fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier = Modifier
                         pages.total,
                     ),
                     contentScale = ContentScale.FillWidth,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(pageShadow)
+                        .clip(pageShape)
+                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, pageShape),
                 )
             }
             if (pages.total > pages.pages.size) {
