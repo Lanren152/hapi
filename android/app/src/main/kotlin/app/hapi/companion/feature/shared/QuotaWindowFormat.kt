@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.spacing
 import app.hapi.protocol.wire.ProviderUsageWindow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -44,12 +46,14 @@ import kotlinx.coroutines.delay
 internal const val LOW_QUOTA_PERCENT = 15.0
 
 /**
- * 一个额度窗口：名字 + 剩余百分比 + 一条配额条 + 距重置时间。
+ * 一个额度窗口：名字 + 距重置时间同排，下面一条配额条，百分比靠右。
  * 会话配置面板和用量统计共用这一份，避免两处样式慢慢走散。
  *
  * 2026-12-12 去掉了第二条绿色的「距离重置」时间条：三条窗口乘三张卡就是十八条
  * 彩色条，一屏读成两道互相矛盾的进度。时间改由倒计时前面的小表盘表示（曹大人
  * 提的圆环）：形状和配额条分开，颜色也不抢——蓝条=额度，灰环=时间。
+ * 当天再按曹大人的排法收成两行：标题后面空一格跟倒计时，进度条垫底。
+ * 每个窗口少一行，卡片短一截，读的顺序也顺：是什么 → 什么时候重置 → 还剩多少。
  */
 @Composable
 internal fun QuotaWindowProgress(
@@ -80,8 +84,22 @@ internal fun QuotaWindowProgress(
                 text = window.label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
             )
+            if (reset != null) {
+                Spacer(Modifier.width(MaterialTheme.spacing.lg))
+                if (timeFraction != null) {
+                    ResetDial(fraction = timeFraction)
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = reset,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.hapi.hint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.weight(1f))
             Text(
                 text = percentText,
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
@@ -90,7 +108,7 @@ internal fun QuotaWindowProgress(
             )
         }
         if (percent != null) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(7.dp))
             // 自绘 6dp 圆角条：不用 LinearProgressIndicator，避免它自带的
             // 端点圆点和轨道读成「第二条进度条」（2026-12-06 曹大人报）。
             // 只画已用进度，不铺底轨容器。
@@ -101,20 +119,8 @@ internal fun QuotaWindowProgress(
                 // 0% 没有填充段，留一条浅红槽，别让这一行看起来像少画了一条。
                 trackColor = if (fraction <= 0f) MaterialTheme.colorScheme.errorContainer else null,
             )
-        }
-        if (reset != null) {
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (timeFraction != null) {
-                    ResetDial(fraction = timeFraction)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    text = reset,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.hapi.hint,
-                )
-            }
+            // 条是窗口的底边：给下一个窗口的标题留出比条内间距更大的空隙。
+            Spacer(Modifier.height(MaterialTheme.spacing.sm))
         }
     }
 }
