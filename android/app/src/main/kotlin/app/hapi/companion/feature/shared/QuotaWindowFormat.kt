@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.shared
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,7 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -41,8 +48,8 @@ internal const val LOW_QUOTA_PERCENT = 15.0
  * 会话配置面板和用量统计共用这一份，避免两处样式慢慢走散。
  *
  * 2026-12-12 去掉了第二条绿色的「距离重置」时间条：三条窗口乘三张卡就是十八条
- * 彩色条，一屏读成两道互相矛盾的进度。时间信息由下面的倒计时文字原样保留，
- * 读屏本来也只念这条文字。
+ * 彩色条，一屏读成两道互相矛盾的进度。时间改由倒计时前面的小表盘表示（曹大人
+ * 提的圆环）：形状和配额条分开，颜色也不抢——蓝条=额度，灰环=时间。
  */
 @Composable
 internal fun QuotaWindowProgress(
@@ -52,6 +59,7 @@ internal fun QuotaWindowProgress(
     val percent = window.remainingPercent
     val now = rememberMinuteClock()
     val reset = resetCountdown(window.resetsAt, now)
+    val timeFraction = resetTimeFraction(window.id, window.resetsAt, now)
     val depleted = percent != null && percent < LOW_QUOTA_PERCENT
     val quotaColor = if (depleted) MaterialTheme.colorScheme.error else MaterialTheme.hapi.progress
     val percentText = percent?.let { "${it.roundToInt()}%" } ?: window.remainingText ?: "—"
@@ -96,10 +104,52 @@ internal fun QuotaWindowProgress(
         }
         if (reset != null) {
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = reset,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.hapi.hint,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (timeFraction != null) {
+                    ResetDial(fraction = timeFraction)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = reset,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.hapi.hint,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 距重置的小表盘：环满 = 刚重置，环空 = 马上重置。16dp、1.5dp 描边，
+ * 只做形状提示，读屏不念（整行由父级 clearAndSetSemantics 一次读完）。
+ */
+@Composable
+private fun ResetDial(fraction: Float) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val arc = MaterialTheme.hapi.hint
+    Canvas(modifier = Modifier.size(16.dp)) {
+        val stroke = 1.5.dp.toPx()
+        val inset = stroke / 2f
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        drawArc(
+            color = track,
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke),
+        )
+        val sweep = 360f * fraction.coerceIn(0f, 1f)
+        if (sweep > 0f) {
+            drawArc(
+                color = arc,
+                startAngle = -90f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
         }
     }
@@ -158,4 +208,21 @@ internal fun resetCountdown(resetsAt: String?, now: Long): String? {
     val days = hours / 24
     val restHours = hours % 24
     return if (restHours == 0L) "$days 天后重置" else "$days 天 $restHours 小时后重置"
+}
+
+/**
+ * 距离重置还剩多少比例（1 = 刚重置，0 = 马上重置），喂给倒计时前的小表盘。
+ * provider 只给重置时刻，窗口长度按类型反推：rolling/5h 五小时、weekly 七天、
+ * monthly 三十天滚动。类型不认识或时间解析失败就返回 null，宁可不画。
+ */
+internal fun resetTimeFraction(windowId: String, resetsAt: String?, now: Long): Float? {
+    val period = when (windowId.substringAfterLast(':')) {
+        "rolling", "5h" -> 5 * 60 * 60_000L
+        "weekly" -> 7 * 24 * 60 * 60_000L
+        "monthly" -> 30 * 24 * 60 * 60_000L
+        else -> return null
+    }
+    val resetAt = parseResetInstant(resetsAt)?.toEpochMilli() ?: return null
+    val remaining = (resetAt - now).coerceIn(0L, period)
+    return remaining.toFloat() / period.toFloat()
 }

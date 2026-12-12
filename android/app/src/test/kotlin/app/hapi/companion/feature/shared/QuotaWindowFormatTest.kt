@@ -50,4 +50,20 @@ class QuotaWindowFormatTest {
             .toString()
         assertEquals("30 分钟后重置", resetCountdown(offsetIso, now))
     }
+
+    @Test
+    fun `time fraction uses the window period`() {
+        assertEquals(0.5f, resetTimeFraction("rolling", iso(150 * 60_000L), now)!!, 0.001f)
+        assertEquals(0.5f, resetTimeFraction("weekly", iso(84 * 3_600_000L), now)!!, 0.001f)
+        assertEquals(0.5f, resetTimeFraction("monthly", iso(15 * 24 * 3_600_000L), now)!!, 0.001f)
+        assertEquals(0.5f, resetTimeFraction("claude:weekly", iso(84 * 3_600_000L), now)!!, 0.001f)
+    }
+
+    @Test
+    fun `time fraction clamps and rejects unknown windows`() {
+        assertEquals(1f, resetTimeFraction("rolling", iso(9 * 3_600_000L), now)!!, 0.001f)
+        assertEquals(0f, resetTimeFraction("rolling", iso(-60_000L), now)!!, 0.001f)
+        assertNull(resetTimeFraction("balance", iso(3_600_000L), now))
+        assertNull(resetTimeFraction("rolling", null, now))
+    }
 }
