@@ -259,7 +259,14 @@ fun ChatComposer(
                                         softShadowTwoLayer(fill = glassFill, cornerRadius = fieldRadius)
                                     },
                                 )
-                                .hapiLiquidGlass(fieldShape, focused = fieldFocused)
+                                .hapiLiquidGlass(
+                                    fieldShape,
+                                    focused = fieldFocused,
+                                    lensKey = "chat-composer",
+                                    lensRadius = fieldRadius,
+                                    // 透镜带压在按钮外侧的空边里，不碰字和按钮。
+                                    lensEdge = 8.dp,
+                                )
                             MaterialTheme.hapi.isDark -> Modifier
                             else -> Modifier.drawWithCache { softShadow(cardFill, fieldRadius) }
                         },

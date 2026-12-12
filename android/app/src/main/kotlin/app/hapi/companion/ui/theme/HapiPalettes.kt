@@ -85,12 +85,13 @@ fun HapiPalette.previewBackground(dark: Boolean): Color = when (this) {
  * - 夜里是深青玉：底 #0E1512 有明确的绿灰相，不压到纯黑；卡片升到 #151D19
  *   的实色，比底亮 3%。光不从正面打，从纸背后慢慢透上来。
  *
- * 三条克制：全局只留两个低频光场（一片玉色顶光 + 一点黄铜地光），
- * 不再铺五团冷蓝；装饰色只出现在背景层，控件上仍是纯色；阴影核取
- * 表面色的同色相，不用灰。
+ * 三条克制：全局只留三个低频光场（玉色顶光 + 黄铜地光 + 一条斜穿整页的
+ * 玉色光带），2026-12-13 起全部慢速漂移，但仍不铺冷蓝；装饰色只出现在背景层，
+ * 控件上仍是纯色；阴影核取表面色的同色相，不用灰。
  *
- * 没有真模糊：Android 31+ 的离屏 backdrop blur 代价高，长聊天列表一滚就掉帧。
- * 全部用「半透底 + 顶沿 1px 高光 + 细描边 + 颗粒」这套假玻璃，API 26 一致。
+ * 玻璃分两档（2026-12-13）：API 33+ 的琉璃走真折射（AGSL 沿口弯折背后的
+ * 真实画面，见 HapiLiquidLens），浮层另有 Haze 真模糊；低版本与纸张家族仍用
+ * 「半透底 + 顶沿 1px 高光 + 细描边 + 颗粒」这套画法，API 26 一致。
  */
 
 private val GlassLightScheme: ColorScheme = LightColorScheme.copy(
@@ -257,19 +258,40 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             grainAlpha = 0.030f,
             lights = listOf(
                 // 顶部一片玉色低频顶光：光从纸背后透上来，不是正面打光。
+                // 2026-12-13 曹大人：默认主题太素，光要流动起来——顶光左右缓漂。
                 HapiLight(
-                    Color(0x0C2F8B6F), x = 0.5f, y = 0.0f, radius = 1.0f,
+                    Color(0x1E2F8B6F), x = 0.5f, y = 0.0f, radius = 1.0f,
                     scaleX = 1.35f, scaleY = 0.36f,
+                    motion = HapiLightMotion.Line(
+                        0.22f, 0.02f, 0.78f, 0.0f, 84f,
+                        pingPong = true, fadeEnds = false,
+                    ),
                     angleDegrees = -6f, angleAmpDegrees = 3f, anglePeriodSeconds = 64f,
                     scaleAmp = 0.05f, scalePeriodSeconds = 38f,
                     colorAlt = Color(0xFF49A882), colorPeriodSeconds = 56f,
                 ),
-                // 左下一点黄铜地光：给青玉一个暖侧，不做第二强调色。
+                // 左下一点黄铜地光：给青玉一个暖侧，不做第二强调色；地光反向漂。
                 HapiLight(
-                    Color(0x05C9A46A), x = 0.14f, y = 0.92f, radius = 0.7f,
+                    Color(0x0AC9A46A), x = 0.14f, y = 0.92f, radius = 0.7f,
                     scaleX = 1.1f, scaleY = 0.5f,
+                    motion = HapiLightMotion.Line(
+                        0.1f, 0.9f, 0.3f, 0.95f, 110f,
+                        pingPong = true, fadeEnds = false,
+                    ),
                     scaleAmp = 0.04f, scalePeriodSeconds = 44f,
                     colorAlt = Color(0xFFDDBE7E), colorPeriodSeconds = 60f,
+                ),
+                // 一层极淡的玉色光带斜着穿过整页：慢速斜漂，给静止的列表一点视效。
+                HapiLight(
+                    Color(0x142F8B6F), x = 0.5f, y = 0.55f, radius = 1.5f,
+                    scaleX = 1.5f, scaleY = 0.5f,
+                    motion = HapiLightMotion.Line(
+                        0.9f, 0.28f, 0.1f, 0.78f, 120f,
+                        pingPong = true, fadeEnds = false,
+                    ),
+                    angleDegrees = -18f, angleAmpDegrees = 4f, anglePeriodSeconds = 72f,
+                    scaleAmp = 0.06f, scalePeriodSeconds = 66f,
+                    colorAlt = Color(0xFF3FA37C), colorPeriodSeconds = 90f,
                 ),
             ),
         )
@@ -281,19 +303,32 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             lights = listOf(
                 // 白天的光只能是「加白」：右上窗光，左下淡玉，底部一层香槟。
                 // 浅底上直接叠深色灯会把纸压脏，这是 2026-12-12 调色时踩到的坑。
+                // 2026-12-13：三盏都慢速漂移，窗光在顶部左右走，地面光反向跟。
                 HapiLight(
-                    Color(0x2AFFFFFF), x = 0.68f, y = 0.05f, radius = 1.1f,
+                    Color(0x44FFFFFF), x = 0.68f, y = 0.05f, radius = 1.1f,
                     scaleX = 1.35f, scaleY = 0.55f,
+                    motion = HapiLightMotion.Line(
+                        0.5f, 0.02f, 0.86f, 0.08f, 100f,
+                        pingPong = true, fadeEnds = false,
+                    ),
                     scaleAmp = 0.04f, scalePeriodSeconds = 40f,
                     colorAlt = Color(0xFFFFF8EC), colorPeriodSeconds = 56f,
                 ),
                 HapiLight(
-                    Color(0x14E6F5EE), x = 0.12f, y = 0.9f, radius = 0.8f,
+                    Color(0x24D7EADF), x = 0.12f, y = 0.9f, radius = 0.8f,
                     scaleX = 1.05f, scaleY = 0.9f,
+                    motion = HapiLightMotion.Line(
+                        0.1f, 0.9f, 0.3f, 0.86f, 120f,
+                        pingPong = true, fadeEnds = false,
+                    ),
                     scaleAmp = 0.04f, scalePeriodSeconds = 44f,
                 ),
                 HapiLight(
-                    Color(0x0DFBF4E7), x = 0.5f, y = 0.62f, radius = 1.4f,
+                    Color(0x22F3E4C8), x = 0.5f, y = 0.62f, radius = 1.4f,
+                    motion = HapiLightMotion.Line(
+                        0.4f, 0.55f, 0.7f, 0.7f, 120f,
+                        pingPong = true, fadeEnds = false,
+                    ),
                     scaleAmp = 0.06f, scalePeriodSeconds = 60f,
                 ),
             ),

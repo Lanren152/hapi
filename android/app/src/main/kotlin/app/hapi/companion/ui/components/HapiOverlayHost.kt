@@ -687,7 +687,12 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
                             if (spec.opaque && MaterialTheme.hapi.glassSurface == null) {
                                 Modifier.background(MaterialTheme.colorScheme.surface)
                             } else {
-                                Modifier.hapiGlassSurface()
+                                // API 33+：浮层玻璃接真折射（顶沿那圈弯折背后的页面）。
+                                Modifier.hapiGlassSurface(
+                                    lensKey = "hapi-overlay-sheet",
+                                    lensRadius = MaterialTheme.radii.sheet,
+                                    lensEdge = 10.dp,
+                                )
                             },
                         )
                         // 安全区：玻璃铺到屏幕底，内容让开手势条；水平方向兼顾挖孔。

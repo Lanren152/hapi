@@ -213,6 +213,8 @@ fun HapiTheme(
     // 根层和转场遮罩共用一份时钟：遮罩画的是同一帧背景，淡出时不会闪色。
     val systemAnimationsEnabled = rememberSystemAnimationsEnabled().value
     val ambientClock = rememberAmbientClock(systemAnimationsEnabled)
+    // 真玻璃的登记表：玻璃组件把矩形和圆角放进来，根部效果宿主统一折射。
+    val liquidLens = remember { HapiLiquidLensState() }
 
     CompositionLocalProvider(
         LocalHapiExtendedColors provides extendedColors,
@@ -223,6 +225,7 @@ fun HapiTheme(
         LocalHapiBackdrop provides backdrop,
         LocalHapiAmbientClock provides ambientClock,
         LocalAmbientMotion provides ambientMotion,
+        LocalHapiLiquidLens provides liquidLens,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -246,6 +249,7 @@ fun HapiTheme(
                 ) {
                     HapiBackdrop(Modifier.matchParentSize())
                     content()
+                    HapiLiquidLensHost(liquidLens)
                 }
             }
         }

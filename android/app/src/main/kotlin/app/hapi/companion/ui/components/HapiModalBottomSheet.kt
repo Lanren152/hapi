@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiGlassSurface
+import app.hapi.companion.ui.theme.radii
 
 /**
  * 全 App 底部浮层的共用入口（2026-11-23；2026-11-28 改根层 Host）。
@@ -115,7 +116,12 @@ private fun LegacyHapiModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = rememberModalBottomSheetState(),
-        scrimColor = Color.Black.copy(alpha = 0.42f),
+        // 玻璃浮层不再靠黑幕压页面：背后要看得见，玻璃才有内容可折射。
+        scrimColor = if (useGlass) {
+            Color.Black.copy(alpha = 0.22f)
+        } else {
+            Color.Black.copy(alpha = 0.42f)
+        },
         // 不透明变体由 M3 的 Surface 自己铺满整张浮层（含底部导航栏 inset）；
         // 透明容器只在内容层画玻璃，盖不到 inset。
         // 琉璃家族的浮窗统一走玻璃：opaque 只对纸张家族生效。
@@ -128,7 +134,18 @@ private fun LegacyHapiModalBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (useGlass) Modifier.hapiGlassSurface() else Modifier),
+                    .then(
+                        if (useGlass) {
+                            Modifier.hapiGlassSurface(
+                                lensKey = "hapi-bottom-sheet",
+                                lensRadius = MaterialTheme.radii.sheet,
+                                // 顶沿那圈弯折盖住内容，带子压在顶部内边距里。
+                                lensEdge = 10.dp,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 // M3 的手柄槽默认横向居中；挪进内容 Column 后要自己套居中容器，
                 // 否则 Column 的 Start 对齐会把 32dp 手柄顶到左边（2026-11-23 真机）。

@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,10 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -255,20 +260,53 @@ private fun HapiMaterial.rimBrush(): Brush = Brush.verticalGradient(
 )
 
 /**
- * 假玻璃浮层（GlassSurface 的 faux 版，2026-11-23）。
+ * 浮层玻璃（GlassSurface，2026-11-23；2026-12-13 接真折射）。
  *
  * 纸张家族：`surfaceContainerHigh` 94%；琉璃：`glassSurface`（深 50% 墨绿灰 /
- * 浅 90% 白）。统一加 0.5dp 描边 + 顶部 1px 高光 + 3% 静态颗粒。
- * 不承诺折射、不用 RenderEffect/Blur，API 26 全支持。只给底部浮层的容器用，
- * 不铺卡片/页面。真玻璃的 backdrop blur 需要 API 31+ 离屏合成，本版不做。
+ * 浅 90% 白），有 Haze Host 时采整页真模糊，否则退回半透色。
+ * 2026-12-13 起，传 [lensKey] 且设备是 API 33+ 的琉璃浮层会在沿口内侧
+ * [lensEdge] 宽的一圈里做 AGSL 折射（见 HapiLiquidLens），罩子同时减半透明，
+ * 让背后的页面透进来；其他情况仍是 0.5dp 描边 + 1px 高光 + 3% 颗粒这套画法。
  */
 @Composable
-fun Modifier.hapiGlassSurface(): Modifier {
+fun Modifier.hapiGlassSurface(
+    lensKey: Any? = null,
+    lensRadius: Dp = 30.dp,
+    lensEdge: Dp = 14.dp,
+): Modifier {
     // 玻璃家族给的是半透墨绿灰/白；纸张家族退回 94% 容器色。
     val material = hapiGlassMaterial()
     val container = material.fill
     val shape = hapiSheetShape()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // API 33+ 的浮层也接真折射：沿口内侧那圈弯折背后的模糊画面。
+    val lensState = LocalHapiLiquidLens.current
+    val density = LocalDensity.current
+    // 真折射是琉璃家族的特性；纸张家族保持它们自己的纸面语言。
+    val activeKey = lensKey?.takeIf {
+        lensState?.isSupported == true && LocalHapiPalette.current == HapiPalette.GRAPHITE
+    }
+    val lensModifier = if (activeKey != null && lensState != null) {
+        val radiusPx = with(density) { lensRadius.toPx() }
+        val edgePx = with(density) { lensEdge.toPx() }
+        Modifier.onGloballyPositioned { coordinates ->
+            lensState.update(activeKey, coordinates.boundsInWindow(), radiusPx, edgePx, material.fill)
+        }
+    } else {
+        Modifier
+    }
+    if (activeKey != null && lensState != null) {
+        DisposableEffect(lensState, activeKey) {
+            onDispose { lensState.remove(activeKey) }
+        }
+    }
+    // 有真折射时罩子要更透：模糊交给 Haze，边缘弯折交给着色器，
+    // 底色只负责把字托住，不负责把页面盖死。
+    val tint = if (activeKey != null) {
+        container.copy(alpha = container.alpha * 0.5f)
+    } else {
+        container
+    }
 
     // 有 Host 时采真实背景：把整页画进采样层再模糊，浮层里看到的是压扁后的
     // 页面本身（磨砂玻璃）；没有 Host（预览、独立 Dialog）退回纯色半透。
@@ -277,19 +315,20 @@ fun Modifier.hapiGlassSurface(): Modifier {
         Modifier.hazeEffect(
             state = hazeState,
             style = HazeStyle(
-                backgroundColor = container.compositeOver(MaterialTheme.colorScheme.background),
-                tints = listOf(HazeTint(container)),
+                backgroundColor = tint.compositeOver(MaterialTheme.colorScheme.background),
+                tints = listOf(HazeTint(tint)),
                 blurRadius = 48.dp,
                 noiseFactor = 0f,
-                fallbackTint = HazeTint(container),
+                fallbackTint = HazeTint(tint),
             ),
         )
     } else {
-        Modifier.background(container, shape)
+        Modifier.background(tint, shape)
     }
 
     return this
         .clip(shape)
+        .then(lensModifier)
         .then(haze)
         .drawWithContent {
             drawGlassEdgeLight(
@@ -317,15 +356,47 @@ fun Modifier.hapiGlassSurface(): Modifier {
 /**
  * 液态玻璃条（2026-12-12）：贴在页面里的常驻玻璃，比如输入条。
  *
- * 和浮层玻璃的区别：不采背景模糊——常驻表面每帧离屏采样太重；靠半透底色 +
- * 顶沿薄雾 + 底沿内阴影 + 0.5dp 受光沿口立住，中间完全清晰，内容全部画在
- * 光之上。全部静态，不进环境时钟。纸张家族没有 `glassSurface`，原样返回，
- * 调用方继续走卡面那套。
+ * 2026-12-13 起在 API 33+ 接真折射：传 [lensKey] 的玻璃把矩形登记给
+ * [LocalHapiLiquidLens]，根部着色器在沿口内侧 [lensEdge] 宽的一圈里弯折
+ * 背后的真实画面（列表、图片、文字都跟着弯），中心保持清晰。没有 AGSL 的
+ * 设备退回旧画法：半透底色 + 顶沿薄雾 + 底沿内阴影 + 0.5dp 受光沿口。
+ *
+ * 透镜带要窄于玻璃内边距，否则带里的前景字会被弯；[lensRadius] 只影响
+ * 着色器里的圆角，和传入的 [shape] 对上即可。
  */
 @Composable
-fun Modifier.hapiLiquidGlass(shape: Shape, focused: Boolean = false): Modifier {
+fun Modifier.hapiLiquidGlass(
+    shape: Shape,
+    focused: Boolean = false,
+    lensKey: Any? = null,
+    lensRadius: Dp = 24.dp,
+    lensEdge: Dp = 12.dp,
+): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
+    val lensState = LocalHapiLiquidLens.current
+    val density = LocalDensity.current
+    val activeKey = lensKey?.takeIf { lensState?.isSupported == true }
+    // 有真折射时玻璃可以更清：中间的清晰度交给透镜，不靠厚底罩。
+    val fill = if (activeKey != null) {
+        material.fill.copy(alpha = material.fill.alpha * 0.62f)
+    } else {
+        material.fill
+    }
+    val lensModifier = if (activeKey != null && lensState != null) {
+        val radiusPx = with(density) { lensRadius.toPx() }
+        val edgePx = with(density) { lensEdge.toPx() }
+        Modifier.onGloballyPositioned { coordinates ->
+            lensState.update(activeKey, coordinates.boundsInWindow(), radiusPx, edgePx, material.fill)
+        }
+    } else {
+        Modifier
+    }
+    if (activeKey != null && lensState != null) {
+        DisposableEffect(lensState, activeKey) {
+            onDispose { lensState.remove(activeKey) }
+        }
+    }
     // 聚焦是一条状态：沿口提亮（上沿最明显），不换色、不加光晕（V-01）。
     val rim = if (focused) {
         Brush.verticalGradient(
@@ -340,7 +411,8 @@ fun Modifier.hapiLiquidGlass(shape: Shape, focused: Boolean = false): Modifier {
     }
     return this
         .clip(shape)
-        .background(material.fill, shape)
+        .then(lensModifier)
+        .background(fill, shape)
         .drawWithContent {
             drawGlassEdgeLight(
                 material = material,
