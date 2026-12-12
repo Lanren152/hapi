@@ -24,6 +24,7 @@ import type { InlineMediaSource } from "@/modules/common/inlineMediaSource";
 import { sharedFileOrigin, stageSharedFileOnHub } from "@/modules/common/sharedFile";
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from "@/modules/common/displayImagePrompt";
 import { resolveSkill } from "@/modules/common/skills";
+import { snapshotArtifactPath } from "@/modules/common/artifactSnapshot";
 import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, parseRichBlock, toSessionSummaryMetadata } from '@hapi/protocol'
 import { auditConclusionCard, renderOpenUi } from '@hapi/protocol/openui'
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
@@ -534,6 +535,27 @@ function createHapiMcpServer(
                 }],
                 isError: true,
             };
+        }
+        if (parsed.block.type === 'artifact') {
+            // ReadFile only serves the session working directory. Snapshot an
+            // outside file here so the card cannot render and then fail on tap.
+            const snapshot = await snapshotArtifactPath(
+                parsed.block.path,
+                workingDirectory ?? process.cwd()
+            );
+            if (!snapshot.ok) {
+                return {
+                    content: [{
+                        type: 'text' as const,
+                        text: `Rejected hapi-block: ${snapshot.error}`,
+                    }],
+                    isError: true,
+                };
+            }
+            if (snapshot.copied) {
+                logger.debug('[hapiMCP] artifact outside the workspace, card points at snapshot:', snapshot.path);
+            }
+            parsed.block.path = snapshot.path;
         }
         const fence = '```hapi-block\n' + JSON.stringify(parsed.block) + '\n```';
         client.sendAgentMessage({

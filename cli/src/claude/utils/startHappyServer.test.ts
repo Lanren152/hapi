@@ -116,7 +116,9 @@ describe('startHappyServer skill_lookup', () => {
             'display_image',
             'display_video',
             'display_media',
+            'send_file',
             'render_block',
+            'render_ui',
             'session_job',
             'schedule',
             'ping_peer',
@@ -313,12 +315,14 @@ describe('startHappyServer skill_lookup', () => {
         await mcp.connect(new StreamableHTTPClientTransport(new URL(server.url)))
         const tools = await mcp.listTools()
 
-        expect(server.toolNames).toEqual(['display_image', 'display_video', 'display_media', 'render_block', 'session_job', 'schedule', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'])
+        expect(server.toolNames).toEqual(['display_image', 'display_video', 'display_media', 'send_file', 'render_block', 'render_ui', 'session_job', 'schedule', 'list_peers', 'ping_peer', 'inspect_peer', 'spawn_peer', 'spawn_session'])
         expect(tools.tools.map((tool) => tool.name)).toEqual([
             'display_image',
             'display_video',
             'display_media',
+            'send_file',
             'render_block',
+            'render_ui',
             'session_job',
             'schedule',
             'ping_peer',
@@ -602,7 +606,7 @@ describe('startHappyServer peer tools kill switch', () => {
     it('omits peer tools from registration and toolNames when HAPI_DISABLE_PEER_TOOLS is set', async () => {
         process.env.HAPI_DISABLE_PEER_TOOLS = '1'
         const { toolNames } = await startServer()
-        expect(toolNames).toEqual(['change_title', 'display_image', 'display_video', 'display_media', 'render_block', 'session_job', 'schedule'])
+        expect(toolNames).toEqual(['change_title', 'display_image', 'display_video', 'display_media', 'send_file', 'render_block', 'render_ui', 'session_job', 'schedule'])
         const tools = await client!.listTools()
         const names = tools.tools.map((tool) => tool.name)
         expect(names).not.toContain('list_peers')
@@ -610,5 +614,77 @@ describe('startHappyServer peer tools kill switch', () => {
         expect(names).not.toContain('inspect_peer')
         expect(names).not.toContain('spawn_peer')
         expect(names).toEqual(expect.arrayContaining(['display_image', 'display_video', 'display_media', 'render_block', 'session_job', 'schedule']))
+    })
+})
+
+describe('startHappyServer artifact snapshot', () => {
+    let sandboxDir: string
+    let workingDirectory: string
+    let client: Client | null
+    let stopServer: (() => void) | null
+    let sendAgentMessage: ReturnType<typeof vi.fn>
+
+    beforeEach(async () => {
+        sandboxDir = await mkdtemp(join(tmpdir(), 'hapi-artifact-mcp-'))
+        workingDirectory = join(sandboxDir, 'repo')
+        await mkdir(workingDirectory, { recursive: true })
+        client = null
+        stopServer = null
+    })
+
+    afterEach(async () => {
+        await client?.close()
+        stopServer?.()
+        await rm(sandboxDir, { recursive: true, force: true })
+    })
+
+    async function connect(): Promise<Client> {
+        sendAgentMessage = vi.fn()
+        const sessionClient = {
+            sessionId: 'artifact-session',
+            getMetadata: () => ({ name: 'Artifact', path: workingDirectory, flavor: 'claude' }),
+            updateMetadata: vi.fn(),
+            sendAgentMessage,
+            sendClaudeSessionMessage: vi.fn()
+        } as unknown as ApiSessionClient
+        const server = await startHappyServer(sessionClient, { workingDirectory })
+        stopServer = server.stop
+        client = new Client({ name: 'hapi-artifact-test', version: '1.0.0' }, { capabilities: {} })
+        await client.connect(new StreamableHTTPClientTransport(new URL(server.url)))
+        return client
+    }
+
+    it('rewrites an outside artifact path to a workspace snapshot', async () => {
+        const outside = join(sandboxDir, 'outside', 'report.md')
+        await mkdir(join(sandboxDir, 'outside'), { recursive: true })
+        await writeFile(outside, '# report')
+        const mcp = await connect()
+
+        const result = await mcp.callTool({
+            name: 'render_block',
+            arguments: {
+                block: JSON.stringify({ v: 1, type: 'artifact', title: 'Report', kind: 'markdown', path: outside })
+            }
+        }) as ToolResult
+
+        expect(result.isError).toBe(false)
+        const sent = sendAgentMessage.mock.calls[0]?.[0]?.message as string
+        expect(sent).toContain('.hapi/artifacts/')
+        expect(sent).not.toContain(outside)
+    })
+
+    it('rejects a missing artifact file before sending the card', async () => {
+        const mcp = await connect()
+
+        const result = await mcp.callTool({
+            name: 'render_block',
+            arguments: {
+                block: JSON.stringify({ v: 1, type: 'artifact', title: 'Report', kind: 'markdown', path: 'missing.md' })
+            }
+        }) as ToolResult
+
+        expect(result.isError).toBe(true)
+        expect(result.content?.[0]?.text).toContain('not found')
+        expect(sendAgentMessage).not.toHaveBeenCalled()
     })
 })

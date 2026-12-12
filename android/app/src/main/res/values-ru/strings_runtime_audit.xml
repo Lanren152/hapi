@@ -5,6 +5,7 @@
     <string name="runtime_files_error">Не удалось загрузить файлы. Проверьте подключение к компьютеру и повторите попытку.</string>
     <string name="runtime_file_error">Не удалось прочитать файл. Проверьте подключение к компьютеру и повторите попытку.</string>
     <string name="files_viewer_missing">Файл не найден. Возможно, он перемещён или удалён.</string>
+    <string name="files_viewer_outside_workspace">Файл находится вне рабочей папки сессии, поэтому HAPI не может его открыть. Попросите ассистента скопировать файл в рабочую папку и отправить карточку снова либо отправить его карточкой файла.</string>
     <string name="runtime_offline_cached">Компьютер не в сети — показаны последние синхронизированные данные</string>
     <string name="runtime_reconnected">Соединение восстановлено</string>
     <string name="runtime_schedule_deleted_many">Удалено задач: %1$d</string>

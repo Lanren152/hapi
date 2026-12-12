@@ -529,7 +529,7 @@ private fun DiffContent(
         is DiffUiState.Failed -> HintBlock(
             text = fileErrorText(diff.message),
             detail = diff.message,
-            onRetry = onRetry,
+            onRetry = retryFor(diff.message, onRetry),
         )
         is DiffUiState.Ready -> diff.files.forEach { file ->
             DiffView(file = file, compact = false, modifier = Modifier.fillMaxWidth())
@@ -552,7 +552,7 @@ private fun FileContent(
         is FileContentUiState.Failed -> HintBlock(
             text = fileErrorText(content.message),
             detail = content.message,
-            onRetry = onRetry,
+            onRetry = retryFor(content.message, onRetry),
         )
         FileContentUiState.Empty -> HintBlock(stringResource(R.string.files_viewer_empty))
         FileContentUiState.Binary -> HintBlock(stringResource(R.string.files_viewer_binary))
@@ -598,16 +598,34 @@ private val missingFilePattern = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-/** 文件读不出来时先分清「没有这个文件」和「连不上电脑」，别让用户白查连接。 */
+/** 文件读不出来时先分清「没有这个文件」「越出工作目录」和「连不上电脑」，别让用户白查连接。 */
+internal enum class FileReadErrorKind { Missing, OutsideWorkspace, Generic }
+
+private val outsideWorkspacePattern = Regex(
+    "outside the working directory",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun fileReadErrorKind(message: String?): FileReadErrorKind = when {
+    message == null -> FileReadErrorKind.Generic
+    outsideWorkspacePattern.containsMatchIn(message) -> FileReadErrorKind.OutsideWorkspace
+    missingFilePattern.containsMatchIn(message) -> FileReadErrorKind.Missing
+    else -> FileReadErrorKind.Generic
+}
+
 @Composable
 private fun fileErrorText(message: String?): String =
     stringResource(
-        if (message != null && missingFilePattern.containsMatchIn(message)) {
-            R.string.files_viewer_missing
-        } else {
-            R.string.runtime_file_error
+        when (fileReadErrorKind(message)) {
+            FileReadErrorKind.Missing -> R.string.files_viewer_missing
+            FileReadErrorKind.OutsideWorkspace -> R.string.files_viewer_outside_workspace
+            FileReadErrorKind.Generic -> R.string.runtime_file_error
         },
     )
+
+/** 越界重试永远不会成功，把按钮藏掉。 */
+private fun retryFor(message: String?, onRetry: () -> Unit): (() -> Unit)? =
+    if (fileReadErrorKind(message) == FileReadErrorKind.OutsideWorkspace) null else onRetry
 
 @Composable
 private fun HintBlock(
