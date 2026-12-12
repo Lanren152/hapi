@@ -76,7 +76,7 @@ internal fun QuotaWindowProgress(
             )
             Text(
                 text = percentText,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
                 color = if (depleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -104,7 +104,7 @@ internal fun QuotaWindowProgress(
             Spacer(Modifier.height(3.dp))
             Text(
                 text = reset,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.hapi.hint,
             )
         }

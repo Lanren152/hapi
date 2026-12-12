@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -187,7 +188,17 @@ internal fun UsageQuotaSection(quotas: List<ProviderQuota>) {
         quotas.forEach { quota ->
             PlainSurface(
                 shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                // 二八配色：全屏只让“使用中”的额度卡透色，其余保持中性。
+                color = if (quota.isActive) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (quota.isActive) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -332,7 +343,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                 modifier = Modifier.padding(top = MaterialTheme.spacing.xxs),
             )
         }
@@ -392,7 +403,7 @@ internal fun UsageBarList(rows: List<UsageSummaryBucket>) {
                     )
                     Text(
                         text = UsageMath.formatTokens(row.totalTokens),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = MaterialTheme.spacing.xl),
                     )
@@ -405,7 +416,7 @@ internal fun UsageBarList(rows: List<UsageSummaryBucket>) {
                         UsageMath.formatTokens(row.inputTokens),
                         UsageMath.formatTokens(row.outputTokens),
                     ),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = MaterialTheme.spacing.xs),
                 )
