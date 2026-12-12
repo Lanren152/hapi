@@ -323,16 +323,31 @@ fun Modifier.hapiGlassSurface(): Modifier {
  * 调用方继续走卡面那套。
  */
 @Composable
-fun Modifier.hapiLiquidGlass(shape: Shape): Modifier {
+fun Modifier.hapiLiquidGlass(shape: Shape, focused: Boolean = false): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
+    // 聚焦是一条状态：沿口提亮（上沿最明显），不换色、不加光晕（V-01）。
+    val rim = if (focused) {
+        Brush.verticalGradient(
+            listOf(
+                material.rimTop.copy(alpha = (material.rimTop.alpha * 1.5f).coerceAtMost(1f)),
+                material.rimMiddle.copy(alpha = (material.rimMiddle.alpha * 1.4f).coerceAtMost(1f)),
+                material.rimBottom,
+            ),
+        )
+    } else {
+        material.rimBrush()
+    }
     return this
         .clip(shape)
         .background(material.fill, shape)
         .drawWithContent {
-            drawGlassEdgeLight(material = material, sheenHeight = 16.dp.toPx())
+            drawGlassEdgeLight(
+                material = material,
+                sheenHeight = (if (focused) 22.dp else 16.dp).toPx(),
+            )
             drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
             drawContent()
         }
-        .border(0.5.dp, material.rimBrush(), shape)
+        .border(0.5.dp, rim, shape)
 }

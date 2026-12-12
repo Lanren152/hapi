@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,6 +16,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,6 +86,7 @@ import androidx.core.graphics.drawable.toBitmap
 import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
+import app.hapi.companion.ui.components.hapiMediaFrame
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.ChatMedia
@@ -181,6 +184,7 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
     // 图片分支保留完整下载状态；视频/音频/文件仍由各自卡片订阅，避免重复请求。
     val localState = rememberLocalMedia(block, media)
     val localFile = localState.file
+    val interaction = remember { MutableInteractionSource() }
     Column(modifier = modifier.fillMaxWidth()) {
         SubcomposeAsyncImage(
             model = localFile ?: url,
@@ -190,9 +194,16 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 360.dp)
-                .clip(RoundedCornerShape(MaterialTheme.radii.block))
                 .testTag("chat-image-" + block.imageId)
-                .clickable {
+                // 玻璃只包边：外沿把图从页底分出来，图本体不糊（I-77）。
+                .hapiMediaFrame(
+                    shape = RoundedCornerShape(MaterialTheme.radii.block),
+                    interactionSource = interaction,
+                )
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                ) {
                     if (openGallery != null) {
                         openGallery(block.imageId)
                     } else {
@@ -396,7 +407,7 @@ private fun FanImageCard(
             .widthIn(max = maxWidth)
             .heightIn(max = FanMaxHeight)
             .aspectRatio(ratio)
-            .clip(RoundedCornerShape(6.dp))
+            .hapiMediaFrame(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clearAndSetSemantics {},
         loading = {
@@ -438,7 +449,7 @@ private fun PeekCard(image: GeneratedImageBlock, modifier: Modifier = Modifier) 
     val localState = rememberLocalMedia(image, media)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .hapiMediaFrame(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clearAndSetSemantics {},
     ) {

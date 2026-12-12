@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -234,6 +235,9 @@ fun ChatComposer(
             // 底沿内阴影、0.5dp 受光沿口都由 hapiLiquidGlass 画，中间保持清晰，
             // 内容压在光之上。纸张家族没有玻璃色，继续走卡面 + 投影那套。
             val glassField = MaterialTheme.hapi.glassSurface != null
+            // 输入条的沿口要跟着焦点走：进入输入即提亮，退出即回落（状态反馈，V-01）。
+            val fieldInteraction = remember { MutableInteractionSource() }
+            val fieldFocused by fieldInteraction.collectIsFocusedAsState()
             // 浅色主题的玻璃容器要落影（V-14 两层）：白玻璃压在白页上，
             // 只有沿口会看丢；深色主题不投影，黑影在墨绿底上会糊成脏边。
             val glassFill = MaterialTheme.hapi.glassSurface
@@ -255,7 +259,7 @@ fun ChatComposer(
                                         softShadowTwoLayer(fill = glassFill, cornerRadius = fieldRadius)
                                     },
                                 )
-                                .hapiLiquidGlass(fieldShape)
+                                .hapiLiquidGlass(fieldShape, focused = fieldFocused)
                             MaterialTheme.hapi.isDark -> Modifier
                             else -> Modifier.drawWithCache { softShadow(cardFill, fieldRadius) }
                         },
@@ -355,6 +359,7 @@ fun ChatComposer(
                             BasicTextField(
                                 value = fieldValue,
                                 onTextLayout = { fieldLayout = it },
+                                interactionSource = fieldInteraction,
                                 onValueChange = { next ->
                                     val accepted = cursorDragGuard.filter(fieldValue, next)
                                     if (accepted != fieldValue) {

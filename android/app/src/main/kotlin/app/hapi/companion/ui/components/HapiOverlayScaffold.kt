@@ -167,12 +167,13 @@ fun HapiOverlayScaffold(
                         .background(
                             Brush.verticalGradient(
                                 // 标题那一带必须压住下面的正文：0.62 时消息会
-                                // 透过标题（2026-12-12 浅色真机截图确认）。抬到
-                                // 0.82，只在羽化段化开，仍不是一块实心板。
+                                // 透过标题（2026-12-12 浅色真机截图确认）；抬到
+                                // 0.82 后深色下仍能看出字的轮廓（同日复查），
+                                // 再抬到 0.93——只在羽化段化开，仍不是一块实心板。
                                 0f to background.copy(alpha = 0.99f),
-                                statusStop to background.copy(alpha = 0.96f),
-                                barStop to background.copy(alpha = 0.82f),
-                                midStop to background.copy(alpha = 0.45f),
+                                statusStop to background.copy(alpha = 0.97f),
+                                barStop to background.copy(alpha = 0.93f),
+                                midStop to background.copy(alpha = 0.55f),
                                 1f to background.copy(alpha = 0f),
                             ),
                         ),

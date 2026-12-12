@@ -18,24 +18,27 @@ internal fun hapiPressScaleTarget(
     pressed: Boolean,
     enabled: Boolean,
     motionEnabled: Boolean,
-): Float = if (pressed && enabled && motionEnabled) HAPI_PRESS_SCALE else 1f
+    scale: Float = HAPI_PRESS_SCALE,
+): Float = if (pressed && enabled && motionEnabled) scale else 1f
 
 /**
  * 主/次操作的共用按压反馈：只观察 interactionSource，不接管 ripple 或点击。
  *
  * - 按下 90ms 到 0.96；松开用轻微 spring 回到 1。
  * - 系统减弱动效时直接保持 1，ripple 仍由原按钮/indication 负责。
+ * - 图片这类大面积目标用 [pressedScale] 收窄（0.985），缩太多会晃眼。
  */
 @Composable
 fun Modifier.hapiPressScale(
     interactionSource: MutableInteractionSource,
     enabled: Boolean = true,
+    pressedScale: Float = HAPI_PRESS_SCALE,
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val motionEnabled = ValueAnimator.areAnimatorsEnabled()
     val scale = remember { Animatable(1f) }
-    LaunchedEffect(pressed, enabled, motionEnabled) {
-        val target = hapiPressScaleTarget(pressed, enabled, motionEnabled)
+    LaunchedEffect(pressed, enabled, motionEnabled, pressedScale) {
+        val target = hapiPressScaleTarget(pressed, enabled, motionEnabled, pressedScale)
         if (!motionEnabled || !enabled) {
             scale.snapTo(1f)
         } else if (target < 1f) {

@@ -12,6 +12,11 @@ class HapiSharedMotionTest {
         assertEquals(1f, hapiPressScaleTarget(pressed = false, enabled = true, motionEnabled = true))
         assertEquals(1f, hapiPressScaleTarget(pressed = true, enabled = false, motionEnabled = true))
         assertEquals(1f, hapiPressScaleTarget(pressed = true, enabled = true, motionEnabled = false))
+        // 图片这类大面积目标用轻按压：0.985，缩太多会晃眼。
+        assertEquals(
+            0.985f,
+            hapiPressScaleTarget(pressed = true, enabled = true, motionEnabled = true, scale = 0.985f),
+        )
     }
 
     @Test

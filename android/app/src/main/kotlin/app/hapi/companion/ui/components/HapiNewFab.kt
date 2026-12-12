@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -12,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
@@ -56,6 +58,7 @@ fun HapiNewFab(
     )
     val spoken = contentDescription
     val click = onClick
+    val interaction = remember { MutableInteractionSource() }
     val fabModifier = modifier
         .then(
             if (darkCanvas || MaterialTheme.hapi.signature != null) {
@@ -69,6 +72,8 @@ fun HapiNewFab(
                 Modifier
             },
         )
+        // 按下缩到 0.96 再弹回：玻璃球的手感，减弱动效时自动停。
+        .hapiPressScale(interaction)
         .hapiActionGlow(colors.primary, shape)
         .clearAndSetSemantics {
             this.contentDescription = spoken
@@ -87,6 +92,7 @@ fun HapiNewFab(
             containerColor = container,
             contentColor = colors.onSurface,
             elevation = elevation,
+            interactionSource = interaction,
         ) {
             Icon(icon, contentDescription = null)
         }
@@ -100,6 +106,7 @@ fun HapiNewFab(
             containerColor = container,
             contentColor = colors.onSurface,
             elevation = elevation,
+            interactionSource = interaction,
         )
     }
 }
