@@ -718,13 +718,20 @@ internal fun ChatScreen(
             )
                 },
             ) { inner ->
-            // 聊天页取消背景光（2026-12-13 曹大人）：这一页铺自己的页面底色，
-            // 根部画布的三盏灯、天色、星光在这里被盖住；聊天里只留纯色底，
-            // 玻璃表面只透出消息本身，不再透出外面的光。
+            // 聊天页保留背景光（2026-12-13 曹大人：聊天页停留最长，也要光），
+            // 只让它做环境光：整页罩一层页面底色，光透出约四成。正文直接铺在
+            // 光上，满强度时那团光会从字后面走过、把对比度读成「一条打进来的
+            // 光」；压到四成后只剩随钟点走的明暗和色温，字不晃。玻璃气泡和
+            // 输入条照旧透出这部分光。以前这里是纯色底，光被完全盖住，已撤。
+            val pageScrim = MaterialTheme.colorScheme.background
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
+                    .background(
+                        pageScrim.copy(
+                            alpha = if (MaterialTheme.hapi.isDark) 0.58f else 0.50f,
+                        ),
+                    ),
             ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (routineHeader != null) {
