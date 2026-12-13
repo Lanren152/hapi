@@ -134,6 +134,10 @@ fun HapiOverlayScaffold(
     // 从 0 起步会让第一帧没遮罩、内容也顶到状态栏上，滑入时顶栏那块会闪。
     // 实测值随后覆盖，偏差最多几 dp。
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // 诊断（2026-12-14）：API 36 上时间栏背后仍能认出正文，先确认这一条的实测值。
+    androidx.compose.runtime.SideEffect {
+        app.hapi.companion.ui.theme.GlassProbe.reportStatusBar(statusBarHeight.value.toInt())
+    }
     val initialBarHeightPx = with(density) { (statusBarHeight + 64.dp).roundToPx() }
     var barHeightPx by remember { mutableIntStateOf(initialBarHeightPx) }
     val barHeight: Dp = with(density) { barHeightPx.toDp() }
@@ -264,15 +268,25 @@ fun HapiOverlayScaffold(
 
         if (floatingTopBar && statusBarHeight > 0.dp) {
             // 悬浮胶囊顶栏不再压整块遮罩，但状态栏那一小条必须托住系统图标：
-            // 滚动正文从时钟后面穿过会读成两层字。0.78 在真机截图里仍能认出
-            // 笔画，抬到 0.92，并把过渡区从 8dp 加到 16dp（2026-12-13 曹大人）。
+            // 滚动正文从时钟后面穿过会读成两层字。2026-12-14 主力机截图里
+            // 0.92 仍能辨认出时间栏背后的正文与白图上沿，抬到 0.96。
+            // 状态栏自己接实时模糊之前，这一条不往下调。
+            // 诊断：染色开关打开时整条改成品红，用来确认这一层到底有没有画。
+            val debugTint = app.hapi.companion.ui.theme.GlassProbe.maskDebug
+            val maskColor = if (debugTint) Color.Magenta else background
+            // 2026-12-14 真机定位：原来渐变是「0dp 处 0.96 → statusBar+16dp 处 0」，
+            // 整条从头顶就开始化开，时钟所在的那一带只剩五六成不透明度，正文自然
+            // 读得出来。改成「状态栏整段实心 0.96，只有下面 16dp 是过渡」。
+            val maskTotal = statusBarHeight + 16.dp
+            val solidStop = (statusBarHeight.value / maskTotal.value).coerceIn(0f, 1f)
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(statusBarHeight + 16.dp)
+                    .height(maskTotal)
                     .background(
                         Brush.verticalGradient(
-                            0f to background.copy(alpha = 0.92f),
+                            0f to maskColor.copy(alpha = 0.96f),
+                            solidStop to maskColor.copy(alpha = 0.96f),
                             1f to Color.Transparent,
                         ),
                     ),

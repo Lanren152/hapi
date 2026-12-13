@@ -111,6 +111,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import app.hapi.companion.ui.theme.GlassProbe
 import app.hapi.companion.ui.theme.HapiPalette
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.previewBackground
@@ -416,6 +417,8 @@ fun SettingsScreen(
                             current = theme.debugDayHour,
                             onSet = viewModel::setDebugDayHour,
                         )
+                        // 玻璃管线诊断（2026-12-14，P0）：调试包专用。
+                        GlassProbeSection()
                     }
                 }
 
@@ -1547,6 +1550,48 @@ private fun RouteHealthPage(
 
 /** `https://host:port` → `host:port`（自检页不显示协议）。 */
 private fun routeDisplayOrigin(origin: String): String = origin.substringAfter("://").trimEnd('/')
+
+/**
+ * 玻璃管线诊断（2026-12-14，P0）。
+ *
+ * 一次装机要回答三件事：每块玻璃有没有拿到采样源、罩色有多重、状态栏实测多高；
+ * 以及「外层 graphicsLayer 的 AGSL 能不能读到 Haze 输出」。
+ * 只在调试包出现。
+ */
+@Composable
+private fun GlassProbeSection() {
+    val mode = GlassProbe.mode
+    SettingsSection(title = "玻璃诊断") {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = MaterialTheme.spacing.xxl,
+                vertical = MaterialTheme.spacing.md,
+            ),
+        ) {
+            Text(
+                // summary() 内部读的是快照状态，玻璃上报变化时这段自己刷新。
+                text = GlassProbe.summary(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SettingsDivider()
+        listOf("关" to GlassProbe.MODE_OFF, "直通" to GlassProbe.MODE_PASSTHROUGH, "反转" to GlassProbe.MODE_SHIFT)
+            .forEach { (label, value) ->
+                ChoiceRow(
+                    label = "折射探针 · $label",
+                    selected = mode == value,
+                    onClick = { GlassProbe.selectMode(value) },
+                )
+            }
+        SettingsDivider()
+        ChoiceRow(
+            label = "顶栏遮罩染色",
+            selected = GlassProbe.maskDebug,
+            onClick = { GlassProbe.useMaskDebug(!GlassProbe.maskDebug) },
+        )
+    }
+}
 
 /**
  * V2.1 §3.3 调试位：把「一天的时刻」定在 00:00–24:00 任一点，

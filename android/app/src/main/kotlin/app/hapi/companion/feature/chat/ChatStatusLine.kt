@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.StatusDot
 import app.hapi.protocol.chat.ContextUsage
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.hapiSemantic
@@ -145,24 +147,32 @@ internal fun ChatStatusLine(
     // V2.1：状态行收进第二档轻玻璃胶囊，与输入条留出间距，底部烛光从缝里透出。
     val capsuleShape = RoundedCornerShape(percent = 50)
     val capsuleLens = remember { Any() }
-    Row(
-        modifier = modifier
+    // 玻璃底板单独一层：特效裹在它自己身上，胶囊里的字和进度条一点不沾。
+    Box(
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .then(
-                if (MaterialTheme.hapi.glassSurface != null) {
-                    Modifier.hapiLiquidGlass(
-                        shape = capsuleShape,
-                        lensKey = capsuleLens,
-                        lensRadius = 24.dp,
-                        lensEdge = 6.dp,
-                        blurRadius = 20.dp,
-                        hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
-                    )
-                } else {
-                    Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, capsuleShape)
-                },
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        if (MaterialTheme.hapi.glassSurface != null) {
+            HapiGlassBackdrop(
+                shape = capsuleShape,
+                lensRadius = 24.dp,
+                lensEdge = 6.dp,
+                blurRadius = 20.dp,
+                hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                probeName = "底部状态胶囊",
+                refract = true,
             )
+        } else {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, capsuleShape),
+            )
+        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .animateContentSize(
                 animationSpec = app.hapi.companion.ui.theme.Motion.spec(
@@ -210,7 +220,13 @@ internal fun ChatStatusLine(
                 style = MaterialTheme.typography.labelSmall,
                 // 文字用常规前景色，不用状态色：绿色/橙色小字在浅色底下对比度不足。
                 // 颜色语义只由左侧圆点承担。
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // 2026-12-14 真机：白底图片滚到胶囊正后方时，「剩 29%」被冲淡。
+                // 深色季改用完整前景色（比 onSurfaceVariant 高一档），浅色季维持。
+                color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -230,6 +246,7 @@ internal fun ChatStatusLine(
                 cacheRead = cacheRead,
             )
         }
+    }
     }
 }
 

@@ -115,6 +115,7 @@ import app.hapi.companion.feature.chat.attachments.AttachmentPolicy
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentUi
 import app.hapi.companion.feature.chat.attachments.rememberChipThumbnail
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
@@ -266,26 +267,34 @@ fun ChatComposer(
                     .fillMaxWidth()
                     .then(
                         when {
-                            glassField -> Modifier
-                                .then(
-                                    if (MaterialTheme.hapi.isDark || glassFill == null) Modifier
-                                    else Modifier.drawWithCache {
-                                        softShadowTwoLayer(fill = glassFill, cornerRadius = fieldRadius)
-                                    },
-                                )
-                                .hapiLiquidGlass(
-                                    fieldShape,
-                                    focused = fieldFocused,
-                                    lensKey = "chat-composer",
-                                    lensRadius = fieldRadius,
-                                    // 透镜带压在按钮外侧的空边里，不碰字和按钮。
-                                    lensEdge = 8.dp,
-                                    hazeState = hazeState,
-                                )
+                            glassField -> if (MaterialTheme.hapi.isDark || glassFill == null) {
+                                Modifier
+                            } else {
+                                Modifier.drawWithCache {
+                                    softShadowTwoLayer(fill = glassFill, cornerRadius = fieldRadius)
+                                }
+                            }
                             MaterialTheme.hapi.isDark -> Modifier
                             else -> Modifier.drawWithCache { softShadow(cardFill, fieldRadius) }
                         },
                     ),
+                // 玻璃底板单独一层压在内容下面：透镜带在按钮外侧的空边里走，
+                // 输入的文字、光标、按钮都不进折射层。
+                backdrop = if (glassField) {
+                    {
+                        HapiGlassBackdrop(
+                            shape = fieldShape,
+                            lensRadius = fieldRadius,
+                            lensEdge = 8.dp,
+                            hazeState = hazeState,
+                            focused = fieldFocused,
+                            probeName = "输入条",
+                            refract = true,
+                        )
+                    }
+                } else {
+                    null
+                },
             ) {
                 Column(modifier = Modifier.animateContentSize(Motion.spatialIn(Motion.Short))) {
                     if (attachments.isNotEmpty()) {

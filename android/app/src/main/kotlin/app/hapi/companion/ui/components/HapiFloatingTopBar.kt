@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.spacing
 
@@ -68,93 +71,119 @@ fun HapiFloatingTopBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (navigation != null) {
-            val navShape = CircleShape
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .topBarCapsule(navShape, haze),
-                contentAlignment = Alignment.Center,
-            ) { navigation() }
+            TopBarCapsule(
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                haze = haze,
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { navigation() }
+            }
         }
         val titleShape = RoundedCornerShape(percent = 50)
-        Box(
+        TopBarCapsule(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
-                .topBarCapsule(titleShape, haze)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
+                .heightIn(min = 48.dp),
+            shape = titleShape,
+            haze = haze,
+            probeName = "顶栏标题胶囊",
         ) {
-            if (titleContent != null) {
-                titleContent()
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (subtitle != null) {
+            // 只吃宽度、纵向按内容走：这里用 fillMaxSize 会拿到无界高度，胶囊会被撑满整屏。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (titleContent != null) {
+                    titleContent()
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (subtitle != null) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
         }
         actions?.let { actionContent ->
             val actionShape = RoundedCornerShape(percent = 50)
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .topBarCapsule(actionShape, haze)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                content = actionContent,
-            )
+            TopBarCapsule(
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = actionShape,
+                haze = haze,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    content = actionContent,
+                )
+            }
         }
     }
 }
 
-/** 第二档交互玻璃；纸张家族退回 94% 容器色 + 细描边。 */
+/**
+ * 第二档交互玻璃；纸张家族退回 94% 容器色 + 细描边。
+ *
+ * 2026-12-14：从「给容器加修饰符」改成「底板 + 内容」两层。修饰符版本会把
+ * 折射和模糊一起裹到标题文字上，真机第一版标题直接糊成一片。
+ */
 @Composable
-private fun Modifier.topBarCapsule(shape: Shape, haze: dev.chrisbanes.haze.HazeState?): Modifier {
+private fun TopBarCapsule(
+    modifier: Modifier = Modifier,
+    shape: Shape,
+    haze: dev.chrisbanes.haze.HazeState?,
+    probeName: String? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
     val glass = MaterialTheme.hapi.glassSurface
-    if (glass == null) {
-        return background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-    }
-    val lensKey = remember { Any() }
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    // 深色顶栏压在正文上时，V2.1 的 42% 玻璃太透：白字从胶囊里透出来，
-    // 标题和消息打架。顶栏这一处抬到 55%，浅色保持 68%。
-    val topFill = if (dark) glass.copy(alpha = maxOf(glass.alpha, 0.55f)) else glass
-    val fill = topFill.compositeOver(MaterialTheme.colorScheme.background)
-    return this
-        .then(
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (glass == null) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
+                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            )
+        } else {
+            val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            // 深色顶栏压在正文上时太透：白字会从胶囊里透出来，标题和消息打架。
+            val topFill = if (dark) glass.copy(alpha = maxOf(glass.alpha, 0.55f)) else glass
             if (!dark) {
                 // 浅色白玻璃压在浅页上只有沿口会看丢；补一层 V-14 的轻接触影。
-                Modifier.drawWithCache {
-                    softShadowTwoLayer(fill = fill, cornerRadius = 22.dp)
-                }
-            } else {
-                Modifier
-            },
-        )
-        .hapiLiquidGlass(
-            shape = shape,
-            lensKey = lensKey,
-            lensRadius = 24.dp,
-            lensEdge = 7.dp,
-            hazeState = haze,
-            blurRadius = 20.dp,
-            fillOverride = topFill,
-        )
+                val fill = topFill.compositeOver(MaterialTheme.colorScheme.background)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .drawWithCache { softShadowTwoLayer(fill = fill, cornerRadius = 22.dp) },
+                )
+            }
+            HapiGlassBackdrop(
+                shape = shape,
+                lensRadius = 24.dp,
+                lensEdge = 7.dp,
+                hazeState = haze,
+                blurRadius = 20.dp,
+                fillOverride = topFill,
+                probeName = probeName,
+                refract = true,
+            )
+        }
+        content()
+    }
 }

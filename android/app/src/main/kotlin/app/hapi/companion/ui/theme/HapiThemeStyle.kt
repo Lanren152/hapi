@@ -1,8 +1,11 @@
 package app.hapi.companion.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,12 +32,15 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -454,6 +460,49 @@ fun Modifier.hapiGlassSurface(
 }
 
 /**
+ * 玻璃底板（2026-12-14，P1）。
+ *
+ * `hapiLiquidGlass` 是「把这个容器变成玻璃」——效果会裹住容器里的所有孩子，
+ * 文字和图标跟着一起被弯、被糊。真机上第一版就是这么翻车的：标题整个糊成一片。
+ *
+ * 所以玻璃必须拆成两层：这个函数只画**底板**，铺满父容器、放在内容下面；
+ * 前景文字照常组合在上面，一点特效都不沾。调用方写成：
+ *
+ * ```
+ * Box { HapiGlassBackdrop(shape = …); 内容() }
+ * ```
+ */
+@Composable
+fun BoxScope.HapiGlassBackdrop(
+    shape: Shape,
+    lensRadius: Dp = 24.dp,
+    lensEdge: Dp = 12.dp,
+    hazeState: HazeState? = null,
+    blurRadius: Dp = 24.dp,
+    fillOverride: Color? = null,
+    focused: Boolean = false,
+    refract: Boolean = false,
+    probeName: String? = null,
+) {
+    Box(
+        Modifier
+            .matchParentSize()
+            .hapiLiquidGlass(
+                shape = shape,
+                focused = focused,
+                lensKey = null,
+                lensRadius = lensRadius,
+                lensEdge = lensEdge,
+                hazeState = hazeState,
+                fillOverride = fillOverride,
+                blurRadius = blurRadius,
+                probeName = probeName,
+                refract = refract,
+            ),
+    )
+}
+
+/**
  * 液态玻璃条（2026-12-12）：贴在页面里的常驻玻璃，比如输入条。
  *
  * 2026-12-13 起在 API 33+ 接真折射：传 [lensKey] 的玻璃把矩形登记给
@@ -484,14 +533,81 @@ fun Modifier.hapiLiquidGlass(
     fillOverride: Color? = null,
     /** 背后采样模糊半径（V2.1 第二档：顶栏胶囊 20dp）。 */
     blurRadius: Dp = 24.dp,
+    /**
+     * 玻璃管线诊断（2026-12-14，P0）：传了名字的玻璃会上报自己的实测状态，
+     * 并在探针打开时把罩色换成全透明、在 Haze 外面套一层 AGSL。
+     * 只有顶栏标题胶囊、底部状态胶囊、输入条三处传，其他玻璃不受影响。
+     */
+    probeName: String? = null,
+    /**
+     * 真折射（2026-12-14，P1）。只有常驻悬浮件开：顶栏胶囊、状态胶囊、输入条。
+     * 列表卡片、聊天气泡一律不开（`MATERIAL_PLAN.md:31` 的帧率红线）。
+     * API 33+ 走局部 AGSL；API 31–32 只保留 Haze 模糊 + 饱和度补偿。
+     */
+    refract: Boolean = false,
 ): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
     val lensOn = hapiLensAvailable(lensKey)
+    val refraction = remember { GlassRefraction() }
+    val light = LocalHapiLight.current
+    val refractLayer = when {
+        refract && Build.VERSION.SDK_INT >= 33 -> Modifier.graphicsLayer {
+            renderEffect = refraction.effect(
+                widthPx = size.width,
+                heightPx = size.height,
+                radiusPx = lensRadius.toPx(),
+                bandPx = lensEdge.toPx(),
+                density = this,
+                lightX = light.x,
+                lightY = light.y,
+            )?.asComposeRenderEffect()
+        }
+        // API 31–32：没有 RuntimeShader，折射层跳过；模糊照旧，补一层饱和度，
+        // 让背后的颜色还活着，不至于被半透明底色压成一块灰。
+        refract -> GlassRefraction.api31Vibrancy()
+        else -> Modifier
+    }
+    // 探针只在 API 33+ 有意义：低版本没有 RuntimeShader，打开只会把玻璃变透明。
+    val probeOn = probeName != null &&
+        GlassProbe.mode != GlassProbe.MODE_OFF &&
+        Build.VERSION.SDK_INT >= 33
+    val probeLayer = if (probeOn) {
+        Modifier.graphicsLayer { renderEffect = GlassProbe.composeEffect() }
+    } else {
+        Modifier
+    }
+    val density = LocalDensity.current
+    val probeTracker = if (probeName != null) {
+        Modifier.onGloballyPositioned { coordinates ->
+            GlassProbe.record(
+                GlassProbe.Record(
+                    name = probeName,
+                    hazeAttached = hazeState != null,
+                    fillAlpha = (fillOverride ?: material.fill).alpha,
+                    widthDp = (coordinates.size.width / density.density).toInt(),
+                    heightDp = (coordinates.size.height / density.density).toInt(),
+                ),
+            )
+        }
+    } else {
+        Modifier
+    }
     // 2026-12-13 真机教训：透镜只弯沿口那几 dp，中心的可读性仍靠罩色和背后模糊；
     // 有透镜时把罩色乘 0.62，胶囊只剩一圈描边，API 33+ 上文字直接穿过去。
     // 罩色一律按 V2.1 原值，透镜只负责边缘。
-    val fill = fillOverride ?: material.fill
+    val baseFill = fillOverride ?: material.fill
+    // 有真模糊和真折射之后，罩色就该让位了：玻璃靠「透」立住，不靠压暗。
+    // 深色压到 62%（顶栏 55%→34%），浅色留 78%（白玻璃压在白页上，
+    // 再淡文字就散了）。这一档是 1009 装机后按「看得出背后」定的。
+    val darkFill = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val fill = if (refract) {
+        baseFill.copy(alpha = baseFill.alpha * if (darkFill) 0.62f else 0.78f)
+    } else {
+        baseFill
+    }
+    // 探针模式下罩色让位（见上）：否则外层拿到的永远是一块不透明的板。
+    val backdropFill = if (probeOn) Color.Transparent else fill
     val lensModifier = if (lensOn) {
         // 透镜环回渗的是这块玻璃自己的罩色：气泡传了 fillOverride 时
         // 回渗玉色，不是通用墨绿灰（2026-12-13）。
@@ -504,19 +620,25 @@ fun Modifier.hapiLiquidGlass(
     // 胶囊仍是一块有颜色的玻璃，不会退化成透明塑料片。
     val backdrop = if (hazeState != null) {
         Modifier
-            .background(fill, shape)
+            .background(backdropFill, shape)
             .hazeEffect(
                 state = hazeState,
                 style = HazeStyle(
-                    backgroundColor = fill.compositeOver(MaterialTheme.colorScheme.background),
-                    tints = listOf(HazeTint(fill)),
+                    // 探针模式下底色也必须是全透明：compositeOver 会把「透明」算成
+                    // 一整块不透明的页面色，位移就看不出来了。
+                    backgroundColor = if (probeOn) {
+                        Color.Transparent
+                    } else {
+                        backdropFill.compositeOver(MaterialTheme.colorScheme.background)
+                    },
+                    tints = if (probeOn) emptyList() else listOf(HazeTint(fill)),
                     blurRadius = blurRadius,
                     noiseFactor = 0f,
                     fallbackTint = HazeTint(fill),
                 ),
             )
     } else {
-        Modifier.background(fill, shape)
+        Modifier.background(backdropFill, shape)
     }
     // 沿口跟着 24 小时主光源转：迎光面混时段色温，背光面收到极淡；
     // 聚焦仍是「沿口提亮」这条状态（V-01），由 helper 里的 boost 承担。
@@ -524,7 +646,12 @@ fun Modifier.hapiLiquidGlass(
     return this
         .clip(shape)
         .then(lensModifier)
+        // 探针层必须包在 Haze 外面：它要读的正是 Haze 画完的那一版像素。
+        .then(probeLayer)
+        // 折射层同理：输入就是下面这条 backdrop 已经画好的模糊底板。
+        .then(refractLayer)
         .then(backdrop)
+        .then(probeTracker)
         .drawWithContent {
             drawGlassEdgeLight(
                 material = material,

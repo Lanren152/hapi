@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,6 +41,11 @@ fun PlainSurface(
     shape: Shape = RectangleShape,
     modifier: Modifier = Modifier,
     border: BorderStroke? = null,
+    /**
+     * 底板层（2026-12-14）：玻璃要在内容**下面**单独一层。裹在容器修饰符上的
+     * 效果会把标题、图标、光标一起折弯抹糊，所以底板单独铺、内容压在上面。
+     */
+    backdrop: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -49,6 +55,7 @@ fun PlainSurface(
                 .then(if (border != null) Modifier.border(border, shape) else Modifier),
             propagateMinConstraints = true,
         ) {
+            backdrop?.invoke(this)
             content()
         }
     }
