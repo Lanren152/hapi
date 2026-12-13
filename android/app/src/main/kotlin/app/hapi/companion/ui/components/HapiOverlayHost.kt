@@ -190,12 +190,14 @@ fun HapiOverlayHost(
             }
 
             if (visible != null) {
+                // 琉璃的玻璃浮层要能看见背后的页面，黑幕降到 22%；纸张家族仍用 42%。
+                val sheetScrimAlpha = if (MaterialTheme.hapi.glassSurface != null) 0.22f else ScrimAlpha
                 // 遮罩：画在页面之上、浮层之下；点按关闭，拦截一切触摸。
                 Box(
                     Modifier
                         .fillMaxSize()
                         .drawBehind {
-                            drawRect(ScrimColor.copy(alpha = ScrimAlpha * host.progress.value))
+                            drawRect(ScrimColor.copy(alpha = sheetScrimAlpha * host.progress.value))
                         }
                         .pointerInput(host) {
                             detectTapGestures { host.requestDismiss() }
