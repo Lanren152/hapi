@@ -82,6 +82,7 @@ import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.HapiSearchField
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.git.GitFileStatus
@@ -168,17 +169,19 @@ fun FilesScreen(
     HapiOverlayScaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                navigationIcon = {
+            HapiFloatingTopBar(
+                title = "",
+                navigation = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.files_back))
                     }
                 },
-                title = {
+                titleContent = {
                     Text(
                         stringResource(R.string.files_title),
+                        style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier
                             .pageTitleFocus(titleFocus)
                             .semantics { heading() },

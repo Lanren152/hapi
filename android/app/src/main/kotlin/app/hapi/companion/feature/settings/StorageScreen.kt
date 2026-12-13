@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -76,22 +77,24 @@ fun StorageScreen(
     val state by viewModel.state.collectAsState()
 
     HapiOverlayScaffold(
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                title = {
-                    Text(
-                        stringResource(R.string.settings_storage),
-                        modifier = Modifier.semantics { heading() },
-                    )
-                },
-                navigationIcon = {
+            HapiFloatingTopBar(
+                title = "",
+                navigation = {
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.settings_back),
                         )
                     }
+                },
+                titleContent = {
+                    Text(
+                        stringResource(R.string.settings_storage),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() },
+                    )
                 },
             )
         },

@@ -94,6 +94,7 @@ import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.wire.ScratchlistAttachment
 import app.hapi.protocol.wire.ScratchlistEntry
@@ -185,19 +186,20 @@ fun ScratchlistScreen(
 
     HapiOverlayScaffold(
         modifier = modifier.fillMaxSize(),
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                navigationIcon = {
+            HapiFloatingTopBar(
+                title = "",
+                navigation = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.scratchlist_back))
                     }
                 },
-                title = {
+                titleContent = {
                     Column {
                         Text(
                             stringResource(R.string.scratchlist_title),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.semantics { heading() },
                         )
                         Text(

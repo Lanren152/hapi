@@ -75,6 +75,7 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 
 /**
@@ -100,24 +101,26 @@ fun NewSessionScreen(
     }
 
     HapiOverlayScaffold(
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                title = {
-                    Text(
-                        stringResource(R.string.new_session_title),
-                        modifier = Modifier
-                            .pageTitleFocus(titleFocus)
-                            .semantics { heading() },
-                    )
-                },
-                navigationIcon = {
+            HapiFloatingTopBar(
+                title = "",
+                navigation = {
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.new_session_back),
                         )
                     }
+                },
+                titleContent = {
+                    Text(
+                        stringResource(R.string.new_session_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier
+                            .pageTitleFocus(titleFocus)
+                            .semantics { heading() },
+                    )
                 },
             )
         },
