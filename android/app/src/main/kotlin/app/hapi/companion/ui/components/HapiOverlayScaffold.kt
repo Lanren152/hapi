@@ -135,7 +135,7 @@ fun HapiOverlayScaffold(
     // 否则深色 56dp、浅色 28dp（滚动内容从下面化开）。
     val darkCanvas = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val feather = when {
-        staticHeader -> 20.dp
+        staticHeader -> 8.dp
         darkCanvas -> 56.dp
         else -> 28.dp
     }
@@ -227,6 +227,13 @@ fun HapiOverlayScaffold(
                             )
                         },
                 )
+                // 遮罩浓度：有静态头部时顶栏底下没有内容穿过，不需要压成实心，
+                // 抬高这一段的亮度（2026-12-13 曹大人：顶部阴影面积太大）。
+                // 深色下 0.85 → 0.72，页面底光透上来约两成，暗带变成一条淡压边。
+                val topAlpha = if (staticHeader) 0.85f else 0.99f
+                val statusAlpha = if (staticHeader) 0.85f else 0.97f
+                val barAlpha = if (staticHeader) 0.72f else 0.93f
+                val midAlpha = if (staticHeader) 0.40f else 0.55f
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -237,10 +244,10 @@ fun HapiOverlayScaffold(
                                 // 透过标题（2026-12-12 浅色真机截图确认）；抬到
                                 // 0.82 后深色下仍能看出字的轮廓（同日复查），
                                 // 再抬到 0.93——只在羽化段化开，仍不是一块实心板。
-                                0f to background.copy(alpha = 0.99f),
-                                statusStop to background.copy(alpha = 0.97f),
-                                barStop to background.copy(alpha = 0.93f),
-                                midStop to background.copy(alpha = 0.55f),
+                                0f to background.copy(alpha = topAlpha),
+                                statusStop to background.copy(alpha = statusAlpha),
+                                barStop to background.copy(alpha = barAlpha),
+                                midStop to background.copy(alpha = midAlpha),
                                 1f to background.copy(alpha = 0f),
                             ),
                         ),
