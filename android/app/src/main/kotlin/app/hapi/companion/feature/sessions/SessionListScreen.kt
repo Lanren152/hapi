@@ -210,6 +210,7 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.hapiCardLift
 import app.hapi.companion.ui.theme.hapiActionGlow
 import app.hapi.companion.ui.theme.hapiFloatingChipBorder
@@ -4193,12 +4194,33 @@ private fun MachineHealthCard(machine: MachineFilterUi) {
         cpu?.let { add(stringResource(R.string.machine_health_cpu, it.roundToInt())) }
         memory?.let { add(stringResource(R.string.machine_health_memory, it.roundToInt())) }
     }.joinToString(sentenceSeparator(LocalConfiguration.current.locales[0].language))
-    Column(
+    // V2.1：机器状态收进 16dp 圆角的第二档轻玻璃条，不再裸铺在页底上。
+    val stripShape = RoundedCornerShape(16.dp)
+    val stripLens = remember { Any() }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.md)
-            .clearAndSetSemantics { contentDescription = spoken },
+            .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.xs)
+            .then(
+                if (MaterialTheme.hapi.glassSurface != null) {
+                    Modifier.hapiLiquidGlass(
+                        shape = stripShape,
+                        lensKey = stripLens,
+                        lensRadius = 16.dp,
+                        lensEdge = 7.dp,
+                        blurRadius = 20.dp,
+                    )
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, stripShape)
+                },
+            ),
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md)
+                .clearAndSetSemantics { contentDescription = spoken },
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
@@ -4225,6 +4247,7 @@ private fun MachineHealthCard(machine: MachineFilterUi) {
                 value = memory,
                 modifier = Modifier.weight(1f),
             )
+        }
         }
     }
 }

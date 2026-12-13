@@ -428,6 +428,8 @@ fun Modifier.hapiLiquidGlass(
      * 玉色气泡不能走通用墨绿灰，传进来只替换填充，沿口、薄雾、颗粒照旧。
      */
     fillOverride: Color? = null,
+    /** 背后采样模糊半径（V2.1 第二档：顶栏胶囊 20dp）。 */
+    blurRadius: Dp = 24.dp,
 ): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
@@ -452,7 +454,7 @@ fun Modifier.hapiLiquidGlass(
             style = HazeStyle(
                 backgroundColor = fill.compositeOver(MaterialTheme.colorScheme.background),
                 tints = listOf(HazeTint(fill)),
-                blurRadius = 24.dp,
+                blurRadius = blurRadius,
                 noiseFactor = 0f,
                 fallbackTint = HazeTint(fill),
             ),

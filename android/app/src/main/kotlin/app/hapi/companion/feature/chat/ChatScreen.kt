@@ -122,6 +122,7 @@ import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.chat.LatestUsage
 import java.io.File
@@ -668,55 +669,51 @@ internal fun ChatScreen(
                     .padding(bottom = padding.calculateBottomPadding()),
                 // 遮罩用聊天画布色；跟随主题时画布是透明的，交给主题背景。
                 topBar = {
-            TopAppBar(
-                expandedHeight = toolbarHeight,
-                // Follow the chat canvas so the bar reads as part of the
-                // conversation surface (WeChat-style), not a separate slab.
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
-                    }
-                },
-                title = { ChatTitle(state.header, reconnecting, viewModel::retry, titleFocus) },
-                actions = {
-                    // 顶栏放「聊天记录」（我的消息 / 日期 / 文件）——这是高频入口；
-                    // 关键词搜索挪进 ⋯ 菜单（2026-10-18 曹大人定稿）。
-                    IconButton(onClick = { historyOpen = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.List,
-                            contentDescription = stringResource(R.string.chat_history_find),
-                        )
-                    }
-                    val scratchlistCount by viewModel.scratchlistCount.collectAsState()
-                    val parentNavigation = parentSessionNavigation(state.header)
-                    SessionOverflowMenu(
-                        active = state.header.active,
-                        onOpenFiles = onOpenFiles,
-                        parentSessionName = parentNavigation?.name,
-                        onOpenParentSession = parentNavigation?.let { action ->
-                            { onOpenSession(action.sessionId) }
+                    HapiFloatingTopBar(
+                        title = "",
+                        navigation = {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
+                            }
                         },
-                        scratchlistCount = scratchlistCount,
-                        onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
-                        onRename = { renameDialogOpen = true },
-                        onCopyReference = copyReference,
-                        onMarkUnread = markUnread,
-                        onReopen = viewModel::reopenSession,
-                        onDelete = { deleteDialogOpen = true },
-                        // Draft-level action, relocated from the composer's
-                        // own overflow (one less button in the input bar).
-                        onParkDraft = if (viewModel.scratchlistEnabled && composerState.text.isNotBlank()) {
-                            viewModel::parkComposerDraft
-                        } else {
-                            null
+                        titleContent = { ChatTitle(state.header, reconnecting, viewModel::retry, titleFocus) },
+                        actions = {
+                            // 顶栏放「聊天记录」（我的消息 / 日期 / 文件）——这是高频入口；
+                            // 关键词搜索挪进 ⋯ 菜单（2026-10-18 曹大人定稿）。
+                            IconButton(onClick = { historyOpen = true }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.List,
+                                    contentDescription = stringResource(R.string.chat_history_find),
+                                )
+                            }
+                            val scratchlistCount by viewModel.scratchlistCount.collectAsState()
+                            val parentNavigation = parentSessionNavigation(state.header)
+                            SessionOverflowMenu(
+                                active = state.header.active,
+                                onOpenFiles = onOpenFiles,
+                                parentSessionName = parentNavigation?.name,
+                                onOpenParentSession = parentNavigation?.let { action ->
+                                    { onOpenSession(action.sessionId) }
+                                },
+                                scratchlistCount = scratchlistCount,
+                                onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
+                                onRename = { renameDialogOpen = true },
+                                onCopyReference = copyReference,
+                                onMarkUnread = markUnread,
+                                onReopen = viewModel::reopenSession,
+                                onDelete = { deleteDialogOpen = true },
+                                // Draft-level action, relocated from the composer's
+                                // own overflow (one less button in the input bar).
+                                onParkDraft = if (viewModel.scratchlistEnabled && composerState.text.isNotBlank()) {
+                                    viewModel::parkComposerDraft
+                                } else {
+                                    null
+                                },
+                            )
                         },
                     )
                 },
-            )
-                },
+                floatingTopBar = true,
             ) { inner ->
             // 聊天页保留背景光（2026-12-13 曹大人：聊天页停留最长，也要光），
             // 只让它做环境光：整页罩一层页面底色（V2.1：深 32% / 浅 28%），

@@ -60,6 +60,7 @@ import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
 import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 
 /** Session list with one hub/settings menu, centered title and a filter action. */
@@ -126,6 +127,7 @@ fun HomeScreen(
             searchOpen,
             chatDisplay.value.hideArchived,
         ),
+        floatingTopBar = true,
         topBar = {
             HomeTopBar(
                 activeHubUrl = activeHubUrl,
@@ -332,17 +334,9 @@ internal fun HomeTopBar(
 ) {
     var menuOpen by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
     var overflowOpen by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
-    CenterAlignedTopAppBar(
-        colors = hapiOverlayTopBarColors(),
-        title = {
-            Text(
-                stringResource(R.string.sessions_section_sessions),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-        },
-        navigationIcon = {
+    HapiFloatingTopBar(
+        title = "",
+        navigation = {
             // Anchor the only hub menu to its own icon, not the whole toolbar.
             val menuAnchor = rememberHapiMenuAnchor()
             Box(menuAnchor.modifier) {
@@ -399,6 +393,15 @@ internal fun HomeTopBar(
                     )
                 }
             }
+        },
+        titleContent = {
+            Text(
+                stringResource(R.string.sessions_section_sessions),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
         },
         actions = {
             // 会话搜索（2026-11-05）：入口固定在右侧；展开后同一位置变成关闭，

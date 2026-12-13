@@ -44,6 +44,7 @@ import app.hapi.companion.R
 import app.hapi.companion.ui.components.StatusDot
 import app.hapi.protocol.chat.ContextUsage
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.hapiSemantic
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
@@ -140,16 +141,34 @@ internal fun ChatStatusLine(
         }
     }
 
+    // V2.1：状态行收进第二档轻玻璃胶囊，与输入条留出间距，底部烛光从缝里透出。
+    val capsuleShape = RoundedCornerShape(percent = 50)
+    val capsuleLens = remember { Any() }
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .then(
+                if (MaterialTheme.hapi.glassSurface != null) {
+                    Modifier.hapiLiquidGlass(
+                        shape = capsuleShape,
+                        lensKey = capsuleLens,
+                        lensRadius = 24.dp,
+                        lensEdge = 6.dp,
+                        blurRadius = 20.dp,
+                        hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                    )
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, capsuleShape)
+                },
+            )
+            .padding(horizontal = 12.dp)
             .animateContentSize(
                 animationSpec = app.hapi.companion.ui.theme.Motion.spec(
                     app.hapi.companion.ui.theme.Motion.Quick,
                 ),
             )
             .padding(
-                horizontal = 16.dp,
                 vertical = if (canTapStatus) 0.dp else 3.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,

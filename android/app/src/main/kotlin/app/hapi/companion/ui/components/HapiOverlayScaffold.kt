@@ -121,6 +121,11 @@ fun HapiOverlayScaffold(
      * 机器块、chip 不会被遮罩洗成页面底色。
      */
     staticHeader: Boolean = false,
+    /**
+     * V2.1：顶栏改成悬浮玻璃胶囊组时传 true——不再画整块渐变遮罩，
+     * 内容直接滚动到胶囊后方，由胶囊自己的 20dp 模糊化开。
+     */
+    floatingTopBar: Boolean = false,
     topBar: @Composable () -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -188,7 +193,7 @@ fun HapiOverlayScaffold(
             )
         }
 
-        if (barHeightPx > 0) {
+        if (barHeightPx > 0 && !floatingTopBar) {
             val total = barHeight + feather
             if (feather > 0.dp) {
                 // 从截图看，原来的做法是「整块实心到标题栏底，再往下化开」，
@@ -253,6 +258,22 @@ fun HapiOverlayScaffold(
             } else {
                 Box(Modifier.fillMaxWidth().height(barHeight).background(background))
             }
+        }
+
+        if (floatingTopBar && statusBarHeight > 0.dp) {
+            // 悬浮胶囊顶栏不再压整块遮罩，但状态栏那一小条必须托住系统图标：
+            // 滚动正文从时钟后面穿过会读成两层字。只压状态栏 + 8dp，往下化开。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(statusBarHeight + 8.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to background.copy(alpha = 0.78f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
         }
 
         Box(Modifier.fillMaxWidth().onSizeChanged { barHeightPx = it.height }) { topBar() }

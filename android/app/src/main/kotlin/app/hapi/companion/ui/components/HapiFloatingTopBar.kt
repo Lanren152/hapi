@@ -1,0 +1,137 @@
+package app.hapi.companion.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiLiquidGlass
+import app.hapi.companion.ui.theme.spacing
+
+/**
+ * V2.1 悬浮玻璃胶囊顶栏（2026-12-13）。
+ *
+ * 不再用整块渐变遮罩压住页面，改成三颗独立的第二档交互玻璃：
+ * 左侧圆形导航钮、中间标题胶囊、右侧动作胶囊。胶囊之间留缝，
+ * 背后的天光、星海能从缝里透出来。滚动内容从胶囊后方穿过，
+ * 由 20dp 真模糊化开，不再出现压在文字上的重影。
+ *
+ * 第一颗胶囊自己带状态栏内边距；页面只把它交给 `HapiOverlayScaffold`
+ * 的 `topBar`，内容仍按 scaffold 量的高度避让。
+ */
+@Composable
+fun HapiFloatingTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    navigation: (@Composable () -> Unit)? = null,
+    /**
+     * 标题胶囊整体替换（聊天页要保留重连按钮与长按改名的语义）。
+     * 传了就忽略 [title]/[subtitle] 的文字排版。
+     */
+    titleContent: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val haze = LocalHapiPageHazeState.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (navigation != null) {
+            val navShape = CircleShape
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .topBarCapsule(navShape, haze),
+                contentAlignment = Alignment.Center,
+            ) { navigation() }
+        }
+        val titleShape = RoundedCornerShape(percent = 50)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .topBarCapsule(titleShape, haze)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (titleContent != null) {
+                titleContent()
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        val actionShape = RoundedCornerShape(percent = 50)
+        Row(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .topBarCapsule(actionShape, haze)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            content = actions,
+        )
+    }
+}
+
+/** 第二档交互玻璃；纸张家族退回 94% 容器色 + 细描边。 */
+@Composable
+private fun Modifier.topBarCapsule(shape: Shape, haze: dev.chrisbanes.haze.HazeState?): Modifier {
+    val glass = MaterialTheme.hapi.glassSurface
+    if (glass == null) {
+        return background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+    }
+    val lensKey = remember { Any() }
+    return hapiLiquidGlass(
+        shape = shape,
+        lensKey = lensKey,
+        lensRadius = 24.dp,
+        lensEdge = 7.dp,
+        hazeState = haze,
+        blurRadius = 20.dp,
+    )
+}
