@@ -170,6 +170,12 @@ fun HapiOverlayScaffold(
 
     val pageHaze = rememberHazeState()
 
+    // 采样源要罩住**整页**，包括顶栏：2026-12-13 主孔截图里顶栏胶囊背后
+    // 的白字笔画清晰可见，底部玻璃却是糊的。原因是 provider 只包了 content，
+    // 顶栏在它外面组合，读到的是 null，hapiLiquidGlass 直接退回纯色填充。
+    CompositionLocalProvider(
+        LocalHapiPageHazeState provides pageHaze,
+    ) {
     Box(modifier.fillMaxSize()) {
         // 遮罩画的是根层同一帧的完整背景，不是一块平涂纸色：
         // 淡出时只有光在呼吸，不会整页变暗/变亮（2026-11-28 曹大人报）。
@@ -182,16 +188,12 @@ fun HapiOverlayScaffold(
                 app.hapi.companion.ui.theme.HapiBackdrop()
             }
         }
-        CompositionLocalProvider(
-            LocalHapiPageHazeState provides pageHaze,
-        ) {
-            content(
-                PaddingValues(
-                    // 有静态头部时把羽化段也算进去：内容从遮罩化开之后开始。
-                    top = barHeight + if (staticHeader) feather else 0.dp,
-                ),
-            )
-        }
+        content(
+            PaddingValues(
+                // 有静态头部时把羽化段也算进去：内容从遮罩化开之后开始。
+                top = barHeight + if (staticHeader) feather else 0.dp,
+            ),
+        )
 
         if (barHeightPx > 0 && !floatingTopBar) {
             val total = barHeight + feather
@@ -281,6 +283,7 @@ fun HapiOverlayScaffold(
 
         Box(Modifier.align(Alignment.BottomCenter)) { snackbarHost() }
         Box(Modifier.align(Alignment.BottomEnd).padding(22.dp, 26.dp)) { floatingActionButton() }
+    }
     }
 }
 
