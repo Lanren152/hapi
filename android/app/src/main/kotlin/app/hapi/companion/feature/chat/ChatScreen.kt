@@ -718,6 +718,14 @@ internal fun ChatScreen(
             )
                 },
             ) { inner ->
+            // 聊天页取消背景光（2026-12-13 曹大人）：这一页铺自己的页面底色，
+            // 根部画布的三盏灯、天色、星光在这里被盖住；聊天里只留纯色底，
+            // 玻璃表面只透出消息本身，不再透出外面的光。
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (routineHeader != null) {
                     Box(
@@ -803,6 +811,7 @@ internal fun ChatScreen(
                         }
                     }
                 }
+            }
             }
             }
         }

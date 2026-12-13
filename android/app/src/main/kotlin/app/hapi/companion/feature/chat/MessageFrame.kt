@@ -143,12 +143,10 @@ internal fun MessageFrame(
                                     fillOverride = hapi.userBubble.copy(
                                         alpha = if (hapi.isDark) 0.62f else 0.72f,
                                     ),
-                                    // 真折射（2026-12-13）：气泡沿口内侧 6dp 把背后的
-                                    // 光和渐变弯进来，跟玻璃家族其它表面走同一条根部通道。
-                                    // key 用消息块 id，滚动时矩形跟着更新。
-                                    lensKey = probeId,
-                                    lensRadius = MaterialTheme.radii.bubble,
-                                    lensEdge = 6.dp,
+                                    // 气泡不接真折射（2026-12-13 曹大人）：透镜带会
+                                    // 采样气泡外侧的画面，压到第一行字上时把字洗掉半截，
+                                    // 看起来就是「一条光把文字折弯了」。气泡保留玉色
+                                    // 玻璃的填充、沿口、薄雾和颗粒，不再登记透镜矩形。
                                 ),
                             ) {
                                 Column(
