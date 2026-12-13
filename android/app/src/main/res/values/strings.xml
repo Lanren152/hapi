@@ -327,6 +327,7 @@
     <string name="sessions_reference_copied">Reference copied</string>
     <string name="sessions_marked_unread">Marked unread</string>
     <string name="sessions_error_fork">Fork failed</string>
+    <string name="sessions_error_fork_busy">This session is still running. Fork when it stops.</string>
     <string name="sessions_action_archive">Archive</string>
     <string name="sessions_action_delete">Delete</string>
     <string name="sessions_action_quick_menu">Quick menu</string>
@@ -769,6 +770,8 @@
     <string name="chat_fork_confirm_title">Fork this conversation?</string>
     <string name="chat_fork_confirm_body">A new session is created with a copy of the conversation. This session stays untouched.</string>
     <string name="chat_fork_confirm_ok">Fork</string>
+    <string name="chat_fork_blocked_title">Can\'t fork right now</string>
+    <string name="chat_fork_blocked_body">This session is still running, or messages are queued. Wait until it stops, then fork.</string>
     <string name="chat_notice_fork_failed">Fork failed</string>
     <string name="chat_context_percent_only">%1$d%%</string>
     <string name="chat_context_action_a11y">Context details, %1$d%% left</string>
@@ -1102,6 +1105,7 @@
         <item quantity="other">%d files</item>
     </plurals>
     <string name="chat_history_jump_failed">That message has not been loaded yet.</string>
+    <string name="chat_jump_locating">Locating the message…</string>
     <string name="chat_history_day">%1$d</string>
     <string name="chat_history_day_count">%1$s, %2$d messages</string>
     <string name="chat_history_day_empty">%1$s, no messages</string>

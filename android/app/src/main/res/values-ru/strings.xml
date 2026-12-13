@@ -930,6 +930,7 @@
     <string name="sessions_archived_back">← Назад ко всем сессиям</string>
     <string name="sessions_action_fork">Ответвить сессию</string>
     <string name="sessions_error_fork">Не удалось ответвить</string>
+    <string name="sessions_error_fork_busy">Сессия ещё выполняется. Ответвите, когда она остановится.</string>
     <string name="sessions_rename_clear">Очистить</string>
     <string name="session_row_unread">Непрочитано</string>
     <string name="session_row_read">Прочитано</string>
@@ -955,6 +956,8 @@
     <string name="chat_fork_confirm_title">Ответвить этот разговор?</string>
     <string name="chat_fork_confirm_body">Будет создана новая сессия с копией разговора. Текущая сессия не изменится.</string>
     <string name="chat_fork_confirm_ok">Ответвить</string>
+    <string name="chat_fork_blocked_title">Сейчас нельзя ответвить</string>
+    <string name="chat_fork_blocked_body">Сессия ещё выполняется или есть сообщения в очереди. Ответвите, когда она остановится.</string>
     <string name="chat_notice_fork_failed">Не удалось ответвить</string>
     <string name="chat_context_percent_only">%1$d%%</string>
     <string name="chat_context_action_a11y">Детали контекста, осталось %1$d%%</string>
@@ -1196,6 +1199,7 @@
     <string name="chat_history_today">Сегодня</string>
     <string name="chat_history_indexing">Загрузка всей переписки…</string>
     <string name="chat_history_jump_failed">Это сообщение ещё не загружено.</string>
+    <string name="chat_jump_locating">Ищу сообщение…</string>
     <string name="chat_history_day">%1$d</string>
     <string name="chat_history_day_count">%1$s, сообщений: %2$d</string>
     <string name="chat_history_day_empty">%1$s, сообщений нет</string>

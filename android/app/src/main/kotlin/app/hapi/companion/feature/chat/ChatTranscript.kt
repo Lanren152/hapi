@@ -480,6 +480,12 @@ internal fun ChatTranscript(
     onQuote: (String) -> Unit = {},
     /** 分叉：null = 从当前状态分叉，非空 = 从那条用户消息之前分叉。 */
     onFork: (String?) -> Unit = {},
+    /**
+     * 现在不能分叉（2026-12-13）：会话还在跑，或者有排队消息。hub 对这两种
+     * 情况一律 409，照着发请求只会得到「分叉失败」。先在确认框里说清原因，
+     * 等它停下来再让他点。
+     */
+    forkBlocked: Boolean = false,
     /** 转录区空着但还有更早的历史时，自动再翻一页（见下面的 LaunchedEffect）。 */
     onNeedOlder: () -> Unit = {},
     /**
@@ -878,15 +884,24 @@ internal fun ChatTranscript(
             layoutSettle.tryEmit(Unit)
         }
     }
-    // 转录区里最后一个回合的 id —— 「从这里分叉」只挂在它身上。
     // 聊天记录点了某一条：等它进窗口后滚到对应行。
-    LaunchedEffect(jumpRequest) {
-        val blockId = jumpRequest?.first ?: return@LaunchedEffect
+    // 2026-12-13：调用方拿到 `ensureMessageLoaded` 的 true 就发请求，但屏幕这边
+    // collect 到的 state 可能还落后一帧——只按 jumpRequest 触发一次会「行还没到
+    // → index = -1 → 什么都不做」，表现就是点了不跳。改成挂一个待跳目标，
+    // rows 每次更新都再找一遍，找到了才消费。
+    var pendingJumpId by remember(state.sessionId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(jumpRequest) { pendingJumpId = jumpRequest?.first }
+    LaunchedEffect(pendingJumpId, rows) {
+        val blockId = pendingJumpId ?: return@LaunchedEffect
         val index = rows.indexOfFirst { row ->
             row.id == blockId || (row as? TurnPieceItem)?.block?.stableId == blockId
         }
-        if (index >= 0) listState.scrollToItem(index + 1)
+        if (index >= 0) {
+            listState.scrollToItem(index + 1)
+            pendingJumpId = null
+        }
     }
+    // 转录区里最后一个回合的 id —— 「从这里分叉」只挂在它身上。
     val lastTurnId = remember(rows) { rows.filterIsInstance<TurnPieceItem>().lastOrNull()?.turnId }
     // 「复制」这条退路只有一份：剪贴板塞得下就直接写，太大就退回系统分享
     // （与尾部复制按钮同一条路）。
@@ -1035,25 +1050,49 @@ internal fun ChatTranscript(
             )
         }
         // 分叉不可逆、会开新会话：先确认一句（网页版也是先弹确认）。
+        // 会话还在跑或有排队消息时 hub 必回 409（2026-12-13 曹大人报「点分叉
+        // 就失败」）：这时不装样子，确认框直接说明原因，只留「知道了」。
         forkConfirm?.let { fork ->
             AlertDialog(
                 onDismissRequest = { forkConfirm = null },
-                title = { Text(stringResource(R.string.chat_fork_confirm_title)) },
-                text = { Text(stringResource(R.string.chat_fork_confirm_body)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (forkBlocked) R.string.chat_fork_blocked_title
+                            else R.string.chat_fork_confirm_title,
+                        ),
+                    )
+                },
+                text = {
+                    Text(
+                        stringResource(
+                            if (forkBlocked) R.string.chat_fork_blocked_body
+                            else R.string.chat_fork_confirm_body,
+                        ),
+                    )
+                },
                 confirmButton = {
                     TextButton(
                         onClick = {
                             forkConfirm = null
-                            fork()
+                            if (!forkBlocked) fork()
                         },
                         modifier = Modifier.testTag("chat-fork-confirm"),
                     ) {
-                        Text(stringResource(R.string.chat_fork_confirm_ok))
+                        Text(
+                            stringResource(
+                                if (forkBlocked) android.R.string.ok
+                                else R.string.chat_fork_confirm_ok,
+                            ),
+                        )
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { forkConfirm = null }) {
-                        Text(stringResource(android.R.string.cancel))
+                    // 阻塞态只有一个「知道了」，不留第二个按钮。
+                    if (!forkBlocked) {
+                        TextButton(onClick = { forkConfirm = null }) {
+                            Text(stringResource(android.R.string.cancel))
+                        }
                     }
                 },
             )

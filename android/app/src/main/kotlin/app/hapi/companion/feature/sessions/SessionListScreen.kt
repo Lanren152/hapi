@@ -424,6 +424,7 @@ fun SessionListScreen(
                         is SessionListError.DeleteFailed -> R.string.sessions_error_delete
                         is SessionListError.ReopenFailed -> R.string.sessions_error_reopen
                         is SessionListError.ForkFailed -> R.string.sessions_error_fork
+                        is SessionListError.ForkBusy -> R.string.sessions_error_fork_busy
                         is SessionListError.MachinesRefreshFailed -> R.string.sessions_error_machines
                         else -> R.string.sessions_error_archive
                     },

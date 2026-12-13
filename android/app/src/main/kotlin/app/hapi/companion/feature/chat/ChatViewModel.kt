@@ -1271,18 +1271,63 @@ class ChatViewModel(
      * 跳到某条记录前，确保它在窗口里。不在就往上翻（临时放宽保留量，
      * 否则翻出来的会被立刻挤掉）。返回是否找到了。
      */
-    suspend fun ensureMessageLoaded(blockId: String): Boolean {
-        if (uiState.value.blocks.any { it.stableId == blockId }) return true
-        val store = windowStore.value ?: return false
-        if (!store.state.value.hasMore) return false
-        withContext(workerContext) { store.setViewMode(MessageViewMode.History) }
-        repeat(MAX_INDEX_PAGES) {
-            if (uiState.value.blocks.any { it.stableId == blockId }) return true
-            if (!store.state.value.hasMore) return false
-            val outcome = withContext(workerContext) { store.fetchOlder() }
-            if (outcome !is OlderLoadOutcome.Applied) return false
+    /**
+     * 跳到某条消息前，确保它在窗口里。返回真正该跳到的块 id（目标不可见时
+     * 退到时间上最近的正文块），找不到返回 null。
+     *
+     * 2026-12-13 深跳：先取目标消息周围的有界窗口（`GET /messages/:id/context`），
+     * 一次请求就落在任何深的位置——八千条的会话从底部一页页翻要四十页、十几秒，
+     * 老命中根本翻不到，表现就是「点了不跳」。上下文接口不可用时才退回逐页翻。
+     */
+    suspend fun ensureMessageLoaded(blockId: String): String? {
+        if (uiState.value.blocks.any { it.stableId == blockId }) return blockId
+        val store = windowStore.value ?: return null
+
+        // 块 id 可能是「消息 id:片号」（一条消息拆成多块时加的后缀），上下文接口
+        // 只认消息 id 本身；去掉数字后缀再查。
+        val messageId = blockId.substringBeforeLast(':', blockId)
+            .takeIf { blockId.substringAfterLast(':', "").toIntOrNull() != null }
+            ?: blockId
+        val context = withContext(workerContext) {
+            runCatching { api.getMessageContext(sessionId, messageId) }.getOrNull()
         }
-        return uiState.value.blocks.any { it.stableId == blockId }
+        if (context != null) {
+            val target = context.messages.firstOrNull { it.id == messageId }
+            if (target != null) {
+                val version = withContext(workerContext) {
+                    store.setViewMode(MessageViewMode.History)
+                    store.adoptContextWindow(context)
+                    store.state.value.messagesVersion
+                }
+                // UI 块由窗口异步投影（100ms 管线）：等它换成新窗口再算行号。
+                kotlinx.coroutines.withTimeoutOrNull(2_000) {
+                    uiState.first { it.messagesVersion >= version }
+                }
+                if (uiState.value.blocks.any { it.stableId == blockId }) return blockId
+                // 目标消息进了窗口但没有同名块（工具输出、重放事件）：退到最近的正文块。
+                val targetAt = target.positionAt
+                val chatBlocks = uiState.value.blocks
+                    .filterIsInstance<app.hapi.protocol.chat.ChatBlock>()
+                val near = chatBlocks
+                    .filter { it.createdAt in 1..targetAt }
+                    .maxByOrNull { it.createdAt }
+                    ?: chatBlocks.filter { it.createdAt >= targetAt }.minByOrNull { it.createdAt }
+                return near?.stableId
+            }
+        }
+
+        // 回退：上下文接口不可用（老 hub / 网络）时仍按页往回翻。
+        if (!store.state.value.hasMore) return null
+        withContext(workerContext) { store.setViewMode(MessageViewMode.History) }
+        val deadline = System.currentTimeMillis() + JUMP_LOAD_BUDGET_MS
+        repeat(MAX_JUMP_PAGES) {
+            if (uiState.value.blocks.any { it.stableId == blockId }) return blockId
+            if (!store.state.value.hasMore) return null
+            if (System.currentTimeMillis() > deadline) return null
+            val outcome = withContext(workerContext) { store.fetchOlder() }
+            if (outcome !is OlderLoadOutcome.Applied) return null
+        }
+        return if (uiState.value.blocks.any { it.stableId == blockId }) blockId else null
     }
 
     @MainThread
@@ -3483,11 +3528,21 @@ class ChatViewModel(
         /**
          * 「聊天记录」面板最多再翻几页、总共留多少条。
          *
-         * 窗口的保留上限是 2000 条（`HubGraph.historyRetentionLimit`），超了会从
-         * 最新那端挤人。8 页 × 200 + 预载 ≈ 1640，留出余量，绝不越界。
+         * 索引构建用它：窗口的保留上限是 2000 条（`HubGraph.historyRetentionLimit`），
+         * 8 页 × 200 + 预载 ≈ 1640，留出余量，绝不越界。
          */
         const val MAX_INDEX_PAGES: Int = 8
         const val INDEX_MESSAGE_CAP: Int = 1_600
+
+        /**
+         * 深跳（点搜索命中）的翻页预算（2026-12-13）。
+         *
+         * 和索引不同，深跳必须真的把那一页翻进窗口：历史模式超上限时从**最新
+         * 那端**挤人，窗口一路往回滑，目标迟早进窗。30 页 ≈ 6000 条，再配
+         * 12 秒上限，足够覆盖几个月的会话；超时就报「跳转失败」，不无限转。
+         */
+        const val MAX_JUMP_PAGES: Int = 30
+        const val JUMP_LOAD_BUDGET_MS: Long = 12_000
 
         /** 建索引时每次「只看不并」取多少条、最多花多久（跨多次打开累计完成）。 */
         const val HISTORY_INDEX_PAGE: Int = 200

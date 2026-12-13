@@ -19,6 +19,7 @@ import app.hapi.protocol.window.WindowMessage
 import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.window.buildOptimisticMessage
 import app.hapi.protocol.wire.AttachmentMetadata
+import app.hapi.protocol.wire.MessageContextResponse
 import app.hapi.protocol.wire.MessagesResponse
 import app.hapi.protocol.wire.SyncEvent
 import kotlinx.serialization.json.JsonObject
@@ -543,6 +544,27 @@ class MessageWindowStore(
 
     suspend fun cancelOlderLoad() {
         update { MessageWindowLogic.cancelOlderLoad(it) }
+    }
+
+    /**
+     * 搜索深跳（2026-12-13）：把 `GET /messages/:id/context` 给出的有界窗口
+     * 整体换进当前会话。一次请求就能落在任何深的历史命中上，不用从底部一页页
+     * 往回翻（八千条的会话要翻四十页）。调用方先确认目标消息确实在这段窗口里。
+     */
+    suspend fun adoptContextWindow(response: MessageContextResponse) {
+        val incoming = response.messages.map { it.asWindowMessage() }
+        update { previous ->
+            MessageWindowLogic.applyContextWindow(
+                previous = previous,
+                responseMessages = incoming,
+                hasMoreOlder = response.page.hasMore,
+                epoch = response.page.epoch,
+                nextBeforeAt = response.page.nextBeforeAt,
+                nextBeforeSeq = response.page.nextBeforeSeq,
+                historyVersion = previous.historyVersion + 1,
+            )
+        }
+        persist()
     }
 
     // ----------------------------------------------------------- SSE ingest --

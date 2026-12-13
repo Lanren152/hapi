@@ -795,6 +795,8 @@ internal fun ChatScreen(
                                 onOpenAgentSummary = onOpenAgentSummary,
                                 onQuote = viewModel::quoteIntoComposer,
                                 onFork = viewModel::forkSession,
+                                // 还在跑或有排队消息时 hub 会拒绝分叉；确认框先说明。
+                                forkBlocked = state.header.thinking || queuedRows.isNotEmpty(),
                                 onNeedOlder = viewModel::loadOlder,
                                 jumpRequest = jumpRequest,
                                 listState = transcriptList, readingState = readingState,
@@ -891,11 +893,22 @@ internal fun ChatScreen(
     }
     // 跳到某条消息：先确保它在窗口里（索引里的旧消息可能还没加载），
     // 再让转录区自己换算行号滚过去。手动跳转会离开跟随末尾的状态。
+    // 深跳可能要翻十几页（2026-12-13）：超过 0.7 秒还没到位就播报一句
+    // 「正在定位」，别让读屏用户以为点了没反应。
     val jumpToBlock: (String) -> Unit = { blockId ->
         readingState.followsTail = false
         scope.launch {
-            if (viewModel.ensureMessageLoaded(blockId)) {
-                jumpRequest = blockId to System.nanoTime()
+            var done = false
+            val locating = context.getString(R.string.chat_jump_locating)
+            val announceJob = launch {
+                kotlinx.coroutines.delay(700)
+                if (!done) chimeView.announceForAccessibility(locating)
+            }
+            val resolved = viewModel.ensureMessageLoaded(blockId)
+            done = true
+            announceJob.cancel()
+            if (resolved != null) {
+                jumpRequest = resolved to System.nanoTime()
             } else {
                 snackbarHostState.showSnackbar(
                     context.getString(R.string.chat_history_jump_failed),

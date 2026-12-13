@@ -985,6 +985,13 @@ class SessionListViewModel(
      * 「去这个会话」。
      */
     fun forkSession(sessionId: String) {
+        // 运行中或有排队消息时 hub 必回 409（2026-12-13 曹大人报「点分叉就失败」）。
+        // 先在本地挡下，给一句能看懂的话，不发那个注定失败的请求。
+        val row = uiState.value.rows.firstOrNull { it.id == sessionId }
+        if (row?.summary?.thinking == true) {
+            _errors.tryEmit(SessionListError.ForkBusy(sessionId))
+            return
+        }
         scope.launch {
             try {
                 _reopened.tryEmit(sessionStore.forkSession(sessionId))
@@ -1323,6 +1330,11 @@ sealed interface SessionListError {
 
     /** 分叉失败（409 = 原生历史已不连续 / 该 flavor 不支持）。 */
     data class ForkFailed(override val sessionId: String, override val message: String?) : SessionListError
+
+    /** 本地就挡下的分叉：会话还在跑（hub 对运行中的分叉一律 409）。 */
+    data class ForkBusy(override val sessionId: String) : SessionListError {
+        override val message: String? get() = null
+    }
 
     /** Machines list refresh failed — advisory only, never the offline banner. */
     data class MachinesRefreshFailed(override val message: String?) : SessionListError {

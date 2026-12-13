@@ -531,8 +531,44 @@ object MessageWindowLogic {
         )
     }
 
-    fun failOlderLoad(previous: MessageWindowState, generation: Long, warning: String): MessageWindowState =
-        if (previous.olderGeneration != generation) {
+    /**
+     * 用一条消息的上下文窗口整体替换当前窗口（2026-12-13，搜索深跳）。
+     *
+     * 一页历史只有 200 条，几千条以前的命中要翻几十页；`GET /messages/:id/context`
+     * 本来就能一次给出目标周围的有界窗口，这里直接换过去。换完窗口不再连着
+     * 最新那端，所以置 `requiresLatestReset`，回到底部时由 tail sync 重新对齐。
+     * 还没发出去的排队行不属于这段历史，但队列条要看得见，跟着一起留。
+     */
+    fun applyContextWindow(
+        previous: MessageWindowState,
+        responseMessages: List<WindowMessage>,
+        hasMoreOlder: Boolean,
+        epoch: Long,
+        nextBeforeAt: Long?,
+        nextBeforeSeq: Long?,
+        historyVersion: Long,
+    ): MessageWindowState {
+        val retained = responseMessages.filter { shouldRetainWindowMessage(it) }
+        val queued = previous.messages.filter { it.isQueuedForInvocation }
+        val merged = MessageMerge.mergeMessages(retained, queued)
+        val kept = trimPreservingQueued(merged, previous.historyRetentionLimit, TrimMode.Prepend).kept
+        val newest = derivePosition(kept, PositionEnd.Newest)
+        return previous.withMessages(kept).copy(
+            hasMore = hasMoreOlder,
+            epoch = epoch,
+            viewMode = MessageViewMode.History,
+            oldestPosition = pagePosition(nextBeforeAt, nextBeforeSeq),
+            newestPosition = newest,
+            requiresLatestReset = true,
+            tailRevision = previous.tailRevision + 1,
+            historyVersion = historyVersion,
+            isLoadingMore = false,
+            olderGeneration = previous.olderGeneration + 1,
+            warning = null,
+        )
+    }
+
+    fun failOlderLoad(previous: MessageWindowState, generation: Long, warning: String): MessageWindowState =        if (previous.olderGeneration != generation) {
             previous
         } else {
             previous.copy(isLoadingMore = false, warning = warning)

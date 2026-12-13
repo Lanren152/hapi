@@ -334,6 +334,7 @@
     <string name="sessions_reference_copied">引用已复制</string>
     <string name="sessions_marked_unread">已标为未读</string>
     <string name="sessions_error_fork">分叉失败</string>
+    <string name="sessions_error_fork_busy">会话还在运行，等它停下来再分叉。</string>
     <string name="sessions_action_archive">归档</string>
     <string name="sessions_action_delete">删除</string>
     <string name="sessions_action_quick_menu">快捷菜单</string>
@@ -765,6 +766,8 @@
     <string name="chat_fork_confirm_title">分叉这段会话？</string>
     <string name="chat_fork_confirm_body">会新建一个会话，把这段内容复制过去；当前这个会话不受影响。</string>
     <string name="chat_fork_confirm_ok">分叉</string>
+    <string name="chat_fork_blocked_title">现在不能分叉</string>
+    <string name="chat_fork_blocked_body">这一轮还在运行，或者还有消息在排队。等会话停下来再分叉。</string>
     <string name="chat_notice_fork_failed">分叉失败</string>
     <string name="chat_context_percent_only">%1$d%%</string>
     <string name="chat_context_action_a11y">上下文详情，剩余 %1$d%%</string>
@@ -1100,6 +1103,7 @@
         <item quantity="other">%d 个文件</item>
     </plurals>
     <string name="chat_history_jump_failed">这条消息还没加载进来，往上滑一点再试。</string>
+    <string name="chat_jump_locating">正在定位…</string>
     <string name="chat_history_day">%1$d 日</string>
     <string name="chat_history_day_count">%1$s，%2$d 条消息</string>
     <string name="chat_history_day_empty">%1$s，没有消息</string>
