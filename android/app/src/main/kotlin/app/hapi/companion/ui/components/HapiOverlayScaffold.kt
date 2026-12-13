@@ -102,16 +102,6 @@ val LocalPageTransitionIsPop = staticCompositionLocalOf { false }
  */
 val LocalHapiPageHazeState = staticCompositionLocalOf<HazeState?> { null }
 
-/**
- * 顶栏遮罩的羽化长度（2026-12-13）：静态内容让位的量。
- *
- * 遮罩从标题栏往下一段距离里把内容洗成页面底色，滚动的行从下面穿过是
- * 对的；静止时第一行也压在这段里就不对了——首页的机器块被洗淡、归档页
- * 因为有筛选条挡在前面反而是原色，两处对不上（曹大人报）。页面用这个
- * 值给头部让位，静止时任何字都不落在羽化段里。
- */
-val LocalHapiTopBarFeather = staticCompositionLocalOf { 0.dp }
-
 /** 页面把自己的滚动容器登记成顶栏模糊的采样源；没有 Scaffold 时原样返回。 */
 @Composable
 fun Modifier.hapiPageHazeSource(): Modifier {
@@ -182,7 +172,6 @@ fun HapiOverlayScaffold(
         }
         CompositionLocalProvider(
             LocalHapiPageHazeState provides pageHaze,
-            LocalHapiTopBarFeather provides feather,
         ) {
             content(PaddingValues(top = barHeight))
         }

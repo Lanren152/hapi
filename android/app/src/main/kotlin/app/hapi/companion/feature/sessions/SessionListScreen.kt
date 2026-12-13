@@ -88,7 +88,6 @@ import androidx.compose.material3.Surface
 import app.hapi.companion.feature.home.RunnerSkewBanner
 import app.hapi.companion.feature.home.RunnerSkewDialog
 import app.hapi.companion.ui.components.PlainSurface
-import app.hapi.companion.ui.components.LocalHapiTopBarFeather
 import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiSearchField
 import androidx.compose.material3.Text
@@ -743,12 +742,9 @@ fun SessionListScreen(
                     if (pressMenu != null) Modifier.clearAndSetSemantics {} else Modifier,
                 ),
         ) {
-            // 头部让开顶栏和它的羽化段（2026-12-13 曹大人：两处机器块的
-            // CPU/内存看起来不一致）。羽化段会把静止的头一行洗成页面底色；
-            // 归档页有筛选条挡在前面所以没被洗，首页的机器块却被洗淡了。
-            // 让位后两处静止时都是原色，滚动的行照样从遮罩下穿过。
+            // 头部让开顶栏（2026-11-04）。
             if (hasHeader) {
-                Spacer(modifier = Modifier.height(topInset + LocalHapiTopBarFeather.current))
+                Spacer(modifier = Modifier.height(topInset))
             }
             // 搜索条进出用高度 + 淡入（2026-11-11）：原来 `if (searchOpen)` 一帧
             // 撑开/塌陷，列表会跳一下。
@@ -780,6 +776,16 @@ fun SessionListScreen(
                 ReconnectingBanner()
             }
 
+            // 单机时筛选条不出现；CPU/内存改成两条细进度条（2026-11-11 曹大人）：
+            // 数字加条形，扫一眼就知道哪项吃紧，不用读百分比。
+            // 机器块固定在头部第一位（2026-12-13 曹大人）：归档提示这类筛选
+            // chip 原来压在它上面，一进归档视图机器块就整体下移，两处高度对不上。
+            // chip 挪到机器块下面，机器块在任何视图里位置都一样。
+            if (machineHealthShown) {
+                state.machineFilters.singleOrNull()?.let { machine ->
+                    MachineHealthCard(machine)
+                }
+            }
             // 生效中的筛选收成一行 chip（2026-11-06）：原来机器、日期各占一行，
             // 每行再带一个「清除」，首屏被挤掉两行。chip 自带 ✕，一行就够。
             val activeMachine = state.machineFilters.find { it.id == state.activeMachineFilter }
@@ -831,13 +837,6 @@ fun SessionListScreen(
                             onClear = { viewModel.setUnreadOnly(false) },
                         )
                     }
-                }
-            }
-            // 单机时筛选条不出现；CPU/内存改成两条细进度条（2026-11-11 曹大人）：
-            // 数字加条形，扫一眼就知道哪项吃紧，不用读百分比。
-            if (machineHealthShown) {
-                state.machineFilters.singleOrNull()?.let { machine ->
-                    MachineHealthCard(machine)
                 }
             }
             // Runner 能力代差（2026-11-06）：电脑端太旧时新建会话会静默失败，
