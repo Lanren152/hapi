@@ -48,7 +48,7 @@ describe('getAgySystemPromptAppend & server-side AGY HAPI MCP bridge boundary', 
         expect(prompt).toContain('mcp_hapi_display_image');
         expect(prompt).toContain('mcp_hapi_display_video');
         expect(prompt).toContain('mcp_hapi_display_media');
-        expect(prompt).toContain('Files larger than 25 MiB cannot be displayed inline');
+        expect(prompt).toContain('Images larger than 25 MiB or audio/video larger than 64 MiB cannot be displayed inline');
         expect(prompt).toContain('hapi-block/v1');
     });
 

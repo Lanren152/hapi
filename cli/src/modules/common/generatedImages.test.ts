@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { clearGeneratedImages, decodeGeneratedImageBase64, detectAudioMimeType, detectDisplayMediaMimeType, detectImageMimeType, detectVideoMimeType, getGeneratedImage, MAX_GENERATED_IMAGE_BASE64_CHARS, MAX_GENERATED_IMAGE_BYTES, readBoundedRegularFile, registerGeneratedImage, registerGeneratedImageFromAcpBlock, registerGeneratedImageFromPath, safeAcpFileName } from './generatedImages'
+import { clearGeneratedImages, decodeGeneratedImageBase64, detectAudioMimeType, detectDisplayMediaMimeType, detectImageMimeType, detectVideoMimeType, getGeneratedImage, MAX_GENERATED_IMAGE_BASE64_CHARS, MAX_GENERATED_IMAGE_BYTES, MAX_INLINE_MEDIA_BYTES, maxInlineBytesForMimeType, readBoundedRegularFile, registerGeneratedImage, registerGeneratedImageFromAcpBlock, registerGeneratedImageFromPath, safeAcpFileName } from './generatedImages'
 
 const execFileAsync = promisify(execFile)
 
@@ -158,6 +158,25 @@ describe('generatedImages', () => {
             mimeType: 'image/png',
             bytes: new Uint8Array(25 * 1024 * 1024 + 1)
         })).toThrow('send_file')
+        clearGeneratedImages()
+    })
+
+    it('gives audio and video a larger inline budget than images', () => {
+        expect(maxInlineBytesForMimeType('image/png')).toBe(MAX_GENERATED_IMAGE_BYTES)
+        expect(maxInlineBytesForMimeType('video/mp4')).toBe(MAX_INLINE_MEDIA_BYTES)
+        expect(maxInlineBytesForMimeType('audio/mpeg')).toBe(MAX_INLINE_MEDIA_BYTES)
+        expect(maxInlineBytesForMimeType('application/octet-stream')).toBe(MAX_GENERATED_IMAGE_BYTES)
+    })
+
+    it('accepts a video snapshot above the image cap', () => {
+        const size = 26 * 1024 * 1024
+        const video = registerGeneratedImage({
+            id: 'video-over-image-cap',
+            path: '/tmp/clip.mp4',
+            mimeType: 'video/mp4',
+            bytes: new Uint8Array(size)
+        })
+        expect(video.content.byteLength).toBe(size)
         clearGeneratedImages()
     })
 

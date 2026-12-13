@@ -41,15 +41,47 @@ private data class PdfPages(
     val error: String? = null,
 )
 
+/** 文件已经在本地时直接用文件描述符渲染，避免大 PDF 再整份读进内存。 */
+@Composable
+fun PdfPreview(file: File, fileName: String, modifier: Modifier = Modifier) {
+    val result by produceState<PdfPages?>(null, file) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { renderPdf(file) }.getOrElse {
+                PdfPages(pages = emptyList(), total = 0, error = it.message)
+            }
+        }
+    }
+    PdfPagesContent(result, fileName, modifier)
+}
+
+/** 工作区文件走的是字节接口；落一份临时文件后复用同一个渲染器。 */
 @Composable
 fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val result by produceState<PdfPages?>(null, bytes) {
         value = withContext(Dispatchers.IO) {
-            renderPdf(context.cacheDir, bytes)
+            val file = runCatching {
+                File.createTempFile("hapi-pdf-", ".pdf", context.cacheDir)
+            }.getOrNull()
+            if (file == null) {
+                PdfPages(pages = emptyList(), total = 0, error = "temp file")
+            } else {
+                try {
+                    file.writeBytes(bytes)
+                    renderPdf(file)
+                } catch (error: Exception) {
+                    PdfPages(pages = emptyList(), total = 0, error = error.message)
+                } finally {
+                    runCatching { file.delete() }
+                }
+            }
         }
     }
-    val pages = result
+    PdfPagesContent(result, fileName, modifier)
+}
+
+@Composable
+private fun PdfPagesContent(pages: PdfPages?, fileName: String, modifier: Modifier) {
     when {
         pages == null -> Text(
             text = stringResource(R.string.files_pdf_loading),
@@ -121,12 +153,10 @@ fun PdfPreview(bytes: ByteArray, fileName: String, modifier: Modifier = Modifier
     }
 }
 
-private fun renderPdf(cacheDir: File, bytes: ByteArray): PdfPages {
-    val file = File.createTempFile("hapi-pdf-", ".pdf", cacheDir)
+private fun renderPdf(file: File): PdfPages {
     var pfd: ParcelFileDescriptor? = null
     var renderer: PdfRenderer? = null
     return try {
-        file.writeBytes(bytes)
         pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         renderer = PdfRenderer(pfd)
         val total = renderer.pageCount
@@ -147,6 +177,5 @@ private fun renderPdf(cacheDir: File, bytes: ByteArray): PdfPages {
     } finally {
         runCatching { renderer?.close() }
         runCatching { pfd?.close() }
-        runCatching { file.delete() }
     }
 }

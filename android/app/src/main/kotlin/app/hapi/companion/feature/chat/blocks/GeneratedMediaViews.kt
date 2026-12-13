@@ -2,6 +2,7 @@ package app.hapi.companion.feature.chat.blocks
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.MediaController
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,9 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -69,17 +70,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import app.hapi.companion.R
+import app.hapi.companion.feature.files.FilePreviewDialog
+import app.hapi.companion.feature.files.canPreviewFile
 import app.hapi.companion.feature.files.saveToDownloads
 import app.hapi.companion.ui.theme.radii
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import app.hapi.companion.feature.chat.ChatMedia
 import app.hapi.companion.feature.chat.rememberMessageTimestamp
-import app.hapi.companion.ui.components.ChoiceOption
 import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.findActivity
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.protocol.chat.GeneratedImageBlock
@@ -497,12 +499,13 @@ private class MediaActionController(
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun MediaActionMenu(
+internal fun FileActionsMenu(
     fileName: String,
     onDismiss: () -> Unit,
+    onOpen: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
-    onOpen: () -> Unit,
+    onPreview: (() -> Unit)? = null,
 ) {
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
@@ -513,6 +516,18 @@ private fun MediaActionMenu(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (onPreview != null) {
+                ChoiceRow(
+                    label = stringResource(R.string.media_action_preview),
+                    selected = false,
+                    onClick = onPreview,
+                )
+            }
+            ChoiceRow(
+                label = stringResource(R.string.media_action_open),
+                selected = false,
+                onClick = onOpen,
+            )
             ChoiceRow(
                 label = stringResource(R.string.media_action_save),
                 selected = false,
@@ -522,11 +537,6 @@ private fun MediaActionMenu(
                 label = stringResource(R.string.media_action_share),
                 selected = false,
                 onClick = onShare,
-            )
-            ChoiceRow(
-                label = stringResource(R.string.media_action_open),
-                selected = false,
-                onClick = onOpen,
             )
         }
     }
@@ -568,7 +578,7 @@ internal fun VideoBlockView(
         modifier = modifier,
     )
     if (actions.menuOpen) {
-        MediaActionMenu(
+        FileActionsMenu(
             fileName = block.fileName,
             onDismiss = actions::dismissMenu,
             onSave = actions::save,
@@ -624,6 +634,23 @@ private fun VideoPlayerDialog(
     onShare: () -> Unit,
 ) {
     val context = LocalContext.current
+    val activity = context.findActivity()
+    var landscape by remember { mutableStateOf(false) }
+    val originalOrientation = remember(activity) { activity?.requestedOrientation }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.requestedOrientation =
+                originalOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    fun setLandscape(next: Boolean) {
+        landscape = next
+        activity?.requestedOrientation = if (next) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
     // 鉴权头要先拿到再建播放器（VideoView 走不了 OkHttp 拦截器）；本地文件不需要。
     val headers by produceState<Map<String, String>?>(
         initialValue = if (needsAuthHeaders) null else emptyMap(),
@@ -661,8 +688,8 @@ private fun VideoPlayerDialog(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(if (landscape) Modifier.fillMaxHeight() else Modifier.heightIn(max = 720.dp))
                         .align(Alignment.Center)
-                        .heightIn(max = 720.dp)
                         .testTag("media-video-player"),
                 )
             }
@@ -683,6 +710,20 @@ private fun VideoPlayerDialog(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                TextButton(
+                    onClick = { setLandscape(!landscape) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("media-video-rotate"),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (landscape) R.string.media_action_portrait else R.string.media_action_landscape,
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
                 IconButton(onClick = onSave, modifier = Modifier.testTag("media-video-save")) {
                     Icon(
                         imageVector = app.hapi.companion.ui.components.HapiDownloadIcon,
@@ -893,7 +934,7 @@ internal fun AudioBlockView(
         modifier = modifier,
     )
     if (actions.menuOpen) {
-        MediaActionMenu(
+        FileActionsMenu(
             fileName = block.fileName,
             onDismiss = actions::dismissMenu,
             onSave = actions::save,
@@ -967,7 +1008,7 @@ private fun formatClock(ms: Long): String {
 
 // -------------------------------------------------------------------- file --
 
-/** 文件卡片（PDF/表格/压缩包/文本…）：点开操作菜单。 */
+/** 文件卡片（PDF/表格/压缩包/文本…）：能预览就预览，否则交给系统应用。 */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun FileBlockView(
@@ -979,10 +1020,11 @@ internal fun FileBlockView(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mime = block.mimeType.orEmpty()
+    val canPreview = remember(block.fileName, mime) { canPreviewFile(block.fileName, mime) }
     var menuOpen by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var percent by remember { mutableStateOf<Int?>(null) }
-    var previewText by remember { mutableStateOf<String?>(null) }
+    var previewFile by remember { mutableStateOf<File?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     val savedText = stringResource(R.string.media_saved_to_downloads)
@@ -1015,12 +1057,20 @@ internal fun FileBlockView(
         }
     }
 
-    // 「一点就能用」：点整行 = 直接交给系统应用打开（本地副本优先），不再先弹菜单。
-    // 预览 / 另存 / 分享挪到右边的「⋯」，菜单一条不少。
+    // 点整行：能预览的类型进应用内预览，其余交给系统应用。
+    // 预览 / 另存 / 分享在右边的「⋯」里，菜单一条不少。
     fun openDirectly() {
         withFile { file ->
             openWithSystem(context, file, openMimeFor(block.fileName, mime))
         }
+    }
+
+    fun previewOrOpen() {
+        if (!canPreview) {
+            openDirectly()
+            return
+        }
+        withFile { file -> previewFile = file }
     }
 
     fun saveDirectly() {
@@ -1045,7 +1095,7 @@ internal fun FileBlockView(
         trailingSpinner = busy || localState.downloading,
         trailingPercent = percent ?: localState.percent,
         showProgress = localState.downloading || (busy && localFile == null),
-        onClick = { openDirectly() },
+        onClick = { previewOrOpen() },
         onMore = { menuOpen = true },
         onSave = { saveDirectly() },
         onShare = {
@@ -1057,119 +1107,47 @@ internal fun FileBlockView(
     )
 
     if (menuOpen) {
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { menuOpen = false }) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-                Text(
-                    text = block.fileName,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                if (isPreviewableText(block.fileName, mime)) {
-                    ChoiceRow(
-                        label = stringResource(R.string.media_action_preview),
-                        selected = false,
-                        onClick = {
-                            menuOpen = false
-                            withFile { file ->
-                                previewText = withContext(Dispatchers.IO) {
-                                    runCatching { file.readText() }.getOrNull()
-                                } ?: failedText
-                            }
-                        },
-                    )
+        FileActionsMenu(
+            fileName = block.fileName,
+            onDismiss = { menuOpen = false },
+            onPreview = if (canPreview) {
+                {
+                    menuOpen = false
+                    withFile { file -> previewFile = file }
                 }
-                ChoiceRow(
-                    label = stringResource(R.string.media_action_open),
-                    selected = false,
-                    onClick = {
-                        menuOpen = false
-                        openDirectly()
-                    },
-                )
-                ChoiceRow(
-                    label = stringResource(R.string.media_action_save),
-                    selected = false,
-                    onClick = {
-                        menuOpen = false
-                        withFile { file ->
-                            message = if (
-                                saveMediaToDownloads(context, media, block, mime, file, ::updateProgress)
-                            ) {
-                                savedText
-                            } else {
-                                failedText
-                            }
-                        }
-                    },
-                )
-                ChoiceRow(
-                    label = stringResource(R.string.media_action_share),
-                    selected = false,
-                    onClick = {
-                        menuOpen = false
-                        withFile { file ->
-                            shareFile(context, file, openMimeFor(block.fileName, mime))
-                        }
-                    },
-                )
-            }
-        }
+            } else {
+                null
+            },
+            onOpen = {
+                menuOpen = false
+                openDirectly()
+            },
+            onSave = {
+                menuOpen = false
+                saveDirectly()
+            },
+            onShare = {
+                menuOpen = false
+                withFile { file ->
+                    shareFile(context, file, openMimeFor(block.fileName, mime))
+                }
+            },
+        )
     }
 
-    previewText?.let { text ->
-        TextPreviewDialog(text = text, title = block.fileName, onDismiss = { previewText = null })
+    previewFile?.let { file ->
+        FilePreviewDialog(
+            file = file,
+            fileName = block.fileName,
+            mime = mime,
+            onDismiss = { previewFile = null },
+        )
     }
 
     message?.let { text ->
         LaunchedEffect(text) {
             android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
             message = null
-        }
-    }
-}
-
-/** 文本类文件的内置预览。 */
-@Composable
-private fun TextPreviewDialog(text: String, title: String, onDismiss: () -> Unit) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        PlainSurface(
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxSize().testTag("media-text-preview"),
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(painterResource(R.drawable.ic_close_stroke), contentDescription = stringResource(R.string.media_close))
-                    }
-                }
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    // 预览里的长按归系统选字：不给选取域时，长按会被上层/系统手势接走，
-                    // 表现为预览甚至整个 App 被关掉（2026-12-05）。
-                    SelectionContainer {
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -1194,6 +1172,10 @@ internal fun fileTypeStyle(fileName: String, mime: String): FileTypeStyle {
         }
         mime.startsWith("audio/") -> {
             badge = "♪"; labelRes = R.string.media_audio; color = app.hapi.companion.ui.components.FileTypeColors.audio
+        }
+        mime.startsWith("image/") ||
+            ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "avif") -> {
+            badge = "IMG"; labelRes = R.string.media_type_image; color = app.hapi.companion.ui.components.FileTypeColors.image
         }
         ext == "pdf" -> {
             badge = "PDF"; labelRes = R.string.media_type_pdf; color = app.hapi.companion.ui.components.FileTypeColors.pdf

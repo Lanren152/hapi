@@ -59,16 +59,25 @@ export type GeneratedImageMetadata = {
 
 export const MAX_GENERATED_IMAGE_BYTES = 25 * 1024 * 1024
 
+/** Audio and video get a larger inline budget than still images. */
+export const MAX_INLINE_MEDIA_BYTES = 64 * 1024 * 1024
+
+export function maxInlineBytesForMimeType(mimeType: string): number {
+    return mimeType.startsWith('video/') || mimeType.startsWith('audio/')
+        ? MAX_INLINE_MEDIA_BYTES
+        : MAX_GENERATED_IMAGE_BYTES
+}
+
 /**
- * The inline media cap is 25 MiB. Say what to do instead in the error itself:
- * agents otherwise retry compression or give up, even though the system prompt
- * already names the share helper (seen 2026-12-05).
+ * The inline cap is 25 MiB for images and 64 MiB for audio/video. Say what to
+ * do instead in the error itself: agents otherwise retry compression or give
+ * up, even though the system prompt already names the share helper.
  */
 export const INLINE_LIMIT_ERROR =
-    'File is too large to display inline (over the 25 MiB limit). Do not shrink it. Call send_file with the absolute path to post a download card instead.'
+    'File is too large to display inline (images max 25 MiB, audio/video max 64 MiB). Do not shrink it. Call send_file with the absolute path to post a download card instead.'
 /** Reject base64 strings that cannot fit under MAX_GENERATED_IMAGE_BYTES once decoded (+ padding). */
 export const MAX_GENERATED_IMAGE_BASE64_CHARS = Math.ceil(MAX_GENERATED_IMAGE_BYTES * 4 / 3) + 4
-const MAX_GENERATED_IMAGE_TOTAL_BYTES = 100 * 1024 * 1024
+const MAX_GENERATED_IMAGE_TOTAL_BYTES = 200 * 1024 * 1024
 const MAX_GENERATED_IMAGE_COUNT = 100
 
 /** Decode inline media base64 only after a cheap length gate (avoids huge Buffer allocations). */
@@ -327,7 +336,7 @@ function ascii(bytes: Uint8Array, start: number, end: number): string {
 
 export function registerGeneratedImage(args: { id: string; path: string; mimeType: string; bytes: Uint8Array; fileName?: string | null }): GeneratedImageMetadata {
     const content = Buffer.from(args.bytes)
-    if (content.byteLength > MAX_GENERATED_IMAGE_BYTES) {
+    if (content.byteLength > maxInlineBytesForMimeType(args.mimeType)) {
         throw new Error(INLINE_LIMIT_ERROR)
     }
 
@@ -383,7 +392,7 @@ export async function registerGeneratedImageFromPath(args: {
     fileName?: string | null
 }): Promise<GeneratedImageMetadata | null> {
     try {
-        const bytes = await readBoundedRegularFile(args.path, MAX_GENERATED_IMAGE_BYTES)
+        const bytes = await readBoundedRegularFile(args.path, MAX_INLINE_MEDIA_BYTES)
         const mimeType = detectImageMimeType(bytes) ?? detectVideoMimeType(bytes)
         if (!mimeType) {
             throw new Error('Unsupported inline media content')

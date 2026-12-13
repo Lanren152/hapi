@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -94,8 +95,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.feature.files.FilePreviewDialog
 import app.hapi.companion.feature.files.SharedFileFetch
 import app.hapi.companion.feature.files.autoDownloadAllowed
+import app.hapi.companion.feature.files.canPreviewFile
 import app.hapi.companion.feature.files.formatFileSize
 import app.hapi.companion.feature.files.mimeTypeFor
 import app.hapi.companion.feature.files.saveToDownloads
@@ -1822,6 +1825,9 @@ private fun RichFileCard(block: RichBlock.File) {
     var localFile by remember(block.url, store) { mutableStateOf(store?.fileFor(block.url)) }
     var saveState by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
     var shareState by remember(block.url) { mutableStateOf(FileTransfer.IDLE) }
+    var menuOpen by remember(block.url) { mutableStateOf(false) }
+    var previewFile by remember(block.url) { mutableStateOf<java.io.File?>(null) }
+    val canPreview = remember(block.fileName, mime) { canPreviewFile(block.fileName, mime) }
     val progressFlow = remember(block.url, store) {
         store?.progressFor(block.url) ?: kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
     }
@@ -1830,7 +1836,6 @@ private fun RichFileCard(block: RichBlock.File) {
     val sizeText = remember(block.size) { formatFileSize(block.size) }
     val meta = listOfNotNull(style.label, sizeText, block.description).joinToString(" · ")
     val failedText = stringResource(R.string.rich_file_download_failed)
-    val savedText = stringResource(R.string.rich_file_saved)
     val saveLabel = stringResource(R.string.rich_file_save)
 
     fun notify(text: String) {
@@ -1863,12 +1868,17 @@ private fun RichFileCard(block: RichBlock.File) {
         localFile?.let { onReady(it); return }
         val library = store
         if (library == null) {
-            // 预览/测试环境没有库：退回一次性下载，只写系统「下载」。
+            // 预览/测试环境没有库：落一份缓存给预览/分享/打开用。
             scope.launch {
-                val ok = runCatching {
-                    SharedFileFetch.saveToDownloads(context, downloadUrl, block.fileName, block.size ?: 0L) { _, _ -> }
-                }.getOrDefault(false)
-                notify(if (ok) savedText else failedText)
+                val file = runCatching {
+                    SharedFileFetch.cacheForShare(
+                        context,
+                        downloadUrl,
+                        block.fileName,
+                        block.size ?: 0L,
+                    ) { _, _ -> }
+                }.getOrNull()
+                onReady(file)
             }
             return
         }
@@ -1883,6 +1893,16 @@ private fun RichFileCard(block: RichBlock.File) {
         ensureLocal { file ->
             if (file != null) {
                 SharedFileFetch.openWith(context, file, mime)
+            } else {
+                notify(failedText)
+            }
+        }
+    }
+
+    fun previewFileInApp() {
+        ensureLocal { file ->
+            if (file != null) {
+                previewFile = file
             } else {
                 notify(failedText)
             }
@@ -1929,7 +1949,9 @@ private fun RichFileCard(block: RichBlock.File) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button) { openFile() }
+                .clickable(role = Role.Button) {
+                    if (canPreview) previewFileInApp() else openFile()
+                }
                 .heightIn(min = 64.dp),
         ) {
             Box(
@@ -1991,10 +2013,53 @@ private fun RichFileCard(block: RichBlock.File) {
                 },
                 onClick = { startShare() },
             )
+            ArtifactIconButton(
+                icon = Icons.Filled.MoreVert,
+                description = stringResource(R.string.media_more_actions),
+                running = false,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = { menuOpen = true },
+            )
         }
         if (running) {
             MediaDownloadProgress(percent = progress)
         }
+    }
+
+    if (menuOpen) {
+        FileActionsMenu(
+            fileName = block.fileName,
+            onDismiss = { menuOpen = false },
+            onPreview = if (canPreview) {
+                {
+                    menuOpen = false
+                    previewFileInApp()
+                }
+            } else {
+                null
+            },
+            onOpen = {
+                menuOpen = false
+                openFile()
+            },
+            onSave = {
+                menuOpen = false
+                saveToSystemDownloads()
+            },
+            onShare = {
+                menuOpen = false
+                startShare()
+            },
+        )
+    }
+
+    previewFile?.let { file ->
+        FilePreviewDialog(
+            file = file,
+            fileName = block.fileName,
+            mime = mime,
+            onDismiss = { previewFile = null },
+        )
     }
 }
 

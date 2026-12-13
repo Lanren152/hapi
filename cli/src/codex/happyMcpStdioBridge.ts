@@ -245,7 +245,7 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
       server.registerTool<any, any>(
         'send_file',
         {
-          description: 'Send a local file to the current HAPI chat session as a native download card. Use this instead of display_media for APKs, videos, archives, or anything over 25 MiB. The card uses the shared-file download origin, preferring Tailscale Funnel.',
+          description: 'Send a local file to the current HAPI chat session as a native download card. Use this instead of display_media for APKs, archives, or anything over the inline limit (25 MiB images, 64 MiB audio/video). The card uses the shared-file download origin, preferring Tailscale Funnel.',
           title: 'Send File',
           inputSchema: sendFileInputSchema,
         },
