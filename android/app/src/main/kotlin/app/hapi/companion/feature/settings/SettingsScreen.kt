@@ -119,6 +119,7 @@ import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiThemeTokens
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.wire.SUPPORTED_PROTOCOL_VERSION
 import kotlinx.coroutines.launch
@@ -218,10 +219,19 @@ fun SettingsScreen(
     // 顶栏浮层（2026-11-04）：内容铺满整屏，滚动时从顶栏背后穿过去。
     HapiOverlayScaffold(
         modifier = modifier,
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-                colors = hapiOverlayTopBarColors(),
-                title = {
+            HapiFloatingTopBar(
+                title = "",
+                navigation = {
+                    IconButton(onClick = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.settings_back),
+                        )
+                    }
+                },
+                titleContent = {
                     // 二级页切换时标题跟着淡换，不硬切（2026-11-04）。
                     AnimatedContent(
                         targetState = page,
@@ -233,17 +243,10 @@ fun SettingsScreen(
                     ) { current ->
                         Text(
                             stringResource(current.titleRes),
+                            style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier
                                 .pageTitleFocus(titleFocus)
                                 .semantics { heading() },
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.settings_back),
                         )
                     }
                 },

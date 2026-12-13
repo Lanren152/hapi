@@ -10,11 +10,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -199,7 +201,16 @@ internal fun FullTextAction(source: String, compact: Boolean = false) {
             onClick = state.invoke,
             modifier = Modifier.size(48.dp),
         ) {
-            FullTextCopyIcon(state, 18.dp)
+            // V2.1：28dp 迷你玻璃胶囊，触点仍是 48dp。
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                FullTextCopyIcon(state, 16.dp)
+            }
         }
     } else {
         TextButton(enabled = !state.busy, onClick = state.invoke) { Text(state.label) }

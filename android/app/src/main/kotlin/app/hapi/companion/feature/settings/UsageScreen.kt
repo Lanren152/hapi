@@ -34,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import app.hapi.companion.ui.components.PillTabs
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import androidx.compose.material3.Text
@@ -107,22 +108,24 @@ fun UsageScreen(
     val quotasLoading by viewModel.quotasLoading.collectAsState()
 
     HapiOverlayScaffold(
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                title = {
-                    Text(
-                        stringResource(R.string.settings_usage),
-                        modifier = Modifier.semantics { heading() },
-                    )
-                },
-                navigationIcon = {
+            HapiFloatingTopBar(
+                title = "",
+                navigation = {
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.settings_back),
                         )
                     }
+                },
+                titleContent = {
+                    Text(
+                        stringResource(R.string.settings_usage),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() },
+                    )
                 },
                 actions = {
                     IconButton(onClick = viewModel::refresh) {

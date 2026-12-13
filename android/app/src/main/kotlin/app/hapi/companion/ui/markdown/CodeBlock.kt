@@ -108,7 +108,7 @@ fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
         if (!quiet) Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.codeHeaderBackground)
+                // V2.1：不再铺整条头部底色，语言名与复制胶囊直接贴在代码井上。
                 .padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
