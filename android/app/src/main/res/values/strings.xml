@@ -992,6 +992,10 @@
     <string name="media_audio_state_loading">Loading</string>
     <string name="media_close">Close</string>
     <string name="media_action_preview">Preview in app</string>
+    <string name="media_action_landscape">Landscape</string>
+    <string name="media_action_portrait">Portrait</string>
+    <string name="file_preview_truncated">Preview truncated (file is large)</string>
+    <string name="file_preview_unsupported">This file type can’t be previewed here. Use another app to open it.</string>
     <string name="media_action_open">Open with another app</string>
     <string name="media_action_save">Save to Downloads</string>
     <string name="media_action_share">Share</string>

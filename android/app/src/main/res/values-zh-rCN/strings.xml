@@ -993,6 +993,10 @@
     <string name="media_audio_state_loading">加载中</string>
     <string name="media_close">关闭</string>
     <string name="media_action_preview">在应用内预览</string>
+    <string name="media_action_landscape">横屏</string>
+    <string name="media_action_portrait">竖屏</string>
+    <string name="file_preview_truncated">预览已截断（文件较大）</string>
+    <string name="file_preview_unsupported">这种文件暂不支持应用内预览，请用其他应用打开。</string>
     <string name="media_action_open">用其他应用打开</string>
     <string name="media_action_save">保存到下载目录</string>
     <string name="media_action_share">分享</string>

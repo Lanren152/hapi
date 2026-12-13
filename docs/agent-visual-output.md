@@ -14,7 +14,7 @@
 | 结构化块 | `render_block`，或直接写 ` ```hapi-block ` 围栏 | 表格、图表、指标卡、时间线、对比、引用等 | 消息里只走 JSON 文本 |
 | 生成式界面 | 直接写 ` ```openui ` 围栏 | 组件内联在正文里，形态由客户端按数据挑、用户当场切；整条交付物才套一层 `Panel` | 消息里只走程序文本 |
 | 产物文件 | `artifact` 块 + 真实存在的文件 | 可点开的文件卡片 | 文件在会话工作区，块里只写路径 |
-| 兜底（>25 MiB） | 不发工具，改用本机文件分享 | 一条下载链接 | CLI 把文件挂到常驻分享服务 |
+| 兜底（超过内联上限） | 不发工具，改用本机文件分享 | 一条下载链接 | CLI 把文件挂到常驻分享服务 |
 
 原则：**内容形状决定用哪条通道**，不要反过来让工具迁就内容。
 
@@ -36,7 +36,7 @@ display_media(path: string, title?: string)   // 音频、PDF、其他任意文�
 
 ### 1.2 大小与类型
 
-- 单文件上限 `25 MiB`（`MAX_GENERATED_IMAGE_BYTES`），超了直接报错。
+- 单文件上限按类型：图片 `25 MiB`，音频/视频 `64 MiB`；超了直接报错。
 - MIME 由字节内容嗅探，不信任扩展名；嗅探不出合法类型就拒绝。
 - 图片、视频、音频走内联；其他文件（PDF、压缩包、APK）走**下载卡片**，仍然是同一个工具。
 
@@ -44,7 +44,7 @@ display_media(path: string, title?: string)   // 音频、PDF、其他任意文�
 
 ```
 agent 调工具
-  → 读文件字节（25 MiB 上限）
+  → 读文件字节（按类型上限：图片 25 MiB，音频/视频 64 MiB）
   → registerGeneratedImage({ id, path, mimeType, bytes })
        · 进程内存 Map，按 id 存字节，超预算时驱逐最旧的
   → client.sendAgentMessage({ type: 'generated-image', imageId, fileName, mimeType })
@@ -63,16 +63,16 @@ agent 调工具
   base64 `image` 块，会被 `ClaudeToolResultImages` 自动注册成 `generated-image`，并把
   base64 从镜像日志里删掉。其他 flavor 想做到同样效果，要在自己的 tool-result 处理里接这一步。
 
-### 1.4 超过 25 MiB：走 send_file
+### 1.4 超过内联上限：走 send_file
 
 工具描述里已经写死这条（`FILE_SHARE_SIZE_NOTE`）：
 
-> Files larger than 25 MiB cannot be displayed inline. Call send_file with the
+> Images larger than 25 MiB or audio/video larger than 64 MiB cannot be displayed inline. Call send_file with the
 > absolute path instead: it posts a download card and the hub streams the file
 > from disk at any size.
 
 `send_file` 调 hub 的 `POST /cli/shared-files`：硬链接（跨盘复制）进
-`HAPI_SHARED_FILES_DIR`、发 7 天令牌，然后把一张 `link` 卡片直接发进会话。链接指向 hub
+`HAPI_SHARED_FILES_DIR`、发 7 天令牌，然后把一张 `file` 卡片（hapi-block）直接发进会话。链接指向 hub
 自身的 `/api/shared-files/<token>/<name>`，手机走 Tailscale 直连，Range 流式读取。
 
 兜底（send_file 不可用时）：

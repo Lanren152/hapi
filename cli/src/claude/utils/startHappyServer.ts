@@ -17,6 +17,8 @@ import {
     detectImageMimeType,
     detectVideoMimeType,
     INLINE_LIMIT_ERROR,
+    MAX_INLINE_MEDIA_BYTES,
+    maxInlineBytesForMimeType,
     readBoundedRegularFile,
     registerGeneratedImage,
 } from "@/modules/common/generatedImages";
@@ -271,7 +273,7 @@ function createHapiMcpServer(
             ),
     });
 
-    const maxInlineMediaBytes = 25 * 1024 * 1024;
+    const maxInlineMediaBytes = MAX_INLINE_MEDIA_BYTES;
 
     // HAPI_DISABLE_PEER_TOOLS=1: peer tools are neither registered nor
     // advertised, so wrapped agents cannot browse or message other sessions.
@@ -327,6 +329,9 @@ function createHapiMcpServer(
                 : detectDisplayMediaMimeType(bytes);
         if (!mimeType) {
             throw new Error(mediaKind === 'video' ? 'Unsupported video content' : 'Unsupported image content');
+        }
+        if (bytes.byteLength > maxInlineBytesForMimeType(mimeType)) {
+            throw new Error(INLINE_LIMIT_ERROR);
         }
 
         const media = registerGeneratedImage({
@@ -480,7 +485,7 @@ function createHapiMcpServer(
     });
 
     mcp.registerTool<any, any>('send_file', {
-        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, videos, archives, or anything over 25 MiB. The card uses the shared-file download origin, preferring Tailscale Funnel and independent of the Hub public URL used for the phone connection.',
+        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, archives, or anything over the inline limit (25 MiB images, 64 MiB audio/video). The card uses the shared-file download origin, preferring Tailscale Funnel and independent of the Hub public URL used for the phone connection.',
         title: 'Send File',
         inputSchema: sendFileInputSchema,
     }, async (args: { path: string; title?: string }) => {
