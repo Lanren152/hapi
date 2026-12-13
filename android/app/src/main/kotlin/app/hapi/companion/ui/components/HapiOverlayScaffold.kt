@@ -38,7 +38,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -93,7 +92,9 @@ val LocalPageTransitionIsPop = staticCompositionLocalOf { false }
  * `contentPadding`，不要用 `Modifier.padding`**——用 padding 把内容挤下去，
  * 就没有「穿过去」的效果了。
  *
- * 经典主题羽化为 0（实心块，和改动前一致）；升级主题 24dp。
+ * 羽化统一 8dp、浓度 0.85 / 0.85 / 0.72 / 0.40（2026-12-13）：全页一条口径，
+ * 暗带短而淡，标准是滚到标题底下的正文能看清。`staticHeader` 只决定内容是否
+ * 从羽化段之后开始（静态头部不会被遮罩洗淡）。
  */
 /**
  * 页面内容的采样源（2026-12-13）：页面把滚动容器登记给 [hazeSource]，
@@ -116,8 +117,8 @@ fun HapiOverlayScaffold(
     floatingActionButton: @Composable () -> Unit = {},
     /**
      * 页面头部有静态内容（机器健康卡 / 筛选 chip / 横幅 / 搜索条）时传 true
-     * （2026-12-13）：这类内容自己不会滚到顶栏背后，遮罩只需要一小段过渡，
-     * 内容也从羽化段之后开始——机器块、chip 不会被洗成页面底色。
+     * （2026-12-13）：这类内容自己不会滚到顶栏背后，内容从羽化段之后开始，
+     * 机器块、chip 不会被遮罩洗成页面底色。
      */
     staticHeader: Boolean = false,
     topBar: @Composable () -> Unit,
@@ -131,14 +132,10 @@ fun HapiOverlayScaffold(
     val initialBarHeightPx = with(density) { (statusBarHeight + 64.dp).roundToPx() }
     var barHeightPx by remember { mutableIntStateOf(initialBarHeightPx) }
     val barHeight: Dp = with(density) { barHeightPx.toDp() }
-    // 羽化长度：有静态头部时只要一小段（静态内容不穿过顶栏），
-    // 否则深色 56dp、浅色 28dp（滚动内容从下面化开）。
-    val darkCanvas = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val feather = when {
-        staticHeader -> 8.dp
-        darkCanvas -> 56.dp
-        else -> 28.dp
-    }
+    // 羽化统一 8dp（2026-12-13 曹大人：所有界面窄一点、淡一些，标准是聊天里的
+    // 正文看得清）。以前有静态头部的页面 20dp、滚动页深色 56dp / 浅色 28dp，
+    // 现在顶栏下缘只留一小段过渡，暗带整体短下来；滚动内容仍从遮罩下穿过。
+    val feather = 8.dp
     val background = MaterialTheme.colorScheme.background
     val owner = LocalViewModelStoreOwner.current
     val myEntryId = (owner as? NavBackStackEntry)?.id
@@ -227,13 +224,14 @@ fun HapiOverlayScaffold(
                             )
                         },
                 )
-                // 遮罩浓度：有静态头部时顶栏底下没有内容穿过，不需要压成实心，
-                // 抬高这一段的亮度（2026-12-13 曹大人：顶部阴影面积太大）。
-                // 深色下 0.85 → 0.72，页面底光透上来约两成，暗带变成一条淡压边。
-                val topAlpha = if (staticHeader) 0.85f else 0.99f
-                val statusAlpha = if (staticHeader) 0.85f else 0.97f
-                val barAlpha = if (staticHeader) 0.72f else 0.93f
-                val midAlpha = if (staticHeader) 0.40f else 0.55f
+                // 遮罩浓度全页统一 0.85 / 0.85 / 0.72 / 0.40（2026-12-13 曹大人）。
+                // 标准只有一条：滚到标题底下的正文透出来也能看清，标题不被吃掉。
+                // 0.72 的实区压住标题带，页面底光从顶栏透上来约三成，暗带是一条
+                // 淡压边，聊天页铺了自己的底色后基本看不出边界。
+                val topAlpha = 0.85f
+                val statusAlpha = 0.85f
+                val barAlpha = 0.72f
+                val midAlpha = 0.40f
                 Box(
                     Modifier
                         .fillMaxWidth()
