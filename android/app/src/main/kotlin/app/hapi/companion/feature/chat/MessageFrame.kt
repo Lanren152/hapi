@@ -3,6 +3,7 @@ package app.hapi.companion.feature.chat
 import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,6 +34,7 @@ import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.rememberFullTextCopy
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiCardColor
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeBounds
@@ -124,28 +126,49 @@ internal fun MessageFrame(
                     modifier = Modifier.widthIn(max = maxBubbleWidth),
                 ) {
                     if (isUser) {
-                        PlainSurface(
-                            color = hapiCardColor(hapi.userBubble),
-                            contentColor = hapi.onUserBubble,
-                            // 气泡的边界用主色细线，和 fill 同色相；中性描边在浅玉底上
-                            // 几乎看不见（2026-12-12 真机比对）。
-                            border = BorderStroke(
-                                0.5.dp,
-                                MaterialTheme.colorScheme.primary.copy(
-                                    alpha = if (hapi.isDark) 0.24f else 0.16f,
+                        val bubbleShape = RoundedCornerShape(
+                            topStart = MaterialTheme.radii.bubble,
+                            topEnd = MaterialTheme.radii.bubble,
+                            bottomStart = MaterialTheme.radii.bubble,
+                            bottomEnd = MaterialTheme.radii.bubbleTail,
+                        )
+                        // 自己的气泡改成液态玻璃（2026-12-13 曹大人）：玉色只做
+                        // 填充，沿口、顶沿薄雾、底沿内阴影、颗粒交给 hapiLiquidGlass。
+                        // 半透之后底下的光从气泡里透出来；玉色底罩仍有 62%，正文
+                        // 对比度保持 9:1 以上。纸张家族没有玻璃，保留纸面气泡。
+                        if (MaterialTheme.hapi.glassSurface != null) {
+                            Box(
+                                modifier = Modifier.hapiLiquidGlass(
+                                    shape = bubbleShape,
+                                    fillOverride = hapi.userBubble.copy(
+                                        alpha = if (hapi.isDark) 0.62f else 0.72f,
+                                    ),
                                 ),
-                            ),
-                            shape = RoundedCornerShape(
-                                topStart = MaterialTheme.radii.bubble,
-                                topEnd = MaterialTheme.radii.bubble,
-                                bottomStart = MaterialTheme.radii.bubble,
-                                bottomEnd = MaterialTheme.radii.bubbleTail,
-                            ),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                content = content,
-                            )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    content = content,
+                                )
+                            }
+                        } else {
+                            PlainSurface(
+                                color = hapiCardColor(hapi.userBubble),
+                                contentColor = hapi.onUserBubble,
+                                // 气泡的边界用主色细线，和 fill 同色相；中性描边在浅玉底上
+                                // 几乎看不见（2026-12-12 真机比对）。
+                                border = BorderStroke(
+                                    0.5.dp,
+                                    MaterialTheme.colorScheme.primary.copy(
+                                        alpha = if (hapi.isDark) 0.24f else 0.16f,
+                                    ),
+                                ),
+                                shape = bubbleShape,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    content = content,
+                                )
+                            }
                         }
                     } else {
                         // Agent 消息直接铺在画布上（2026-12-10 起唯一排版）。

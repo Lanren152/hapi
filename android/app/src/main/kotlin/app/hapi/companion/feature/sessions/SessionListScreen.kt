@@ -139,6 +139,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -149,6 +150,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -211,6 +213,8 @@ import app.hapi.companion.ui.theme.hapiCardLift
 import app.hapi.companion.ui.theme.hapiActionGlow
 import app.hapi.companion.ui.theme.hapiFloatingChipBorder
 import app.hapi.companion.ui.theme.hapiFloatingChipColor
+import app.hapi.companion.ui.theme.hapiGlassMaterial
+import app.hapi.companion.ui.theme.hapiGrainBrush
 import app.hapi.companion.ui.theme.hapiLensRegion
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
@@ -2547,6 +2551,9 @@ internal fun SessionRow(
     // 只留组与组之间的 4/6dp。纸张家族不进这条分支，布局原样。
     val rowCarded = carded && MaterialTheme.hapi.glassSurface != null
     val rowDark = MaterialTheme.hapi.isDark
+    // 卡片换成液态玻璃（2026-12-13 曹大人）：填充走 glassSurface，背景的光
+    // 从卡里透出来；沿口、顶沿薄雾、底沿内阴影、颗粒全按玻璃材质画。
+    val rowGlass = hapiGlassMaterial()
     val cardShape = RoundedCornerShape(
         topStart = if (cardedTop) MaterialTheme.radii.card else 0.dp,
         topEnd = if (cardedTop) MaterialTheme.radii.card else 0.dp,
@@ -2573,7 +2580,7 @@ internal fun SessionRow(
                         .then(
                             if (cardedBottom) {
                                 Modifier.hapiCardLift(
-                                    fill = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    fill = rowGlass.fill.compositeOver(MaterialTheme.colorScheme.background),
                                     radius = MaterialTheme.radii.card,
                                     grouped = true,
                                     topLight = false,
@@ -2583,18 +2590,54 @@ internal fun SessionRow(
                             },
                         )
                         .clip(cardShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .background(rowGlass.fill)
+                        // 行之间的分隔线和外沿仍用中性细线：玻璃沿口只画在
+                        // 组的首末行上，每一行都描白沿口会变成一排亮横线。
                         .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
-                        // 玻璃组的顶沿受光：只在深色首行画 1px 白线，浅色白卡上不画。
-                        .drawBehind {
-                            if (cardedTop && rowDark) {
-                                drawLine(
-                                    color = Color.White.copy(alpha = 0.10f),
-                                    start = Offset(0f, 0.5.dp.toPx()),
-                                    end = Offset(size.width, 0.5.dp.toPx()),
-                                    strokeWidth = 1.dp.toPx(),
+                        .drawWithContent {
+                            // 首行：顶沿薄雾，只占顶部一条窄带，中间不压。
+                            if (cardedTop && rowGlass.sheenAlpha > 0f) {
+                                val sheenHeight = 18.dp.toPx()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = rowGlass.sheenAlpha * 0.6f),
+                                            Color.Transparent,
+                                        ),
+                                        startY = 0f,
+                                        endY = sheenHeight,
+                                    ),
+                                    size = Size(size.width, sheenHeight),
                                 )
                             }
+                            // 首行还画 1px 白线（深色才画）：玻璃顶沿要有那道边。
+                            if (cardedTop && rowDark) {
+                                val hairline = 1.dp.toPx()
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.26f),
+                                    start = Offset(0f, hairline / 2f),
+                                    end = Offset(size.width, hairline / 2f),
+                                    strokeWidth = hairline,
+                                )
+                            }
+                            // 末行：底沿内阴影，玻璃才有厚度，不是一张贴纸。
+                            if (cardedBottom && rowGlass.innerShadeAlpha > 0f) {
+                                val shade = 2.dp.toPx()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = rowGlass.innerShadeAlpha),
+                                        ),
+                                        startY = size.height - shade,
+                                        endY = size.height,
+                                    ),
+                                    topLeft = Offset(0f, size.height - shade),
+                                    size = Size(size.width, shade),
+                                )
+                            }
+                            drawRect(brush = hapiGrainBrush(), alpha = rowGlass.grainAlpha)
+                            drawContent()
                         }
                 } else {
                     Modifier

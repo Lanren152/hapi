@@ -458,13 +458,16 @@ private data class HapiStar(
     val warmth: Float,
 )
 
-/** 固定种子生成：每次启动星图一致，不会开场乱跳。 */
+/** 固定种子生成：每次启动星图一致，不会开场乱跳。
+ *  星点集中在上半屏（2026-12-13 曹大人：天空在上面）：用 r² 压向顶部，
+ *  越往下越稀，最低到 58% 高度收住。 */
 private val HAPI_STARS: List<HapiStar> = run {
     val random = java.util.Random(20261213L)
     List(STAR_COUNT) {
+        val yRoll = random.nextFloat()
         HapiStar(
             x = 0.04f + random.nextFloat() * 0.92f,
-            y = 0.02f + random.nextFloat() * 0.96f,
+            y = 0.02f + yRoll * yRoll * 0.56f,
             radiusDp = 0.55f + random.nextFloat() * 0.6f,
             phase = random.nextFloat() * TWO_PI,
             periodSeconds = 5f + random.nextFloat() * 7f,
@@ -518,7 +521,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiStars(
 }
 
 /** 流星：一片天里每 7–16 秒一颗，划过一秒上下，只在流动开着时出现。
- *  路径压在下半屏的空处：从卡片背后穿过去，眼睛只能看到半颗。 */
+ *  和星点同在上半屏（2026-12-13 曹大人：天空在上面）。 */
 private data class HapiMeteorEvent(
     val startSeconds: Float,
     val durationSeconds: Float,
@@ -542,9 +545,9 @@ private val HAPI_METEORS: List<HapiMeteorEvent> = run {
             } else {
                 0.1f + random.nextFloat() * 0.65f
             },
-            y0 = 0.40f + random.nextFloat() * 0.22f,
+            y0 = 0.06f + random.nextFloat() * 0.26f,
             dx = (0.16f + random.nextFloat() * 0.12f) * (if (toLeft) -1f else 1f),
-            dy = 0.08f + random.nextFloat() * 0.08f,
+            dy = 0.05f + random.nextFloat() * 0.08f,
         )
         t += 7f + random.nextFloat() * 9f
     }

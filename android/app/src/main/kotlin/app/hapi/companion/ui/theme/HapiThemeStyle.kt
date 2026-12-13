@@ -423,12 +423,17 @@ fun Modifier.hapiLiquidGlass(
      * 不传就仍是半透底色，背后没内容时两种情况看起来一样。
      */
     hazeState: HazeState? = null,
+    /**
+     * 换成自己的一层颜色（2026-12-13 曹大人：自己的气泡也要液态玻璃）。
+     * 玉色气泡不能走通用墨绿灰，传进来只替换填充，沿口、薄雾、颗粒照旧。
+     */
+    fillOverride: Color? = null,
 ): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
     val lensOn = hapiLensAvailable(lensKey)
     // 有真折射时玻璃可以更清：中间的清晰度交给透镜，不靠厚底罩。
-    val fill = if (lensOn) {
+    val fill = fillOverride ?: if (lensOn) {
         material.fill.copy(alpha = material.fill.alpha * 0.62f)
     } else {
         material.fill
