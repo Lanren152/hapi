@@ -219,6 +219,11 @@ class SettingsViewModel(
         scope.launch { themePrefs.setAmbientMotion(enabled) }
     }
 
+    /** V2.1：夜间星光与烛光的三档规则。 */
+    fun setNightGlow(mode: NightGlowMode) {
+        scope.launch { themePrefs.setNightGlow(mode) }
+    }
+
     fun setHideArchived(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setHideArchived(enabled) }
     }

@@ -31,12 +31,26 @@ enum class ThemeMode(val storageKey: String) {
     }
 }
 
+/** 夜间星光与烛光（V2.1）：仅夜间深色、深色模式常驻、关闭。 */
+enum class NightGlowMode(val storageKey: String) {
+    NIGHT_DARK("night_dark"),
+    DARK_ALWAYS("dark_always"),
+    OFF("off");
+
+    companion object {
+        fun fromStorageKey(raw: String?): NightGlowMode =
+            entries.firstOrNull { it.storageKey == raw } ?: NIGHT_DARK
+    }
+}
+
 /** The persisted appearance choice: 明暗 + 配色家族，默认跟随系统 + 石墨。 */
 data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.SYSTEM,
     val palette: HapiPalette = HapiPalette.GRAPHITE,
     /** 背景流动（灯位漂移）；关掉只剩呼吸。 */
     val ambientMotion: Boolean = true,
+    /** 夜间星光与烛光（V2.1）。 */
+    val nightGlow: NightGlowMode = NightGlowMode.NIGHT_DARK,
 )
 
 /**
@@ -54,6 +68,7 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
                 mode = ThemeMode.fromStorageKey(prefs[MODE_KEY]),
                 palette = HapiPalette.fromStorageKey(prefs[PALETTE_KEY]),
                 ambientMotion = prefs[AMBIENT_MOTION_KEY] ?: true,
+                nightGlow = NightGlowMode.fromStorageKey(prefs[NIGHT_GLOW_KEY]),
             )
         }
         .distinctUntilChanged()
@@ -72,9 +87,15 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[AMBIENT_MOTION_KEY] = enabled }
     }
 
+    /** 夜间星光与烛光（V2.1）。 */
+    suspend fun setNightGlow(mode: NightGlowMode) {
+        dataStore.edit { it[NIGHT_GLOW_KEY] = mode.storageKey }
+    }
+
     companion object {
         val MODE_KEY: Preferences.Key<String> = stringPreferencesKey("theme_mode")
         val PALETTE_KEY: Preferences.Key<String> = stringPreferencesKey("theme_palette")
         val AMBIENT_MOTION_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_ambient_motion")
+        val NIGHT_GLOW_KEY: Preferences.Key<String> = stringPreferencesKey("theme_night_glow")
     }
 }

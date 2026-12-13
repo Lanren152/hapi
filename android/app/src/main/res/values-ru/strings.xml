@@ -134,6 +134,10 @@
     <string name="settings_theme_system">Как в системе</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Тёмная</string>
+    <string name="settings_night_glow">Звёзды и свечи ночью</string>
+    <string name="settings_night_glow_night_dark">Только ночью в тёмной теме</string>
+    <string name="settings_night_glow_dark_always">Всегда в тёмной теме</string>
+    <string name="settings_night_glow_off">Выкл.</string>
 
     <string name="settings_section_language">Язык</string>
     <string name="settings_route_auto">Автовыбор маршрута</string>

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
@@ -292,6 +293,11 @@ val LocalHapiBackdrop = staticCompositionLocalOf {
 /** 「背景流动」开关：关掉只剩呼吸，再关系统动画就完全静止。 */
 val LocalAmbientMotion = staticCompositionLocalOf { true }
 
+/** V2.1：夜间星光与烛光的出现规则。 */
+val LocalNightGlow = staticCompositionLocalOf {
+    app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK
+}
+
 @Immutable
 internal data class HapiAmbientPhase(
     val seconds: Float,
@@ -331,6 +337,7 @@ val LocalHapiAmbientClock = staticCompositionLocalOf<State<Float>?> { null }
 fun HapiBackdrop(modifier: Modifier = Modifier) {
     val colors = LocalHapiBackdrop.current
     val ambientMotion = LocalAmbientMotion.current
+    val nightGlow = LocalNightGlow.current
     val systemAnimationsEnabled = rememberSystemAnimationsEnabled().value
     val sharedClock = LocalHapiAmbientClock.current
     val clock = sharedClock ?: rememberAmbientClock(systemAnimationsEnabled)
@@ -364,6 +371,7 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
         val moving = phase.moving && animate
         val dayAnchor = hapiDayLightPosition(dayHours.value)
         val evening = hapiEveningWarmth(dayHours.value)
+        val darkBackdrop = colors.top.luminance() < 0.5f
         val skyTint = if (colors.daySky) hapiDaySkyTint(dayHours.value) else null
         // 深色季：天色越彩，窗光在暗底上越弱，按彩度补最多三成亮度
         // （2026-12-13：日落橙和清晨橙不加亮根本压不住暗底）。正午彩度为 0，
@@ -438,7 +446,13 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
         // 夜空星点 + 流星（2026-12-13 曹大人）：只在琉璃深色季，只在真实
         // 夜里出现，跟窗光同一套钟点规矩。流动关掉时星星定格、流星不出现。
         if (colors.starAlpha > 0f) {
-            val night = hapiStarVisibility(dayHours.value)
+            val night = when (nightGlow) {
+                app.hapi.companion.feature.settings.NightGlowMode.OFF -> 0f
+                app.hapi.companion.feature.settings.NightGlowMode.DARK_ALWAYS ->
+                    if (darkBackdrop) 1f else 0f
+                app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK ->
+                    hapiStarVisibility(dayHours.value)
+            }
             if (night > 0.001f) {
                 drawHapiStars(
                     seconds = if (moving) seconds else 0f,
@@ -453,7 +467,13 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
         // 下半屏烛光（V2.1）：暖琥珀底光，8–12 秒极慢呼吸，小幅左右轻摆。
         // 托住输入条、归档胶囊与 FAB；浅色季也保留，只是不进星空。
         if (colors.candleAlpha > 0f) {
-            val night = hapiStarVisibility(dayHours.value)
+            val night = when (nightGlow) {
+                app.hapi.companion.feature.settings.NightGlowMode.OFF -> 0f
+                app.hapi.companion.feature.settings.NightGlowMode.DARK_ALWAYS ->
+                    if (darkBackdrop) 1f else 0f
+                app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK ->
+                    hapiStarVisibility(dayHours.value)
+            }
             if (night > 0.001f) {
                 val breath = if (animate) 0.5f + 0.5f * sin(seconds / 10f * TWO_PI) else 0.6f
                 val sway = if (moving) sin(seconds / 23f * TWO_PI) * 0.02f else 0f

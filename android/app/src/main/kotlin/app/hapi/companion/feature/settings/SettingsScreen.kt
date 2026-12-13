@@ -356,6 +356,26 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setAmbientMotion,
                         )
                         SettingsDivider()
+                        // V2.1：夜间星光与烛光三档（琉璃深色季生效）。
+                        Text(
+                            text = stringResource(R.string.settings_night_glow),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(
+                                start = MaterialTheme.spacing.xxl,
+                                end = MaterialTheme.spacing.xxl,
+                                top = MaterialTheme.spacing.md,
+                                bottom = MaterialTheme.spacing.xs,
+                            ),
+                        )
+                        NightGlowMode.entries.forEach { glow ->
+                            ChoiceRow(
+                                label = stringResource(nightGlowLabelRes(glow)),
+                                selected = glow == theme.nightGlow,
+                                onClick = { viewModel.setNightGlow(glow) },
+                            )
+                        }
+                        SettingsDivider()
                         if (isOwner && richBlocks != null) {
                             HapiSwitchRow(
                                 label = stringResource(R.string.settings_rich_blocks),
@@ -1695,6 +1715,12 @@ private fun themeModeLabelRes(mode: ThemeMode): Int = when (mode) {
     ThemeMode.SYSTEM -> R.string.settings_theme_system
     ThemeMode.LIGHT -> R.string.settings_theme_light
     ThemeMode.DARK -> R.string.settings_theme_dark
+}
+
+private fun nightGlowLabelRes(mode: NightGlowMode): Int = when (mode) {
+    NightGlowMode.NIGHT_DARK -> R.string.settings_night_glow_night_dark
+    NightGlowMode.DARK_ALWAYS -> R.string.settings_night_glow_dark_always
+    NightGlowMode.OFF -> R.string.settings_night_glow_off
 }
 
 private fun paletteLabelRes(palette: HapiPalette): Int = when (palette) {

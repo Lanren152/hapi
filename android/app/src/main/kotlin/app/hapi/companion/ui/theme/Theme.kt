@@ -200,6 +200,9 @@ fun HapiTheme(
     palette: HapiPalette = HapiPalette.GRAPHITE,
     /** 背景流动开关；关掉只剩呼吸，再关系统动画就完全静止。 */
     ambientMotion: Boolean = true,
+    /** V2.1：夜间星光与烛光的出现规则。 */
+    nightGlow: app.hapi.companion.feature.settings.NightGlowMode =
+        app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK,
     content: @Composable () -> Unit,
 ) {
     val dark = darkTheme
@@ -225,6 +228,7 @@ fun HapiTheme(
         LocalHapiBackdrop provides backdrop,
         LocalHapiAmbientClock provides ambientClock,
         LocalAmbientMotion provides ambientMotion,
+        LocalNightGlow provides nightGlow,
         LocalHapiLiquidLens provides liquidLens,
     ) {
         MaterialTheme(
