@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.share.ShareTurnDialog
 import app.hapi.companion.feature.chat.share.ShareTurnSelection
@@ -1147,10 +1149,28 @@ internal fun ChatTranscript(
             exit = fadeOut(tween(Motion.Micro)) + slideOutVertically(tween(Motion.Quick)) { it / 3 },
             modifier = Modifier.align(Alignment.BottomEnd).padding(MaterialTheme.spacing.xl),
         ) {
+            val jumpShape = androidx.compose.foundation.shape.CircleShape
+            val jumpGlass = MaterialTheme.hapi.glassSurface != null
+            val jumpLens = remember { Any() }
             PlainSurface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = if (jumpGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = androidx.compose.foundation.shape.CircleShape,
+                shape = jumpShape,
+                modifier = Modifier.then(
+                    if (jumpGlass) {
+                        // V2.1：回到最新用第二档高透玻璃 + 轻投影。
+                        Modifier.hapiLiquidGlass(
+                            shape = jumpShape,
+                            lensKey = jumpLens,
+                            lensRadius = 24.dp,
+                            lensEdge = 6.dp,
+                            blurRadius = 20.dp,
+                            hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
             ) {
                 TextButton(
                     onClick = onJumpToLatest, enabled = !jumpingLatest,

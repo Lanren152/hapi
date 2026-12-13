@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -2964,7 +2965,15 @@ internal fun SessionRow(
                         }
                         if (summary.metadata?.protectedAt != null) {
                             Spacer(Modifier.width(6.dp))
-                            SessionTagPill(label = stringResource(R.string.session_mark_protected))
+                            // V2.1：保护态收成微型单色徽标，读屏文本仍由整行合并描述承担。
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clearAndSetSemantics { },
+                            )
                         }
                     }
                     if (orchestration.isNotEmpty()) {
