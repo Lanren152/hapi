@@ -514,9 +514,14 @@ private class OpenUiExprParser(private val tokens: List<Tok>, private val line: 
                 "[" -> {
                     val items = mutableListOf<OpenUiExpr>()
                     if (!accept("]")) {
-                        do {
+                        // 尾逗号合法（2026-12-13）：agent 折行写表格时习惯在
+                        // 每行末尾留逗号，最后一个元素后面也常带一个。
+                        while (true) {
                             items += parse()
-                        } while (accept(","))
+                            if (!accept(",")) break
+                            val next = peek()
+                            if (next is Tok.Punct && next.text == "]") break
+                        }
                         expect("]")
                     }
                     OpenUiExpr.ListExpr(items)
@@ -547,7 +552,7 @@ private class OpenUiExprParser(private val tokens: List<Tok>, private val line: 
     private fun parseArgs(): List<OpenUiArg> {
         val args = mutableListOf<OpenUiArg>()
         if (accept(")")) return args
-        do {
+        while (true) {
             val token = peek()
             val after = peek(1)
             if (token is Tok.Ident && after is Tok.Punct && after.text == ":") {
@@ -556,7 +561,11 @@ private class OpenUiExprParser(private val tokens: List<Tok>, private val line: 
             } else {
                 args += OpenUiArg(null, parse())
             }
-        } while (accept(","))
+            if (!accept(",")) break
+            // 尾逗号：`Table(..., )` 这类收尾不留空参数（2026-12-13）。
+            val next = peek()
+            if (next is Tok.Punct && next.text == ")") break
+        }
         expect(")")
         return args
     }
@@ -598,25 +607,25 @@ fun parseOpenUi(source: String): OpenUiProgram {
     if (lines.size > OPENUI_MAX_LINES) {
         return OpenUiProgram(statements, listOf(OpenUiIssue("parse-failed", 0, "too many lines")))
     }
-    lines.forEachIndexed { offset, rawLine ->
-        val lineNumber = offset + 1
-        val line = rawLine.trim()
-        if (line.isEmpty()) return@forEachIndexed
+    // 一条语句可以跨多行（2026-12-13）：agent 习惯把表格按行折开写，
+    // 严格按「一行一条」解析会把整段判失败、退回源码块。括号和引号没闭
+    // 合就续到下一行，闭合了才作为一条语句交给表达式解析器。
+    foldOpenUiStatements(lines).forEach statement@{ (lineNumber, line) ->
         val segments = splitOpenUiStatements(line)
         if (segments.isEmpty()) {
             issues += OpenUiIssue("parse-failed", lineNumber, "expected `name = expression`")
-            return@forEachIndexed
+            return@statement
         }
-        segments.forEach { segment ->
+        segments.forEach segment@{ segment ->
             val match = STATEMENT_PATTERN.find(segment)
             if (match == null) {
                 issues += OpenUiIssue("parse-failed", lineNumber, "expected `name = expression`")
-                return@forEach
+                return@segment
             }
             val name = match.groupValues[1]
             if (!IDENTIFIER.matches(name)) {
                 issues += OpenUiIssue("parse-failed", lineNumber, "bad statement name \"$name\"")
-                return@forEach
+                return@segment
             }
             try {
                 val expr = OpenUiExprParser(tokenize(match.groupValues[2]), lineNumber).parse()
@@ -627,6 +636,56 @@ fun parseOpenUi(source: String): OpenUiProgram {
         }
     }
     return OpenUiProgram(statements, issues)
+}
+
+/**
+ * 把物理行折成逻辑语句（2026-12-13）：括号或引号没闭合就把下一行接上，
+ * 空行跳过。行号取语句的起始行，报错定位不变。
+ */
+internal fun foldOpenUiStatements(lines: List<String>): List<Pair<Int, String>> {
+    val out = mutableListOf<Pair<Int, String>>()
+    val buffer = StringBuilder()
+    var startLine = 0
+    var depth = 0
+    var quote: Char? = null
+    lines.forEachIndexed { index, raw ->
+        val line = raw.trim()
+        if (buffer.isEmpty() && line.isEmpty()) return@forEachIndexed
+        if (buffer.isEmpty()) {
+            startLine = index + 1
+            buffer.append(line)
+        } else {
+            buffer.append(' ').append(line)
+        }
+        var cursor = 0
+        while (cursor < line.length) {
+            val char = line[cursor]
+            if (quote != null) {
+                when {
+                    char == '\\' -> {
+                        cursor += 2
+                        continue
+                    }
+
+                    char == quote -> quote = null
+                }
+            } else {
+                when (char) {
+                    '"', '\'' -> quote = char
+                    '(', '[' -> depth += 1
+                    ')', ']' -> if (depth > 0) depth -= 1
+                }
+            }
+            cursor += 1
+        }
+        if (depth == 0 && quote == null) {
+            out += startLine to buffer.toString()
+            buffer.clear()
+        }
+    }
+    // 结束时还有没闭合的尾巴：原样交出去，让表达式解析器报 location。
+    if (buffer.isNotEmpty()) out += startLine to buffer.toString()
+    return out
 }
 
 private val STATEMENT_PATTERN = Regex("""^([A-Za-z_$][A-Za-z0-9_$]*)\s*=([\s\S]*)$""")

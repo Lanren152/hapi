@@ -34,6 +34,9 @@ carry (heatmap, scatter, gauge). See [Rich structured output](./rich-blocks.md).
 
 - One statement per line: `name = Component(args)`. A program squeezed onto one
   line is re-split at top-level `name =` boundaries.
+- A statement may also span several lines: keep brackets balanced until the
+  statement ends (clients fold continuation lines). Trailing commas before `]`
+  or `)` are accepted.
 - Positional arguments follow the order in the table below. Named arguments
   (`title: "…"`) also work.
 - Strings are double-quoted, arrays `[..]`, numbers and `true`/`false` literal.

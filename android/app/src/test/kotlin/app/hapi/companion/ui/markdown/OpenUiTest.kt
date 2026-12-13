@@ -233,6 +233,24 @@ class OpenUiTest {
     }
 
     @Test
+    fun `statements may span several lines`() {
+        // 2026-12-13：agent 把表格按行折开写时，整段不能被判失败退成源码。
+        val source = listOf(
+            "voices = Table([\"名称\", \"体积\"], [",
+            "  [\"离线语音包\", \"213 MB\"],",
+            "  [\"在线接口\", \"0\"],",
+            "], \"语音资源\")",
+            "root = voices",
+        ).joinToString("\n")
+        val program = parseOpenUi(source)
+        assertTrue(program.issues.isEmpty())
+        val table = renderOpenUi(source).root as OpenUiNode.Table
+        assertEquals("语音资源", table.title)
+        assertEquals(2, table.rows.size)
+        assertEquals("离线语音包", table.rows[0][0])
+    }
+
+    @Test
     fun `lead and label text styles survive parsing`() {
         val lead = renderOpenUi("root = Text(\"结论\", style: \"lead\")").root as OpenUiNode.Text
         assertEquals(OpenUiTextStyle.LEAD, lead.style)

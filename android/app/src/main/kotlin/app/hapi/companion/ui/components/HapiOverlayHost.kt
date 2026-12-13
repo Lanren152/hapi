@@ -197,7 +197,13 @@ fun HapiOverlayHost(
                     Modifier
                         .fillMaxSize()
                         .drawBehind {
-                            drawRect(ScrimColor.copy(alpha = sheetScrimAlpha * host.progress.value))
+                            // 遮罩吃二次曲线（2026-12-13 曹大人：弹窗出现时页面
+                            // 明显闪一下）。浮层滑入用强调减速曲线，头一帧进度
+                            // 就能跳两成，直接乘 alpha 会让整页一帧内暗两成，
+                            // 看着就是闪。二次曲线起手几乎为零，收尾也顺，明暗
+                            // 和位移解耦。
+                            val p = host.progress.value
+                            drawRect(ScrimColor.copy(alpha = sheetScrimAlpha * p * p))
                         }
                         .pointerInput(host) {
                             detectTapGestures { host.requestDismiss() }
