@@ -265,8 +265,8 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
 /** 照片卡最大高度；行高统一靠它。 */
 private val FanMaxHeight = 196.dp
 
-/** 单张竖图最多占内容宽度的比例；横向、方形图仍铺满（2026-12-13）。 */
-private const val SINGLE_IMAGE_PORTRAIT_MAX = 0.62f
+/** 单张竖图最多占内容宽度的比例；横向、方形图仍铺满（V2.1：64%）。 */
+private const val SINGLE_IMAGE_PORTRAIT_MAX = 0.64f
 
 /** 宽/高低于这个值算竖图。 */
 private const val SINGLE_IMAGE_PORTRAIT_RATIO = 0.94f

@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -842,15 +843,31 @@ private fun MarkdownTable(table: TableBlock) {
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
-                            // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
-                            // 表格文字与链接才点得到（见 PlainSurface 的说明）。
-                            .background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))
-                            .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
-                    ) {
-                        TableGrid(rows, columnCount, columnWidths, colors)
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                                // 带形状的 background 代替 Modifier.clip：长表格不留超大裁剪层，
+                                // 表格文字与链接才点得到（见 PlainSurface 的说明）。
+                                .background(colors.tableBackground, RoundedCornerShape(MaterialTheme.radii.block))
+                                .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier),
+                        ) {
+                            TableGrid(rows, columnCount, columnWidths, colors)
+                        }
+                        // V2.1：横向可滚动时右缘 16dp 渐隐，提示后面还有列。
+                        if (needsScroll) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxHeight()
+                                    .width(16.dp)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color.Transparent, colors.tableBackground),
+                                        ),
+                                    ),
+                            )
+                        }
                     }
                 }
             }
