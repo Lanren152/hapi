@@ -156,6 +156,11 @@ class HapiThemePaletteTest {
         assertEquals(Color(0x5CFFF0D8), backdrop.lights[0].color)
         assertEquals(Color(0x40CFE7DC), backdrop.lights[1].color)
         assertEquals(Color(0x3AF7E4C4), backdrop.lights[2].color)
+        // 浅色季天真认钟点：窗光混八成天色，斜带四成半，不补亮度。
+        assertTrue(backdrop.daySky)
+        assertEquals(0.8f, backdrop.daySkyMix, 0.001f)
+        assertEquals(0.45f, backdrop.daySkyBandMix, 0.001f)
+        assertEquals(0f, backdrop.daySkyAlphaLift, 0.001f)
         // 2026-12-13 曹大人「太素」：三盏窗光都改成慢速往返漂移，不再锁在中点。
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
         assertEquals(Color(0xFF1E6B53), tokens.scheme.primary)
@@ -176,11 +181,27 @@ class HapiThemePaletteTest {
         assertEquals(Color(0x10C9A46A), backdrop.lights[1].color)
         // 第三盏是斜穿整页的玉色光带：给静止的列表一点缓慢视效。
         assertEquals(Color(0x0BE9F2EC), backdrop.lights[2].color)
+        // 深色季也认钟点（2026-12-13 曹大人：深色模式不只在夜里开）：
+        // 窗光混四成天色、斜带两成半，彩色时段按彩度补最多三成亮度。
+        assertTrue(backdrop.daySky)
+        assertEquals(0.4f, backdrop.daySkyMix, 0.001f)
+        assertEquals(0.25f, backdrop.daySkyBandMix, 0.001f)
+        assertEquals(0.3f, backdrop.daySkyAlphaLift, 0.001f)
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
         assertEquals(Color(0xFF7CC7A4), tokens.scheme.primary)
         assertEquals(Color(0xCC1E3A30), tokens.extended.userBubble)
         // 卡片是实色 #151D19，比底亮 3%：层次靠明度，不再靠 5% 白半透。
         assertEquals(Color(0xFF151D19), tokens.scheme.surfaceContainerLow)
+    }
+
+    @Test
+    fun `day sky belongs to graphite in both modes only`() {
+        // 其余家族的光是签名的一部分：烛火、书斋、晴空不跟钟点变色。
+        assertTrue(hapiThemeTokens(HapiPalette.GRAPHITE, false).backdrop.daySky)
+        assertTrue(hapiThemeTokens(HapiPalette.GRAPHITE, true).backdrop.daySky)
+        assertFalse(hapiThemeTokens(HapiPalette.OBSIDIAN, true).backdrop.daySky)
+        assertFalse(hapiThemeTokens(HapiPalette.STUDY, false).backdrop.daySky)
+        assertFalse(hapiThemeTokens(HapiPalette.SKY, true).backdrop.daySky)
     }
 
     @Test

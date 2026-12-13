@@ -163,8 +163,10 @@ internal fun hapiEveningWarmth(hours: Float): Float {
  * 一天的天光色（2026-12-13 曹大人：天色从蓝到橙黄白，下午黄橙红紫，再回蓝）。
  *
  * 清晨从蓝里透出橙，上午转金白，正午纯白；下午发暖黄，日落橙红，
- * 黄昏转紫，入夜回到蓝。只给浅色季的窗光用——纸是白的，光要有色温
- * 才看得见；深色季仍是月光白。
+ * 黄昏转紫，入夜回到蓝。两季共用，混色比例分开：浅色季混得重——纸是
+ * 白的，光要有色温才看得见；深色季混得轻——暗底上颜色本能就显眼。
+ * 深色模式不只在夜里开（2026-12-13 曹大人）：正午开着深色模式，这里
+ * 给的就是白色，窗光保持月光白。颜色跟真实钟点走，跟模式无关。
  */
 internal fun hapiDaySkyTint(hours: Float): Color {
     val h = ((hours % 24f) + 24f) % 24f
@@ -220,9 +222,15 @@ private const val LIGHT_TIGHTEN = 0.88f
 /** 收紧后补回一点亮度，整页不至于变暗。 */
 private const val LIGHT_GAIN = 1.08f
 
-/** 天光染色比例：窗光为主体，斜带跟一半。 */
-private const val SKY_MAIN_MIX = 0.8f
-private const val SKY_BAND_MIX = 0.45f
+/**
+ * 天色的彩度 0–1（2026-12-13）：正午纯白是 0，日落橙红接近 0.45。深色季
+ * 按它给窗光补亮度——天色越彩，压在暗底上越弱，补得越多。
+ */
+internal fun hapiSkyColorfulness(color: Color): Float {
+    val max = maxOf(color.red, color.green, color.blue)
+    val min = minOf(color.red, color.green, color.blue)
+    return (max - min).coerceIn(0f, 1f)
+}
 
 /**
  * 页面背景（2026-11-03，2026-11-11 改成灯位表）。
@@ -237,8 +245,14 @@ data class HapiBackdropColors(
     val lights: List<HapiLight> = emptyList(),
     /** 颗粒质感浓度（V-12 的 3%–8% 内；曜夜 0.02）。0 = 关闭。 */
     val grainAlpha: Float = 0f,
-    /** 窗光是否按一天的天色走（2026-12-13，浅色季琉璃）。 */
+    /** 窗光是否按一天的天色走（2026-12-13：浅色季琉璃，深色季也认钟点）。 */
     val daySky: Boolean = false,
+    /** 窗光混天色的比例：浅色季 0.8，深色季 0.4。 */
+    val daySkyMix: Float = 0.8f,
+    /** 斜光带混天色的比例：浅色季 0.45，深色季 0.25。 */
+    val daySkyBandMix: Float = 0.45f,
+    /** 深色季按天色彩度补的亮度上限：最多 +30%，只有彩色时段显形。 */
+    val daySkyAlphaLift: Float = 0f,
 )
 
 val LocalHapiBackdrop = staticCompositionLocalOf {
@@ -321,6 +335,14 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
         val dayAnchor = hapiDayLightPosition(dayHours.value)
         val evening = hapiEveningWarmth(dayHours.value)
         val skyTint = if (colors.daySky) hapiDaySkyTint(dayHours.value) else null
+        // 深色季：天色越彩，窗光在暗底上越弱，按彩度补最多三成亮度
+        // （2026-12-13：日落橙和清晨橙不加亮根本压不住暗底）。正午彩度为 0，
+        // 深色模式在中午依然是月光白。
+        val skyLift = if (skyTint != null && colors.daySkyAlphaLift > 0f) {
+            1f + colors.daySkyAlphaLift * hapiSkyColorfulness(skyTint)
+        } else {
+            1f
+        }
 
         fun wave(periodSeconds: Float, phase: Float): Float =
             if (!animate || periodSeconds <= 0f) 0f else sin(seconds / periodSeconds * TWO_PI + phase)
@@ -343,18 +365,19 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
             } else {
                 light.color
             }
-            // 天光染色（2026-12-13）：浅色季的窗光跟着一天的天色走。窗光染得
-            // 重，斜带染一半，地光保香槟——三盏同色会糊成一层滤镜。
+            // 天光染色（2026-12-13）：窗光跟着一天的天色走，斜带跟一部分，
+            // 地光保香槟——三盏同色会糊成一层滤镜。两季的比例各自定义。
             val tinted = when {
                 skyTint == null -> baseColor
-                index == 0 -> lerp(baseColor, skyTint.copy(alpha = baseColor.alpha), SKY_MAIN_MIX)
-                index == 2 -> lerp(baseColor, skyTint.copy(alpha = baseColor.alpha), SKY_BAND_MIX)
+                index == 0 -> lerp(baseColor, skyTint.copy(alpha = baseColor.alpha), colors.daySkyMix)
+                index == 2 -> lerp(baseColor, skyTint.copy(alpha = baseColor.alpha), colors.daySkyBandMix)
                 else -> baseColor
             }
             val (motionX, motionY, envelope) = light.motionPoint(seconds, moving)
             val px = if (mainLight) lerpF(motionX, dayAnchor.x, DAY_TRACK_BLEND) else motionX
             val py = if (mainLight) lerpF(motionY, dayAnchor.y, DAY_TRACK_BLEND) else motionY
-            val alpha = (tinted.alpha * envelope * (1f + 0.18f * breath) * LIGHT_GAIN)
+            val alpha = (tinted.alpha * envelope * (1f + 0.18f * breath) * LIGHT_GAIN *
+                (if (mainLight) skyLift else 1f))
                 .coerceIn(0f, 1f)
             if (alpha <= 0.001f) return@forEachIndexed
             val radius = longest * light.radius * LIGHT_TIGHTEN * (1f + light.scaleAmp * sizeWave)

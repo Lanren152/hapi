@@ -101,4 +101,19 @@ class HapiDayLightTest {
         assertEquals(sameAsTomorrow.green, beforeDawn.green, 0.001f)
         assertEquals(sameAsTomorrow.blue, beforeDawn.blue, 0.001f)
     }
+
+    @Test
+    fun `noon is colorless and dusk carries the most color`() {
+        // 深色季按彩度补亮度（2026-12-13）：正午彩度 0，深色模式中午保持
+        // 月光白；日落橙红彩度最高，补得最多，仍守在 +30% 上限内。
+        assertEquals(0f, hapiSkyColorfulness(hapiDaySkyTint(12f)), 0.001f)
+        assertTrue(hapiSkyColorfulness(hapiDaySkyTint(19f)) > 0.4f)
+        assertTrue(hapiSkyColorfulness(hapiDaySkyTint(20.5f)) < 0.2f)
+        var hour = 0f
+        while (hour < 24f) {
+            val colorfulness = hapiSkyColorfulness(hapiDaySkyTint(hour))
+            assertTrue("colorfulness at $hour", colorfulness in 0f..1f)
+            hour += 0.25f
+        }
+    }
 }

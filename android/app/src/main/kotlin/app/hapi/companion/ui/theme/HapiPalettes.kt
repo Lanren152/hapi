@@ -258,6 +258,14 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             bottom = Color(0xFF0B110E),
             // 大面积渐变底按 V-12 压 3% 颗粒：够细，不形成可见纹理，只为破色带。
             grainAlpha = 0.030f,
+            // 深色季节也认一天的天色（2026-12-13 曹大人：深色模式不只在夜里
+            // 开）。混得比浅色季轻：暗底上颜色本能就显眼，四成读得出时段又
+            // 不会成一盏彩色灯；彩色的时段按彩度补最多三成亮度，余晖和晨光
+            // 才压得住暗底。正午天色是白的，深色模式在中午仍是月光白。
+            daySky = true,
+            daySkyMix = 0.4f,
+            daySkyBandMix = 0.25f,
+            daySkyAlphaLift = 0.3f,
             lights = listOf(
                 // 顶部一盏月光白（2026-12-13 曹大人：绿色光晕不好看）。光只负责
                 // 明暗和走位，颜色交给卡片和按钮——玉色留在签名色和状态点上，
