@@ -205,9 +205,9 @@ private val GlassLightExtended: HapiExtendedColors = HapiLightExtendedColors.cop
     agentBubble = Color(0xFFFFFFFF),
     onAgentBubble = Color(0xFF1A1B19),
     agentBubbleInner = Color(0xFFF7F6F2),
-    // 浮层玻璃：白里混 4% 玉、88% 不透明。纯白玻璃压在暖白底上是一层灰雾，
-    // 掺一点本家族的签名色后，背后的光晕能在玻璃沿口透出色温（2026-12-13）。
-    glassSurface = Color(0xE0F6F9F8),
+    // 浮层玻璃：白里混 4% 玉、74% 不透明。玻璃要透出背后的色温，
+    // 白得太实就是一块灰纸；掺一点签名色、放低不透明度，光晕才透得上来（2026-12-13）。
+    glassSurface = Color(0xBDF6F9F8),
 )
 
 private val GlassDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
@@ -239,8 +239,9 @@ private val GlassDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
     agentBubble = Color(0x14FFFFFF),
     onAgentBubble = Color(0xFFE6EDE8),
     agentBubbleInner = Color(0x1EFFFFFF),
-    // 浮层玻璃：50% 的墨绿灰罩子，和菜单/对话框同一档。
-    glassSurface = Color(0x80202823),
+    // 浮层玻璃：38% 的墨绿灰罩子。有 Haze 在后面垫着，罩子再薄一点也压得住字，
+    // 背后的页面和光能透上来，玻璃才有厚度可看（2026-12-13）。
+    glassSurface = Color(0x61202823),
 )
 
 private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(

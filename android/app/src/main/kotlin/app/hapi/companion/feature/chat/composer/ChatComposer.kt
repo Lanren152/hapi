@@ -139,6 +139,8 @@ import kotlin.math.roundToInt
 @Composable
 fun ChatComposer(
     state: ComposerUiState,
+    /** 转录区的采样源：输入条玻璃在底下取模糊（2026-12-13）。 */
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
     /** 文本 + 光标位置一起回报：听写要按光标插入，位置不能丢。 */
     onTextChange: (String, Int) -> Unit,
     onSend: () -> Unit,
@@ -266,6 +268,7 @@ fun ChatComposer(
                                     lensRadius = fieldRadius,
                                     // 透镜带压在按钮外侧的空边里，不碰字和按钮。
                                     lensEdge = 8.dp,
+                                    hazeState = hazeState,
                                 )
                             MaterialTheme.hapi.isDark -> Modifier
                             else -> Modifier.drawWithCache { softShadow(cardFill, fieldRadius) }

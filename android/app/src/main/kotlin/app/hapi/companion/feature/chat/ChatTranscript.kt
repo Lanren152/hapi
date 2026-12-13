@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +73,8 @@ import app.hapi.companion.ui.components.CLIPBOARD_TEXT_LIMIT
 import app.hapi.companion.ui.components.FullTextActionResult
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.hapiPageHazeSource
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import app.hapi.companion.ui.components.copyOrExportText
 import app.hapi.companion.ui.components.exportFullText
 import app.hapi.companion.ui.components.TapProbe
@@ -453,6 +456,12 @@ internal data class TranscriptRowItem(val block: VisibleChatBlock) {
     val id: String get() = block.stableId
     val contentKind: String get() = block.contentKind
 }
+
+/**
+ * 聊天页给输入条玻璃用的采样源（2026-12-13）：转录区登记自己，
+ * 输入条在底下取同一份画面做模糊——字从玻璃后面过时是化开的。
+ */
+internal val LocalChatComposerHaze = staticCompositionLocalOf<HazeState?> { null }
 
 /** Positive-order keys preserve the TOP reading anchor, including tall rows
  * whose bottom is still streaming. No prepend invokes scrollToItem. */
@@ -914,6 +923,9 @@ internal fun ChatTranscript(
                 .fillMaxSize()
                 // 顶栏模糊的采样源（2026-12-13）。
                 .hapiPageHazeSource()
+                .then(
+                    LocalChatComposerHaze.current?.let { Modifier.hazeSource(it) } ?: Modifier,
+                )
                 // 首帧还在顶部，尾随校正随后才把视图拽到最新；落位前透明，
                 // 避免用户先看到旧的一屏再闪跳到最新。1200ms 保险丝在别处。
                 .alpha(if (tailSettled) 1f else 0f)

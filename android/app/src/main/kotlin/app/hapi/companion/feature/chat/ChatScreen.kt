@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.drawBehind
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
+import dev.chrisbanes.haze.rememberHazeState
 import app.hapi.companion.feature.chat.attachments.AttachmentPickerSheet
 import app.hapi.companion.feature.chat.attachments.AttachmentPolicy
 import app.hapi.companion.feature.chat.LocalChatInspection
@@ -518,6 +519,8 @@ internal fun ChatScreen(
         }
     }
     val quota = quotaBadge(configState.providerUsage)
+    // 输入条玻璃的采样源：转录区登记，输入条取模糊（2026-12-13）。
+    val composerHaze = rememberHazeState()
 
     // 页面背景**不画在这一页上**（2026-11-05）：阅读模式原来把整屏渐变画在
     // 聊天页自己身上，返回首页时这层光跟着页面一起滑走，看着像一块发光的板
@@ -584,6 +587,7 @@ internal fun ChatScreen(
                     )
                     ChatComposer(
                         state = composerState,
+                        hazeState = composerHaze,
                         onTextChange = viewModel::setComposerInput,
                         onSend = {
                             if (chatDisplay.sendChime) {
@@ -627,6 +631,7 @@ internal fun ChatScreen(
             LocalMarkdownRenderCache provides viewModel.markdownCache,
             LocalChatMedia provides media,
             LocalChatHubUrl provides viewModel.hubUrl,
+            LocalChatComposerHaze provides composerHaze,
             LocalMarkdownLinkHandler provides rememberChatLinkHandler(
                 onOpenFile = onOpenFile,
                 onOpenSession = onOpenSession,

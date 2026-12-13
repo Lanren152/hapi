@@ -417,6 +417,12 @@ fun Modifier.hapiLiquidGlass(
     lensKey: Any? = null,
     lensRadius: Dp = 24.dp,
     lensEdge: Dp = 12.dp,
+    /**
+     * 背后内容的采样源（2026-12-13）：传了就在玻璃底下垫一层真模糊——
+     * 输入条压在聊天流上，滚动中的字从玻璃后面过，化开才像玻璃；
+     * 不传就仍是半透底色，背后没内容时两种情况看起来一样。
+     */
+    hazeState: HazeState? = null,
 ): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
@@ -431,6 +437,21 @@ fun Modifier.hapiLiquidGlass(
         Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, material.fill)
     } else {
         Modifier
+    }
+    // 有采样源就把「背后」交给 Haze：模糊 + 罩色一次画完；没有就退回半透底色。
+    val backdrop = if (hazeState != null) {
+        Modifier.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = fill.compositeOver(MaterialTheme.colorScheme.background),
+                tints = listOf(HazeTint(fill)),
+                blurRadius = 24.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(fill),
+            ),
+        )
+    } else {
+        Modifier.background(fill, shape)
     }
     // 聚焦是一条状态：沿口提亮（上沿最明显），不换色、不加光晕（V-01）。
     val rim = if (focused) {
@@ -447,7 +468,7 @@ fun Modifier.hapiLiquidGlass(
     return this
         .clip(shape)
         .then(lensModifier)
-        .background(fill, shape)
+        .then(backdrop)
         .drawWithContent {
             drawGlassEdgeLight(
                 material = material,
