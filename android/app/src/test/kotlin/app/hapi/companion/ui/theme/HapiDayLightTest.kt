@@ -1,5 +1,6 @@
 package app.hapi.companion.ui.theme
 
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,5 +70,35 @@ class HapiDayLightTest {
 
         val midnight = java.time.ZonedDateTime.of(2026, 12, 14, 0, 0, 0, 0, zone)
         assertEquals(0f, localDayHours(midnight.toInstant().toEpochMilli(), zone), 0.001f)
+    }
+
+    private fun assertColor(hex: Long, actual: Color) {
+        assertEquals("red", ((hex shr 16) and 0xFF).toFloat() / 255f, actual.red, 0.02f)
+        assertEquals("green", ((hex shr 8) and 0xFF).toFloat() / 255f, actual.green, 0.02f)
+        assertEquals("blue", (hex and 0xFF).toFloat() / 255f, actual.blue, 0.02f)
+    }
+
+    @Test
+    fun `sky tint walks blue to gold to white and back through dusk`() {
+        // 一天的天色（2026-12-13）：夜蓝 → 晨蓝 → 日出橙 → 金白 → 正午白 →
+        // 暖白 → 暖黄 → 日落橙红 → 黄昏紫 → 夜蓝。
+        assertColor(0xFF8FA6CC, hapiDaySkyTint(5f))
+        assertColor(0xFFA9C4E4, hapiDaySkyTint(6.5f))
+        assertColor(0xFFFFCFA1, hapiDaySkyTint(7.5f))
+        assertColor(0xFFFFF0D2, hapiDaySkyTint(9f))
+        assertColor(0xFFFFFFFF, hapiDaySkyTint(12f))
+        assertColor(0xFFFFDFAE, hapiDaySkyTint(17.5f))
+        assertColor(0xFFFFB58C, hapiDaySkyTint(19f))
+        assertColor(0xFFCDB0D2, hapiDaySkyTint(20.5f))
+        assertColor(0xFF9AAFD4, hapiDaySkyTint(22f))
+    }
+
+    @Test
+    fun `sky tint wraps past midnight`() {
+        val beforeDawn = hapiDaySkyTint(2.5f)
+        val sameAsTomorrow = hapiDaySkyTint(26.5f)
+        assertEquals(sameAsTomorrow.red, beforeDawn.red, 0.001f)
+        assertEquals(sameAsTomorrow.green, beforeDawn.green, 0.001f)
+        assertEquals(sameAsTomorrow.blue, beforeDawn.blue, 0.001f)
     }
 }

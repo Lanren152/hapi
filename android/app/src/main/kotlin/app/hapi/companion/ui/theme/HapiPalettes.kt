@@ -305,6 +305,8 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             top = GlassLightScheme.background,
             bottom = Color(0xFFEEEBE2),
             grainAlpha = 0.030f,
+            // 窗光按一天的天色走（2026-12-13 曹大人定的方向）。
+            daySky = true,
             lights = listOf(
                 // 白天的光（2026-12-13 曹大人：白色模式怎么看不出光晕）：
                 // 纯白灯打在白纸上等于没开灯——白加白没有落差。改成给纸

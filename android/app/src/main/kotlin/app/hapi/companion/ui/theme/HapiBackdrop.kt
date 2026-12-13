@@ -159,6 +159,49 @@ internal fun hapiEveningWarmth(hours: Float): Float {
     }.coerceIn(0f, 1f)
 }
 
+/**
+ * 一天的天光色（2026-12-13 曹大人：天色从蓝到橙黄白，下午黄橙红紫，再回蓝）。
+ *
+ * 清晨从蓝里透出橙，上午转金白，正午纯白；下午发暖黄，日落橙红，
+ * 黄昏转紫，入夜回到蓝。只给浅色季的窗光用——纸是白的，光要有色温
+ * 才看得见；深色季仍是月光白。
+ */
+internal fun hapiDaySkyTint(hours: Float): Color {
+    val h = ((hours % 24f) + 24f) % 24f
+    val t = if (h < 5f) h + 24f else h
+    val anchors = DAY_SKY_TRACK
+    for (i in 0 until anchors.size - 1) {
+        val (h0, c0) = anchors[i]
+        val (h1, c1) = anchors[i + 1]
+        if (t <= h1) {
+            val f = ((t - h0) / (h1 - h0)).coerceIn(0f, 1f)
+            return lerpColor(c0, c1, f)
+        }
+    }
+    return anchors.last().second
+}
+
+private fun lerpColor(start: Color, stop: Color, fraction: Float): Color = Color(
+    red = lerpF(start.red, stop.red, fraction),
+    green = lerpF(start.green, stop.green, fraction),
+    blue = lerpF(start.blue, stop.blue, fraction),
+    alpha = lerpF(start.alpha, stop.alpha, fraction),
+)
+
+private val DAY_SKY_TRACK: List<Pair<Float, Color>> = listOf(
+    5f to Color(0xFF8FA6CC),    // 夜将尽：深蓝
+    6.5f to Color(0xFFA9C4E4),  // 日出前：晨蓝
+    7.5f to Color(0xFFFFCFA1),  // 日出：橙
+    9f to Color(0xFFFFF0D2),    // 上午：金白
+    12f to Color(0xFFFFFFFF),   // 正午：纯白
+    15f to Color(0xFFFFF6DE),   // 下午：暖白
+    17.5f to Color(0xFFFFDFAE), // 傍晚前：暖黄
+    19f to Color(0xFFFFB58C),   // 日落：橙红
+    20.5f to Color(0xFFCDB0D2), // 黄昏：紫
+    22f to Color(0xFF9AAFD4),   // 入夜：蓝
+    29f to Color(0xFF8FA6CC),   // 次晨接回
+)
+
 /** 本地时间的小时数（含分钟小数）。 */
 internal fun localDayHours(millis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Float {
     val time = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalTime()
@@ -177,6 +220,10 @@ private const val LIGHT_TIGHTEN = 0.88f
 /** 收紧后补回一点亮度，整页不至于变暗。 */
 private const val LIGHT_GAIN = 1.08f
 
+/** 天光染色比例：窗光为主体，斜带跟一半。 */
+private const val SKY_MAIN_MIX = 0.8f
+private const val SKY_BAND_MIX = 0.45f
+
 /**
  * 页面背景（2026-11-03，2026-11-11 改成灯位表）。
  *
@@ -190,6 +237,8 @@ data class HapiBackdropColors(
     val lights: List<HapiLight> = emptyList(),
     /** 颗粒质感浓度（V-12 的 3%–8% 内；曜夜 0.02）。0 = 关闭。 */
     val grainAlpha: Float = 0f,
+    /** 窗光是否按一天的天色走（2026-12-13，浅色季琉璃）。 */
+    val daySky: Boolean = false,
 )
 
 val LocalHapiBackdrop = staticCompositionLocalOf {
@@ -271,6 +320,7 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
         val moving = phase.moving && animate
         val dayAnchor = hapiDayLightPosition(dayHours.value)
         val evening = hapiEveningWarmth(dayHours.value)
+        val skyTint = if (colors.daySky) hapiDaySkyTint(dayHours.value) else null
 
         fun wave(periodSeconds: Float, phase: Float): Float =
             if (!animate || periodSeconds <= 0f) 0f else sin(seconds / periodSeconds * TWO_PI + phase)
@@ -293,10 +343,18 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
             } else {
                 light.color
             }
+            // 天光染色（2026-12-13）：浅色季的窗光跟着一天的天色走。窗光染得
+            // 重，斜带染一半，地光保香槟——三盏同色会糊成一层滤镜。
+            val tinted = when {
+                skyTint == null -> baseColor
+                index == 0 -> lerp(baseColor, skyTint.copy(alpha = baseColor.alpha), SKY_MAIN_MIX)
+                index == 2 -> lerp(baseColor, skyTint.copy(alpha = baseColor.alpha), SKY_BAND_MIX)
+                else -> baseColor
+            }
             val (motionX, motionY, envelope) = light.motionPoint(seconds, moving)
             val px = if (mainLight) lerpF(motionX, dayAnchor.x, DAY_TRACK_BLEND) else motionX
             val py = if (mainLight) lerpF(motionY, dayAnchor.y, DAY_TRACK_BLEND) else motionY
-            val alpha = (baseColor.alpha * envelope * (1f + 0.18f * breath) * LIGHT_GAIN)
+            val alpha = (tinted.alpha * envelope * (1f + 0.18f * breath) * LIGHT_GAIN)
                 .coerceIn(0f, 1f)
             if (alpha <= 0.001f) return@forEachIndexed
             val radius = longest * light.radius * LIGHT_TIGHTEN * (1f + light.scaleAmp * sizeWave)
@@ -313,9 +371,9 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
                     // 整屏就是一片均匀的雾；中段留 52%，中间才有「一汪光」，
                     // 边缘散开，灯才立得住。
                     brush = Brush.radialGradient(
-                        0f to baseColor.copy(alpha = alpha),
-                        0.42f to baseColor.copy(alpha = alpha * 0.52f),
-                        1f to baseColor.copy(alpha = 0f),
+                        0f to tinted.copy(alpha = alpha),
+                        0.42f to tinted.copy(alpha = alpha * 0.52f),
+                        1f to tinted.copy(alpha = 0f),
                         center = Offset.Zero,
                         radius = radius,
                     ),
