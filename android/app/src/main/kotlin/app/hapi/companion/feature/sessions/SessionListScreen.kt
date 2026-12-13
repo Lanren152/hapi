@@ -16,6 +16,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -217,6 +218,7 @@ import app.hapi.companion.ui.theme.hapiFloatingChipColor
 import app.hapi.companion.ui.theme.hapiGlassMaterial
 import app.hapi.companion.ui.theme.hapiGrainBrush
 import app.hapi.companion.ui.theme.hapiLensRegion
+import app.hapi.companion.ui.theme.hapiLensRects
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.protocol.wire.AttachedJob
@@ -2156,6 +2158,63 @@ private fun ArchiveGroupHeader(
     }
 }
 
+/**
+ * 会话分组卡的真折射（2026-12-13 曹大人：卡片只有半透底色，读起来还是亚克力）。
+ *
+ * 一行一个 LazyColumn 节点，但视觉上每组是一张连着的圆角卡：只把首行顶边
+ * 到末行底边拼成一个矩形登记给根部 AGSL 透镜通道，沿口内侧 8dp 弯折背后
+ * 的光和渐变。逐行登记会在行与行之间描出一排假玻璃边，所以必须合并。
+ * 行的矩形每帧在变，这里只改 uniform，不重建通道；离屏的组直接跳过。
+ */
+@Composable
+private fun SessionCardLenses(
+    groups: List<List<String>>,
+    bounds: Map<String, Rect>,
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val radius = MaterialTheme.radii.card
+    val fill = hapiGlassMaterial().fill
+    // 组的上沿或下沿滚出屏时，首/末行不再上报坐标：把那一边推到屏外，
+    // 否则会在屏内画出一条原本不存在的圆角边。
+    val overflowPx = with(density) { 120.dp.toPx() }
+    val viewportBottom = view.height.toFloat()
+    val screenRects = groups.mapNotNull { ids ->
+        var top: Float? = null
+        var bottom: Float? = null
+        var left: Float? = null
+        var right: Float? = null
+        var onScreen = false
+        ids.forEachIndexed { index, id ->
+            val rect = bounds[id] ?: return@forEachIndexed
+            if (left == null) {
+                left = rect.left
+                right = rect.right
+            }
+            if (index == 0) top = rect.top
+            if (index == ids.lastIndex) bottom = rect.bottom
+            if (rect.bottom > 0f && rect.top < viewportBottom) onScreen = true
+        }
+        if (!onScreen || left == null) {
+            null
+        } else {
+            Rect(
+                left = left!!,
+                top = top ?: -overflowPx,
+                right = right!!,
+                bottom = bottom ?: (viewportBottom + overflowPx),
+            )
+        }
+    }
+    hapiLensRects(
+        keyPrefix = "session-card",
+        rects = screenRects,
+        radius = radius,
+        edge = 8.dp,
+        tint = fill,
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionRows(
@@ -2211,6 +2270,21 @@ private fun SessionRows(
     }
     val pinnedRows = rows.take(pinnedCount)
     val glassRows = MaterialTheme.hapi.glassSurface != null
+    // 分组卡的折射矩形（2026-12-13）：行自己上报窗口坐标，按组拼成
+    // 一整块，只有组的外沿才起透镜；逐行登记会在行与行之间描出一排假的
+    // 玻璃边。只在玻璃家族用，纸张家族没有折射。
+    val rowWindowBounds = remember { mutableStateMapOf<String, Rect>() }
+    if (glassRows) {
+        SessionCardLenses(
+            groups = buildList {
+                if (pinnedRows.isNotEmpty()) add(pinnedRows.map { it.id })
+                if (groups.isNotEmpty()) groups.forEach { group -> add(group.rows.map { it.id }) }
+                else if (rest.isNotEmpty()) add(rest.map { it.id })
+                if (archivedRows.isNotEmpty()) add(archivedRows.map { it.id })
+            },
+            bounds = rowWindowBounds,
+        )
+    }
 
     LazyColumn(
         // 顶栏模糊的采样源：滚动中的行从标题下穿过时是化开的。
@@ -2233,6 +2307,11 @@ private fun SessionRows(
                 cardedTop = index == 0,
                 cardedBottom = index == pinnedRows.lastIndex,
                 modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
+                onCardBounds = { rect ->
+                    // 相等的矩形不写回：滚动中每帧都会回调，但只有真移动才需要
+                    // 触发登记表重组（2026-12-13）。
+                    if (rowWindowBounds[row.id] != rect) rowWindowBounds[row.id] = rect
+                },
                 onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
                 showSessionPath = showSessionPath,
@@ -2267,6 +2346,11 @@ private fun SessionRows(
                         cardedTop = index == 0,
                         cardedBottom = index == group.rows.lastIndex,
                         modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
+                onCardBounds = { rect ->
+                    // 相等的矩形不写回：滚动中每帧都会回调，但只有真移动才需要
+                    // 触发登记表重组（2026-12-13）。
+                    if (rowWindowBounds[row.id] != rect) rowWindowBounds[row.id] = rect
+                },
                         onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
                 showSessionPath = showSessionPath,
@@ -2291,6 +2375,11 @@ private fun SessionRows(
                     cardedTop = index == 0,
                     cardedBottom = index == rest.lastIndex,
                     modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
+                onCardBounds = { rect ->
+                    // 相等的矩形不写回：滚动中每帧都会回调，但只有真移动才需要
+                    // 触发登记表重组（2026-12-13）。
+                    if (rowWindowBounds[row.id] != rect) rowWindowBounds[row.id] = rect
+                },
                     onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
                 showSessionPath = showSessionPath,
@@ -2318,6 +2407,11 @@ private fun SessionRows(
                     cardedTop = index == 0,
                     cardedBottom = index == archivedRows.lastIndex,
                     modifier = sessionRowAnimation(fadeOut = false) { bounds -> onRowBounds?.invoke(row.id, bounds) },
+                onCardBounds = { rect ->
+                    // 相等的矩形不写回：滚动中每帧都会回调，但只有真移动才需要
+                    // 触发登记表重组（2026-12-13）。
+                    if (rowWindowBounds[row.id] != rect) rowWindowBounds[row.id] = rect
+                },
                     onOpenOrchestrationSettings = onOpenOrchestrationSettings,
                 tag = sessionTags[row.id],
                 showSessionPath = showSessionPath,
@@ -2433,6 +2527,8 @@ internal fun SessionRow(
     /** 增删动效（M-21）：首次出现时从 55% 高度长到 100%。 */
     growOnAppear: Boolean = false,
     onGrowConsumed: () -> Unit = {},
+    /** 分组玻璃卡的实际矩形（窗口坐标，已扣掉行距）：分组卡的折射用。 */
+    onCardBounds: ((Rect) -> Unit)? = null,
     /** 多选模式（2026-12-08）：非空时显示复选框，点整行切换选择，长按菜单让位。 */
     selection: SessionSelectionState? = null,
 ) {
@@ -2583,6 +2679,18 @@ internal fun SessionRow(
                         .padding(
                             top = if (cardedTop) 4.dp else 0.dp,
                             bottom = if (cardedBottom) 6.dp else 0.dp,
+                        )
+                        // 卡片矩形（2026-12-13）：必须量在两层 padding 之后，
+                        // 拿到的才是卡片本身——量在行的外层会把 12dp 行距和
+                        // 上下 4/6dp 组距也算进去，透镜环就画在卡的外面。
+                        .then(
+                            if (onCardBounds != null) {
+                                Modifier.onGloballyPositioned {
+                                    onCardBounds(it.boundsInWindow())
+                                }
+                            } else {
+                                Modifier
+                            },
                         )
                         // 整组只由末行投影：浅色下卡片浮在底光上；向上的模糊会
                         // 盖到上一行，所以裁掉上沿之外的部分。深色不投影，组内

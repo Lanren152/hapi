@@ -439,7 +439,9 @@ fun Modifier.hapiLiquidGlass(
         material.fill
     }
     val lensModifier = if (lensOn) {
-        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, material.fill)
+        // 透镜环回渗的是这块玻璃自己的罩色：气泡传了 fillOverride 时
+        // 回渗玉色，不是通用墨绿灰（2026-12-13）。
+        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, fill)
     } else {
         Modifier
     }

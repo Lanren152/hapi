@@ -8,8 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -39,7 +42,8 @@ import kotlin.math.roundToInt
  * - 需要 API 33+（AGSL）。低版本、纸张家族、没有登记的玻璃一律原样返回。
  * - 透镜带宽度必须小于玻璃内边距，否则带里的前景文字也会被弯；各表面自己
  *   传 [HapiLensRegion.edgePx]。
- * - 一帧最多四块玻璃（同一屏同时出现的常驻玻璃就输入条一块，浮层另算）。
+ * - 一帧最多 16 块玻璃；常驻玻璃（输入条、浮层、菜单、归档胶囊）加上一屏
+ *   可见的会话分组卡和用户气泡都走同一条根部通道，没有逐块离屏采样。
  * - 整帧多一遍 GPU；低端机不启用就是旧玻璃。
  */
 @Stable
@@ -113,28 +117,46 @@ fun Modifier.hapiLensRegion(
     }
 }
 
-/** 挂在根部的效果宿主：不画任何东西，只维护视图上的 RenderEffect。 */
+/** 挂在根部的效果宿主：不画任何东西，只维护视图上的 RenderEffect。
+ *
+ * 2026-12-13：会话卡和用户气泡也接进来之后，透镜矩形会随滚动每帧移动。
+ * 旧写法按「矩形列表」重建整条 RenderEffect，滚动时等于每帧重编译一次通道；
+ * 现在着色器与 Effect 只建一次，之后只改 uniform——一帧内所有可见矩形
+ * 仍由同一个根部通道统一计算，没有离屏模糊采样。
+ */
 @Composable
 internal fun HapiLiquidLensHost(state: HapiLiquidLensState) {
     val view = LocalView.current
-    val regions = state.regions.values.toList()
-    val active = state.isSupported && regions.isNotEmpty() && !view.isInEditMode
-    LaunchedEffect(view, active, regions) {
-        if (!state.isSupported) return@LaunchedEffect
-        view.setRenderEffect(
-            if (active) buildLensEffect(view, regions) else null,
-        )
-    }
+    val supported = state.isSupported && !view.isInEditMode
     DisposableEffect(view) {
         onDispose {
             if (Build.VERSION.SDK_INT >= 33) view.setRenderEffect(null)
         }
     }
+    if (!supported) return
+    LaunchedEffect(view) {
+        val shader = HapiLensShader.instance ?: return@LaunchedEffect
+        val effect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+        var applied = false
+        snapshotFlow { state.regions.values.toList() }.collect { regions ->
+            if (regions.isEmpty()) {
+                if (applied) {
+                    view.setRenderEffect(null)
+                    applied = false
+                }
+            } else {
+                pushLensUniforms(view, shader, regions)
+                if (!applied) {
+                    view.setRenderEffect(effect)
+                    applied = true
+                }
+            }
+        }
+        view.setRenderEffect(null)
+    }
 }
 
-private fun buildLensEffect(view: View, regions: List<HapiLensRegion>): RenderEffect? {
-    if (Build.VERSION.SDK_INT < 33) return null
-    val shader = HapiLensShader.instance ?: return null
+private fun pushLensUniforms(view: View, shader: RuntimeShader, regions: List<HapiLensRegion>) {
     val location = IntArray(2)
     view.getLocationInWindow(location)
     val originX = location[0].toFloat()
@@ -144,8 +166,12 @@ private fun buildLensEffect(view: View, regions: List<HapiLensRegion>): RenderEf
     val radii = FloatArray(MAX_LENS_REGIONS)
     val edges = FloatArray(MAX_LENS_REGIONS)
     val tints = FloatArray(MAX_LENS_REGIONS * 4)
-    val count = regions.take(MAX_LENS_REGIONS).size
-    regions.take(MAX_LENS_REGIONS).forEachIndexed { index, region ->
+    // 尺寸为零的矩形（转场、首帧、被裁掉的行）不进采样：sdRoundedRect 在
+    // 退化矩形上仍会算出一圈负距离，在屏幕角上画出一条假的透镜边。
+    val active = regions
+        .filter { it.rect.width > 2f && it.rect.height > 2f }
+        .take(MAX_LENS_REGIONS)
+    active.forEachIndexed { index, region ->
         val r = region.rect
         rects[index * 4] = r.left - originX
         rects[index * 4 + 1] = r.top - originY
@@ -162,12 +188,57 @@ private fun buildLensEffect(view: View, regions: List<HapiLensRegion>): RenderEf
     shader.setFloatUniform("radii", radii)
     shader.setFloatUniform("edges", edges)
     shader.setFloatUniform("tints", tints)
-    shader.setFloatUniform("count", count.toFloat())
+    shader.setFloatUniform("count", active.size.toFloat())
     shader.setFloatUniform("viewSize", view.width.toFloat(), view.height.toFloat())
-    return RenderEffect.createRuntimeShaderEffect(shader, "content")
 }
 
-private const val MAX_LENS_REGIONS = 4
+/**
+ * 同一批矩形可以超过四块（2026-12-13）：会话分组卡、用户气泡都算。
+ * 16 块对一屏通常够用（一屏会话卡 2–6 组、气泡 1–4 个，加上输入条/浮层）。
+ */
+internal const val MAX_LENS_REGIONS = 16
+
+/**
+ * 数据驱动的透镜登记：矩形由调用方按窗口坐标给出（会话列表的分组卡用）。
+ *
+ * 组件滚动时矩形每帧在变，这里不走 `onGloballyPositioned` 的重组链，
+ * 由调用方把已经量到的边界喂进来；本函数只把矩形写进根部状态，自己不画。
+ * 传入超过 16 块时取前 16 块（列表顺序＝屏上顺序）。
+ */
+@Composable
+fun hapiLensRects(
+    keyPrefix: String,
+    rects: List<Rect>,
+    radius: Dp,
+    edge: Dp,
+    tint: Color,
+) {
+    val lensState = LocalHapiLiquidLens.current ?: return
+    if (!lensState.isSupported) return
+    if (LocalHapiPalette.current != HapiPalette.GRAPHITE) return
+    if (rects.isEmpty()) return
+    val density = LocalDensity.current
+    val radiusPx = with(density) { radius.toPx() }
+    val edgePx = with(density) { edge.toPx() }
+    val known = remember(keyPrefix) { mutableSetOf<String>() }
+    DisposableEffect(lensState, keyPrefix) {
+        onDispose {
+            known.forEach { lensState.remove(it) }
+            known.clear()
+        }
+    }
+    SideEffect {
+        val next = mutableSetOf<String>()
+        rects.take(MAX_LENS_REGIONS).forEachIndexed { index, rect ->
+            val key = "$keyPrefix-$index"
+            lensState.update(key, rect, radiusPx, edgePx, tint)
+            next += key
+        }
+        (known - next).forEach { lensState.remove(it) }
+        known.clear()
+        known += next
+    }
+}
 
 /**
  * 透镜着色器。采样往玻璃外侧挪（`uv = coord + n * bend`）：
@@ -176,10 +247,10 @@ private const val MAX_LENS_REGIONS = 4
  */
 private const val LENS_SHADER = """
 uniform shader content;
-uniform float4 rects[4];
-uniform float radii[4];
-uniform float edges[4];
-uniform float4 tints[4];
+uniform float4 rects[16];
+uniform float radii[16];
+uniform float edges[16];
+uniform float4 tints[16];
 uniform float count;
 uniform float2 viewSize;
 
@@ -194,7 +265,7 @@ float sdRoundedRect(float2 p, float4 r, float radius) {
 
 half4 main(float2 coord) {
     half4 base = content.eval(coord);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 16; i++) {
         if (float(i) >= count) {
             break;
         }
