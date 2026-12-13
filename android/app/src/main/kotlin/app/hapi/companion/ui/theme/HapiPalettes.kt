@@ -262,10 +262,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                 // 顶部一片玉色低频顶光：光从纸背后透上来，不是正面打光。
                 // 2026-12-13 曹大人：默认主题太素，光要流动起来——顶光左右缓漂。
                 HapiLight(
-                    Color(0x1E2F8B6F), x = 0.5f, y = 0.0f, radius = 1.0f,
-                    scaleX = 1.35f, scaleY = 0.36f,
+                    Color(0x402F8B6F), x = 0.5f, y = 0.0f, radius = 0.85f,
+                    scaleX = 1.35f, scaleY = 0.55f,
                     motion = HapiLightMotion.Line(
-                        0.22f, 0.02f, 0.78f, 0.0f, 84f,
+                        0.22f, 0.02f, 0.78f, 0.0f, 60f,
                         pingPong = true, fadeEnds = false,
                     ),
                     angleDegrees = -6f, angleAmpDegrees = 3f, anglePeriodSeconds = 64f,
@@ -274,10 +274,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                 ),
                 // 左下一点黄铜地光：给青玉一个暖侧，不做第二强调色；地光反向漂。
                 HapiLight(
-                    Color(0x0AC9A46A), x = 0.14f, y = 0.92f, radius = 0.7f,
+                    Color(0x22C9A46A), x = 0.14f, y = 0.92f, radius = 0.55f,
                     scaleX = 1.1f, scaleY = 0.5f,
                     motion = HapiLightMotion.Line(
-                        0.1f, 0.9f, 0.3f, 0.95f, 110f,
+                        0.1f, 0.9f, 0.3f, 0.95f, 85f,
                         pingPong = true, fadeEnds = false,
                     ),
                     scaleAmp = 0.04f, scalePeriodSeconds = 44f,
@@ -285,10 +285,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                 ),
                 // 一层极淡的玉色光带斜着穿过整页：慢速斜漂，给静止的列表一点视效。
                 HapiLight(
-                    Color(0x142F8B6F), x = 0.5f, y = 0.55f, radius = 1.5f,
+                    Color(0x222F8B6F), x = 0.5f, y = 0.55f, radius = 0.95f,
                     scaleX = 1.5f, scaleY = 0.5f,
                     motion = HapiLightMotion.Line(
-                        0.9f, 0.28f, 0.1f, 0.78f, 120f,
+                        0.9f, 0.28f, 0.1f, 0.78f, 100f,
                         pingPong = true, fadeEnds = false,
                     ),
                     angleDegrees = -18f, angleAmpDegrees = 4f, anglePeriodSeconds = 72f,
@@ -307,7 +307,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                 // 浅底上直接叠深色灯会把纸压脏，这是 2026-12-12 调色时踩到的坑。
                 // 2026-12-13：三盏都慢速漂移，窗光在顶部左右走，地面光反向跟。
                 HapiLight(
-                    Color(0x44FFFFFF), x = 0.68f, y = 0.05f, radius = 1.1f,
+                    Color(0x52FFFFFF), x = 0.68f, y = 0.05f, radius = 1.1f,
                     scaleX = 1.35f, scaleY = 0.55f,
                     motion = HapiLightMotion.Line(
                         0.5f, 0.02f, 0.86f, 0.08f, 100f,
@@ -317,7 +317,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     colorAlt = Color(0xFFFFF8EC), colorPeriodSeconds = 56f,
                 ),
                 HapiLight(
-                    Color(0x24D7EADF), x = 0.12f, y = 0.9f, radius = 0.8f,
+                    Color(0x2CD7EADF), x = 0.12f, y = 0.9f, radius = 0.8f,
                     scaleX = 1.05f, scaleY = 0.9f,
                     motion = HapiLightMotion.Line(
                         0.1f, 0.9f, 0.3f, 0.86f, 120f,
@@ -326,7 +326,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     scaleAmp = 0.04f, scalePeriodSeconds = 44f,
                 ),
                 HapiLight(
-                    Color(0x22F3E4C8), x = 0.5f, y = 0.62f, radius = 1.4f,
+                    Color(0x2AF3E4C8), x = 0.5f, y = 0.62f, radius = 1.4f,
                     motion = HapiLightMotion.Line(
                         0.4f, 0.55f, 0.7f, 0.7f, 120f,
                         pingPong = true, fadeEnds = false,

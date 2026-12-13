@@ -309,8 +309,13 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
                 scale(light.scaleX, light.scaleY, pivot = Offset.Zero)
             }) {
                 drawCircle(
+                    // 三段渐变（2026-12-13 曹大人：光韵感看不出来）：线性两段衰减
+                    // 整屏就是一片均匀的雾；中段留 52%，中间才有「一汪光」，
+                    // 边缘散开，灯才立得住。
                     brush = Brush.radialGradient(
-                        colors = listOf(baseColor.copy(alpha = alpha), baseColor.copy(alpha = 0f)),
+                        0f to baseColor.copy(alpha = alpha),
+                        0.42f to baseColor.copy(alpha = alpha * 0.52f),
+                        1f to baseColor.copy(alpha = 0f),
                         center = Offset.Zero,
                         radius = radius,
                     ),
