@@ -7,6 +7,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -202,13 +205,28 @@ private fun ProcessFoldRow(fold: app.hapi.companion.feature.chat.ProcessFoldEntr
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f))
             .clickable { expansion?.toggle(fold.id) }
             .semantics { stateDescription = spokenState }
             .heightIn(min = 48.dp)
             .testTag("process-fold-" + fold.id)
-            .padding(vertical = 4.dp),
+            .padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // V2.1：左侧 2.5dp 语义竖条，思考中琥珀、完成主色。
+        Box(
+            Modifier
+                .padding(start = 10.dp, end = 8.dp)
+                .width(2.5.dp)
+                .height(22.dp)
+                .background(
+                    if (fold.running) MaterialTheme.hapiSemantic.attention
+                    else MaterialTheme.colorScheme.primary,
+                    androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+                ),
+        )
         // 箭头是装饰：展开状态由整行的 stateDescription 报，读屏不再单独念 ▸/▾。
         Text(
             text = if (expanded) "▾" else "▸",
