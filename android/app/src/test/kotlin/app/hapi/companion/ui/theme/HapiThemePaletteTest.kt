@@ -187,6 +187,8 @@ class HapiThemePaletteTest {
         assertEquals(0.4f, backdrop.daySkyMix, 0.001f)
         assertEquals(0.25f, backdrop.daySkyBandMix, 0.001f)
         assertEquals(0.3f, backdrop.daySkyAlphaLift, 0.001f)
+        // 一点星光（2026-12-13）：只有深色季画，且只在真实夜里显形。
+        assertEquals(0.18f, backdrop.starAlpha, 0.001f)
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
         assertEquals(Color(0xFF7CC7A4), tokens.scheme.primary)
         assertEquals(Color(0xCC1E3A30), tokens.extended.userBubble)
@@ -202,6 +204,11 @@ class HapiThemePaletteTest {
         assertFalse(hapiThemeTokens(HapiPalette.OBSIDIAN, true).backdrop.daySky)
         assertFalse(hapiThemeTokens(HapiPalette.STUDY, false).backdrop.daySky)
         assertFalse(hapiThemeTokens(HapiPalette.SKY, true).backdrop.daySky)
+        // 星光是深色季琉璃专属；浅色纸和其他家族都不画。
+        assertEquals(0f, hapiThemeTokens(HapiPalette.GRAPHITE, false).backdrop.starAlpha, 0.001f)
+        assertEquals(0f, hapiThemeTokens(HapiPalette.OBSIDIAN, true).backdrop.starAlpha, 0.001f)
+        assertEquals(0f, hapiThemeTokens(HapiPalette.STUDY, true).backdrop.starAlpha, 0.001f)
+        assertEquals(0f, hapiThemeTokens(HapiPalette.SKY, true).backdrop.starAlpha, 0.001f)
     }
 
     @Test

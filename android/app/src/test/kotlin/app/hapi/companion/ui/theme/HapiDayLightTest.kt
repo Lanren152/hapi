@@ -116,4 +116,18 @@ class HapiDayLightTest {
             hour += 0.25f
         }
     }
+
+    @Test
+    fun `stars only show in the real night hours`() {
+        // 星光跟钟点走（2026-12-13）：正午和白天没有，夜里才有，
+        // 傍晚 19:30 淡入、21 点全亮，凌晨 5:30 前退完。
+        assertEquals(0f, hapiStarVisibility(12f), 0.001f)
+        assertEquals(0f, hapiStarVisibility(19f), 0.001f)
+        assertEquals(0f, hapiStarVisibility(5.5f), 0.001f)
+        assertEquals(0.5f, hapiStarVisibility(20.25f), 0.001f)
+        assertEquals(1f, hapiStarVisibility(21f), 0.001f)
+        assertEquals(1f, hapiStarVisibility(2f), 0.001f)
+        assertEquals(0.5f, hapiStarVisibility(4.75f), 0.001f)
+        assertEquals(1f, hapiStarVisibility(26.5f), 0.001f)
+    }
 }

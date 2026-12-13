@@ -223,6 +223,22 @@ private const val LIGHT_TIGHTEN = 0.88f
 private const val LIGHT_GAIN = 1.08f
 
 /**
+ * 夜空星光的可见度 0–1（2026-12-13 曹大人：加一点星光）。跟窗光同一套
+ * 钟点规矩：19:30 起淡入，21 点到凌晨 4 点全亮，5:30 前淡出。跟明暗模式
+ * 无关——深色模式在正午打开，天上没有星星。
+ */
+internal fun hapiStarVisibility(hours: Float): Float {
+    val h = ((hours % 24f) + 24f) % 24f
+    return when {
+        h < 4f -> 1f
+        h < 5.5f -> (5.5f - h) / 1.5f
+        h < 19.5f -> 0f
+        h < 21f -> (h - 19.5f) / 1.5f
+        else -> 1f
+    }.coerceIn(0f, 1f)
+}
+
+/**
  * 天色的彩度 0–1（2026-12-13）：正午纯白是 0，日落橙红接近 0.45。深色季
  * 按它给窗光补亮度——天色越彩，压在暗底上越弱，补得越多。
  */
@@ -253,6 +269,8 @@ data class HapiBackdropColors(
     val daySkyBandMix: Float = 0.45f,
     /** 深色季按天色彩度补的亮度上限：最多 +30%，只有彩色时段显形。 */
     val daySkyAlphaLift: Float = 0f,
+    /** 星光的最大透明度（0 = 不画）。只有琉璃深色季开，且只在真实夜里出现。 */
+    val starAlpha: Float = 0f,
 )
 
 val LocalHapiBackdrop = staticCompositionLocalOf {
@@ -405,8 +423,76 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
                 )
             }
         }
+        // 夜空星点（2026-12-13 曹大人：加一点星光）：只在琉璃深色季，只在
+        // 真实夜里出现，跟窗光同一套钟点规矩。流动关掉时星星定格不闪。
+        if (colors.starAlpha > 0f) {
+            val night = hapiStarVisibility(dayHours.value)
+            if (night > 0.001f) {
+                drawHapiStars(
+                    seconds = if (moving) seconds else 0f,
+                    strength = colors.starAlpha * night,
+                    densityScale = density,
+                )
+            }
+        }
         // 最后落一层静态胶片颗粒：只加质感，不改变灯的走向，也不覆盖内容。
         drawHapiGrain(colors.grainAlpha)
+    }
+}
+
+/** 星点数量：够成「一片夜」，不抢卡片。 */
+private const val STAR_COUNT = 26
+
+/** 一颗星：位置、粗细（dp）、闪烁相位与周期、亮度权重、冷暖 0–1。 */
+private data class HapiStar(
+    val x: Float,
+    val y: Float,
+    val radiusDp: Float,
+    val phase: Float,
+    val periodSeconds: Float,
+    val gain: Float,
+    val warmth: Float,
+)
+
+/** 固定种子生成：每次启动星图一致，不会开场乱跳。 */
+private val HAPI_STARS: List<HapiStar> = run {
+    val random = java.util.Random(20261213L)
+    List(STAR_COUNT) {
+        HapiStar(
+            x = 0.04f + random.nextFloat() * 0.92f,
+            y = 0.02f + random.nextFloat() * 0.96f,
+            radiusDp = 0.3f + random.nextFloat() * 0.5f,
+            phase = random.nextFloat() * TWO_PI,
+            periodSeconds = 8f + random.nextFloat() * 8f,
+            gain = 0.35f + random.nextFloat() * 0.65f,
+            warmth = random.nextFloat(),
+        )
+    }
+}
+
+/**
+ * 画夜空星点（2026-12-13）：冷白为主，一小撮偏暖；各自的慢周期明灭，
+ * ±35% 幅度，余光才察觉。动效被关掉时 [seconds] 传 0，星星定格不闪。
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiStars(
+    seconds: Float,
+    strength: Float,
+    densityScale: Float,
+) {
+    HAPI_STARS.forEach { star ->
+        val twinkle = if (seconds > 0f) {
+            0.35f * sin(seconds / star.periodSeconds * TWO_PI + star.phase)
+        } else {
+            0f
+        }
+        val alpha = (strength * star.gain * (1f + twinkle)).coerceIn(0f, 1f)
+        if (alpha <= 0.004f) return@forEach
+        drawCircle(
+            color = lerp(Color(0xFFD6E3FF), Color(0xFFFFF1DA), star.warmth * 0.6f),
+            radius = star.radiusDp * densityScale,
+            center = Offset(size.width * star.x, size.height * star.y),
+            alpha = alpha,
+        )
     }
 }
 
