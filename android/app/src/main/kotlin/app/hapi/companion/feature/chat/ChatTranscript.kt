@@ -52,6 +52,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -924,11 +929,26 @@ internal fun ChatTranscript(
     ) {
     // 整个转录区（含行与浮层）归一个系统选择域，长按正文即选字，跨段拖选靠它。
     FreeCopyScope(enabled = true) {
+    // V2.1：列表最底端 28dp 柔化渐隐，文字滚到底时淡出，不再被硬切一刀。
+    val fadeColor = MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
     Box(
         modifier
             .fillMaxSize()
             .probeBounds("viewport")
-            .tapProbeListener(),
+            .tapProbeListener()
+            .drawWithContent {
+                drawContent()
+                val fade = 28.dp.toPx()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, fadeColor),
+                        startY = size.height - fade,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(0f, size.height - fade),
+                    size = Size(size.width, fade),
+                )
+            },
     ) {
         // M-41：首屏主信息始终完全不透明；只让真正追加的新行走入场动画。
         if (!tailSettled) ChatSkeleton(Modifier.fillMaxSize())

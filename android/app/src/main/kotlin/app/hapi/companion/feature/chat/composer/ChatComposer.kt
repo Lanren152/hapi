@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -229,9 +230,20 @@ fun ChatComposer(
                     modifier = Modifier.padding(bottom = MaterialTheme.spacing.sm),
                 )
             }
-            // 输入条圆角跟主题走：经典 20，升级 28（和内部按钮的胶囊端头同心）。
-            val fieldShape = RoundedCornerShape(MaterialTheme.radii.field)
+            // 输入条圆角跟主题走；V2.1：软键盘弹起时底角收窄到 12dp。
             val fieldRadius = MaterialTheme.radii.field
+            val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime
+                .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+            val fieldShape = if (imeOpen) {
+                RoundedCornerShape(
+                    topStart = fieldRadius,
+                    topEnd = fieldRadius,
+                    bottomStart = 12.dp,
+                    bottomEnd = 12.dp,
+                )
+            } else {
+                RoundedCornerShape(fieldRadius)
+            }
             val cardFill = app.hapi.companion.ui.theme.hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
             // 琉璃：输入条是页面里唯一的常驻玻璃（2026-12-12）。顶沿薄雾、
             // 底沿内阴影、0.5dp 受光沿口都由 hapiLiquidGlass 画，中间保持清晰，

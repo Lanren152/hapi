@@ -241,7 +241,11 @@ fun HapiTheme(
         ) {
             // 页面自己不再铺底（Scaffold 透明），也就没有 Surface 帮忙设置
             // `LocalContentColor`；Compose 的默认值是黑色，深色主题下会全黑。
-            CompositionLocalProvider(LocalContentColor provides colorScheme.onBackground) {
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onBackground,
+                // V2.1：长列表禁用 Overscroll 拉伸形变，避免 AGSL 折射坐标错位。
+                androidx.compose.foundation.LocalOverscrollFactory provides null,
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
