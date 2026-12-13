@@ -49,7 +49,7 @@ data class MachineOptionUi(
     val id: String,
     /** `displayName || host || id.take(8)` plus ` (platform)` and CLI version. */
     val label: String,
-    /** e.g. `CPU 12% · Mem 45%`; null when the runner reports no health. */
+    /** e.g. `CPU 12% · 内存 45%`; null when the runner reports no health. */
     val healthLabel: String?,
 )
 
@@ -1034,7 +1034,7 @@ class NewSessionViewModel(
             val health = machine.health?.let { health ->
                 listOfNotNull(
                     health.cpuPercent?.let { "CPU ${it.toInt()}%" },
-                    health.memoryPercent?.let { "Mem ${it.toInt()}%" },
+                    health.memoryPercent?.let { "内存 ${it.toInt()}%" },
                 ).joinToString(" · ").ifEmpty { null }
             }
             return MachineOptionUi(id = machine.id, label = "$title$platform$version", healthLabel = health)

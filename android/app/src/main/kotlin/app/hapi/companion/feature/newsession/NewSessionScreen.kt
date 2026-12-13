@@ -779,7 +779,7 @@ private fun FormDivider() {
 private fun previewState(form: NewSessionForm): NewSessionUiState = NewSessionUiState(
     form = form,
     machines = listOf(
-        MachineOptionUi("m1", "devbox (linux) · CLI 0.42.0", "CPU 12% · Mem 45%"),
+        MachineOptionUi("m1", "devbox (linux) · CLI 0.42.0", "CPU 12% · 内存 45%"),
         MachineOptionUi("m2", "mac-mini (darwin) · CLI 0.42.0", null),
     ),
     machinesLoading = false,

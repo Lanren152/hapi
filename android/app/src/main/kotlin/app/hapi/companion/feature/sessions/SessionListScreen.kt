@@ -87,6 +87,7 @@ import androidx.compose.material3.Surface
 import app.hapi.companion.feature.home.RunnerSkewBanner
 import app.hapi.companion.feature.home.RunnerSkewDialog
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.LocalHapiTopBarFeather
 import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiSearchField
 import androidx.compose.material3.Text
@@ -457,8 +458,11 @@ fun SessionListScreen(
     val contentMode = searchScope == SessionSearchScope.Content
     val contentSearchActive = contentMode && searchQuery.trim().length >= 2
     val searchActive = searchQuery.isNotBlank() && !contentMode
+    // 单机健康卡也是列表上方的静态内容（2026-12-13）：它自己不会滚动，
+    // 必须和横幅一样让开顶栏，不然会整块压到遮罩底下。
+    val machineHealthShown = !state.hasMachineFilters && state.machineFilters.singleOrNull()?.health != null
     // 搜索条展开时它自己就是列表上方的第一块内容，同样要把顶栏高度让出来。
-    val hasHeader = hasBanner || searchOpen
+    val hasHeader = hasBanner || searchOpen || machineHealthShown
     // 「收纳已归档」：hub 照样返回 archived 会话，这里按开关收起来。
     // [archivedOnly] 压过开关——它就是「把藏起来的翻出来看」那个视图。
     // 搜索时归档会话也要能搜到（2026-11-05）：未归档在上、已归档在下，
@@ -737,7 +741,13 @@ fun SessionListScreen(
                     if (pressMenu != null) Modifier.clearAndSetSemantics {} else Modifier,
                 ),
         ) {
-            if (hasHeader) Spacer(modifier = Modifier.height(topInset))
+            // 头部让开顶栏和它的羽化段（2026-12-13 曹大人：两处机器块的
+            // CPU/内存看起来不一致）。羽化段会把静止的头一行洗成页面底色；
+            // 归档页有筛选条挡在前面所以没被洗，首页的机器块却被洗淡了。
+            // 让位后两处静止时都是原色，滚动的行照样从遮罩下穿过。
+            if (hasHeader) {
+                Spacer(modifier = Modifier.height(topInset + LocalHapiTopBarFeather.current))
+            }
             // 搜索条进出用高度 + 淡入（2026-11-11）：原来 `if (searchOpen)` 一帧
             // 撑开/塌陷，列表会跳一下。
             AnimatedVisibility(
@@ -823,9 +833,9 @@ fun SessionListScreen(
             }
             // 单机时筛选条不出现；CPU/内存改成两条细进度条（2026-11-11 曹大人）：
             // 数字加条形，扫一眼就知道哪项吃紧，不用读百分比。
-            if (!state.hasMachineFilters) {
+            if (machineHealthShown) {
                 state.machineFilters.singleOrNull()?.let { machine ->
-                    if (machine.health != null) MachineHealthCard(machine)
+                    MachineHealthCard(machine)
                 }
             }
             // Runner 能力代差（2026-11-06）：电脑端太旧时新建会话会静默失败，
