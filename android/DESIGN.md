@@ -4,6 +4,7 @@
 > 组件清单、页面地图、导航结构见 `DEV-GUIDE.md`；本文只管视觉与交互，不列组件目录。
 > 外部参考：`hapi-src/.workbuddy/dsh-go-design-extraction-20261103.md`（另一款 App 的设计拆解，只作参考，不是规范）。
 > 代码入口：`app/src/main/kotlin/app/hapi/companion/ui/theme/`。
+> 逐屏逐组件的审阅口径（交给其他 Agent 做纯 UI 审核时用）见 `UI_SPEC.md`；本文记决策，UI_MAP 记现状，UI_SPEC 记目标。
 
 ---
 
