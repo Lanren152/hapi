@@ -416,7 +416,17 @@ internal class HapiOverlayHostState {
     internal fun removeDialog(entry: HapiDialogEntry) {
         if (dialogEntry !== entry) return
         entry.job?.cancel()
-        dialogEntry = null
+        val scope = scope
+        // 调用点把对话框从组合里摘掉时，先播 150ms 退场再释放条目；
+        // 期间 spec 还留着最后一帧内容，不会闪成空白。
+        if (scope == null || !ValueAnimator.areAnimatorsEnabled() || entry.progress.value <= 0.01f) {
+            dialogEntry = null
+            return
+        }
+        entry.job = scope.launch {
+            entry.progress.animateTo(0f, Motion.effects<Float>(Motion.Quick))
+            if (dialogEntry === entry) dialogEntry = null
+        }
     }
 
     internal val visibleEntry: HapiOverlayEntry?
