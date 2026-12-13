@@ -54,6 +54,8 @@ import app.hapi.companion.R
 import app.hapi.companion.feature.shared.InlineLoading
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiCardLift
+import app.hapi.companion.ui.theme.radii
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
@@ -175,10 +177,11 @@ internal fun DashboardError(
     message: String?,
     onRetry: () -> Unit,
 ) {
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
     PlainSurface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        color = cardColor,
+        modifier = Modifier.fillMaxWidth().hapiCardLift(cardColor, MaterialTheme.radii.card),
     ) {
         Column(
             modifier = Modifier.padding(MaterialTheme.spacing.xxl),
@@ -209,10 +212,11 @@ internal fun DashboardError(
 @Composable
 internal fun StorageUsageCard(usage: SqliteStorageUsageResponse, modifier: Modifier = Modifier) {
     val slices = StorageMath.slices(usage)
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
     PlainSurface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.fillMaxWidth(),
+        color = cardColor,
+        modifier = modifier.fillMaxWidth().hapiCardLift(cardColor, MaterialTheme.radii.card),
     ) {
         Column(modifier = Modifier.padding(MaterialTheme.spacing.xxl), verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl)) {
             Text(

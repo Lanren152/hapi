@@ -4,6 +4,7 @@ import android.graphics.Paint
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -54,21 +55,35 @@ fun CacheDrawScope.softShadowTwoLayer(
     cornerRadius: Dp,
     contactAlpha: Float = 0.06f,
     ambientAlpha: Float = 0.05f,
+    contactBlur: Dp = 4.dp,
+    contactOffsetY: Dp = 1.dp,
+    ambientBlur: Dp = 18.dp,
+    ambientOffsetY: Dp = 6.dp,
+    // 卡片贴在分组里时，阴影只能往下散：往上散会盖在上一行的卡面上，
+    // 在组内压出一条暗带。裁掉上沿之外的模糊，只留接触边和下方环境影。
+    clipAbove: Boolean = false,
 ): DrawResult {
     val radius = cornerRadius.toPx()
     val contact = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fill.toArgb()
-        setShadowLayer(4.dp.toPx(), 0f, 1.dp.toPx(), Color.Black.copy(alpha = contactAlpha).toArgb())
+        setShadowLayer(contactBlur.toPx(), 0f, contactOffsetY.toPx(), Color.Black.copy(alpha = contactAlpha).toArgb())
     }
     val ambient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fill.toArgb()
-        setShadowLayer(18.dp.toPx(), 0f, 6.dp.toPx(), Color.Black.copy(alpha = ambientAlpha).toArgb())
+        setShadowLayer(ambientBlur.toPx(), 0f, ambientOffsetY.toPx(), Color.Black.copy(alpha = ambientAlpha).toArgb())
     }
     return onDrawBehind {
-        drawIntoCanvas { canvas ->
-            // 先远后近：远影的填充会被近影盖住，只有散开的部分留在外面。
-            canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
-            canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+        if (clipAbove) clipRect(top = 0f) {
+            drawIntoCanvas { canvas ->
+                // 先远后近：远影的填充会被近影盖住，只有散开的部分留在外面。
+                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
+                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+            }
+        } else {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
+                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+            }
         }
     }
 }

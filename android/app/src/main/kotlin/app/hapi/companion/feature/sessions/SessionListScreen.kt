@@ -206,6 +206,7 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiCardLift
 import app.hapi.companion.ui.theme.hapiActionGlow
 import app.hapi.companion.ui.theme.hapiFloatingChipBorder
 import app.hapi.companion.ui.theme.hapiFloatingChipColor
@@ -2558,6 +2559,21 @@ internal fun SessionRow(
                         .padding(
                             top = if (cardedTop) 4.dp else 0.dp,
                             bottom = if (cardedBottom) 6.dp else 0.dp,
+                        )
+                        // 整组只由末行投影：浅色下卡片浮在底光上；向上的模糊会
+                        // 盖到上一行，所以裁掉上沿之外的部分。深色不投影，组内
+                        // 的顶沿受光由首行自己画。
+                        .then(
+                            if (cardedBottom) {
+                                Modifier.hapiCardLift(
+                                    fill = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    radius = MaterialTheme.radii.card,
+                                    grouped = true,
+                                    topLight = false,
+                                )
+                            } else {
+                                Modifier
+                            },
                         )
                         .clip(cardShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)

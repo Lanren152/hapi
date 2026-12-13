@@ -153,10 +153,11 @@ class HapiThemePaletteTest {
         assertEquals(Color(0xFFF3F1EC), backdrop.bottom)
         assertEquals(0.030f, backdrop.grainAlpha)
         assertEquals(3, backdrop.lights.size)
-        assertEquals(Color(0x2AFFFFFF), backdrop.lights[0].color)
-        assertEquals(Color(0x14E6F5EE), backdrop.lights[1].color)
-        assertEquals(Color(0x0DFBF4E7), backdrop.lights[2].color)
-        assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Still })
+        assertEquals(Color(0x44FFFFFF), backdrop.lights[0].color)
+        assertEquals(Color(0x24D7EADF), backdrop.lights[1].color)
+        assertEquals(Color(0x22F3E4C8), backdrop.lights[2].color)
+        // 2026-12-13 曹大人「太素」：三盏窗光都改成慢速往返漂移，不再锁在中点。
+        assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
         assertEquals(Color(0xFF1E6B53), tokens.scheme.primary)
         assertEquals(Color(0xFFDFEAE4), tokens.extended.userBubble)
         // 正白不是纯白：画布要压住 1.5% 的暖，卡面才是纯白（V-04 两级明度差）。
@@ -164,16 +165,18 @@ class HapiThemePaletteTest {
     }
 
     @Test
-    fun `graphite dark is a deep jade room with two restrained lights`() {
+    fun `graphite dark is a deep jade room with three flowing lights`() {
         val tokens = hapiThemeTokens(HapiPalette.GRAPHITE, dark = true)
         val backdrop = tokens.backdrop
         assertEquals(Color(0xFF0E1512), backdrop.top)
         assertEquals(Color(0xFF0B110E), backdrop.bottom)
         assertEquals(0.030f, backdrop.grainAlpha)
-        assertEquals(2, backdrop.lights.size)
-        assertEquals(Color(0x0C2F8B6F), backdrop.lights[0].color)
-        assertEquals(Color(0x05C9A46A), backdrop.lights[1].color)
-        assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Still })
+        assertEquals(3, backdrop.lights.size)
+        assertEquals(Color(0x1E2F8B6F), backdrop.lights[0].color)
+        assertEquals(Color(0x0AC9A46A), backdrop.lights[1].color)
+        // 第三盏是斜穿整页的玉色光带：给静止的列表一点缓慢视效。
+        assertEquals(Color(0x142F8B6F), backdrop.lights[2].color)
+        assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
         assertEquals(Color(0xFF7CC7A4), tokens.scheme.primary)
         assertEquals(Color(0xCC1E3A30), tokens.extended.userBubble)
         // 卡片是实色 #151D19，比底亮 3%：层次靠明度，不再靠 5% 白半透。

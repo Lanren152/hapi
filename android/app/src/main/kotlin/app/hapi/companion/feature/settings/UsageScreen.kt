@@ -78,6 +78,8 @@ import app.hapi.companion.feature.shared.resetCountdown
 import app.hapi.companion.ui.theme.LocalAmbientMotion
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiCardLift
+import app.hapi.companion.ui.theme.radii
 import app.hapi.protocol.wire.ProviderUsageWindow
 import app.hapi.protocol.wire.UsageSummaryBucket
 import app.hapi.protocol.wire.UsageSummaryResponse
@@ -357,15 +359,16 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
         label = "quota-chevron",
     )
     val shape = MaterialTheme.shapes.medium
+    // 二八配色：全屏只让“使用中”的额度卡透色，其余保持中性。
+    val cardColor = if (quota.isActive) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+            .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
     PlainSurface(
         shape = shape,
-        // 二八配色：全屏只让“使用中”的额度卡透色，其余保持中性。
-        color = if (quota.isActive) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        color = cardColor,
         border = if (quota.isActive) {
             BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
         } else {
@@ -373,6 +376,7 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
         },
         modifier = Modifier
             .fillMaxWidth()
+            .hapiCardLift(cardColor, MaterialTheme.radii.card)
             .clip(shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -835,10 +839,11 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
         0f
     }
     val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (MaterialTheme.hapi.isDark) 0.55f else 0.5f)
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
     PlainSurface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        color = cardColor,
+        modifier = Modifier.fillMaxWidth().hapiCardLift(cardColor, MaterialTheme.radii.card),
     ) {
         Column {
             Row(
@@ -973,10 +978,11 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun UsageSection(title: String, content: @Composable () -> Unit) {
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
     PlainSurface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        color = cardColor,
+        modifier = Modifier.fillMaxWidth().hapiCardLift(cardColor, MaterialTheme.radii.card),
     ) {
         Column {
             Text(

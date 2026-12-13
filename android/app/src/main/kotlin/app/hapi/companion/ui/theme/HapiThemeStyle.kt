@@ -14,6 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.components.softShadowTwoLayer
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -59,6 +61,57 @@ fun hapiCardColor(base: Color): Color = base
 @Composable
 fun hapiCardBorder(): BorderStroke {
     return BorderStroke(0.5.dp, hapiPaperMaterial().rimMiddle)
+}
+
+/**
+ * 纸面卡的抬起（2026-12-13，由界面审阅方案里的「卡片投影 4% / 12dp」收敛而来）。
+ *
+ * 浅色家族：白卡压在浅底上只靠 0.5dp 细线分层，整页读起来是平的。按 V-14 补
+ * 两层软影——接触层 4dp 模糊 / 1dp 下移，环境层 12dp 模糊 / 4dp 下移，各 4%
+ * 黑，光统一从左上；只在浅色画，深色不投影（黑影压墨绿会糊边）。
+ *
+ * 深色家族：改在卡片顶沿画 1px 6% 白线，给卡面一条受光边；绘制放在内容之后，
+ * 只压在最顶上那一条，正文有 16dp 以上内边距，碰不到字。
+ *
+ * [grouped]：卡片是分组里的一行时只留向下的影，向上的模糊会盖在上一行卡面上，
+ * 组内压出一条暗带。
+ */
+@Composable
+fun Modifier.hapiCardLift(
+    fill: Color,
+    radius: Dp,
+    grouped: Boolean = false,
+    topLight: Boolean = true,
+): Modifier {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    if (dark) {
+        if (!topLight) return this
+        return drawWithContent {
+            drawContent()
+            val inset = radius.toPx() * 0.7f
+            if (size.width > inset * 2f) {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.06f),
+                    start = Offset(inset, 0.5.dp.toPx()),
+                    end = Offset(size.width - inset, 0.5.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+        }
+    }
+    return drawWithCache {
+        softShadowTwoLayer(
+            fill = fill,
+            cornerRadius = radius,
+            contactAlpha = 0.04f,
+            ambientAlpha = 0.04f,
+            contactBlur = 4.dp,
+            contactOffsetY = 1.dp,
+            ambientBlur = 12.dp,
+            ambientOffsetY = 4.dp,
+            clipAbove = grouped,
+        )
+    }
 }
 
 /**

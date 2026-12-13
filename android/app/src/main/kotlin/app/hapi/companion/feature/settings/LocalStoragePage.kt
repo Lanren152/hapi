@@ -41,6 +41,8 @@ import app.hapi.companion.R
 import app.hapi.companion.feature.files.formatFileSize
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiCardLift
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -267,10 +269,11 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
         }
     }
 
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
     PlainSurface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.fillMaxWidth(),
+        color = cardColor,
+        modifier = modifier.fillMaxWidth().hapiCardLift(cardColor, MaterialTheme.radii.card),
     ) {
         Column(
             modifier = Modifier.padding(MaterialTheme.spacing.xxl),
