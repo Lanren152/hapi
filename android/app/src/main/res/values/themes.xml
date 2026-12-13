@@ -4,5 +4,9 @@
          Material3 in ui/theme/Theme.kt. AppCompat descent is required since
          B-M5a: MainActivity extends AppCompatActivity so per-app locales
          (AppCompatDelegate.setApplicationLocales) apply on API < 33. -->
-    <style name="Theme.HapiCompanion" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <style name="Theme.HapiCompanion" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- V2.1 冷启动：窗口底色与首页第一帧同色（浅 #F5F4F0 / 深 #0C1310），
+             系统 Splash 退场时不再闪一下白或黑。 -->
+        <item name="android:windowBackground">@color/hapi_window_background</item>
+    </style>
 </resources>

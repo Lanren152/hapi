@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -277,9 +278,9 @@ private const val FanCardWidthFraction = 0.46f
 /** 左右两张邻居照片露出的宽度。 */
 private val PeekVisible = 7.dp
 
-/** 邻居照片往后退：压暗 6%、缩 3%，主卡才立得出来（2026-12-13）。 */
-private const val PeekDim = 0.94f
-private const val PeekScale = 0.97f
+/** 邻居照片往后退：压暗 4%、缩 5%（V2.1），主卡才立得出来。 */
+private const val PeekDim = 0.96f
+private const val PeekScale = 0.95f
 
 /** 缩小后补回的露出宽度：退后的卡片仍露同样一条边，不然像被吃掉了。 */
 private val PeekRecede = 2.dp
@@ -692,7 +693,7 @@ internal fun ImageGalleryDialog(
                     IconButton(onClick = { menuOpen = true }) {
                         HapiMenuIcon(
                             expanded = menuOpen,
-                            collapsedIcon = Icons.Default.MoreVert,
+                            collapsedIcon = ImageVector.vectorResource(R.drawable.ic_more_vert_stroke),
                             collapsedDescription = stringResource(R.string.image_more_actions),
                             expandedDescription = stringResource(R.string.image_more_actions),
                             tint = Color.White,

@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.hapi.companion.R
 import app.hapi.companion.di.LocalSessionLinkOpener
 import app.hapi.companion.feature.chat.internalSessionId
 import app.hapi.companion.feature.files.SharedFileFetch
@@ -489,7 +491,7 @@ private fun CardActionMenu(actions: OpenUiCardActions) {
     Box(menuAnchor.modifier) {
         IconButton(onClick = { open = true }) {
             Icon(
-                imageVector = Icons.Filled.MoreVert,
+                painter = painterResource(R.drawable.ic_more_vert_stroke),
                 contentDescription = "卡片动作",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

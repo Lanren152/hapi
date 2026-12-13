@@ -58,7 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -115,7 +117,7 @@ fun UsageScreen(
                 navigation = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            painterResource(R.drawable.ic_arrow_back_stroke),
                             contentDescription = stringResource(R.string.settings_back),
                         )
                     }
@@ -432,7 +434,7 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
                             modifier = Modifier.weight(1f),
                         )
                         Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            painter = painterResource(R.drawable.ic_chevron_down_stroke),
                             contentDescription = null,
                             tint = MaterialTheme.hapi.hint,
                             modifier = Modifier.size(18.dp).rotate(chevron),
@@ -520,7 +522,7 @@ private fun QuotaSplitRow(
             windows.forEach { window -> QuotaSplitLine(window = window) }
         }
         Icon(
-            imageVector = Icons.Filled.KeyboardArrowDown,
+            painter = painterResource(R.drawable.ic_chevron_down_stroke),
             contentDescription = null,
             tint = MaterialTheme.hapi.hint,
             modifier = Modifier
@@ -846,28 +848,26 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
     }
     val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (MaterialTheme.hapi.isDark) 0.55f else 0.5f)
     val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
+    // V2.1（3.4）：窄屏或 1.3 倍以上字号时，并排的数字自动退回上下排——
+    // 大字号用户把「12.3M」挤成两行比缩小字号更糟。
+    val narrow = LocalConfiguration.current.screenWidthDp < 360 ||
+        LocalDensity.current.fontScale >= 1.3f
     PlainSurface(
         shape = MaterialTheme.shapes.medium,
         color = cardColor,
         modifier = Modifier.fillMaxWidth().hapiCardLift(cardColor, MaterialTheme.radii.card),
     ) {
         Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = MaterialTheme.spacing.xxl,
-                        end = MaterialTheme.spacing.xxl,
-                        top = MaterialTheme.spacing.xxl,
-                        bottom = MaterialTheme.spacing.xl,
-                    ),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics(mergeDescendants = true) { },
-                ) {
+            val headerPadding = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = MaterialTheme.spacing.xxl,
+                    end = MaterialTheme.spacing.xxl,
+                    top = MaterialTheme.spacing.xxl,
+                    bottom = MaterialTheme.spacing.xl,
+                )
+            val totalBlock: @Composable (Modifier) -> Unit = { blockModifier ->
+                Column(modifier = blockModifier.semantics(mergeDescendants = true) { }) {
                     Text(
                         text = stringResource(R.string.settings_usage_total),
                         style = MaterialTheme.typography.labelMedium,
@@ -878,9 +878,11 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
                         style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
                     )
                 }
+            }
+            val costBlock: @Composable (Modifier, Alignment.Horizontal) -> Unit = { blockModifier, align ->
                 Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier.semantics(mergeDescendants = true) { },
+                    horizontalAlignment = align,
+                    modifier = blockModifier.semantics(mergeDescendants = true) { },
                 ) {
                     Text(
                         text = stringResource(R.string.settings_usage_cost),
@@ -894,19 +896,46 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
                     )
                 }
             }
+            if (narrow) {
+                Column(headerPadding) {
+                    totalBlock(Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(MaterialTheme.spacing.md))
+                    costBlock(Modifier.fillMaxWidth(), Alignment.Start)
+                }
+            } else {
+                Row(
+                    modifier = headerPadding,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    totalBlock(Modifier.weight(1f))
+                    costBlock(Modifier, Alignment.End)
+                }
+            }
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl),
                 thickness = 0.5.dp,
                 color = dividerColor,
             )
             grid.forEachIndexed { index, rowTiles ->
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    rowTiles.forEach { (labelRes, value) ->
-                        StatCell(
-                            label = stringResource(labelRes),
-                            value = value,
-                            modifier = Modifier.weight(1f),
-                        )
+                if (narrow) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        rowTiles.forEach { (labelRes, value) ->
+                            StatCell(
+                                label = stringResource(labelRes),
+                                value = value,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        rowTiles.forEach { (labelRes, value) ->
+                            StatCell(
+                                label = stringResource(labelRes),
+                                value = value,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
                 if (index < grid.lastIndex) {

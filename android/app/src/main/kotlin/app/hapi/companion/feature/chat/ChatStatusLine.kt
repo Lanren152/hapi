@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.StatusDot
 import app.hapi.protocol.chat.ContextUsage
@@ -302,7 +303,8 @@ private fun ContextUsageButton(
         } else {
             Box(
                 modifier = Modifier
-                    .size(width = 48.dp, height = 5.dp)
+                    // V2.1（2.2）：进度条压到 4dp，和等宽百分比一起收进 30dp 胶囊。
+                    .size(width = 48.dp, height = 4.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
             ) {
@@ -315,7 +317,8 @@ private fun ContextUsageButton(
             }
             Text(
                 text = stringResource(R.string.chat_context_remaining_only, remainingPercent ?: 0),
-                style = MaterialTheme.typography.labelSmall,
+                // 等宽数字：百分比跳动时胶囊宽度不跟着抖。
+                style = app.hapi.companion.ui.theme.HapiTypography.mono(size = 11.sp, lineHeight = 14.sp),
                 // 11sp 文字不用警示色（橙/红压浅底都在 4.3–4.5），颜色语义交给右侧色带。
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

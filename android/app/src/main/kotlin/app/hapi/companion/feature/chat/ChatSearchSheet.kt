@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -213,7 +215,7 @@ internal fun ChatSearchSheet(
                         navigationIcon = {
                             IconButton(onClick = onDismiss) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    painter = painterResource(R.drawable.ic_arrow_back_stroke),
                                     contentDescription = stringResource(R.string.settings_back),
                                 )
                             }
@@ -275,7 +277,7 @@ internal fun ChatSearchSheet(
                     val remoteOnly = remoteHits.filter { it.messageId !in localIds }
                     when {
                         hits.isEmpty() && remoteOnly.isEmpty() && !remoteBusy -> EmptyHint(
-                            icon = Icons.Default.Search,
+                            icon = ImageVector.vectorResource(R.drawable.ic_search_stroke),
                             title = stringResource(R.string.chat_search),
                             message = stringResource(
                                 if (remoteFailed) R.string.chat_search_remote_failed

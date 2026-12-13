@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -76,6 +77,7 @@ import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import android.webkit.MimeTypeMap
 import java.io.File
@@ -264,18 +266,16 @@ fun FileViewerScreen(
     HapiOverlayScaffold(
         snackbarHost = { HapiSnackbarHost(snackbarHostState) },
         modifier = modifier.fillMaxSize(),
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.files_back))
-                    }
-                },
-                title = {
+            // V2.1：顶栏换成悬浮玻璃胶囊组；文件名胶囊保留标题焦点与元信息副行。
+            HapiFloatingTopBar(
+                title = "",
+                titleContent = {
                     Column {
                         Text(
                             text = state.fileName,
+                            style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
@@ -289,6 +289,11 @@ fun FileViewerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.MiddleEllipsis,
                         )
+                    }
+                },
+                navigation = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back_stroke), contentDescription = stringResource(R.string.files_back))
                     }
                 },
                 actions = {

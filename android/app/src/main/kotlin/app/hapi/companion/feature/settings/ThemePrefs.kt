@@ -51,6 +51,11 @@ data class ThemeSettings(
     val ambientMotion: Boolean = true,
     /** 夜间星光与烛光（V2.1）。 */
     val nightGlow: NightGlowMode = NightGlowMode.NIGHT_DARK,
+    /**
+     * 调试用的一天时刻覆盖（V2.1 §3.3）：0–24 的小时数，null = 跟随系统时钟。
+     * 只在调试包的外观页底部露出，正式包不显示入口。
+     */
+    val debugDayHour: Float? = null,
 )
 
 /**
@@ -69,6 +74,7 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
                 palette = HapiPalette.fromStorageKey(prefs[PALETTE_KEY]),
                 ambientMotion = prefs[AMBIENT_MOTION_KEY] ?: true,
                 nightGlow = NightGlowMode.fromStorageKey(prefs[NIGHT_GLOW_KEY]),
+                debugDayHour = prefs[DEBUG_DAY_HOUR_KEY]?.takeIf { it in 0f..24f },
             )
         }
         .distinctUntilChanged()
@@ -92,10 +98,19 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[NIGHT_GLOW_KEY] = mode.storageKey }
     }
 
+    /** 调试时间覆盖：传 null 恢复跟随系统时钟。 */
+    suspend fun setDebugDayHour(hour: Float?) {
+        dataStore.edit { prefs ->
+            if (hour == null) prefs.remove(DEBUG_DAY_HOUR_KEY) else prefs[DEBUG_DAY_HOUR_KEY] = hour
+        }
+    }
+
     companion object {
         val MODE_KEY: Preferences.Key<String> = stringPreferencesKey("theme_mode")
         val PALETTE_KEY: Preferences.Key<String> = stringPreferencesKey("theme_palette")
         val AMBIENT_MOTION_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_ambient_motion")
         val NIGHT_GLOW_KEY: Preferences.Key<String> = stringPreferencesKey("theme_night_glow")
+        val DEBUG_DAY_HOUR_KEY: Preferences.Key<Float> =
+            androidx.datastore.preferences.core.floatPreferencesKey("theme_debug_day_hour")
     }
 }

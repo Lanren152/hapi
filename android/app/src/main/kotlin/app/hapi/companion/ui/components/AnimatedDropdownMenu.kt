@@ -47,7 +47,10 @@ import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.R
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import app.hapi.companion.ui.theme.Motion
@@ -326,9 +329,13 @@ fun HapiMenuIcon(
     tint: Color = LocalContentColor.current,
 ) {
     val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+    // V2.1 图标基因：展开后的叉换成 1.5dp 描边版；收起图标由调用方给，
+    // 统一用 ImageVector.vectorResource 的描边资源即可保持同一线宽。
+    val opened = painterResource(R.drawable.ic_close_stroke)
+    val collapsed = rememberVectorPainter(collapsedIcon)
     if (!motionEnabled) {
         Icon(
-            imageVector = if (expanded) Icons.Filled.Close else collapsedIcon,
+            painter = if (expanded) opened else collapsed,
             contentDescription = if (expanded) expandedDescription else collapsedDescription,
             modifier = modifier,
             tint = tint,
@@ -352,7 +359,7 @@ fun HapiMenuIcon(
         label = "hapi-menu-icon",
     ) { open ->
         Icon(
-            imageVector = if (open) Icons.Filled.Close else collapsedIcon,
+            painter = if (open) opened else collapsed,
             contentDescription = if (open) expandedDescription else collapsedDescription,
             tint = tint,
             modifier = Modifier.graphicsLayer {

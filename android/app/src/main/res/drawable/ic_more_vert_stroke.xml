@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- V2.1 图标基因：竖排三点（1.5dp 视觉重量的实心点，和描边图标同重）。 -->
+    <path
+        android:pathData="M12,5.4a1.35,1.35 0,1 0,0 2.7a1.35,1.35 0,1 0,0 -2.7z"
+        android:fillColor="#FF000000" />
+    <path
+        android:pathData="M12,10.65a1.35,1.35 0,1 0,0 2.7a1.35,1.35 0,1 0,0 -2.7z"
+        android:fillColor="#FF000000" />
+    <path
+        android:pathData="M12,15.9a1.35,1.35 0,1 0,0 2.7a1.35,1.35 0,1 0,0 -2.7z"
+        android:fillColor="#FF000000" />
+</vector>

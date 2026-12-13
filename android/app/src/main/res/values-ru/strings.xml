@@ -138,6 +138,10 @@
     <string name="settings_night_glow_night_dark">Только ночью в тёмной теме</string>
     <string name="settings_night_glow_dark_always">Всегда в тёмной теме</string>
     <string name="settings_night_glow_off">Выкл.</string>
+    <string name="settings_debug_time">Отладка · время суток</string>
+    <string name="settings_debug_time_following">По системным часам</string>
+    <string name="settings_debug_time_fixed">Зафиксировано на %1$s</string>
+    <string name="settings_debug_time_reset">Снова по системным часам</string>
 
     <string name="settings_section_language">Язык</string>
     <string name="settings_route_auto">Автовыбор маршрута</string>

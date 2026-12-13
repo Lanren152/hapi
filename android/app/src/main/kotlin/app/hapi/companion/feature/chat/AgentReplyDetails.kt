@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
@@ -36,6 +37,7 @@ import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.ReadingColumn
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.ToolCallBlock
@@ -71,7 +73,7 @@ internal fun AgentReplySummaryRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        Icon(Icons.Default.KeyboardArrowRight, contentDescription = stringResource(R.string.chat_agent_summary_view))
+        Icon(painterResource(R.drawable.ic_chevron_right_stroke), contentDescription = stringResource(R.string.chat_agent_summary_view))
     }
 }
 
@@ -88,13 +90,14 @@ internal fun AgentReplyDetailsScreen(
     val expandedTools = level == AgentDetailLevel.TOOLS || level == AgentDetailLevel.ALL
 
     HapiOverlayScaffold(
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                title = { androidx.compose.material3.Text(stringResource(R.string.chat_agent_summary_title)) },
-                navigationIcon = {
+            // V2.1：顶栏换成悬浮玻璃胶囊组。
+            HapiFloatingTopBar(
+                title = stringResource(R.string.chat_agent_summary_title),
+                navigation = {
                     androidx.compose.material3.IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
+                        Icon(painterResource(R.drawable.ic_arrow_back_stroke), contentDescription = stringResource(R.string.chat_back))
                     }
                 },
             )

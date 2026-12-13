@@ -192,7 +192,7 @@ fun ScratchlistScreen(
                 title = "",
                 navigation = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.scratchlist_back))
+                        Icon(painterResource(R.drawable.ic_arrow_back_stroke), contentDescription = stringResource(R.string.scratchlist_back))
                     }
                 },
                 titleContent = {

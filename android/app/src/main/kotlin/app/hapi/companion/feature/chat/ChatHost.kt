@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
@@ -279,11 +280,11 @@ private fun InspectionScaffold(
             CenterAlignedTopAppBar(
         colors = hapiTopBarColors(),
                 title = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back)) } },
+                navigationIcon = { IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_arrow_back_stroke), stringResource(R.string.chat_back)) } },
                 actions = {
                     actions()
                     IconButton(onClick = close, modifier = Modifier.testTag("inspection-close")) {
-                        Icon(Icons.Default.Close, stringResource(R.string.chat_close_reader))
+                        Icon(painterResource(R.drawable.ic_close_stroke), stringResource(R.string.chat_close_reader))
                     }
                 },
             )
@@ -325,7 +326,7 @@ internal fun ToolGroupBrowser(
         actions = {
             IconButton(onClick = { scope.launch { if (tools.isNotEmpty()) list.scrollToItem(tools.lastIndex) } },
                 modifier = Modifier.testTag("inspection-latest-tool")) {
-                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.chat_latest_tool))
+                Icon(painterResource(R.drawable.ic_chevron_down_stroke), stringResource(R.string.chat_latest_tool))
             }
         },
     ) { padding ->

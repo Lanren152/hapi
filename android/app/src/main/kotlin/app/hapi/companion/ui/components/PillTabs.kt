@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 
 /**
  * 胶囊页签（2026-11-03）：一排等宽的胶囊，选中的那颗有一层实心底。
@@ -65,11 +67,29 @@ fun PillTabs(
     } else {
         colors.surfaceContainerLowest
     }
+    // V2.1（3.4）：三颗胶囊放进同一条第二档液态玻璃分段槽；纸张家族退回实色轨道。
+    val glassTrack = MaterialTheme.hapi.glassSurface != null
+    val trackLens = remember { Any() }
+    val trackShape = RoundedCornerShape(percent = 50)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(percent = 50))
-            .background(colors.surfaceContainerHigh)
+            .then(
+                if (glassTrack) {
+                    Modifier.hapiLiquidGlass(
+                        shape = trackShape,
+                        lensKey = trackLens,
+                        lensRadius = 24.dp,
+                        lensEdge = 7.dp,
+                        hazeState = LocalHapiPageHazeState.current,
+                        blurRadius = 20.dp,
+                    )
+                } else {
+                    Modifier
+                        .clip(trackShape)
+                        .background(colors.surfaceContainerHigh)
+                },
+            )
             .padding(horizontal = 4.dp, vertical = trackVerticalPadding)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),

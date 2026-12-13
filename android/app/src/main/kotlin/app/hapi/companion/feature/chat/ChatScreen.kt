@@ -60,11 +60,14 @@ import androidx.compose.runtime.setValue
 import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -673,7 +676,7 @@ internal fun ChatScreen(
                         title = "",
                         navigation = {
                             IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
+                                Icon(painterResource(R.drawable.ic_arrow_back_stroke), contentDescription = stringResource(R.string.chat_back))
                             }
                         },
                         titleContent = { ChatTitle(state.header, reconnecting, viewModel::retry, titleFocus) },
@@ -1002,7 +1005,7 @@ private fun SessionOverflowMenu(
         // 展开时 ⋮ 形变成叉（M-28）；读屏文案保持「会话操作」，因为该按钮只负责打开。
         HapiMenuIcon(
             expanded = open,
-            collapsedIcon = Icons.Filled.MoreVert,
+            collapsedIcon = ImageVector.vectorResource(R.drawable.ic_more_vert_stroke),
             collapsedDescription = actionsLabel,
             expandedDescription = actionsLabel,
         )

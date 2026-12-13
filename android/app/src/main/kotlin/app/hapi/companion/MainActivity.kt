@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
                 palette = theme.palette,
                 ambientMotion = theme.ambientMotion,
                 nightGlow = theme.nightGlow,
+                dayHourOverride = theme.debugDayHour,
             ) {
                 // 窗口底色跟着主题走：转场、系统栏、Compose 还没画上的那一两帧
                 // 露出来的是底色，不是系统默认的黑（2026-11-04 深色顶部黑条）。

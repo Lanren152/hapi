@@ -13,11 +13,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
 /**
@@ -203,6 +205,8 @@ fun HapiTheme(
     /** V2.1：夜间星光与烛光的出现规则。 */
     nightGlow: app.hapi.companion.feature.settings.NightGlowMode =
         app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK,
+    /** V2.1 调试：固定一天中的时刻（0–24），null = 跟随系统时钟。 */
+    dayHourOverride: Float? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = darkTheme
@@ -229,6 +233,7 @@ fun HapiTheme(
         LocalHapiAmbientClock provides ambientClock,
         LocalAmbientMotion provides ambientMotion,
         LocalNightGlow provides nightGlow,
+        LocalDayHourOverride provides dayHourOverride,
         LocalHapiLiquidLens provides liquidLens,
     ) {
         MaterialTheme(
@@ -250,12 +255,28 @@ fun HapiTheme(
                 // V2.1：长列表禁用 Overscroll 拉伸形变，避免 AGSL 折射坐标错位。
                 androidx.compose.foundation.LocalOverscrollFactory provides null,
             ) {
+                // V2.1 冷启动：根部天光第一帧 400ms 渐显，接住系统 Splash 的窗口底色。
+                val backdropAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    if (systemAnimationsEnabled) {
+                        backdropAlpha.animateTo(
+                            targetValue = 1f,
+                            animationSpec = androidx.compose.animation.core.tween(400),
+                        )
+                    } else {
+                        backdropAlpha.snapTo(1f)
+                    }
+                }
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(colorScheme.background),
                 ) {
-                    HapiBackdrop(Modifier.matchParentSize())
+                    HapiBackdrop(
+                        Modifier
+                            .matchParentSize()
+                            .graphicsLayer { alpha = backdropAlpha.value },
+                    )
                     content()
                     HapiLiquidLensHost(liquidLens)
                 }

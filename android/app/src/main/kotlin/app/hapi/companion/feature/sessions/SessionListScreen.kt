@@ -89,7 +89,9 @@ import androidx.compose.material3.Surface
 import app.hapi.companion.feature.home.RunnerSkewBanner
 import app.hapi.companion.feature.home.RunnerSkewDialog
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.LocalHapiPageHazeState
 import app.hapi.companion.ui.components.hapiPageHazeSource
+import app.hapi.companion.ui.components.softShadowTwoLayer
 import app.hapi.companion.ui.components.HapiSearchField
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
@@ -123,6 +125,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -141,12 +144,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
@@ -164,6 +169,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -1001,80 +1007,89 @@ fun SessionListScreen(
             }
             }
         }
-        if (!selectionMode) onNewSession?.let { openNewSession ->
-            // 新建按钮一直是页面右下角的浮球。2026-10-09 用过白球 + 阴影，
-            // 2026-12-13 起改成实心主色球：全屏只留一个实心主色元素，
-            // 「新建」就是首页的主色锚点；深色下用主色亮档 + 一圈签名色细边。
-            // 离屏幕边 22dp、抬升 12dp，压到导航栏之上。
-            val ballShape = androidx.compose.foundation.shape.CircleShape
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    // App 是 edge-to-edge（enableEdgeToEdge），这片内容会画到系统
-                    // 导航栏下面；让整行先让出 navigationBars inset，FAB/胶囊的
-                    // 可点区才不会被窗口底裁掉（2026-11-23 173 实测）。
-                    .navigationBarsPadding()
-                    .padding(end = 22.dp, bottom = 26.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl),
-            ) {
-                // 归档胶囊放在新会话按钮左侧（2026-11-11 曹大人）：同一行，
-                // 不再往上叠，少占一行高度；灰面继续把它压在主按钮之下。
-                AnimatedVisibility(
-                    visible = archivedShown,
-                    enter = fadeIn(Motion.enter(Motion.Quick)) +
-                        expandHorizontally(Motion.enter(Motion.Quick), expandFrom = Alignment.End),
-                    exit = fadeOut(Motion.exit(Motion.Quick)) +
-                        shrinkHorizontally(Motion.exit(Motion.Quick), shrinkTowards = Alignment.End),
+        if (!selectionMode) {
+            if (archivedOnly) {
+                // V2.1（3.1）：归档视图只留一颗居中的「返回全部会话」玻璃胶囊，
+                // 新建球与归档入口都不出现——这是「翻旧账」，不是主界面。
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
                 ) {
                     ArchivedPill(
                         count = archivedCountNow,
-                        showing = archivedOnly,
-                        onClick = { setArchivedOnly(!archivedOnly) },
+                        showing = true,
+                        onClick = { setArchivedOnly(false) },
                     )
                 }
-                // 归档视图里不摆新建按钮（2026-12-13）：这是「翻旧账」的视图，
-                // 右下角只留一颗返回胶囊，两个浮件挤在一起谁都按不准。
-                AnimatedVisibility(
-                    visible = !archivedOnly,
-                    enter = fadeIn(Motion.enter(Motion.Quick)) +
-                        expandHorizontally(Motion.enter(Motion.Quick), expandFrom = Alignment.End),
-                    exit = fadeOut(Motion.exit(Motion.Quick)) +
-                        shrinkHorizontally(Motion.exit(Motion.Quick), shrinkTowards = Alignment.End),
-                ) {
-                FloatingActionButton(
-                    onClick = openNewSession,
-                    shape = ballShape,
-                    // 实心主色球（2026-12-13）：全屏只留这一个实心主色元素，
-                    // 「新建」成为页面上唯一的主色锚点。深色用主色的亮档。
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 12.dp,
-                        pressedElevation = 6.dp,
-                    ),
-                    modifier = Modifier
-                        .hapiActionGlow(MaterialTheme.colorScheme.primary, ballShape)
-                        .then(
-                            if (MaterialTheme.hapi.signature != null) {
-                                // 曜夜（明暗两版）给球加一圈金边；其他主题没有签名色。
-                                val signature = MaterialTheme.hapi.signature
-                                Modifier.border(
-                                    0.5.dp,
-                                    signature?.copy(alpha = 0.45f)
-                                        ?: MaterialTheme.colorScheme.outlineVariant,
-                                    ballShape,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = stringResource(R.string.new_session_fab),
-                    )
-                }
+            } else {
+                onNewSession?.let { openNewSession ->
+                    // 新建按钮一直是页面右下角的浮球。2026-10-09 用过白球 + 阴影，
+                    // 2026-12-13 起改成实心主色球：全屏只留一个实心主色元素，
+                    // 「新建」就是首页的主色锚点；深色下用主色亮档 + 一圈签名色细边。
+                    // 离屏幕边 22dp、抬升 12dp，压到导航栏之上。
+                    val ballShape = androidx.compose.foundation.shape.CircleShape
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            // App 是 edge-to-edge（enableEdgeToEdge），这片内容会画到系统
+                            // 导航栏下面；让整行先让出 navigationBars inset，FAB/胶囊的
+                            // 可点区才不会被窗口底裁掉（2026-11-23 173 实测）。
+                            .navigationBarsPadding()
+                            .padding(end = 22.dp, bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl),
+                    ) {
+                        // 归档胶囊放在新会话按钮左侧（2026-11-11 曹大人）：同一行，
+                        // 不再往上叠，少占一行高度；灰面继续把它压在主按钮之下。
+                        AnimatedVisibility(
+                            visible = archivedShown,
+                            enter = fadeIn(Motion.enter(Motion.Quick)) +
+                                expandHorizontally(Motion.enter(Motion.Quick), expandFrom = Alignment.End),
+                            exit = fadeOut(Motion.exit(Motion.Quick)) +
+                                shrinkHorizontally(Motion.exit(Motion.Quick), shrinkTowards = Alignment.End),
+                        ) {
+                            ArchivedPill(
+                                count = archivedCountNow,
+                                showing = false,
+                                onClick = { setArchivedOnly(true) },
+                            )
+                        }
+                        FloatingActionButton(
+                            onClick = openNewSession,
+                            shape = ballShape,
+                            // 实心主色球（2026-12-13）：全屏只留这一个实心主色元素，
+                            // 「新建」成为页面上唯一的主色锚点。深色用主色的亮档。
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
+                                defaultElevation = 12.dp,
+                                pressedElevation = 6.dp,
+                            ),
+                            modifier = Modifier
+                                .hapiActionGlow(MaterialTheme.colorScheme.primary, ballShape)
+                                .then(
+                                    if (MaterialTheme.hapi.signature != null) {
+                                        // 曜夜（明暗两版）给球加一圈金边；其他主题没有签名色。
+                                        val signature = MaterialTheme.hapi.signature
+                                        Modifier.border(
+                                            0.5.dp,
+                                            signature?.copy(alpha = 0.45f)
+                                                ?: MaterialTheme.colorScheme.outlineVariant,
+                                            ballShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = stringResource(R.string.new_session_fab),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1376,7 +1391,7 @@ private fun ContentSearchResults(
     }
     if (state.hits.isEmpty()) {
         app.hapi.companion.ui.components.EmptyView(
-            icon = Icons.Filled.Search,
+            icon = ImageVector.vectorResource(R.drawable.ic_search_stroke),
             title = stringResource(R.string.sessions_search_content_empty_title),
             message = stringResource(R.string.sessions_search_content_empty_hint, query.trim()),
             modifier = modifier,
@@ -2148,7 +2163,14 @@ private fun ArchiveGroupHeader(
             .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = MaterialTheme.spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AgentFlavorIcon(entry.flavor, modifier = Modifier.size(22.dp))
+        // V2.1（3.1）：聚合行用文件夹图标跟普通会话行分开——归档视图里
+        // 两种行文字都压到同一档，只剩图标能一眼说明「这行代表一组」。
+        Icon(
+            painter = painterResource(R.drawable.ic_folder),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -2165,11 +2187,9 @@ private fun ArchiveGroupHeader(
             )
         }
         Icon(
-            imageVector = if (entry.expanded) {
-                Icons.Filled.KeyboardArrowUp
-            } else {
-                Icons.Filled.KeyboardArrowDown
-            },
+            painter = painterResource(
+                if (entry.expanded) R.drawable.ic_chevron_up_stroke else R.drawable.ic_chevron_down_stroke,
+            ),
             contentDescription = toggleLabel,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
@@ -2229,7 +2249,8 @@ private fun SessionCardLenses(
         keyPrefix = "session-card",
         rects = screenRects,
         radius = radius,
-        edge = 8.dp,
+        // V2.1（3.1）：会话分组卡是第三档轻透薄玻璃，折射带收窄到 5dp。
+        edge = 5.dp,
         tint = fill,
     )
 }
@@ -2808,11 +2829,11 @@ internal fun SessionRow(
                 }
             }
             // 压暗表达「断开」（对齐 web）：在线是常态，只标例外，不加在线点。
-            // 归档行统一走一个次级档（2026-12-13）：归档视图里父行还挂着在线
-            // 子会话，原本不压暗，和叶行一深一淡，整页像两种东西。
+            // 归档行统一 75% 文字对比（V2.1 3.1）：父行、叶行、聚合行同一档，
+            // 不再一深一淡像两种东西。
             .alpha(
                 when {
-                    row.isArchived() -> 0.78f
+                    row.isArchived() -> 0.75f
                     summary.active -> 1f
                     else -> 0.5f
                 },
@@ -3051,7 +3072,7 @@ internal fun SessionRow(
                         label = "children-chevron",
                     )
                     Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        painter = painterResource(R.drawable.ic_chevron_down_stroke),
                         contentDescription = toggleLabel,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp).rotate(chevron),
@@ -3187,13 +3208,18 @@ private fun SessionStatusLabel(row: SessionRowUi) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // 未读用一个圆点，不用文字胶囊：一屏七八个胶囊会把列表压满。
-        // 读屏照旧从行的 stateDescription 里听到「未读」，圆点本身不建语义节点。
-        SessionStatus.Unread -> Box(
-            modifier = Modifier
-                .padding(top = MaterialTheme.spacing.sm)
-                .size(9.dp)
-                .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape),
+        // V2.1：未读从行内圆点剥到右侧时间戳下方，用主色写字（3.1）。
+        // 有未读子会话的父行写「N 未读」，单行写「未读」；读屏仍由整行那句
+        // stateDescription 负责，这里不另建语义节点。
+        SessionStatus.Unread -> Text(
+            text = if (row.unreadChildren > 0) {
+                stringResource(R.string.session_row_children_unread, row.unreadChildren)
+            } else {
+                stringResource(R.string.session_row_unread)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
         )
         // 停止/已归档的电源标（2026-11-22，上游 35898c09）：放进同一列，
         // 一次仍只表达一件事。整行已经淡化并写了「离线」，这里不建语义节点。
@@ -3547,7 +3573,7 @@ private fun ActiveFilterChip(label: String, onClear: () -> Unit) {
         Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         Spacer(Modifier.width(6.dp))
         Icon(
-            imageVector = Icons.Filled.Close,
+            painter = painterResource(R.drawable.ic_close_stroke),
             contentDescription = clearLabel,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
@@ -4078,7 +4104,7 @@ private fun SelectionActionBar(
     ) {
         IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
             Icon(
-                imageVector = Icons.Filled.Close,
+                painter = painterResource(R.drawable.ic_close_stroke),
                 contentDescription = stringResource(R.string.sessions_selection_cancel),
             )
         }
@@ -4120,23 +4146,41 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
         stringResource(R.string.sessions_archived_a11y_open, count)
     }
     val chipColor = hapiFloatingChipColor()
-    PlainSurface(
-        color = chipColor,
-        contentColor = contentColor,
-        shape = CircleShape,
-        border = hapiFloatingChipBorder(),
+    // V2.1（2.4）：归档胶囊升为第二档交互玻璃（48dp、999dp、7dp 折射、20dp 模糊）。
+    // 纸张家族没有玻璃，退回原来的浮层色 + 细描边。
+    val glass = MaterialTheme.hapi.glassSurface
+    val haze = LocalHapiPageHazeState.current
+    val lensKey = remember { Any() }
+    val fill = glass?.compositeOver(MaterialTheme.colorScheme.background)
+    val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val surface = if (glass != null) {
+        Modifier
+            .then(
+                if (light && fill != null) {
+                    Modifier.drawWithCache { softShadowTwoLayer(fill = fill, cornerRadius = 24.dp) }
+                } else {
+                    Modifier
+                },
+            )
+            .hapiLiquidGlass(
+                shape = CircleShape,
+                lensKey = lensKey,
+                lensRadius = 24.dp,
+                lensEdge = 7.dp,
+                hazeState = haze,
+                blurRadius = 20.dp,
+            )
+    } else {
+        Modifier
+            .background(chipColor, CircleShape)
+            .border(hapiFloatingChipBorder(), CircleShape)
+    }
+    Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
             // 「已归档 · 28 个」↔「返回全部会话」文案变长时宽度平滑过渡。
             .animateContentSize(Motion.spec(Motion.Quick))
-            .clip(CircleShape)
-            // API 33+ 的琉璃：胶囊沿口也接真折射，带子压在文字外侧的内边距里。
-            .hapiLensRegion(
-                key = "sessions-archived-pill",
-                radius = 24.dp,
-                edge = 6.dp,
-                tint = chipColor,
-            )
+            .then(surface)
             .clickable(onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = spoken
@@ -4148,35 +4192,37 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
             }
             .testTag("sessions-archived-entry"),
     ) {
-        Row(
-            // 内层也保底 48dp：173 实测这颗胶囊只有 37dp，外层 heightIn 被
-            // animateContentSize 的自然高度盖住了（2026-11-23）。
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_archive),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            if (showing) {
-                Text(
-                    text = stringResource(R.string.sessions_archived_back),
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            Row(
+                // 内层也保底 48dp：173 实测这颗胶囊只有 37dp，外层 heightIn 被
+                // animateContentSize 的自然高度盖住了（2026-11-23）。
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_archive),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
                 )
-            } else {
-                // 归档数量按位滚动（M-16）；角标类小圆点不受影响。
-                RollingCountText(
-                    text = stringResource(R.string.sessions_archived_entry, count),
-                    count = count,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LocalContentColor.current,
-                    maxLines = 1,
-                )
+                if (showing) {
+                    Text(
+                        text = stringResource(R.string.sessions_archived_back),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                } else {
+                    // 归档数量按位滚动（M-16）；角标类小圆点不受影响。
+                    RollingCountText(
+                        text = stringResource(R.string.sessions_archived_entry, count),
+                        count = count,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LocalContentColor.current,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

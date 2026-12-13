@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,7 +99,7 @@ internal fun ShareTargetPicker(
                 ) {
                     IconButton(onClick = onCancel) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
+                            painter = painterResource(R.drawable.ic_close_stroke),
                             contentDescription = stringResource(R.string.sessions_share_cancel),
                         )
                     }

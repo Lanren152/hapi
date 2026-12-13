@@ -298,6 +298,12 @@ val LocalNightGlow = staticCompositionLocalOf {
     app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK
 }
 
+/**
+ * 调试用的一天时刻覆盖（V2.1 §3.3）：0–24 小时，null = 跟随系统时钟。
+ * 只影响根部天光/星海/烛光的取样时刻，不改任何真实时间显示。
+ */
+val LocalDayHourOverride = staticCompositionLocalOf<Float?> { null }
+
 @Immutable
 internal data class HapiAmbientPhase(
     val seconds: Float,
@@ -835,8 +841,13 @@ internal fun rememberAmbientClock(animatorsEnabled: Boolean): State<Float> {
  */
 @Composable
 private fun rememberDayHours(): State<Float> {
+    val override = LocalDayHourOverride.current
     val state = remember { mutableStateOf(localDayHours(System.currentTimeMillis())) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(override) {
+        if (override != null) {
+            state.value = ((override % 24f) + 24f) % 24f
+            return@LaunchedEffect
+        }
         while (true) {
             state.value = localDayHours(System.currentTimeMillis())
             kotlinx.coroutines.delay(60_000L)

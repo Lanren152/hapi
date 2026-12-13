@@ -174,7 +174,8 @@ internal fun TurnPieceView(
                 createdAt = item.lastActivityAt,
                 probeId = item.turnId,
                 onMore = onMore,
-                modifier = Modifier.padding(start = 8.dp),
+                alignTimeEnd = true,
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp),
             )
         }
     }

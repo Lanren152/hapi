@@ -132,6 +132,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.RectangleShape
@@ -140,6 +141,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -181,6 +183,7 @@ import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.EmptyView
 import app.hapi.companion.ui.components.HapiCalendarDay
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiListGroupHeader
 import app.hapi.companion.ui.components.HapiModalBottomSheet
@@ -796,16 +799,18 @@ fun ScheduleScreen(
     }
 
     HapiOverlayScaffold(
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = schedulePageSurface(),
-                    scrolledContainerColor = schedulePageSurface(),
-                ),
-                title = {
+            // V2.1：顶栏换成悬浮玻璃胶囊组（左侧圆钮 + 标题胶囊 + 动作胶囊）。
+            HapiFloatingTopBar(
+                title = "",
+                titleContent = {
                     if (selecting) {
                         Text(
                             stringResource(R.string.schedule_batch_selected, selectedIds.size),
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.semantics {
                                 heading()
                                 liveRegion = LiveRegionMode.Polite
@@ -814,13 +819,16 @@ fun ScheduleScreen(
                     } else {
                         Text(
                             stringResource(R.string.schedule_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .pageTitleFocus(titleFocus)
                                 .semantics { heading() },
                         )
                     }
                 },
-                navigationIcon = {
+                navigation = {
                     if (selecting) {
                         IconButton(
                             onClick = {
@@ -836,7 +844,7 @@ fun ScheduleScreen(
                     } else {
                         IconButton(onClick = onBack) {
                             Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
+                                painterResource(R.drawable.ic_arrow_back_stroke),
                                 contentDescription = stringResource(R.string.settings_back),
                             )
                         }
@@ -2544,7 +2552,7 @@ private fun ScheduleList(
                     contentAlignment = Alignment.Center,
                 ) {
                     EmptyView(
-                        icon = Icons.Filled.Search,
+                        icon = ImageVector.vectorResource(R.drawable.ic_search_stroke),
                         title = stringResource(R.string.schedule_no_match),
                         actionLabel = stringResource(R.string.schedule_clear_filters),
                         onAction = onClearQuery,

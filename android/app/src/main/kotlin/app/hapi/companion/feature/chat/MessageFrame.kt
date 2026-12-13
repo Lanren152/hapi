@@ -209,6 +209,11 @@ internal fun MessageActions(
      * 的定稿走「⋯」菜单，不在尾巴上多一个按钮。
      */
     showCopy: Boolean = true,
+    /**
+     * V2.1（2.6）：尾部一行占满可用宽度，复制/更多靠左、时间戳压到右下角。
+     * Agent 回复铺在整条画布上，用 true；用户气泡宽度是包出来的，仍然贴边。
+     */
+    alignTimeEnd: Boolean = false,
 ) {
     val display = LocalChatDisplay.current
     val showTime = display.showTimestamps && createdAt > 0
@@ -216,7 +221,7 @@ internal fun MessageActions(
     val copy = if (showCopy && text.isNotBlank()) rememberFullTextCopy(text, revertAfterMs = 1_500) else null
 
     Row(
-        modifier = modifier,
+        modifier = if (alignTimeEnd) modifier.fillMaxWidth() else modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -256,6 +261,10 @@ internal fun MessageActions(
             }
         }
         if (showTime) {
+            // 有左侧动作时把时间推到行尾（V2.1 两端对齐）；时间独占一行时不动。
+            if (alignTimeEnd && (copy != null || onMore != null)) {
+                Spacer(Modifier.weight(1f))
+            }
             Text(
                 text = rememberMessageTimestamp(createdAt),
                 style = MaterialTheme.typography.labelSmall,

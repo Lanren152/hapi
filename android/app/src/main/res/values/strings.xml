@@ -138,6 +138,10 @@
     <string name="settings_night_glow_night_dark">Dark nights only</string>
     <string name="settings_night_glow_dark_always">Always in dark mode</string>
     <string name="settings_night_glow_off">Off</string>
+    <string name="settings_debug_time">Debug · time of day</string>
+    <string name="settings_debug_time_following">Following the system clock</string>
+    <string name="settings_debug_time_fixed">Pinned to %1$s</string>
+    <string name="settings_debug_time_reset">Follow the system clock again</string>
 
     <string name="settings_section_bubbles">Bubbles &amp; layout</string>
     <string name="settings_section_reading">Reading</string>

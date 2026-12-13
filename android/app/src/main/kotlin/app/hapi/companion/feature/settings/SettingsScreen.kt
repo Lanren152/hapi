@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -226,7 +229,7 @@ fun SettingsScreen(
                 navigation = {
                     IconButton(onClick = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main }) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            painterResource(R.drawable.ic_arrow_back_stroke),
                             contentDescription = stringResource(R.string.settings_back),
                         )
                     }
@@ -405,6 +408,13 @@ fun SettingsScreen(
                             checked = chatDisplay.quietMarkdownBlocks,
                             enabled = true,
                             onCheckedChange = viewModel::setQuietMarkdownBlocks,
+                        )
+                    }
+                    // V2.1 §3.3 调试位：只在调试包露出，正式包连入口都没有。
+                    if (BuildConfig.DEBUG) {
+                        DebugDayHourSection(
+                            current = theme.debugDayHour,
+                            onSet = viewModel::setDebugDayHour,
                         )
                     }
                 }
@@ -1537,6 +1547,51 @@ private fun RouteHealthPage(
 
 /** `https://host:port` → `host:port`（自检页不显示协议）。 */
 private fun routeDisplayOrigin(origin: String): String = origin.substringAfter("://").trimEnd('/')
+
+/**
+ * V2.1 §3.3 调试位：把「一天的时刻」定在 00:00–24:00 任一点，
+ * 不用改系统时区就能看六段天光、星海与烛光的过渡。
+ * 只在调试包出现；正式包不显示入口。
+ */
+@Composable
+private fun DebugDayHourSection(current: Float?, onSet: (Float?) -> Unit) {
+    var draft by remember(current) { mutableStateOf(current ?: 12f) }
+    val label = if (current == null) {
+        stringResource(R.string.settings_debug_time_following)
+    } else {
+        stringResource(R.string.settings_debug_time_fixed, formatDebugHour(draft))
+    }
+    SettingsSection(title = stringResource(R.string.settings_debug_time)) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = MaterialTheme.spacing.xxl,
+                vertical = MaterialTheme.spacing.md,
+            ),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Slider(
+                value = draft,
+                onValueChange = { draft = it },
+                valueRange = 0f..24f,
+                // 连续滑动（V2.1）：拖到哪一刻就是哪一刻，落到分钟显示。
+                onValueChangeFinished = { onSet(draft) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(onClick = { onSet(null) }, enabled = current != null) {
+                Text(stringResource(R.string.settings_debug_time_reset))
+            }
+        }
+    }
+}
+
+private fun formatDebugHour(hour: Float): String {
+    val totalMinutes = (hour * 60f).roundToInt().coerceIn(0, 24 * 60)
+    return "%02d:%02d".format(totalMinutes / 60, totalMinutes % 60)
+}
 
 /**
  * 微信式分组：灰底上的**灰色小标题** + 通栏白块，分组之间由页面底色自然隔开。

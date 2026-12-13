@@ -38,8 +38,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -408,7 +410,7 @@ internal fun HomeTopBar(
             // 用户不用在屏幕里找第二个按钮。
             IconButton(onClick = onToggleSearch, modifier = Modifier.size(48.dp)) {
                 Icon(
-                    imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                    imageVector = ImageVector.vectorResource(if (searchOpen) R.drawable.ic_close_stroke else R.drawable.ic_search_stroke),
                     contentDescription = stringResource(
                         if (searchOpen) R.string.sessions_search_close else R.string.sessions_search_open,
                     ),
@@ -430,7 +432,7 @@ internal fun HomeTopBar(
                     BadgedBox(badge = { if (hasActiveFilter) Badge() }) {
                         HapiMenuIcon(
                             expanded = overflowOpen,
-                            collapsedIcon = Icons.Filled.MoreVert,
+                            collapsedIcon = ImageVector.vectorResource(R.drawable.ic_more_vert_stroke),
                             collapsedDescription = stringResource(R.string.home_more),
                             expandedDescription = stringResource(R.string.sessions_search_close),
                         )

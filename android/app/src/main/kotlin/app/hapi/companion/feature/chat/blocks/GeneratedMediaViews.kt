@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -698,7 +699,7 @@ private fun VideoPlayerDialog(
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
+                        painter = painterResource(R.drawable.ic_close_stroke),
                         contentDescription = stringResource(R.string.media_close),
                         tint = Color.White,
                     )
@@ -1154,7 +1155,7 @@ private fun TextPreviewDialog(text: String, title: String, onDismiss: () -> Unit
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.media_close))
+                        Icon(painterResource(R.drawable.ic_close_stroke), contentDescription = stringResource(R.string.media_close))
                     }
                 }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -1418,7 +1419,7 @@ private fun MediaCardRow(
             if (onMore != null && onSave == null) {
                 IconButton(onClick = onMore, modifier = Modifier.testTag("media-more")) {
                     Icon(
-                        imageVector = Icons.Filled.MoreVert,
+                        painter = painterResource(R.drawable.ic_more_vert_stroke),
                         contentDescription = stringResource(R.string.media_more_actions),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

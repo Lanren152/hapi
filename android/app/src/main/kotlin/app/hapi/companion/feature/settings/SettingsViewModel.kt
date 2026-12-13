@@ -224,6 +224,11 @@ class SettingsViewModel(
         scope.launch { themePrefs.setNightGlow(mode) }
     }
 
+    /** V2.1 调试：把一天的流光定在某一时刻；null 恢复跟随系统时钟。 */
+    fun setDebugDayHour(hour: Float?) {
+        scope.launch { themePrefs.setDebugDayHour(hour) }
+    }
+
     fun setHideArchived(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setHideArchived(enabled) }
     }

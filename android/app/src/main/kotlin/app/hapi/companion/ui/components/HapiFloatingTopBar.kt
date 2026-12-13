@@ -22,7 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.hapi
@@ -51,7 +54,8 @@ fun HapiFloatingTopBar(
      * 传了就忽略 [title]/[subtitle] 的文字排版。
      */
     titleContent: (@Composable () -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {},
+    /** 右侧动作胶囊；不传就不画——空胶囊会缩成一条细白竖条。 */
+    actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val haze = LocalHapiPageHazeState.current
     Row(
@@ -104,16 +108,18 @@ fun HapiFloatingTopBar(
                 }
             }
         }
-        val actionShape = RoundedCornerShape(percent = 50)
-        Row(
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .topBarCapsule(actionShape, haze)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            content = actions,
-        )
+        actions?.let { actionContent ->
+            val actionShape = RoundedCornerShape(percent = 50)
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .topBarCapsule(actionShape, haze)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                content = actionContent,
+            )
+        }
     }
 }
 
@@ -126,12 +132,25 @@ private fun Modifier.topBarCapsule(shape: Shape, haze: dev.chrisbanes.haze.HazeS
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
     }
     val lensKey = remember { Any() }
-    return hapiLiquidGlass(
-        shape = shape,
-        lensKey = lensKey,
-        lensRadius = 24.dp,
-        lensEdge = 7.dp,
-        hazeState = haze,
-        blurRadius = 20.dp,
-    )
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val fill = glass.compositeOver(MaterialTheme.colorScheme.background)
+    return this
+        .then(
+            if (!dark) {
+                // 浅色白玻璃压在浅页上只有沿口会看丢；补一层 V-14 的轻接触影。
+                Modifier.drawWithCache {
+                    softShadowTwoLayer(fill = fill, cornerRadius = 22.dp)
+                }
+            } else {
+                Modifier
+            },
+        )
+        .hapiLiquidGlass(
+            shape = shape,
+            lensKey = lensKey,
+            lensRadius = 24.dp,
+            lensEdge = 7.dp,
+            hazeState = haze,
+            blurRadius = 20.dp,
+        )
 }

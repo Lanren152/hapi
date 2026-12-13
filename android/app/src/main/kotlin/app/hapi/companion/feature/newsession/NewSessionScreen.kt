@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -108,7 +109,7 @@ fun NewSessionScreen(
                 navigation = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            painterResource(R.drawable.ic_arrow_back_stroke),
                             contentDescription = stringResource(R.string.new_session_back),
                         )
                     }
@@ -406,7 +407,7 @@ private fun DirectorySection(
             ),
             trailingIcon = {
                 IconButton(onClick = onBrowseDirectory, enabled = !state.isSpawning) {
-                    Icon(Icons.Default.Search, contentDescription = stringResource(R.string.new_session_browse))
+                    Icon(painterResource(R.drawable.ic_search_stroke), contentDescription = stringResource(R.string.new_session_browse))
                 }
             },
             modifier = Modifier.fillMaxWidth(),

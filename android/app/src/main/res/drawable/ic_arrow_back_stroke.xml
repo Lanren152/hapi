@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:autoMirrored="true">
+    <!-- V2.1 图标基因：1.5dp 描边、圆头端点与拐点。 -->
+    <path
+        android:pathData="M20,12H4.5M4.5,12l5.5,-5.5M4.5,12l5.5,5.5"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

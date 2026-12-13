@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
@@ -953,7 +954,7 @@ private fun TablePreviewDialog(table: TableBlock, onDismiss: () -> Unit) {
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("table-preview-close")) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        painter = painterResource(R.drawable.ic_close_stroke),
                         contentDescription = stringResource(R.string.chat_close_reader),
                     )
                 }
