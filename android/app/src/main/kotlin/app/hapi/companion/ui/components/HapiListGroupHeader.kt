@@ -1,14 +1,14 @@
 package app.hapi.companion.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,26 +36,24 @@ fun HapiListGroupHeader(
     pageColor: Color = MaterialTheme.colorScheme.background,
 ) {
     val resolvedHorizontalPadding = horizontalPadding ?: MaterialTheme.spacing.xxl
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge.copy(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
+            // 底衬彻底去掉，改给字一圈同色柔光（2026-12-13 曹大人：置顶和今天
+            // 下面各有一条阴影）。底衬是画布色矩形，背景有光之后，哪怕渐变起手
+            // 全透明，中段 55% 仍是一条平滑的暗带——眼睛照样读成影子。字影跟着
+            // 笔画走：不吸顶时看不见，吸顶时内容从字下滚过也压得住。
+            shadow = Shadow(
+                color = pageColor.copy(alpha = if (dark) 0.92f else 0.85f),
+                blurRadius = 6f,
+            ),
         ),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
             .fillMaxWidth()
-            // 顶部淡遮罩、底部化开（2026-11-28）。2026-12-13 曹大人：首页到处
-            // 像压着向下的阴影，脏。根子在渐变顶上 90% 实底：背景有了光斑后，
-            // 分组头是一刀切下去的深色矩形。改成从全透明起、中段才起雾、
-            // 底边化开——没有硬边，光能穿过去，滚动时字仍压得住。
-            .background(
-                Brush.verticalGradient(
-                    0f to pageColor.copy(alpha = 0f),
-                    0.5f to pageColor.copy(alpha = 0.55f),
-                    1f to pageColor.copy(alpha = 0f),
-                ),
-            )
             .padding(
                 start = resolvedHorizontalPadding,
                 end = resolvedHorizontalPadding,
