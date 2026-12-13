@@ -172,10 +172,10 @@ class HapiThemePaletteTest {
         assertEquals(Color(0xFF0B110E), backdrop.bottom)
         assertEquals(0.030f, backdrop.grainAlpha)
         assertEquals(3, backdrop.lights.size)
-        assertEquals(Color(0x402F8B6F), backdrop.lights[0].color)
-        assertEquals(Color(0x22C9A46A), backdrop.lights[1].color)
+        assertEquals(Color(0x26DFEDE6), backdrop.lights[0].color)
+        assertEquals(Color(0x10C9A46A), backdrop.lights[1].color)
         // 第三盏是斜穿整页的玉色光带：给静止的列表一点缓慢视效。
-        assertEquals(Color(0x222F8B6F), backdrop.lights[2].color)
+        assertEquals(Color(0x0BE9F2EC), backdrop.lights[2].color)
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
         assertEquals(Color(0xFF7CC7A4), tokens.scheme.primary)
         assertEquals(Color(0xCC1E3A30), tokens.extended.userBubble)

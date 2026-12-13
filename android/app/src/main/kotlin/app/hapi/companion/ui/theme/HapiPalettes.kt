@@ -259,10 +259,11 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             // 大面积渐变底按 V-12 压 3% 颗粒：够细，不形成可见纹理，只为破色带。
             grainAlpha = 0.030f,
             lights = listOf(
-                // 顶部一片玉色低频顶光：光从纸背后透上来，不是正面打光。
-                // 2026-12-13 曹大人：默认主题太素，光要流动起来——顶光左右缓漂。
+                // 顶部一盏月光白（2026-12-13 曹大人：绿色光晕不好看）。光只负责
+                // 明暗和走位，颜色交给卡片和按钮——玉色留在签名色和状态点上，
+                // 背景再铺一层绿就成绿雾了。白里带 4% 玉，暗底上不冷。
                 HapiLight(
-                    Color(0x402F8B6F), x = 0.5f, y = 0.0f, radius = 0.85f,
+                    Color(0x26DFEDE6), x = 0.5f, y = 0.0f, radius = 0.85f,
                     scaleX = 1.35f, scaleY = 0.55f,
                     motion = HapiLightMotion.Line(
                         0.22f, 0.02f, 0.78f, 0.0f, 60f,
@@ -270,11 +271,12 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     ),
                     angleDegrees = -6f, angleAmpDegrees = 3f, anglePeriodSeconds = 64f,
                     scaleAmp = 0.05f, scalePeriodSeconds = 38f,
-                    colorAlt = Color(0xFF49A882), colorPeriodSeconds = 56f,
+                    colorAlt = Color(0xFFF4FAF6), colorPeriodSeconds = 56f,
                 ),
-                // 左下一点黄铜地光：给青玉一个暖侧，不做第二强调色；地光反向漂。
+                // 左下一点黄铜地光：给月光一个暖侧，不做第二强调色；克制到
+                // 刚能觉出暖，不跟顶光抢。地光反向漂。
                 HapiLight(
-                    Color(0x22C9A46A), x = 0.14f, y = 0.92f, radius = 0.55f,
+                    Color(0x10C9A46A), x = 0.14f, y = 0.92f, radius = 0.55f,
                     scaleX = 1.1f, scaleY = 0.5f,
                     motion = HapiLightMotion.Line(
                         0.1f, 0.9f, 0.3f, 0.95f, 85f,
@@ -283,9 +285,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     scaleAmp = 0.04f, scalePeriodSeconds = 44f,
                     colorAlt = Color(0xFFDDBE7E), colorPeriodSeconds = 60f,
                 ),
-                // 一层极淡的玉色光带斜着穿过整页：慢速斜漂，给静止的列表一点视效。
+                // 一条极淡的白色光带斜穿整页：慢速斜漂，给静止的列表一点视效。
+                // 做成中性白——同一条带子染绿，整页就又绿了。
                 HapiLight(
-                    Color(0x222F8B6F), x = 0.5f, y = 0.55f, radius = 0.95f,
+                    Color(0x0BE9F2EC), x = 0.5f, y = 0.55f, radius = 0.95f,
                     scaleX = 1.5f, scaleY = 0.5f,
                     motion = HapiLightMotion.Line(
                         0.9f, 0.28f, 0.1f, 0.78f, 100f,
@@ -293,7 +296,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     ),
                     angleDegrees = -18f, angleAmpDegrees = 4f, anglePeriodSeconds = 72f,
                     scaleAmp = 0.06f, scalePeriodSeconds = 66f,
-                    colorAlt = Color(0xFF3FA37C), colorPeriodSeconds = 90f,
+                    colorAlt = Color(0xFFFFFFFF), colorPeriodSeconds = 90f,
                 ),
             ),
         )
