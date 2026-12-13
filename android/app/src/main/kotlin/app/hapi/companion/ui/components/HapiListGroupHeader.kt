@@ -45,14 +45,15 @@ fun HapiListGroupHeader(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
             .fillMaxWidth()
-            // 顶部淡遮罩、底部化开：滚动时字仍可读，不做实心黑条。
+            // 顶部淡遮罩、底部化开（2026-11-28）。2026-12-13 曹大人：首页到处
+            // 像压着向下的阴影，脏。根子在渐变顶上 90% 实底：背景有了光斑后，
+            // 分组头是一刀切下去的深色矩形。改成从全透明起、中段才起雾、
+            // 底边化开——没有硬边，光能穿过去，滚动时字仍压得住。
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        pageColor.copy(alpha = 0.90f),
-                        pageColor.copy(alpha = 0.55f),
-                        pageColor.copy(alpha = 0f),
-                    ),
+                    0f to pageColor.copy(alpha = 0f),
+                    0.5f to pageColor.copy(alpha = 0.55f),
+                    1f to pageColor.copy(alpha = 0f),
                 ),
             )
             .padding(
