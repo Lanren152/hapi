@@ -114,6 +114,12 @@ fun HapiOverlayScaffold(
     modifier: Modifier = Modifier,
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
+    /**
+     * 页面头部有静态内容（机器健康卡 / 筛选 chip / 横幅 / 搜索条）时传 true
+     * （2026-12-13）：这类内容自己不会滚到顶栏背后，遮罩只需要一小段过渡，
+     * 内容也从羽化段之后开始——机器块、chip 不会被洗成页面底色。
+     */
+    staticHeader: Boolean = false,
     topBar: @Composable () -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -125,10 +131,14 @@ fun HapiOverlayScaffold(
     val initialBarHeightPx = with(density) { (statusBarHeight + 64.dp).roundToPx() }
     var barHeightPx by remember { mutableIntStateOf(initialBarHeightPx) }
     val barHeight: Dp = with(density) { barHeightPx.toDp() }
-    // 羽化长度（2026-11-05）：深色下 24dp 太短，白字滚到这儿像被一刀切，
-    // 看着就是一块实心黑板压在内容上。深色拉到 56dp，浅色 28dp。
+    // 羽化长度：有静态头部时只要一小段（静态内容不穿过顶栏），
+    // 否则深色 56dp、浅色 28dp（滚动内容从下面化开）。
     val darkCanvas = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val feather = if (darkCanvas) 56.dp else 28.dp
+    val feather = when {
+        staticHeader -> 20.dp
+        darkCanvas -> 56.dp
+        else -> 28.dp
+    }
     val background = MaterialTheme.colorScheme.background
     val owner = LocalViewModelStoreOwner.current
     val myEntryId = (owner as? NavBackStackEntry)?.id
@@ -173,7 +183,12 @@ fun HapiOverlayScaffold(
         CompositionLocalProvider(
             LocalHapiPageHazeState provides pageHaze,
         ) {
-            content(PaddingValues(top = barHeight))
+            content(
+                PaddingValues(
+                    // 有静态头部时把羽化段也算进去：内容从遮罩化开之后开始。
+                    top = barHeight + if (staticHeader) feather else 0.dp,
+                ),
+            )
         }
 
         if (barHeightPx > 0) {

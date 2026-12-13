@@ -246,6 +246,27 @@ private val CollapsedSessionIdsSaver =
     )
 
 /**
+ * 会话页头部有没有静态内容（2026-12-13）。
+ *
+ * 有静态头部（机器健康卡、筛选 chip、横幅、搜索条）时列表被挤在头部下面，
+ * 不会再从顶栏背后穿过：顶栏遮罩只用短短一段过渡，内容也从羽化段之后开始，
+ * 机器块和 chip 不会被洗淡。没有静态头部时列表直接滚到顶栏背后，维持原来
+ * 的长羽化。HomeScreen 用它决定顶栏遮罩，SessionListScreen 用它决定间距，
+ * 两处必须同一口径。
+ */
+internal fun sessionListHasStaticHeader(
+    state: SessionListUiState,
+    searchOpen: Boolean,
+    hideArchived: Boolean,
+): Boolean {
+    val archivedOnly = state.statusFilter == SessionListStatus.Archived
+    val archivedShown = state.archivedTotalCount > 0 && (archivedOnly || hideArchived)
+    val filterShown = state.machineFilters.any { it.id == state.activeMachineFilter }
+    val machineHealthShown = !state.hasMachineFilters && state.machineFilters.singleOrNull()?.health != null
+    return state.isOffline || filterShown || archivedShown || searchOpen || machineHealthShown
+}
+
+/**
  * The session list (B-M2b) — standalone screen: navigation and app graph stay
  * outside; taps surface through [onOpenSession].
  *
@@ -452,10 +473,6 @@ fun SessionListScreen(
     // 归档入口的计数按全量算：搜索或日期筛选不该让「已归档 · N」变少。
     val archivedCountNow = state.archivedTotalCount
     val archivedShown = archivedCountNow > 0 && (archivedOnly || chatDisplay.value.hideArchived)
-    val filterShown = state.machineFilters.any { it.id == state.activeMachineFilter }
-    // 有横幅时横幅要让开顶栏，列表就不再额外留顶部内边距；没有横幅时列表自己留，
-    // 这样它才能滚到顶栏背后（2026-11-04）。
-    val hasBanner = state.isOffline || filterShown || archivedShown
     val contentMode = searchScope == SessionSearchScope.Content
     val contentSearchActive = contentMode && searchQuery.trim().length >= 2
     val searchActive = searchQuery.isNotBlank() && !contentMode
@@ -463,7 +480,7 @@ fun SessionListScreen(
     // 必须和横幅一样让开顶栏，不然会整块压到遮罩底下。
     val machineHealthShown = !state.hasMachineFilters && state.machineFilters.singleOrNull()?.health != null
     // 搜索条展开时它自己就是列表上方的第一块内容，同样要把顶栏高度让出来。
-    val hasHeader = hasBanner || searchOpen || machineHealthShown
+    val hasHeader = sessionListHasStaticHeader(state, searchOpen, chatDisplay.value.hideArchived)
     // 「收纳已归档」：hub 照样返回 archived 会话，这里按开关收起来。
     // [archivedOnly] 压过开关——它就是「把藏起来的翻出来看」那个视图。
     // 搜索时归档会话也要能搜到（2026-11-05）：未归档在上、已归档在下，
