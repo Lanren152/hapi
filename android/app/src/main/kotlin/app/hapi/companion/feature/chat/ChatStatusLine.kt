@@ -146,7 +146,6 @@ internal fun ChatStatusLine(
 
     // V2.1：状态行收进第二档轻玻璃胶囊，与输入条留出间距，底部烛光从缝里透出。
     val capsuleShape = RoundedCornerShape(percent = 50)
-    val capsuleLens = remember { Any() }
     // 玻璃底板单独一层：特效裹在它自己身上，胶囊里的字和进度条一点不沾。
     Box(
         modifier

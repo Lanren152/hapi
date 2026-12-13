@@ -136,12 +136,7 @@ private fun LegacyHapiModalBottomSheet(
                     .fillMaxWidth()
                     .then(
                         if (useGlass) {
-                            Modifier.hapiGlassSurface(
-                                lensKey = "hapi-bottom-sheet",
-                                lensRadius = MaterialTheme.radii.sheet,
-                                // 顶沿那圈弯折盖住内容，带子压在顶部内边距里。
-                                lensEdge = 10.dp,
-                            )
+                            Modifier.hapiGlassSurface()
                         } else {
                             Modifier
                         },

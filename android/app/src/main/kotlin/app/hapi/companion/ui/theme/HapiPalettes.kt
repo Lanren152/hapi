@@ -89,9 +89,10 @@ fun HapiPalette.previewBackground(dark: Boolean): Color = when (this) {
  * 玉色光带），2026-12-13 起全部慢速漂移，但仍不铺冷蓝；装饰色只出现在背景层，
  * 控件上仍是纯色；阴影核取表面色的同色相，不用灰。
  *
- * 玻璃分两档（2026-12-13）：API 33+ 的琉璃走真折射（AGSL 沿口弯折背后的
- * 真实画面，见 HapiLiquidLens），浮层另有 Haze 真模糊；低版本与纸张家族仍用
- * 「半透底 + 顶沿 1px 高光 + 细描边 + 颗粒」这套画法，API 26 一致。
+ * 玻璃分两档（2026-12-14 收口）：悬浮件在 API 33+ 走局部 AGSL 折射
+ * （[GlassRefraction]，沿口一圈弯折背后的画面），大面板浮层与列表内玻璃
+ * 只保留 Haze 真模糊与半透填充；低版本与纸张家族仍用「半透底 + 顶沿 1px
+ * 高光 + 细描边 + 颗粒」这套画法，API 26 一致。
  */
 
 private val GlassLightScheme: ColorScheme = LightColorScheme.copy(

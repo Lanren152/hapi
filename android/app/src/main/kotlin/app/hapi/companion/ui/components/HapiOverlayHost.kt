@@ -476,12 +476,7 @@ private fun HapiMenuLayer(host: HapiOverlayHostState, entry: HapiMenuEntry) {
                             transformOrigin = TransformOrigin(if (spec.anchorAtEnd) 1f else 0f, 0f)
                         }
                         .shadow(12.dp, shape, clip = false)
-                        .hapiMenuGlassSurface(
-                            lensKey = entry,
-                            lensRadius = MaterialTheme.radii.card,
-                            // 带子压在菜单 8dp 的内边距里，不弯条目文字。
-                            lensEdge = 8.dp,
-                        )
+                        .hapiMenuGlassSurface()
                         .focusRequester(focusRequester)
                         .verticalScroll(rememberScrollState())
                         .focusable()
@@ -704,12 +699,9 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
                             if (spec.opaque && MaterialTheme.hapi.glassSurface == null) {
                                 Modifier.background(MaterialTheme.colorScheme.surface)
                             } else {
-                                // API 33+：浮层玻璃接真折射（顶沿那圈弯折背后的页面）。
-                                Modifier.hapiGlassSurface(
-                                    lensKey = "hapi-overlay-sheet",
-                                    lensRadius = MaterialTheme.radii.sheet,
-                                    lensEdge = 10.dp,
-                                )
+                                // 浮层玻璃只做真模糊，不接折射：整面大面板的
+                                // 逐像素 SDF 太贵，弯折也只在边缘一圈才看得见。
+                                Modifier.hapiGlassSurface()
                             },
                         )
                         // 安全区：玻璃铺到屏幕底，内容让开手势条；水平方向兼顾挖孔。

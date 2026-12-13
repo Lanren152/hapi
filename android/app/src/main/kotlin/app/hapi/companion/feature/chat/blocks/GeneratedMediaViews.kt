@@ -1265,7 +1265,6 @@ private fun MediaCardRow(
     val meta = listOfNotNull(style.label, sizeText, timeText).joinToString(" · ")
     val cardShape = RoundedCornerShape(MaterialTheme.radii.small)
     val glassCard = MaterialTheme.hapi.glassSurface != null
-    val cardLens = remember { Any() }
     PlainSurface(
         color = if (glassCard) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
         shape = cardShape,
@@ -1274,10 +1273,10 @@ private fun MediaCardRow(
             .padding(vertical = 6.dp)
             .then(
                 if (glassCard) {
-                    // V2.1 第二档交互玻璃：列表内不做离屏模糊，只保留半透填充与沿口折射。
+                    // V2.1 第二档交互玻璃：列表内不做离屏模糊，也不接折射；
+                    // 只保留半透填充与沿口。
                     Modifier.hapiLiquidGlass(
                         shape = cardShape,
-                        lensKey = cardLens,
                         lensRadius = MaterialTheme.radii.small,
                         lensEdge = 6.dp,
                     )

@@ -211,19 +211,10 @@ fun hapiFloatingChipBorder(): BorderStroke {
  * 30dp 背景模糊 + 菜单烟熏色 + 上亮下暗沿口 + 顶部柔光。
  */
 @Composable
-fun Modifier.hapiMenuGlassSurface(
-    lensKey: Any? = null,
-    lensRadius: Dp = 24.dp,
-    lensEdge: Dp = 8.dp,
-): Modifier {
+fun Modifier.hapiMenuGlassSurface(): Modifier {
     val shape = RoundedCornerShape(MaterialTheme.radii.card)
     val tint = hapiMenuSurfaceColor()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val lensModifier = if (hapiLensAvailable(lensKey)) {
-        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, tint)
-    } else {
-        Modifier
-    }
     val hazeState = LocalHapiHazeState.current
     val haze = if (hazeState != null) {
         Modifier.hazeEffect(
@@ -242,7 +233,6 @@ fun Modifier.hapiMenuGlassSurface(
     val material = hapiGlassMaterial()
     return this
         .clip(shape)
-        .then(lensModifier)
         .then(haze)
         .drawWithContent {
             drawGlassEdgeLight(material = material, sheenHeight = 20.dp.toPx())
@@ -387,33 +377,23 @@ private fun rememberLitRim(
 }
 
 /**
- * 浮层玻璃（GlassSurface，2026-11-23；2026-12-13 接真折射）。
+ * 浮层玻璃（GlassSurface，2026-11-23）。
  *
  * 纸张家族：`surfaceContainerHigh` 94%；琉璃：`glassSurface`（深 50% 墨绿灰 /
  * 浅 90% 白），有 Haze Host 时采整页真模糊，否则退回半透色。
- * 2026-12-13 起，传 [lensKey] 且设备是 API 33+ 的琉璃浮层会在沿口内侧
- * [lensEdge] 宽的一圈里做 AGSL 折射（见 HapiLiquidLens），罩子同时减半透明，
- * 让背后的页面透进来；其他情况仍是 0.5dp 描边 + 1px 高光 + 3% 颗粒这套画法。
+ *
+ * 2026-12-14 起浮层只做模糊、不做折射：弹层是半屏到整屏的大面板，逐像素
+ * SDF 加模糊链在整面上太贵，而且大平面上真玻璃的弯折只在边缘一圈。
+ * 折射统一归 [hapiLiquidGlass] 的 [GlassRefraction]，全仓一套。
+ * 画法仍是 0.5dp 描边 + 1px 高光 + 3% 颗粒。
  */
 @Composable
-fun Modifier.hapiGlassSurface(
-    lensKey: Any? = null,
-    lensRadius: Dp = 30.dp,
-    lensEdge: Dp = 14.dp,
-): Modifier {
+fun Modifier.hapiGlassSurface(): Modifier {
     // 玻璃家族给的是半透墨绿灰/白；纸张家族退回 94% 容器色。
     val material = hapiGlassMaterial()
     val container = material.fill
     val shape = hapiSheetShape()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    // API 33+ 的浮层也接真折射：沿口内侧那圈弯折背后的模糊画面。
-    // 真折射是琉璃家族的特性；纸张家族保持它们自己的纸面语言。
-    val lensOn = hapiLensAvailable(lensKey)
-    val lensModifier = if (lensOn) {
-        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, material.fill)
-    } else {
-        Modifier
-    }
     // 罩色不再因为透镜打折（2026-12-13 真机教训）：中心可读性靠罩色 + 模糊，
     // 边缘交给着色器；两件事互不替代。
     val tint = container
@@ -439,7 +419,6 @@ fun Modifier.hapiGlassSurface(
 
     return this
         .clip(shape)
-        .then(lensModifier)
         .then(haze)
         .drawWithContent {
             drawGlassEdgeLight(
@@ -490,7 +469,6 @@ fun BoxScope.HapiGlassBackdrop(
             .hapiLiquidGlass(
                 shape = shape,
                 focused = focused,
-                lensKey = null,
                 lensRadius = lensRadius,
                 lensEdge = lensEdge,
                 hazeState = hazeState,
@@ -505,19 +483,18 @@ fun BoxScope.HapiGlassBackdrop(
 /**
  * 液态玻璃条（2026-12-12）：贴在页面里的常驻玻璃，比如输入条。
  *
- * 2026-12-13 起在 API 33+ 接真折射：传 [lensKey] 的玻璃把矩形登记给
- * [LocalHapiLiquidLens]，根部着色器在沿口内侧 [lensEdge] 宽的一圈里弯折
- * 背后的真实画面（列表、图片、文字都跟着弯），中心保持清晰。没有 AGSL 的
- * 设备退回旧画法：半透底色 + 顶沿薄雾 + 底沿内阴影 + 0.5dp 受光沿口。
+ * 这个修饰符只画**底板**：背后模糊 + 半透罩色 + 沿口 + 颗粒。传 [refract]
+ * 时在 API 33+ 再接一层局部 AGSL 折射（[GlassRefraction]），沿口内侧
+ * [lensEdge] 宽的一圈弯折背后的画面，中心保持清晰。没有 AGSL 的设备退回
+ * 旧画法：半透底色 + 顶沿薄雾 + 底沿内阴影 + 0.5dp 受光沿口。
  *
- * 透镜带要窄于玻璃内边距，否则带里的前景字会被弯；[lensRadius] 只影响
- * 着色器里的圆角，和传入的 [shape] 对上即可。
+ * 效果会裹住整棵子树，所以调用方必须走「底板 + 内容」两层
+ * （见 [HapiGlassBackdrop]）：直接挂在装文字的容器上，文字会跟着一起糊。
  */
 @Composable
 fun Modifier.hapiLiquidGlass(
     shape: Shape,
     focused: Boolean = false,
-    lensKey: Any? = null,
     lensRadius: Dp = 24.dp,
     lensEdge: Dp = 12.dp,
     /**
@@ -548,7 +525,6 @@ fun Modifier.hapiLiquidGlass(
 ): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
-    val lensOn = hapiLensAvailable(lensKey)
     val refraction = remember { GlassRefraction() }
     val light = LocalHapiLight.current
     val refractLayer = when {
@@ -608,13 +584,6 @@ fun Modifier.hapiLiquidGlass(
     }
     // 探针模式下罩色让位（见上）：否则外层拿到的永远是一块不透明的板。
     val backdropFill = if (probeOn) Color.Transparent else fill
-    val lensModifier = if (lensOn) {
-        // 透镜环回渗的是这块玻璃自己的罩色：气泡传了 fillOverride 时
-        // 回渗玉色，不是通用墨绿灰（2026-12-13）。
-        Modifier.hapiLensRegion(lensKey, lensRadius, lensEdge, fill)
-    } else {
-        Modifier
-    }
     // 有采样源就把「背后」交给 Haze：模糊 + 罩色一次画完。
     // 底罩永远先画一层：Haze 万一拿不到采样源（API 33+ 根层着色器冲突），
     // 胶囊仍是一块有颜色的玻璃，不会退化成透明塑料片。
@@ -645,7 +614,6 @@ fun Modifier.hapiLiquidGlass(
     val (rim, rimTracker) = rememberLitRim(material, focused)
     return this
         .clip(shape)
-        .then(lensModifier)
         // 探针层必须包在 Haze 外面：它要读的正是 Haze 画完的那一版像素。
         .then(probeLayer)
         // 折射层同理：输入就是下面这条 backdrop 已经画好的模糊底板。

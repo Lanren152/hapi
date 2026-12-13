@@ -16,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,7 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
-import app.hapi.companion.ui.theme.hapiLiquidGlass
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 
 /**
  * 胶囊页签（2026-11-03）：一排等宽的胶囊，选中的那颗有一层实心底。
@@ -68,74 +67,79 @@ fun PillTabs(
         colors.surfaceContainerLowest
     }
     // V2.1（3.4）：三颗胶囊放进同一条第二档液态玻璃分段槽；纸张家族退回实色轨道。
+    // 底板和内容分两层：折射只作用在底板上，页签文字保持平直。
     val glassTrack = MaterialTheme.hapi.glassSurface != null
-    val trackLens = remember { Any() }
     val trackShape = RoundedCornerShape(percent = 50)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (glassTrack) {
-                    Modifier.hapiLiquidGlass(
-                        shape = trackShape,
-                        lensKey = trackLens,
-                        lensRadius = 24.dp,
-                        lensEdge = 7.dp,
-                        hazeState = LocalHapiPageHazeState.current,
-                        blurRadius = 20.dp,
-                    )
-                } else {
-                    Modifier
-                        .clip(trackShape)
-                        .background(colors.surfaceContainerHigh)
-                },
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (glassTrack) {
+            HapiGlassBackdrop(
+                shape = trackShape,
+                lensRadius = 24.dp,
+                lensEdge = 7.dp,
+                hazeState = LocalHapiPageHazeState.current,
+                blurRadius = 20.dp,
+                refract = true,
             )
-            .padding(horizontal = 4.dp, vertical = trackVerticalPadding)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        labels.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val background by animateColorAsState(
-                targetValue = if (selected) thumb else Color.Transparent,
-                animationSpec = tween(Motion.Quick),
-                label = "pill-tab-bg-$index",
-            )
-            val foreground by animateColorAsState(
-                targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
-                animationSpec = tween(Motion.Quick),
-                label = "pill-tab-fg-$index",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = itemTouchHeight)
-                    .selectable(
-                        selected = selected,
-                        role = Role.Tab,
-                        onClick = { if (!selected) onSelect(index) },
-                    )
-                    .testTag("pill-tab-$index"),
-                contentAlignment = Alignment.Center,
-            ) {
-                // 视觉胶囊与触点分层：紧凑形态仍是 36dp，命中区守 48dp（A-03）。
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (glassTrack) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .clip(trackShape)
+                            .background(colors.surfaceContainerHigh)
+                    },
+                )
+                .padding(horizontal = 4.dp, vertical = trackVerticalPadding)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val background by animateColorAsState(
+                    targetValue = if (selected) thumb else Color.Transparent,
+                    animationSpec = tween(Motion.Quick),
+                    label = "pill-tab-bg-$index",
+                )
+                val foreground by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
+                    animationSpec = tween(Motion.Quick),
+                    label = "pill-tab-fg-$index",
+                )
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = itemMinHeight)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(background)
-                        .padding(horizontal = 8.dp, vertical = itemVerticalPadding),
+                        .weight(1f)
+                        .heightIn(min = itemTouchHeight)
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { if (!selected) onSelect(index) },
+                        )
+                        .testTag("pill-tab-$index"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = label,
-                        style = labelStyle,
-                        fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
-                        color = foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // 视觉胶囊与触点分层：紧凑形态仍是 36dp，命中区守 48dp（A-03）。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = itemMinHeight)
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(background)
+                            .padding(horizontal = 8.dp, vertical = itemVerticalPadding),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = labelStyle,
+                            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                            color = foreground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

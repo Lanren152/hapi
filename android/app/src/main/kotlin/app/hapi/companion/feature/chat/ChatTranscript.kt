@@ -72,7 +72,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
-import app.hapi.companion.ui.theme.hapiLiquidGlass
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.share.ShareTurnDialog
 import app.hapi.companion.feature.chat.share.ShareTurnSelection
@@ -1145,26 +1145,27 @@ internal fun ChatTranscript(
         ) {
             val jumpShape = androidx.compose.foundation.shape.CircleShape
             val jumpGlass = MaterialTheme.hapi.glassSurface != null
-            val jumpLens = remember { Any() }
-            PlainSurface(
-                color = if (jumpGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = jumpShape,
-                modifier = Modifier.then(
-                    if (jumpGlass) {
-                        // V2.1：回到最新用第二档高透玻璃 + 轻投影。
-                        Modifier.hapiLiquidGlass(
+            // 底板一层、内容一层（2026-12-14）：折射只弯底板，按钮文字保持平直。
+            val jumpBackdrop: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? =
+                if (jumpGlass) {
+                    {
+                        HapiGlassBackdrop(
                             shape = jumpShape,
-                            lensKey = jumpLens,
                             lensRadius = 24.dp,
                             lensEdge = 6.dp,
                             blurRadius = 20.dp,
                             hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                            refract = true,
                         )
-                    } else {
-                        Modifier
-                    },
-                ),
+                    }
+                } else {
+                    null
+                }
+            PlainSurface(
+                color = if (jumpGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = jumpShape,
+                backdrop = jumpBackdrop,
             ) {
                 TextButton(
                     onClick = onJumpToLatest, enabled = !jumpingLatest,

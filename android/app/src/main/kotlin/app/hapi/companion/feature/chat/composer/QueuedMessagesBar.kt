@@ -46,7 +46,7 @@ import app.hapi.companion.feature.chat.mergeEligibleCount
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapiCardBorder
-import app.hapi.companion.ui.theme.hapiLiquidGlass
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
@@ -114,16 +114,18 @@ fun QueuedMessagesBar(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.xs)
-                .clip(shape)
-                .hapiLiquidGlass(
-                    shape = shape,
-                    lensKey = "chat-queued-bar",
-                    lensRadius = MaterialTheme.radii.card,
-                    lensEdge = 8.dp,
-                    hazeState = LocalHapiPageHazeState.current,
-                    blurRadius = 20.dp,
-                ),
+                .clip(shape),
         ) {
+            // 底板一层、内容一层（2026-12-14）：折射只弯底板，排队条的文字
+            // 和按钮保持平直。
+            HapiGlassBackdrop(
+                shape = shape,
+                lensRadius = MaterialTheme.radii.card,
+                lensEdge = 8.dp,
+                hazeState = LocalHapiPageHazeState.current,
+                blurRadius = 20.dp,
+                refract = true,
+            )
             Column {
                 Row(
                     modifier = Modifier
