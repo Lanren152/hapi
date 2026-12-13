@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -423,8 +424,8 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
                 )
             }
         }
-        // 夜空星点（2026-12-13 曹大人：加一点星光）：只在琉璃深色季，只在
-        // 真实夜里出现，跟窗光同一套钟点规矩。流动关掉时星星定格不闪。
+        // 夜空星点 + 流星（2026-12-13 曹大人）：只在琉璃深色季，只在真实
+        // 夜里出现，跟窗光同一套钟点规矩。流动关掉时星星定格、流星不出现。
         if (colors.starAlpha > 0f) {
             val night = hapiStarVisibility(dayHours.value)
             if (night > 0.001f) {
@@ -433,6 +434,9 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
                     strength = colors.starAlpha * night,
                     densityScale = density,
                 )
+                if (moving) {
+                    hapiMeteorAt(seconds)?.let { drawHapiMeteor(it, density) }
+                }
             }
         }
         // 最后落一层静态胶片颗粒：只加质感，不改变灯的走向，也不覆盖内容。
@@ -441,7 +445,7 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
 }
 
 /** 星点数量：够成「一片夜」，不抢卡片。 */
-private const val STAR_COUNT = 26
+private const val STAR_COUNT = 30
 
 /** 一颗星：位置、粗细（dp）、闪烁相位与周期、亮度权重、冷暖 0–1。 */
 private data class HapiStar(
@@ -461,18 +465,19 @@ private val HAPI_STARS: List<HapiStar> = run {
         HapiStar(
             x = 0.04f + random.nextFloat() * 0.92f,
             y = 0.02f + random.nextFloat() * 0.96f,
-            radiusDp = 0.3f + random.nextFloat() * 0.5f,
+            radiusDp = 0.55f + random.nextFloat() * 0.6f,
             phase = random.nextFloat() * TWO_PI,
-            periodSeconds = 8f + random.nextFloat() * 8f,
-            gain = 0.35f + random.nextFloat() * 0.65f,
+            periodSeconds = 5f + random.nextFloat() * 7f,
+            gain = 0.5f + random.nextFloat() * 0.5f,
             warmth = random.nextFloat(),
         )
     }
 }
 
 /**
- * 画夜空星点（2026-12-13）：冷白为主，一小撮偏暖；各自的慢周期明灭，
- * ±35% 幅度，余光才察觉。动效被关掉时 [seconds] 传 0，星星定格不闪。
+ * 画夜空星点（2026-12-13 曹大人：看不出来，明灭要明显）：实心亮核为主，
+ * 大星带一圈柔光；每颗按 5–12 秒周期明灭，亮度在 0.35–1 之间摆，看得见
+ * 在闪。动效关掉时 [seconds] 传 0，星星定格在中等亮度不闪。
  */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiStars(
     seconds: Float,
@@ -480,20 +485,136 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiStars(
     densityScale: Float,
 ) {
     HAPI_STARS.forEach { star ->
-        val twinkle = if (seconds > 0f) {
-            0.35f * sin(seconds / star.periodSeconds * TWO_PI + star.phase)
+        val pulse = if (seconds > 0f) {
+            0.5f + 0.5f * sin(seconds / star.periodSeconds * TWO_PI + star.phase)
         } else {
-            0f
+            0.7f
         }
-        val alpha = (strength * star.gain * (1f + twinkle)).coerceIn(0f, 1f)
-        if (alpha <= 0.004f) return@forEach
+        val alpha = strength * star.gain * (0.35f + 0.65f * pulse)
+        if (alpha <= 0.01f) return@forEach
+        val center = Offset(size.width * star.x, size.height * star.y)
+        val coreColor = lerp(Color(0xFFE8F0FF), Color(0xFFFFF3DF), star.warmth * 0.35f)
+        // 大星外圈柔光：亮核 + 光晕，才不会读成一个孤零零的白点。
+        if (star.gain >= 0.75f) {
+            val haloRadius = star.radiusDp * densityScale * 3.6f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to coreColor.copy(alpha = alpha * 0.5f),
+                    1f to coreColor.copy(alpha = 0f),
+                    center = center,
+                    radius = haloRadius,
+                ),
+                radius = haloRadius,
+                center = center,
+            )
+        }
         drawCircle(
-            color = lerp(Color(0xFFD6E3FF), Color(0xFFFFF1DA), star.warmth * 0.6f),
+            color = coreColor,
             radius = star.radiusDp * densityScale,
-            center = Offset(size.width * star.x, size.height * star.y),
-            alpha = alpha,
+            center = center,
+            alpha = alpha.coerceIn(0f, 0.9f),
         )
     }
+}
+
+/** 流星：一片天里每 7–16 秒一颗，划过一秒上下，只在流动开着时出现。
+ *  路径压在下半屏的空处：从卡片背后穿过去，眼睛只能看到半颗。 */
+private data class HapiMeteorEvent(
+    val startSeconds: Float,
+    val durationSeconds: Float,
+    val x0: Float,
+    val y0: Float,
+    val dx: Float,
+    val dy: Float,
+)
+
+private val HAPI_METEORS: List<HapiMeteorEvent> = run {
+    val random = java.util.Random(20261214L)
+    val events = mutableListOf<HapiMeteorEvent>()
+    var t = 4f
+    while (t < 1800f) {
+        val toLeft = random.nextBoolean()
+        events += HapiMeteorEvent(
+            startSeconds = t,
+            durationSeconds = 0.8f + random.nextFloat() * 0.5f,
+            x0 = if (toLeft) {
+                0.25f + random.nextFloat() * 0.65f
+            } else {
+                0.1f + random.nextFloat() * 0.65f
+            },
+            y0 = 0.40f + random.nextFloat() * 0.22f,
+            dx = (0.16f + random.nextFloat() * 0.12f) * (if (toLeft) -1f else 1f),
+            dy = 0.08f + random.nextFloat() * 0.08f,
+        )
+        t += 7f + random.nextFloat() * 9f
+    }
+    events
+}
+
+/** 时间轴回绕：流星表排到约半小时后从头再来。 */
+internal const val METEOR_LOOP_SECONDS = 1800f
+
+/** 一帧流星：头尾位置（屏幕比例）与透明度。 */
+internal data class HapiMeteorFrame(
+    val tailX: Float,
+    val tailY: Float,
+    val headX: Float,
+    val headY: Float,
+    val alpha: Float,
+)
+
+/**
+ * 取当前时刻的流星（2026-12-13 曹大人要流星）。纯函数，方便单测：
+ * [seconds] 是背景时钟；没有流星的时刻返回 null。
+ */
+internal fun hapiMeteorAt(seconds: Float): HapiMeteorFrame? {
+    if (seconds <= 0f) return null
+    val loop = seconds % METEOR_LOOP_SECONDS
+    val event = HAPI_METEORS.firstOrNull {
+        loop >= it.startSeconds && loop < it.startSeconds + it.durationSeconds
+    } ?: return null
+    val p = ((loop - event.startSeconds) / event.durationSeconds).coerceIn(0f, 1f)
+    val tailP = (p - 0.35f).coerceAtLeast(0f)
+    return HapiMeteorFrame(
+        tailX = event.x0 + event.dx * tailP,
+        tailY = event.y0 + event.dy * tailP,
+        headX = event.x0 + event.dx * p,
+        headY = event.y0 + event.dy * p,
+        alpha = sin(PI.toFloat() * p).coerceIn(0f, 1f),
+    )
+}
+
+/** 画流星：头亮尾淡的一条斜线，头前一小团光。 */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiMeteor(
+    frame: HapiMeteorFrame,
+    densityScale: Float,
+) {
+    val tail = Offset(size.width * frame.tailX, size.height * frame.tailY)
+    val head = Offset(size.width * frame.headX, size.height * frame.headY)
+    val color = Color(0xFFEAF2FF)
+    drawLine(
+        brush = Brush.linearGradient(
+            colors = listOf(color.copy(alpha = 0f), color.copy(alpha = 0.85f * frame.alpha)),
+            start = tail,
+            end = head,
+        ),
+        start = tail,
+        end = head,
+        strokeWidth = 1.4f * densityScale,
+        cap = StrokeCap.Round,
+    )
+    val haloRadius = 7f * densityScale
+    drawCircle(
+        brush = Brush.radialGradient(
+            0f to color.copy(alpha = 0.55f * frame.alpha),
+            1f to color.copy(alpha = 0f),
+            center = head,
+            radius = haloRadius,
+        ),
+        radius = haloRadius,
+        center = head,
+    )
+    drawCircle(color = color, radius = 1.6f * densityScale, center = head, alpha = 0.9f * frame.alpha)
 }
 
 /** 路径求值：返回屏幕比例坐标 + 透明度包络。静止时取路径中点、包络 1。 */

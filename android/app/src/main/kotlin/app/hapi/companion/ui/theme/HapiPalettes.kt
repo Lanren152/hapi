@@ -266,9 +266,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             daySkyMix = 0.4f,
             daySkyBandMix = 0.25f,
             daySkyAlphaLift = 0.3f,
-            // 一点星光（2026-12-13）：只在真实夜里出现，正午的深色模式天上
-            // 没有星星。26 颗、直径 1.6–4.4px、最亮两成出头，卡片后面的自然被挡住。
-            starAlpha = 0.18f,
+            // 星光和流星（2026-12-13）：只在真实夜里出现，正午的深色模式
+            // 天上没有星星。30 颗实心亮核、大星带光晕，明灭在 0.35–1 之间
+            // 摆得看得见；每 7–16 秒一颗流星划过。
+            starAlpha = 0.5f,
             lights = listOf(
                 // 顶部一盏月光白（2026-12-13 曹大人：绿色光晕不好看）。光只负责
                 // 明暗和走位，颜色交给卡片和按钮——玉色留在签名色和状态点上，

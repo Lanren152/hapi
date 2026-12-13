@@ -2,6 +2,7 @@ package app.hapi.companion.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -129,5 +130,29 @@ class HapiDayLightTest {
         assertEquals(1f, hapiStarVisibility(2f), 0.001f)
         assertEquals(0.5f, hapiStarVisibility(4.75f), 0.001f)
         assertEquals(1f, hapiStarVisibility(26.5f), 0.001f)
+    }
+
+    @Test
+    fun `meteors cross the sky on their own schedule`() {
+        // 流星（2026-12-13 曹大人要）：7–16 秒一颗，出现率约一成，
+        // 头尾都在屏内，透明度有界，时间轴回绕后一致。
+        assertNull(hapiMeteorAt(0f))
+        assertNull(hapiMeteorAt(-3f))
+        var seen = 0
+        var t = 0f
+        while (t < METEOR_LOOP_SECONDS) {
+            val frame = hapiMeteorAt(t)
+            if (frame != null) {
+                seen++
+                assertTrue("alpha at $t", frame.alpha in 0f..1f)
+                assertTrue("head x at $t", frame.headX in -0.1f..1.1f)
+                assertTrue("head y at $t", frame.headY in -0.1f..1.1f)
+                assertTrue("tail x at $t", frame.tailX in -0.1f..1.1f)
+                assertTrue("tail y at $t", frame.tailY in -0.1f..1.1f)
+            }
+            t += 0.05f
+        }
+        assertTrue("流星出现次数 $seen", seen in 1500..6000)
+        assertEquals(hapiMeteorAt(5.2f), hapiMeteorAt(5.2f + METEOR_LOOP_SECONDS))
     }
 }
