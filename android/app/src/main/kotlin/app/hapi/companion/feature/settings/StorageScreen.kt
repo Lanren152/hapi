@@ -352,7 +352,7 @@ internal fun StorageDonut(slices: List<StorageMath.Slice>, modifier: Modifier = 
     val drawn = remember { Animatable(0f) }
     LaunchedEffect(slices) {
         drawn.snapTo(0f)
-        drawn.animateTo(360f, Motion.enter(Motion.Page))
+        drawn.animateTo(360f, Motion.Springs.gentle<Float>())
     }
     Canvas(modifier = modifier) {
         val thickness = 26.dp.toPx()

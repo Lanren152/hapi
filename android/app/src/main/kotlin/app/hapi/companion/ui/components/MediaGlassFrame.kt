@@ -47,7 +47,11 @@ fun Modifier.hapiMediaFrame(
     }
     val rimBottom = if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.12f)
     val press = if (interactionSource != null) {
-        Modifier.hapiPressScale(interactionSource, pressedScale = 0.985f)
+        Modifier.hapiPressScale(
+            interactionSource,
+            pressedScale = HAPI_PRESS_SCALE_LARGE,
+            glowShape = shape,
+        )
     } else {
         Modifier
     }

@@ -15,7 +15,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.BottomSheetDefaults
@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
@@ -61,7 +62,12 @@ import app.hapi.protocol.catalog.ModelCatalog
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.catalog.PermissionModes
 import app.hapi.protocol.catalog.PermissionModeTone
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
@@ -181,7 +187,14 @@ internal fun SessionConfigSheetContent(
                 openSection = if (openSection == SECTION_MODEL) SECTION_NONE else SECTION_MODEL
             },
         )
-        if (openSection == SECTION_MODEL && modelsReady) {
+        // V2 §P1.5：展开/收起走高度弹簧，不再瞬间弹出（旧版是 if 直接插入）。
+        AnimatedVisibility(
+            visible = openSection == SECTION_MODEL && modelsReady,
+            enter = expandVertically(Motion.Springs.smooth<IntSize>()) +
+                fadeIn(Motion.effects(Motion.Quick)),
+            exit = shrinkVertically(Motion.Springs.smooth<IntSize>()) +
+                fadeOut(Motion.effects(Motion.Quick)),
+        ) {
             ConfigOptions {
                 if (cursorGroups != null) {
                     CursorModelChoices(
@@ -216,7 +229,13 @@ internal fun SessionConfigSheetContent(
                     openSection = if (openSection == SECTION_EFFORT) SECTION_NONE else SECTION_EFFORT
                 },
             )
-            if (openSection == SECTION_EFFORT) {
+            AnimatedVisibility(
+                visible = openSection == SECTION_EFFORT,
+                enter = expandVertically(Motion.Springs.smooth<IntSize>()) +
+                    fadeIn(Motion.effects(Motion.Quick)),
+                exit = shrinkVertically(Motion.Springs.smooth<IntSize>()) +
+                    fadeOut(Motion.effects(Motion.Quick)),
+            ) {
                 ConfigOptions {
                     effortOptions.forEach { option ->
                         ColumnChoice(
@@ -243,7 +262,13 @@ internal fun SessionConfigSheetContent(
                     openSection = if (openSection == SECTION_PERMISSION) SECTION_NONE else SECTION_PERMISSION
                 },
             )
-            if (openSection == SECTION_PERMISSION) {
+            AnimatedVisibility(
+                visible = openSection == SECTION_PERMISSION,
+                enter = expandVertically(Motion.Springs.smooth<IntSize>()) +
+                    fadeIn(Motion.effects(Motion.Quick)),
+                exit = shrinkVertically(Motion.Springs.smooth<IntSize>()) +
+                    fadeOut(Motion.effects(Motion.Quick)),
+            ) {
                 ConfigOptions {
                     permissionModes.forEach { mode ->
                         ColumnChoice(
@@ -280,7 +305,13 @@ internal fun SessionConfigSheetContent(
                     openSection = if (openSection == SECTION_USAGE) SECTION_NONE else SECTION_USAGE
                 },
             )
-            if (openSection == SECTION_USAGE) {
+            AnimatedVisibility(
+                visible = openSection == SECTION_USAGE,
+                enter = expandVertically(Motion.Springs.smooth<IntSize>()) +
+                    fadeIn(Motion.effects(Motion.Quick)),
+                exit = shrinkVertically(Motion.Springs.smooth<IntSize>()) +
+                    fadeOut(Motion.effects(Motion.Quick)),
+            ) {
                 ConfigOptions {
                     UsageRefreshRow(onRefresh = onRefreshUsage)
                     usageWindows.forEach { window ->
@@ -428,8 +459,8 @@ private fun ConfigPickerRow(
 ) {
     val activate = onClick
     val rotation by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = Motion.spec(Motion.Quick),
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = Motion.Springs.smooth<Float>(),
         label = "config-row-chevron",
     )
     val expandedState = stringResource(R.string.detail_section_expanded)
@@ -490,7 +521,7 @@ private fun ConfigPickerRow(
                 }
             }
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = Icons.Filled.KeyboardArrowDown,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.rotate(rotation),

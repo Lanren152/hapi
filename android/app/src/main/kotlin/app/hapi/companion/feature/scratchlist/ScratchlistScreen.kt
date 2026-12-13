@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +95,7 @@ import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.protocol.wire.ScratchlistAttachment
 import app.hapi.protocol.wire.ScratchlistEntry
 import coil.ImageLoader
@@ -516,7 +516,7 @@ private fun DeleteEntryDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    HapiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.scratchlist_delete_confirm_title)) },
         text = { Text(stringResource(R.string.scratchlist_delete_confirm_body)) },

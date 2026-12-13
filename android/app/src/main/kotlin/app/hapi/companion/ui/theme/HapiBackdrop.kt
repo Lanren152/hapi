@@ -619,8 +619,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiStars(
     }
 }
 
-/** 流星：一片天里每 7–16 秒一颗，划过一秒上下，只在流动开着时出现。
- *  和星点同在上半屏（2026-12-13 曹大人：天空在上面）。 */
+/** 流星：一片天里每 30–45 秒一颗，划过一秒上下，只在流动开着时出现。
+ *  和星点同在上半屏（2026-12-13 曹大人：天空在上面）。
+ *  V2 §P0.6：间隔从 7–16 秒放宽到 30–45 秒——流星是惊喜，不是节拍器；
+ *  首颗落在 6–10 秒，进夜间模式后不用干等半分钟才看见一次。 */
 private data class HapiMeteorEvent(
     val startSeconds: Float,
     val durationSeconds: Float,
@@ -633,7 +635,7 @@ private data class HapiMeteorEvent(
 private val HAPI_METEORS: List<HapiMeteorEvent> = run {
     val random = java.util.Random(20261214L)
     val events = mutableListOf<HapiMeteorEvent>()
-    var t = 4f
+    var t = 6f + random.nextFloat() * 4f
     while (t < 1800f) {
         val toLeft = random.nextBoolean()
         events += HapiMeteorEvent(
@@ -648,7 +650,7 @@ private val HAPI_METEORS: List<HapiMeteorEvent> = run {
             dx = (0.16f + random.nextFloat() * 0.12f) * (if (toLeft) -1f else 1f),
             dy = 0.05f + random.nextFloat() * 0.08f,
         )
-        t += 7f + random.nextFloat() * 9f
+        t += 30f + random.nextFloat() * 15f
     }
     events
 }

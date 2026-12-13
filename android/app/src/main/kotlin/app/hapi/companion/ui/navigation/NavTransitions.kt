@@ -9,39 +9,42 @@ import androidx.navigation.NavBackStackEntry
 import app.hapi.companion.ui.theme.Motion
 
 /**
- * 微信式页面切换（2026-10-09，二稿）：**纯滑动，不掺整屏淡入淡出**。
+ * 页面推入/返回（2026-12-14 V2）：**轻视差，不是整页平移**。
  *
- * 首稿在滑动之外又叠了 fadeIn/fadeOut——整屏半透明的过渡阶段看起来就是
- * 「闪一下」（用户实测：从首页切任何窗口都有明显闪动）。微信的推入是
- * **不透明页盖上来**，所以这里只保留位移：新页从右滑入、旧页向左完整让出；
- * 返回时反向。纯 transform，零重排，零透明度变化。
+ * 新页从侧向完整滑入，旧页同向只退让 [PAGE_PARALLAX_RETREAT]（22% 屏宽）就停住——
+ * 这是 iOS 导航栈的经典层次感：旧页退得慢，新页盖得快，两层之间出现速度差。
  *
- * 旧页原来只退 1/4（2026-11-10 修正）：本 App 页面共用一张透明画布，
- * 新页的空隙会透出旧页文字，设置页尤其明显。完整滑出牺牲一点视差，
- * 换干净、无残影的层级切换。
+ * 旧版让旧页完整滑出（2026-11-10 那版，为了避开透明画布透字），代价是两页以
+ * 相同速度一起动，看起来像一整块板在平移，没有纵深。现在的做法：
+ * - 旧页只退 22%，右缘始终被新页压住，露出的只有左侧一条旧页内容；
+ * - 新页是不透明页，落位后完全盖住旧页，settled 状态没有任何残影；
+ * - 全程只有位移，零透明度变化（半透明过渡就是「闪一下」的来源）。
+ *
+ * 曲线统一 SpringGentle（临界阻尼、刚度 300）：300ms 左右落位，无回弹，
+ * 和设置页二级页、共享元素用同一条时间线。
  */
+private const val PAGE_PARALLAX_RETREAT = 0.22f
+
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiEnter(): EnterTransition =
     slideInHorizontally(
         initialOffsetX = { it },
-        animationSpec = Motion.spatialIn(Motion.Page),
+        animationSpec = Motion.Springs.gentle(),
     )
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiExit(): ExitTransition =
     slideOutHorizontally(
-        targetOffsetX = { -it },
-        animationSpec = Motion.spatialOut(Motion.Page),
+        targetOffsetX = { -(it * PAGE_PARALLAX_RETREAT).toInt() },
+        animationSpec = Motion.Springs.gentle(),
     )
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiPopEnter(): EnterTransition =
     slideInHorizontally(
         initialOffsetX = { -it },
-        // 返回比进入快一档：系统「预测性返回」的手势预览已经带着内容走过一段，
-        // 收尾再拖满一个 Page 就显得像卡了两下（2026-11-02 曹大人提）。
-        animationSpec = Motion.spatialIn(Motion.Standard),
+        animationSpec = Motion.Springs.gentle(),
     )
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiPopExit(): ExitTransition =
     slideOutHorizontally(
-        targetOffsetX = { it },
-        animationSpec = Motion.spatialOut(Motion.Short),
+        targetOffsetX = { (it * PAGE_PARALLAX_RETREAT).toInt() },
+        animationSpec = Motion.Springs.gentle(),
     )

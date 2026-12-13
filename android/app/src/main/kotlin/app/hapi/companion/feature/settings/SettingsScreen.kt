@@ -32,7 +32,6 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +72,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
@@ -125,6 +125,7 @@ import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.protocol.wire.SUPPORTED_PROTOCOL_VERSION
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.onClick
@@ -257,28 +258,24 @@ fun SettingsScreen(
             )
         },
     ) { padding ->
-        // 二级页切换（2026-11-10 第三稿）：新页照旧整页推入，旧页**快速淡出并轻微回退**。
-        //
-        // 前两稿都是纯位移：旧页完整滑出。问题是设置页内容稀疏，卡片下面全是空的
-        // （页面本身透明，背景只有根部一张画布），新页滑进来的过程中，它的空白处
-        // 会把正在退出的旧页文字透出来——曹大人截图看到的「一级页内容留在底部」
-        // 就是这个。两张全屏透明页重叠，几何上无法靠位移消掉。
-        //
-        // 所以退场改成 Quick(160ms) 内淡到 0、同时只回退 1/8：160ms 之后旧内容
-        // 彻底不可见，新页继续滑完。入场保持不透明、不淡入，避免整屏闪。
+        // 二级页切换（2026-12-14 V2）：并入全局轻视差标准——新页整页从侧向滑入，
+        // 旧页同向只退让 22% 屏宽，临界阻尼弹簧；旧页始终垫在新页下面，
+        // 新页的空白处不会透出旧页文字。
         val pageStates = rememberSaveableStateHolder()
         AnimatedContent(
             targetState = page,
             transitionSpec = {
-                val exit = fadeOut(tween(Motion.Quick)) +
-                    slideOutHorizontally(Motion.exit(Motion.Quick)) {
-                        if (targetState == SettingsPage.Main) it / 8 else -it / 8
+                val forward = targetState != SettingsPage.Main
+                (
+                    slideInHorizontally(Motion.Springs.gentle<IntOffset>()) {
+                        if (forward) it else -it
                     }
-                if (targetState == SettingsPage.Main) {
-                    slideInHorizontally(Motion.enter(Motion.Standard)) { -it } togetherWith exit
-                } else {
-                    slideInHorizontally(Motion.enter(Motion.Page)) { it } togetherWith exit
-                }
+                    ) togetherWith (
+                    slideOutHorizontally(Motion.Springs.gentle<IntOffset>()) {
+                        val retreat = (it * 0.22f).toInt()
+                        if (forward) -retreat else retreat
+                    }
+                    )
             },
             modifier = Modifier.fillMaxSize(),
             label = "settings-page",
@@ -1012,7 +1009,7 @@ fun SettingsScreen(
         )
     }
     if (showOrchestrationInfo) {
-        androidx.compose.material3.AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { showOrchestrationInfo = false },
             title = { Text(stringResource(R.string.settings_orchestration_what)) },
             text = { Text(stringResource(R.string.settings_orchestration_what_body)) },
@@ -1429,7 +1426,7 @@ private fun LocalMediaSection(
     }
 
     if (confirmOpen) {
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { confirmOpen = false },
             title = { Text(stringResource(R.string.settings_local_media_clear_confirm_title)) },
             text = { Text(stringResource(R.string.settings_local_media_clear_confirm_body)) },

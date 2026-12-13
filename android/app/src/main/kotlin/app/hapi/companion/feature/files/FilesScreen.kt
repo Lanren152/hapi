@@ -65,7 +65,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.components.HapiSnackbarHost
+import app.hapi.companion.ui.components.HapiTabContent
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.feature.shared.ConnectionBanner
@@ -169,7 +172,7 @@ fun FilesScreen(
 
     HapiOverlayScaffold(
         modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { HapiSnackbarHost(snackbarHostState) },
         floatingTopBar = true,
         topBar = {
             HapiFloatingTopBar(
@@ -224,9 +227,9 @@ fun FilesScreen(
                 onSelect = { tab = it },
                 modifier = Modifier.padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.md),
             )
-            Crossfade(
+            HapiTabContent(
                 targetState = tab,
-                animationSpec = tween(Motion.Quick),
+                indexOf = { it },
                 label = "files-tab",
             ) { selected ->
                 when (selected) {
@@ -607,9 +610,9 @@ private fun BrowseTab(
                 val row = state.rows[index]
                 Box(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = Motion.enter(Motion.Quick),
-                        placementSpec = Motion.spec(Motion.Short),
-                        fadeOutSpec = Motion.exit(Motion.Quick),
+                        fadeInSpec = Motion.effects(Motion.Quick),
+                        placementSpec = Motion.Springs.smooth<IntOffset>(),
+                        fadeOutSpec = Motion.effects(Motion.Quick),
                     ),
                 ) {
                     when (row) {

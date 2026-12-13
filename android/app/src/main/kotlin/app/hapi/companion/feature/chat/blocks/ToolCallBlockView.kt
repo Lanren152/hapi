@@ -111,14 +111,18 @@ fun ToolCallBlockView(
             androidx.compose.animation.AnimatedVisibility(
                 visible = planProposal && expanded,
                 enter = androidx.compose.animation.expandVertically(
-                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                    animationSpec = app.hapi.companion.ui.theme.Motion.Springs.smooth(),
                 ) + androidx.compose.animation.fadeIn(
-                    animationSpec = app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Collapse),
+                    animationSpec = app.hapi.companion.ui.theme.Motion.effects(
+                        app.hapi.companion.ui.theme.Motion.Quick,
+                    ),
                 ),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = app.hapi.companion.ui.theme.Motion.exit(app.hapi.companion.ui.theme.Motion.Collapse),
+                    animationSpec = app.hapi.companion.ui.theme.Motion.Springs.smooth(),
                 ) + androidx.compose.animation.fadeOut(
-                    animationSpec = app.hapi.companion.ui.theme.Motion.exit(app.hapi.companion.ui.theme.Motion.Collapse),
+                    animationSpec = app.hapi.companion.ui.theme.Motion.effects(
+                        app.hapi.companion.ui.theme.Motion.Quick,
+                    ),
                 ),
             ) {
                 ToolCallBody(
@@ -311,7 +315,7 @@ internal fun StatusMark(
     }
     LaunchedEffect(animationKey) {
         if (progress.value < 1f) {
-            progress.animateTo(1f, Motion.enter(Motion.Quick))
+            progress.animateTo(1f, Motion.Springs.snappy<Float>())
         }
     }
     Box(

@@ -253,7 +253,7 @@ private fun LegacyDropdownMenu(
                 return@LaunchedEffect
             }
             if (popupVisible) {
-                progress.animateTo(1f, Motion.spatialIn(Motion.Standard))
+                progress.animateTo(1f, Motion.Springs.snappy<Float>())
             } else {
                 // 首次展开：窗口先落在 0.94/透明，等 Popup 首帧再起跑，
                 // 否则窗口创建会吃掉入场的前半段。
@@ -265,7 +265,7 @@ private fun LegacyDropdownMenu(
             // 点菜单项会立刻关：父页同时在横推，多留一帧就会压在目标页上。
             // 点空白/返回键关的才播退场。
             if (motionEnabled && outsideDismiss) {
-                progress.animateTo(0f, Motion.spatialOut(120))
+                progress.animateTo(0f, Motion.effects<Float>(Motion.Quick))
             }
             popupVisible = false
             progress.snapTo(1f)
@@ -284,8 +284,10 @@ private fun LegacyDropdownMenu(
             .graphicsLayer {
                 val p = progress.value
                 alpha = p
-                scaleX = 0.94f + 0.06f * p
-                scaleY = 0.94f + 0.06f * p
+                // V2 统一：进场 0.92→1（SpringSnappy），退场落到 0.94。
+                val start = if (expanded) 0.92f else 0.94f
+                scaleX = start + (1f - start) * p
+                scaleY = start + (1f - start) * p
                 transformOrigin = TransformOrigin(if (anchorAtEnd) 1f else 0f, 0f)
             }
             // 玻璃只铺在菜单自己的矩形里：快照裁切 + RenderEffect 模糊，
@@ -311,7 +313,7 @@ private fun LegacyDropdownMenu(
                 progress.snapTo(1f)
             } else if (progress.value < 1f) {
                 withFrameNanos { }
-                progress.animateTo(1f, Motion.spatialIn(Motion.Standard))
+                progress.animateTo(1f, Motion.Springs.snappy<Float>())
             }
         }
         Column { content() }
@@ -352,11 +354,11 @@ fun HapiMenuIcon(
         transitionSpec = {
             (fadeIn(Motion.effects(Motion.Quick)) + scaleIn(
                 initialScale = 0.72f,
-                animationSpec = Motion.spatialIn(Motion.Quick),
+                animationSpec = Motion.Springs.snappy<Float>(),
             )).togetherWith(
                 fadeOut(Motion.effects(Motion.Quick)) + scaleOut(
                     targetScale = 0.72f,
-                    animationSpec = Motion.spatialOut(Motion.Quick),
+                    animationSpec = Motion.Springs.snappy<Float>(),
                 ),
             )
         },

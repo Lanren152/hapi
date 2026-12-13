@@ -33,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import app.hapi.companion.ui.components.PillTabs
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HAPI_PRESS_SCALE_LARGE
+import app.hapi.companion.ui.components.HapiTabContent
+import app.hapi.companion.ui.components.hapiPressScale
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiPageHazeSource
@@ -161,9 +164,9 @@ fun UsageScreen(
                     bottom = MaterialTheme.spacing.sm,
                 ),
             )
-            Crossfade(
+            HapiTabContent(
                 targetState = tab,
-                animationSpec = tween(Motion.Quick),
+                indexOf = { it.ordinal },
                 label = "usage-tab",
             ) { current ->
                 when (current) {
@@ -363,10 +366,11 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
         android.animation.ValueAnimator.areAnimatorsEnabled()
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (motionEnabled) Motion.spatialIn(Motion.Quick) else snap(),
+        animationSpec = if (motionEnabled) Motion.Springs.smooth<Float>() else snap(),
         label = "quota-chevron",
     )
     val shape = MaterialTheme.shapes.medium
+    val interactionSource = remember { MutableInteractionSource() }
     // 二八配色：全屏只让“使用中”的额度卡透色，其余保持中性。
     val cardColor = if (quota.isActive) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
@@ -387,9 +391,14 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
             .hapiCardLift(cardColor, MaterialTheme.radii.card)
             .clip(shape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = LocalIndication.current,
+                interactionSource = interactionSource,
+                indication = null,
             ) { expanded = !expanded }
+            .hapiPressScale(
+                interactionSource,
+                pressedScale = HAPI_PRESS_SCALE_LARGE,
+                glowShape = shape,
+            )
             .clearAndSetSemantics {
                 contentDescription = spoken
                 role = Role.Button

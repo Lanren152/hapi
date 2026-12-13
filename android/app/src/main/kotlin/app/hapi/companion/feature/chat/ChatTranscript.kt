@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,6 +92,7 @@ import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.tapProbeListener
 import app.hapi.companion.ui.components.notifyA11ySubtreeChanged
+import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.ToolCallBlock
@@ -1069,7 +1069,7 @@ internal fun ChatTranscript(
         // 会话还在跑或有排队消息时 hub 必回 409（2026-12-13 曹大人报「点分叉
         // 就失败」）：这时不装样子，确认框直接说明原因，只留「知道了」。
         forkConfirm?.let { fork ->
-            AlertDialog(
+            HapiAlertDialog(
                 onDismissRequest = { forkConfirm = null },
                 title = {
                     Text(

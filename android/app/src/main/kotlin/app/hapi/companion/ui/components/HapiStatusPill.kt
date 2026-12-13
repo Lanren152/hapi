@@ -1,11 +1,11 @@
 package app.hapi.companion.ui.components
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapiSemantic
@@ -128,14 +129,14 @@ fun HapiStatusPill(
         AnimatedVisibility(
             visible = visible,
             modifier = modifier,
-            enter = fadeIn(tween(Motion.Quick, easing = Motion.Enter)) +
+            enter = fadeIn(tween(Motion.Quick, easing = Motion.Effects)) +
                 scaleIn(
-                    animationSpec = tween(Motion.Quick, easing = Motion.Enter),
+                    animationSpec = Motion.Springs.snappy<Float>(),
                     initialScale = 0.88f,
                 ),
-            exit = fadeOut(tween(Motion.Quick, easing = Motion.Exit)) +
+            exit = fadeOut(tween(Motion.Quick, easing = Motion.Effects)) +
                 scaleOut(
-                    animationSpec = tween(Motion.Quick, easing = Motion.Exit),
+                    animationSpec = Motion.Springs.snappy<Float>(),
                     targetScale = 0.82f,
                 ),
         ) {
@@ -163,24 +164,31 @@ private fun PillSurface(
             .widthIn(max = maxWidth)
             .animateContentSize(
                 animationSpec = if (motionEnabled) {
-                    spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    )
+                    // V2：胶囊伸缩不再用 MediumBouncy，临界之前不做果冻回弹。
+                    Motion.Springs.smooth<IntSize>()
                 } else {
-                    snap()
+                    snap<IntSize>()
                 },
             ),
     ) {
-        Text(
-            text = content.displayText,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .padding(horizontal = MaterialTheme.spacing.md, vertical = MaterialTheme.spacing.xxs)
-                .clearAndSetSemantics { contentDescription = content.spokenText },
-        )
+        // V2 §P1.6：文案切换用 120ms 纯透明度交叉淡化，不再硬跳。
+        AnimatedContent(
+                targetState = content.displayText,
+                transitionSpec = {
+                    fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                },
+                modifier = Modifier
+                    .padding(horizontal = MaterialTheme.spacing.md, vertical = MaterialTheme.spacing.xxs)
+                    .clearAndSetSemantics { contentDescription = content.spokenText },
+                label = "status-pill-text",
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
     }
 }
 

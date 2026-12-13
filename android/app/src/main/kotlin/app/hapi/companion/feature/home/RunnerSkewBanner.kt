@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.components.HapiAlertDialog
 
 /**
  * Runner 能力代差横幅（2026-11-06）：
@@ -61,7 +61,7 @@ internal fun RunnerSkewDialog(
     missingCapabilities: List<String>,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    HapiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.runner_skew_dialog_title)) },
         text = {

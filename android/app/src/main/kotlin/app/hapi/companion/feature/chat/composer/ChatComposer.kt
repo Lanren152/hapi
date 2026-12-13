@@ -107,6 +107,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
@@ -116,10 +118,12 @@ import app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentUi
 import app.hapi.companion.feature.chat.attachments.rememberChipThumbnail
 import app.hapi.companion.ui.theme.HapiGlassBackdrop
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiActionGlow
+import app.hapi.companion.ui.theme.hapiRimSweep
 import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
@@ -265,6 +269,9 @@ fun ChatComposer(
                 // 深色不投影，靠面色差 + 描边立住（§4 材质）。
                 modifier = Modifier
                     .fillMaxWidth()
+                    // V2 §P2.2：进入输入焦点时沿口扫一道 280ms 高光——
+                    // 键盘弹起、光标出现的同时给一个「玻璃被点亮」的确认。
+                    .hapiRimSweep(shape = fieldShape, trigger = fieldFocused)
                     .then(
                         when {
                             glassField -> if (MaterialTheme.hapi.isDark || glassFill == null) {
@@ -296,7 +303,7 @@ fun ChatComposer(
                     null
                 },
             ) {
-                Column(modifier = Modifier.animateContentSize(Motion.spatialIn(Motion.Short))) {
+                Column(modifier = Modifier.animateContentSize(Motion.Springs.smooth<IntSize>())) {
                     if (attachments.isNotEmpty()) {
                         LazyRow(
                             modifier = Modifier
@@ -309,9 +316,9 @@ fun ChatComposer(
                                 // 的缩略图连续让位，不再一帧重排。
                                 Box(
                                     modifier = Modifier.animateItem(
-                                        fadeInSpec = Motion.enter(Motion.Quick),
-                                        placementSpec = Motion.spec(Motion.Short),
-                                        fadeOutSpec = Motion.exit(Motion.Quick),
+                                        fadeInSpec = Motion.effects(Motion.Quick),
+                                        placementSpec = Motion.Springs.smooth<IntOffset>(),
+                                        fadeOutSpec = Motion.effects(Motion.Quick),
                                     ),
                                 ) {
                                     ComposerAttachmentChip(
@@ -751,12 +758,13 @@ private fun ComposerActionButton(
             .clip(CircleShape)
             .combinedClickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                // V2 §P0.3：玻璃控件不挂 M3 水波，按压反馈由 8% 覆膜 + 缩放负责。
+                indication = null,
                 enabled = enabled,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .hapiPressScale(interaction, enabled)
+            .hapiPressScale(interaction, enabled, glowShape = CircleShape)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
                 role = Role.Button
@@ -811,7 +819,7 @@ private fun spotlightModifier(interactionSource: InteractionSource, color: Color
     LaunchedEffect(pressed) {
         glow.animateTo(
             targetValue = if (pressed) 1f else 0f,
-            animationSpec = tween(durationMillis = Motion.Micro, easing = Motion.Easing),
+            animationSpec = tween(durationMillis = Motion.Micro, easing = Motion.Effects),
         )
     }
     var touch by remember { mutableStateOf(Offset.Unspecified) }
@@ -1153,11 +1161,11 @@ private fun PrimaryActionButton(
             transitionSpec = {
                 (fadeIn(tween(Motion.Quick)) + scaleIn(
                     initialScale = 0.9f,
-                    animationSpec = Motion.enter(Motion.Quick),
+                    animationSpec = Motion.Springs.snappy<Float>(),
                 )).togetherWith(
                     fadeOut(tween(Motion.Micro)) + scaleOut(
                         targetScale = 0.9f,
-                        animationSpec = Motion.exit(Motion.Micro),
+                        animationSpec = Motion.Springs.snappy<Float>(),
                     ),
                 )
             },

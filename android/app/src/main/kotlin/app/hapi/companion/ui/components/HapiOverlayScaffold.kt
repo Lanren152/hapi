@@ -165,12 +165,10 @@ fun HapiOverlayScaffold(
         lateArrival -> true
         else -> LocalPageTransitionSettled.current
     }
-    // 转场中立即变不透明（snap），结束后 120ms 淡出露出根层背景。
-    val veilAlpha by animateFloatAsState(
-        targetValue = if (transitionSettled) 0f else 1f,
-        animationSpec = if (transitionSettled) tween(120) else snap(),
-        label = "page-veil",
-    )
+    // 转场板（V2 §P1.4）：转场期间整页铺同一帧背景，落位当帧直接撤掉。
+    // 旧版在 settle 之后再淡 120ms，等于页停稳后整页又亮一下（用户实测是「闪」）；
+    // 现在由转场状态本身驱动，进出都在同一条时间线上，页停 = 板撤。
+    val veilAlpha = if (transitionSettled) 0f else 1f
 
     val pageHaze = rememberHazeState()
 

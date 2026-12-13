@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.EnterTransition
@@ -88,6 +89,8 @@ import androidx.compose.material3.Surface
 import app.hapi.companion.feature.home.RunnerSkewBanner
 import app.hapi.companion.feature.home.RunnerSkewDialog
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HAPI_PRESS_SCALE_LARGE
+import app.hapi.companion.ui.components.hapiPressScale
 import app.hapi.companion.ui.components.LocalHapiPageHazeState
 import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.softShadowTwoLayer
@@ -774,8 +777,8 @@ fun SessionListScreen(
             // 撑开/塌陷，列表会跳一下。
             AnimatedVisibility(
                 visible = searchOpen,
-                enter = expandVertically(Motion.enter(Motion.Short)) + fadeIn(Motion.enter(Motion.Quick)),
-                exit = shrinkVertically(Motion.exit(Motion.Quick)) + fadeOut(Motion.exit(Motion.Micro)),
+                enter = expandVertically(Motion.Springs.smooth<IntSize>()) + fadeIn(Motion.effects(Motion.Quick)),
+                exit = shrinkVertically(Motion.effects(Motion.Quick)) + fadeOut(Motion.effects(Motion.Micro)),
             ) {
                 SessionSearchBar(
                     query = searchQuery,
@@ -1043,10 +1046,10 @@ fun SessionListScreen(
                         // 不再往上叠，少占一行高度；灰面继续把它压在主按钮之下。
                         AnimatedVisibility(
                             visible = archivedShown,
-                            enter = fadeIn(Motion.enter(Motion.Quick)) +
-                                expandHorizontally(Motion.enter(Motion.Quick), expandFrom = Alignment.End),
-                            exit = fadeOut(Motion.exit(Motion.Quick)) +
-                                shrinkHorizontally(Motion.exit(Motion.Quick), shrinkTowards = Alignment.End),
+                            enter = fadeIn(Motion.effects(Motion.Quick)) +
+                                expandHorizontally(Motion.Springs.smooth<IntSize>(), expandFrom = Alignment.End),
+                            exit = fadeOut(Motion.effects(Motion.Quick)) +
+                                shrinkHorizontally(Motion.Springs.smooth<IntSize>(), shrinkTowards = Alignment.End),
                         ) {
                             ArchivedPill(
                                 count = archivedCountNow,
@@ -1558,7 +1561,7 @@ private fun OdometerDigit(
         if (steps <= 3) {
             position.animateTo(
                 targetValue = target,
-                animationSpec = Motion.Springs.Odometer,
+                animationSpec = Motion.Springs.odometer<Float>(),
             )
         } else {
             position.animateTo(targetValue = target, animationSpec = tween(durationMillis = Motion.Short))
@@ -2097,9 +2100,9 @@ private fun ArchivedGroupedRows(
                     entry = entry,
                     onToggle = { onToggleGroup(entry.parentId) },
                     modifier = Modifier.animateItem(
-                        fadeInSpec = Motion.enter(Motion.Quick),
-                        placementSpec = Motion.spec(Motion.Short),
-                        fadeOutSpec = Motion.exit(Motion.Quick),
+                        fadeInSpec = Motion.effects(Motion.Quick),
+                        placementSpec = Motion.Springs.smooth<IntOffset>(),
+                        fadeOutSpec = Motion.effects(Motion.Quick),
                     ),
                 )
                 is ArchiveEntry.Session -> SessionRow(
@@ -2583,13 +2586,13 @@ internal fun SessionRow(
     LaunchedEffect(Unit) {
         if (growOnAppear) {
             onGrowConsumed()
-            growProgress.animateTo(1f, tween(Motion.Short, easing = Motion.Enter))
+            growProgress.animateTo(1f, Motion.Springs.smooth<Float>())
         }
     }
     // 长按菜单正压着这一行：轻微提起 + 4% 轻底，只动绘制层，不改布局。
     val lift by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
-        animationSpec = tween(Motion.Micro, easing = Motion.Easing),
+        animationSpec = Motion.effects(Motion.Micro),
         label = "session-row-lift",
     )
     val liftTint = MaterialTheme.colorScheme.onSurface
@@ -2689,19 +2692,31 @@ internal fun SessionRow(
                     Modifier
                 },
             )
-            // M-21：新行从 55% 高度长到 100%，锚在顶部，下面的行由 placement 接住。
+            // M-21（V2 2026-12-14）：新行不再把文字纵向压扁。改等比缩放 0.96→1、
+            // 透明度 0→1、向上 8dp 归位，锚点在顶部，下面的行由 placement 接住。
             // 长按提起态只叠在同一 graphicsLayer 上，不参与测量。
             .graphicsLayer {
                 val grow = growProgress.value
                 val liftValue = lift
                 if (grow < 1f) {
-                    scaleY = 0.55f + 0.45f * grow
-                    transformOrigin = TransformOrigin(0f, 0f)
+                    val scale = 0.96f + 0.04f * grow
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = grow
+                    translationY = (1f - grow) * 8.dp.toPx()
+                    transformOrigin = TransformOrigin(0.5f, 0f)
                 } else if (liftValue > 0f) {
+                    alpha = 1f
+                    translationY = 0f
                     val scale = 1f + 0.015f * liftValue
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
+                } else {
+                    alpha = 1f
+                    translationY = 0f
+                    scaleX = 1f
+                    scaleY = 1f
                 }
             }
             // 4% onSurface 轻底：drawBehind 不影响行的测量尺寸和间距。
@@ -2745,14 +2760,20 @@ internal fun SessionRow(
                 modifier = Modifier
                     .weight(1f)
                     .onGloballyPositioned { rowBounds = it.boundsInRoot() }
-                    // 轻点仍走标准 clickable（保留 ripple、滚动取消与 48dp 触点）；
+                    // 轻点仍走标准 clickable（滚动取消与 48dp 触点保留）；
+                    // V2 §P0.3：卡片是玻璃面，不叠 M3 水波，按压由 8% 覆膜 + 0.985 缩放负责。
                     // 长按由下面的 pointerInput 计时，到点后接管整条手势，松手不再触发点击。
                     .clickable(
                         interactionSource = pressInteraction,
-                        indication = LocalIndication.current,
+                        indication = null,
                         onClick = {
                             if (selection != null) selection.toggle(row) else onOpen(row.id)
                         },
+                    )
+                    .hapiPressScale(
+                        pressInteraction,
+                        pressedScale = HAPI_PRESS_SCALE_LARGE,
+                        glowShape = RoundedCornerShape(12.dp),
                     )
                     .semantics {
                         onLongClick(label = quickMenuLabel) {
@@ -2947,13 +2968,13 @@ internal fun SessionRow(
                         .size(48.dp)
                         .semantics { stateDescription = toggleStateLabel },
                 ) {
-                    // 折叠/展开用同一个箭头转 180°（M-01 组件档），不再换图标闪一下。
+                    // 折叠/展开（V2）：向下箭头展开时顺时针转 180° 朝上，SpringSmooth。
                     val chevronMotion = LocalAmbientMotion.current &&
                         android.animation.ValueAnimator.areAnimatorsEnabled()
                     val chevron by animateFloatAsState(
                         targetValue = if (collapsed) 0f else 180f,
                         animationSpec = if (chevronMotion) {
-                            Motion.spatialIn(Motion.Short)
+                            Motion.Springs.smooth<Float>()
                         } else {
                             snap()
                         },
@@ -3548,7 +3569,7 @@ private fun RemovedRowsOverlay(ghosts: List<RemovedRowGhost>) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(ghosts) {
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(Motion.Short, easing = Motion.Exit))
+        progress.animateTo(1f, Motion.Springs.smooth<Float>())
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
@@ -3568,9 +3589,13 @@ private fun RemovedRowsOverlay(ghosts: List<RemovedRowGhost>) {
                     .width(width)
                     .height(height)
                     .graphicsLayer {
+                        // V2：移除不再把文字压扁。等比缩到 0.96、淡出、向下 8dp。
                         alpha = 1f - progress.value
-                        scaleY = 1f - 0.45f * progress.value
-                        transformOrigin = TransformOrigin(0f, 0f)
+                        val scale = 1f - 0.04f * progress.value
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = progress.value * 8.dp.toPx()
+                        transformOrigin = TransformOrigin(0.5f, 0f)
                     }
                     // 盖住下面正在合拢的行，避免两层文字叠在一起。
                     .background(MaterialTheme.colorScheme.background)
@@ -3716,8 +3741,8 @@ private fun SessionPressMenuOverlay(
                 .fillMaxSize()
                 .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
         ) {
-        // 轻模态压暗：和菜单同进同出，点空白关闭。深色主题需要更重一点才看得出层级。
-        val scrimAlpha = if (MaterialTheme.hapi.isDark) 0.24f else 0.16f
+        // 轻模态压暗（V2 统一）：浅色 0.20 / 深色 0.14，150ms 淡入淡出。
+        val scrimAlpha = if (MaterialTheme.hapi.isDark) 0.14f else 0.20f
         AnimatedVisibility(
             visible = menu != null,
             enter = if (motionEnabled) {
@@ -3795,18 +3820,18 @@ private fun SessionPressMenuOverlay(
                 enter = if (motionEnabled) {
                     fadeIn(tween(Motion.Quick, easing = Motion.Effects)) +
                         scaleIn(
-                            animationSpec = tween(Motion.Quick, easing = Motion.SpatialEnter),
-                            initialScale = 0.90f,
+                            animationSpec = Motion.Springs.snappy<Float>(),
+                            initialScale = 0.92f,
                             transformOrigin = origin,
                         )
                 } else {
                     EnterTransition.None
                 },
                 exit = if (motionEnabled) {
-                    fadeOut(tween(Motion.Micro, easing = Motion.Effects)) +
+                    fadeOut(tween(Motion.Quick, easing = Motion.Effects)) +
                         scaleOut(
-                            animationSpec = tween(Motion.Micro, easing = Motion.SpatialExit),
-                            targetScale = 0.90f,
+                            animationSpec = Motion.effects<Float>(Motion.Quick),
+                            targetScale = 0.94f,
                             transformOrigin = origin,
                         )
                 } else {
@@ -4235,7 +4260,14 @@ private fun HealthBar(label: String, value: Double?, modifier: Modifier = Modifi
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth((fillPercent / 100f).coerceIn(0f, 1f))
+                    .fillMaxWidth()
+                    // V2 §P0.5：填充条只缩不重排。原来每帧改宽度会触发一次测量，
+                    // 健康数据每秒刷新时整行都在重排；scaleX 在绘制阶段完成，
+                    // 左端固定（transformOrigin 0,0.5），视觉结果一样。
+                    .graphicsLayer {
+                        scaleX = (fillPercent / 100f).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .background(fill),
             )
         }

@@ -53,8 +53,9 @@ internal fun Modifier.sessionTitleSharedElement(sessionId: String?): Modifier {
         this@sessionTitleSharedElement.sharedElement(
             sharedContentState = rememberSharedContentState(key = sessionTitleSharedKey(sessionId)),
             animatedVisibilityScope = visibility,
-            // 位置/尺寸走全 app 的 Motion token，和页面横推同一条时间线（Page 300ms）。
-            boundsTransform = { _, _ -> Motion.spatialIn(Motion.Page) },
+            // 位置/尺寸走全 app 的 Motion token：和页面轻视差同一条 SpringGentle 时间线，
+            // 标题落位与页面落位同时结束，不会出现「页停了标题还在追」。
+            boundsTransform = { _, _ -> Motion.Springs.gentle() },
         )
     }
 }

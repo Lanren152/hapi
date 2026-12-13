@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -118,9 +118,11 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
         if (expanded) R.string.chat_reasoning_state_expanded else R.string.chat_reasoning_state_collapsed,
     )
     // A8（2026-11-22）：旋转箭头 + 纯文字标签，去掉 emoji 和 ▸/▾ 字符箭头。
+    // V2 §P1.5（2026-12-14）：全 app 箭头统一「下 → 上」180°，SpringSmooth。
+    // 旧版是右箭头转 90°（▸→▾），和设置页/用量页的 180° 不是一套语法。
     val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = Motion.spec(Motion.Quick),
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = Motion.Springs.smooth<Float>(),
         label = "reasoning-chevron",
     )
 
@@ -144,7 +146,7 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = Icons.Filled.KeyboardArrowDown,
                 contentDescription = null,
                 tint = hint,
                 modifier = Modifier

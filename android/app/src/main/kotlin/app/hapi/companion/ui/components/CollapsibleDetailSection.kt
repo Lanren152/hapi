@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,10 +93,10 @@ internal fun CollapsibleDetailSection(
             revealClock.snapTo(if (expanded) 1f else 0f)
         } else if (expanded) {
             revealClock.snapTo(0f)
-            revealClock.animateTo(1f, tween(Motion.Collapse, easing = Motion.Enter))
+            revealClock.animateTo(1f, Motion.Springs.smooth<Float>())
         } else {
             // 和 AnimatedVisibility 的 shrink 同时结束，卡片不会先空掉再塌。
-            revealClock.animateTo(0f, tween(Motion.Short, easing = Motion.Exit))
+            revealClock.animateTo(0f, Motion.Springs.smooth<Float>())
         }
     }
 
@@ -128,8 +129,8 @@ internal fun CollapsibleDetailSection(
         // 内容有界、一次只有一处，高度动画在这里是安全且必要的。
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(animationSpec = Motion.enter(Motion.Collapse)),
-            exit = shrinkVertically(animationSpec = Motion.exit(Motion.Short)),
+            enter = expandVertically(animationSpec = Motion.Springs.smooth<IntSize>()),
+            exit = shrinkVertically(animationSpec = Motion.Springs.smooth<IntSize>()),
         ) {
             val railColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
             Box(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {

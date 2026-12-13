@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +35,7 @@ import app.hapi.companion.R
 import app.hapi.companion.feature.chat.stableId
 import app.hapi.companion.ui.components.textShareIntent
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.protocol.chat.VisibleChatBlock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -175,7 +175,7 @@ internal fun ShareTurnDialog(
         }
     }
 
-    AlertDialog(
+    HapiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(chooserTitle) },
         text = {

@@ -65,7 +65,7 @@ fun DailyBarChart(
     val growth = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(bars) {
         growth.snapTo(0f)
-        growth.animateTo(1f, app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Page))
+        growth.animateTo(1f, app.hapi.companion.ui.theme.Motion.Springs.gentle<Float>())
     }
 
     val barColor = MaterialTheme.hapi.progress

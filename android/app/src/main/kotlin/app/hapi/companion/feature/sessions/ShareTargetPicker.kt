@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +44,7 @@ import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.components.HapiAlertDialog
 
 /**
  * 系统分享的「选择会话」页（2026-10-25，照微信那套）：
@@ -207,7 +207,7 @@ internal fun ShareTargetPicker(
 
     // 选好之后先确认：能补一句话，也能看清到底发给谁（WeChat 那套）。
     if (confirmOpen) {
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { confirmOpen = false },
             title = {
                 Text(

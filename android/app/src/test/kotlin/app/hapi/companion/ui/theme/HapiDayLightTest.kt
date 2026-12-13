@@ -134,8 +134,8 @@ class HapiDayLightTest {
 
     @Test
     fun `meteors cross the sky on their own schedule`() {
-        // 流星（2026-12-13 曹大人要）：7–16 秒一颗，出现率约一成，
-        // 头尾都在屏内，透明度有界，时间轴回绕后一致。
+        // 流星（2026-12-13 曹大人要；2026-12-14 V2 §P0.6 放宽节奏）：
+        // 30–45 秒一颗、首颗 6–10 秒，头尾都在屏内，透明度有界，时间轴回绕后一致。
         assertNull(hapiMeteorAt(0f))
         assertNull(hapiMeteorAt(-3f))
         var seen = 0
@@ -152,7 +152,8 @@ class HapiDayLightTest {
             }
             t += 0.05f
         }
-        assertTrue("流星出现次数 $seen", seen in 1500..6000)
-        assertEquals(hapiMeteorAt(5.2f), hapiMeteorAt(5.2f + METEOR_LOOP_SECONDS))
+        // 1800 秒 / 平均 37.5 秒 ≈ 48 颗，每颗约 1 秒（20 个采样点）→ 约 900–1100。
+        assertTrue("流星出现次数 $seen", seen in 600..1700)
+        assertEquals(hapiMeteorAt(10.5f), hapiMeteorAt(10.5f + METEOR_LOOP_SECONDS))
     }
 }

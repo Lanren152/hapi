@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
@@ -129,7 +131,7 @@ fun HapiOverlayHost(
     val menuScrim = remember { HapiMenuScrimState() }
     val menuScrimAlpha by animateFloatAsState(
         targetValue = if (menuScrim.visible) 1f else 0f,
-        animationSpec = tween(140),
+        animationSpec = tween(Motion.Quick, easing = Motion.Effects),
         label = "menu-scrim",
     )
 
@@ -164,7 +166,7 @@ fun HapiOverlayHost(
                     }
                     // 模态语义：浮层在场时整页对读屏隐身，关闭即恢复（含退场动画期间）。
                     .then(
-                        if (visible != null || host.menuEntry != null) {
+                        if (visible != null || host.menuEntry != null || host.dialogEntry != null) {
                             Modifier.clearAndSetSemantics {}
                         } else {
                             Modifier
@@ -178,7 +180,12 @@ fun HapiOverlayHost(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.16f * menuScrimAlpha))
+                        .background(
+                            Color.Black.copy(
+                                // V2：菜单压暗浅 0.20 / 深 0.14。
+                                alpha = (if (MaterialTheme.hapi.isDark) 0.14f else 0.20f) * menuScrimAlpha,
+                            ),
+                        )
                         .pointerInput(menuScrim) {
                             detectTapGestures { menuScrim.dismiss() }
                         },
@@ -190,10 +197,10 @@ fun HapiOverlayHost(
             }
 
             if (visible != null) {
-                // V2.1：玻璃浮层遮罩浅 24% / 深 18%（2026-12-14 再降一档：
-                // 遮罩太重时背后没有光，玻璃再透也只剩一块灰）；纸张家族仍用 42%。
+                // V2 §P1.2：浅色遮罩永远重于深色（浅色浮层容易发漂）。
+                // 浅 0.32 / 深 0.26，仍按 p² 起手，避免滑入第一帧整页突暗。
                 val sheetScrimAlpha = if (MaterialTheme.hapi.glassSurface != null) {
-                    if (MaterialTheme.hapi.isDark) 0.18f else 0.24f
+                    if (MaterialTheme.hapi.isDark) 0.26f else 0.32f
                 } else {
                     ScrimAlpha
                 }
@@ -216,6 +223,9 @@ fun HapiOverlayHost(
                 )
                 HapiOverlaySheetLayer(host, visible)
             }
+
+            // 模态框永远在最上层：它可以叠在底部浮层之上（例如浮层里点删除再确认）。
+            host.dialogEntry?.let { dialog -> HapiDialogLayer(host, dialog) }
         }
     }
 }
@@ -296,6 +306,24 @@ internal data class HapiMenuSpec(
     val transitionSettled: Boolean,
 )
 
+/** 窗口内模态框（V2 §P1.3）：和页面同一个窗口，玻璃能采到真的背景。 */
+@Stable
+internal class HapiDialogEntry {
+    var spec by mutableStateOf<HapiDialogSpec?>(null)
+    val progress = Animatable(0f)
+    internal var job: Job? = null
+}
+
+@Immutable
+internal data class HapiDialogSpec(
+    val onDismissRequest: () -> Unit,
+    val content: @Composable ColumnScope.() -> Unit,
+    val lifecycleOwner: LifecycleOwner,
+    val viewModelStoreOwner: ViewModelStoreOwner?,
+    val saveableStateRegistry: SaveableStateRegistry?,
+    val transitionSettled: Boolean,
+)
+
 /**
  * Host 的浮层栈。一次只展示最上面一个（本 App 不会同时开两张 sheet）；
  * 关闭时先把最后一个快照留在 [exiting] 上播完退场，再释放。
@@ -328,7 +356,7 @@ internal class HapiOverlayHostState {
                 entry.progress.snapTo(1f)
                 return@launch
             }
-            entry.progress.animateTo(1f, tween(Motion.Standard, easing = Motion.SpatialEnter))
+            entry.progress.animateTo(1f, Motion.Springs.snappy<Float>())
         }
     }
 
@@ -338,7 +366,7 @@ internal class HapiOverlayHostState {
         val scope = scope ?: return
         entry.job = scope.launch {
             if (ValueAnimator.areAnimatorsEnabled()) {
-                entry.progress.animateTo(0f, tween(140, easing = Motion.SpatialExit))
+                entry.progress.animateTo(0f, Motion.effects<Float>(Motion.Quick))
             }
             if (menuEntry === entry) menuEntry = null
         }
@@ -348,6 +376,47 @@ internal class HapiOverlayHostState {
         if (menuEntry !== entry) return
         entry.job?.cancel()
         menuEntry = null
+    }
+
+    /** 当前窗口内模态框（V2 §P1.3）；同一时刻只开一个。 */
+    internal var dialogEntry by mutableStateOf<HapiDialogEntry?>(null)
+        private set
+
+    internal fun newDialogEntry(): HapiDialogEntry = HapiDialogEntry()
+
+    internal fun showDialog(entry: HapiDialogEntry) {
+        if (dialogEntry === entry && entry.job?.isActive == true) return
+        dialogEntry?.job?.cancel()
+        dialogEntry = entry
+        entry.job?.cancel()
+        val scope = scope ?: return
+        entry.job = scope.launch {
+            entry.progress.snapTo(0f)
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                entry.progress.snapTo(1f)
+                return@launch
+            }
+            // V2：模态框入场走 SpringSnappy，和菜单同一档手感。
+            entry.progress.animateTo(1f, Motion.Springs.snappy<Float>())
+        }
+    }
+
+    internal fun hideDialog(entry: HapiDialogEntry) {
+        if (dialogEntry !== entry) return
+        entry.job?.cancel()
+        val scope = scope ?: return
+        entry.job = scope.launch {
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                entry.progress.animateTo(0f, Motion.effects<Float>(Motion.Quick))
+            }
+            if (dialogEntry === entry) dialogEntry = null
+        }
+    }
+
+    internal fun removeDialog(entry: HapiDialogEntry) {
+        if (dialogEntry !== entry) return
+        entry.job?.cancel()
+        dialogEntry = null
     }
 
     internal val visibleEntry: HapiOverlayEntry?
@@ -368,7 +437,7 @@ internal class HapiOverlayHostState {
                 progress.snapTo(1f)
                 return@launch
             }
-            progress.animateTo(1f, tween(Motion.SheetIn, easing = Motion.SpatialEnter))
+            progress.animateTo(1f, Motion.Springs.gentle<Float>())
         }
     }
 
@@ -402,7 +471,7 @@ internal class HapiOverlayHostState {
             progress.snapTo(from.coerceIn(0f, 1f))
             while (true) {
                 if (animate) {
-                    progress.animateTo(0f, tween(Motion.SheetOut, easing = Motion.SpatialExit))
+                    progress.animateTo(0f, Motion.Springs.gentle<Float>())
                 } else {
                     progress.snapTo(0f)
                 }
@@ -413,7 +482,7 @@ internal class HapiOverlayHostState {
                 // 调用点拒绝了关闭（例如脏表单）：回弹到展开态，等下一次关闭请求。
                 exiting = null
                 if (animate) {
-                    progress.animateTo(1f, tween(Motion.SheetIn, easing = Motion.SpatialEnter))
+                    progress.animateTo(1f, Motion.Springs.gentle<Float>())
                 } else {
                     progress.snapTo(1f)
                 }
@@ -472,12 +541,14 @@ private fun HapiMenuLayer(host: HapiOverlayHostState, entry: HapiMenuEntry) {
                         .graphicsLayer {
                             val p = entry.progress.value
                             alpha = p
-                            scaleX = 0.94f + 0.06f * p
-                            scaleY = 0.94f + 0.06f * p
+                            // V2 统一：菜单进场 0.92→1，退场落到 0.94。
+                            val start = if (entry.progress.targetValue >= 1f) 0.92f else 0.94f
+                            scaleX = start + (1f - start) * p
+                            scaleY = start + (1f - start) * p
                             transformOrigin = TransformOrigin(if (spec.anchorAtEnd) 1f else 0f, 0f)
                         }
                         .shadow(12.dp, shape, clip = false)
-                        .hapiMenuGlassSurface()
+                        .hapiMenuGlassSurface(reveal = entry.progress.value)
                         .focusRequester(focusRequester)
                         .verticalScroll(rememberScrollState())
                         .focusable()
@@ -535,6 +606,87 @@ private fun HapiMenuLayer(host: HapiOverlayHostState, entry: HapiMenuEntry) {
 }
 
 /**
+ * 窗口内模态框（V2 §P1.3，2026-12-14）。
+ *
+ * 为什么不用 M3 `AlertDialog`：它另开一个 Dialog 窗口，玻璃拿不到页面背景
+ * （Haze 采不到别的窗口），只能退化成一块纯色板。这里把内容组合进 Host：
+ * 同一个窗口、同一份 Haze 采样、同一套天光沿口，和底部浮层/菜单是一个家族。
+ *
+ * 入场 0.92→1 + 透明度，SpringSnappy；退场 Quick（150ms）直线淡出——模态框
+ * 关闭要干脆，不能拖在页面切换前面。
+ *
+ * 无障碍：页面在 Host 里被 `clearAndSetSemantics` 隐身，读屏只剩这一层；
+ * 打开后两帧把焦点落到卡片上再前进一格，和菜单一致。
+ */
+@Composable
+private fun HapiDialogLayer(host: HapiOverlayHostState, entry: HapiDialogEntry) {
+    val spec = entry.spec ?: return
+    val shape = RoundedCornerShape(MaterialTheme.radii.card)
+    val focusRequester = remember(entry) { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    BackHandler { spec.onDismissRequest() }
+    LaunchedEffect(entry) {
+        withFrameNanos { }
+        withFrameNanos { }
+        val focused = runCatching { focusRequester.requestFocus() }.getOrDefault(false)
+        if (focused) {
+            withFrameNanos { }
+            runCatching { focusManager.moveFocus(FocusDirection.Next) }
+        }
+    }
+
+    val providedLocals = buildList<ProvidedValue<*>> {
+        add(LocalLifecycleOwner provides spec.lifecycleOwner)
+        add(LocalPageTransitionSettled provides spec.transitionSettled)
+        spec.viewModelStoreOwner?.let { add(LocalViewModelStoreOwner provides it) }
+        spec.saveableStateRegistry?.let { add(LocalSaveableStateRegistry provides it) }
+    }
+
+    CompositionLocalProvider(*providedLocals.toTypedArray()) {
+        Box(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val p = entry.progress.value
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // V2 §P1.2：浅色遮罩重于深色，和浮层同一档。
+                    .background(
+                        Color.Black.copy(
+                            alpha = (if (MaterialTheme.hapi.isDark) 0.26f else 0.32f) * p,
+                        ),
+                    )
+                    .pointerInput(entry) {
+                        detectTapGestures { spec.onDismissRequest() }
+                    },
+            )
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 28.dp, vertical = 24.dp)
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = p
+                        val start = if (entry.progress.targetValue >= 1f) 0.92f else 0.94f
+                        scaleX = start + (1f - start) * p
+                        scaleY = start + (1f - start) * p
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    }
+                    .shadow(24.dp, shape, clip = false)
+                    .hapiMenuGlassSurface(reveal = entry.progress.value)
+                    .focusRequester(focusRequester)
+                    .focusable()
+                    .padding(24.dp),
+            ) {
+                spec.content(this)
+            }
+        }
+    }
+}
+
+/**
  * 浮层的实际绘制：滑动/形变、拖拽、返回键、IME 与安全区。
  *
  * 以 `availableSize`（IME 让出键盘后的可视区）为坐标系；`originBounds` 是窗口
@@ -552,8 +704,20 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
     val focusRequester = remember(entry) { FocusRequester() }
     val sheetHeightPx = sheetSize.height.toFloat()
     val dismissDistancePx = max(sheetHeightPx * 0.30f, with(density) { 96.dp.toPx() })
+    // V2 §P2.4：拖过关闭阈值时给一次触感反馈（只响一次，回弹后再拖会再响）。
+    val haptics = LocalHapticFeedback.current
+    var dismissArmed by remember(entry) { mutableStateOf(false) }
+    fun updateDrag(next: Float) {
+        dragOffset = next
+        val armed = sheetHeightPx > 0f && next > dismissDistancePx
+        if (armed && !dismissArmed) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        dismissArmed = armed
+    }
 
-    suspend fun settleBack() {
+    // V2 P0：松手未过阈值时带回弹速度走弹簧，不再用反向加速的 tween 撞墙。
+    suspend fun settleBack(velocity: Float = 0f) {
         if (!ValueAnimator.areAnimatorsEnabled()) {
             dragOffset = 0f
             return
@@ -561,7 +725,8 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
         animate(
             initialValue = dragOffset,
             targetValue = 0f,
-            animationSpec = tween(Motion.Quick, easing = Motion.Exit),
+            initialVelocity = velocity,
+            animationSpec = Motion.Springs.settle<Float>(),
         ) { value, _ -> dragOffset = value }
     }
 
@@ -569,7 +734,7 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
         val dismiss = velocity > DragDismissVelocity ||
             (sheetHeightPx > 0f && dragOffset > dismissDistancePx)
         if (!dismiss) {
-            scope.launch { settleBack() }
+            scope.launch { settleBack(velocity) }
             return
         }
         val from = if (sheetHeightPx > 0f) {
@@ -594,7 +759,7 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
             }
             val next = (dragOffset + available.y).coerceAtLeast(0f)
             val used = next - dragOffset
-            dragOffset = next
+            updateDrag(next)
             return Offset(0f, used)
         }
 
@@ -608,7 +773,7 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
             if (limit <= 0f) return Offset.Zero
             val next = (dragOffset + available.y).coerceIn(0f, limit)
             val used = next - dragOffset
-            dragOffset = next
+            updateDrag(next)
             return Offset(0f, used)
         }
 
@@ -725,6 +890,8 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
                             // 弹层面积大、正文密：罩色只让一成多，别透到读不清。
                             fillScale = 0.88f,
                             refract = true,
+                            // V2 §P2.1：玻璃跟着滑入进度长出来。
+                            reveal = host.progress.value,
                         )
                     }
                     Column(

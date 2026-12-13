@@ -210,9 +210,12 @@ fun hapiFloatingChipBorder(): BorderStroke {
  * 30dp 背景模糊 + 菜单烟熏色 + 跟天光转的沿口与薄雾（2026-12-14）。
  */
 @Composable
-fun Modifier.hapiMenuGlassSurface(): Modifier {
+fun Modifier.hapiMenuGlassSurface(reveal: Float = 1f): Modifier {
+    val r = reveal.coerceIn(0f, 1f)
     val shape = RoundedCornerShape(MaterialTheme.radii.card)
-    val tint = hapiMenuSurfaceColor()
+    val tintBase = hapiMenuSurfaceColor()
+    // V2 §P2.1：玻璃跟着出场进度长出来——罩色、模糊半径、沿口一起淡入。
+    val tint = tintBase.copy(alpha = (tintBase.alpha * r).coerceIn(0f, 1f))
     val hazeState = LocalHapiHazeState.current
     val haze = if (hazeState != null) {
         Modifier.hazeEffect(
@@ -220,7 +223,7 @@ fun Modifier.hapiMenuGlassSurface(): Modifier {
             style = HazeStyle(
                 backgroundColor = tint.compositeOver(MaterialTheme.colorScheme.background),
                 tints = listOf(HazeTint(tint)),
-                blurRadius = 30.dp,
+                blurRadius = 30.dp * r,
                 noiseFactor = 0f,
                 fallbackTint = HazeTint(tint),
             ),
@@ -231,7 +234,7 @@ fun Modifier.hapiMenuGlassSurface(): Modifier {
     val material = hapiGlassMaterial()
     // 沿口、薄雾、内阴影共用一份光源（2026-12-14）：菜单以前是写死的「顶亮底暗」，
     // 和会转的胶囊并排时像另一个年代的东西。
-    val lighting = rememberLitRim(material, focused = false)
+    val lighting = rememberLitRim(material, focused = false, reveal = r)
     return this
         .clip(shape)
         .then(haze)
@@ -383,7 +386,13 @@ private class GlassLighting(
 private fun rememberLitRim(
     material: HapiMaterial,
     focused: Boolean,
+    /**
+     * 出场进度（V2 §P2.1，2026-12-14）：0 = 还没有玻璃，1 = 完全成形。
+     * 沿口和薄雾按它淡入，弹层滑入时玻璃是「长出来」的，不是先有一块再亮起来。
+     */
+    reveal: Float = 1f,
 ): GlassLighting {
+    val r = reveal.coerceIn(0f, 1f)
     val light = LocalHapiLight.current
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -417,7 +426,7 @@ private fun rememberLitRim(
     val start = Offset(half.x + ux * projection, half.y + uy * projection)
     val end = Offset(half.x - ux * projection, half.y - uy * projection)
     val boost = (0.72f + 0.55f * light.intensity) * if (focused) 1.5f else 1f
-    val litAlpha = (material.rimTop.alpha * boost).coerceAtMost(1f)
+    val litAlpha = (material.rimTop.alpha * boost * r).coerceAtMost(1f)
     // 迎光面：白与时段色温的克制混合；深色季少混一点，避免沿口发脏。
     val lit = lerp(Color.White, light.color, if (dark) 0.30f else 0.38f)
         .copy(alpha = litAlpha)
@@ -433,7 +442,7 @@ private fun rememberLitRim(
     val sheenAlpha = (
         material.sheenAlpha * (0.30f + 0.80f * light.intensity) *
             if (focused) 1.35f else 1f
-        ).coerceIn(0f, 0.92f)
+        ).coerceIn(0f, 0.92f) * r
     return GlassLighting(
         rim = brush,
         sheen = GlassSheen(ux = ux, uy = uy, color = lit, alpha = sheenAlpha),
@@ -470,6 +479,8 @@ fun BoxScope.HapiGlassBackdrop(
     focused: Boolean = false,
     refract: Boolean = false,
     probeName: String? = null,
+    /** 出场进度（V2 §P2.1）：0 = 无玻璃，1 = 完全成形。弹层传自己的 progress。 */
+    reveal: Float = 1f,
 ) {
     Box(
         Modifier
@@ -485,6 +496,7 @@ fun BoxScope.HapiGlassBackdrop(
                 blurRadius = blurRadius,
                 probeName = probeName,
                 refract = refract,
+                reveal = reveal,
             ),
     )
 }
@@ -536,8 +548,17 @@ fun Modifier.hapiLiquidGlass(
      * API 33+ 走局部 AGSL；API 31–32 只保留 Haze 模糊 + 饱和度补偿。
      */
     refract: Boolean = false,
+    /**
+     * 出场进度（V2 §P2.1，2026-12-14）：0 = 还没成形，1 = 完整玻璃。
+     * 罩色、背后模糊半径、折射透镜、沿口/薄雾都按它线性长出来——
+     * 弹层滑入的过程中玻璃和内容一起「变实」，不是先出现一块板再亮。
+     * 常驻玻璃不传，默认 1，行为不变。
+     */
+    reveal: Float = 1f,
 ): Modifier {
     if (MaterialTheme.hapi.glassSurface == null) return this
+    val revealFraction = reveal.coerceIn(0f, 1f)
+    if (revealFraction <= 0.01f) return this
     val material = hapiGlassMaterial()
     val refraction = remember { GlassRefraction() }
     val light = LocalHapiLight.current
@@ -546,8 +567,8 @@ fun Modifier.hapiLiquidGlass(
             renderEffect = refraction.effect(
                 widthPx = size.width,
                 heightPx = size.height,
-                radiusPx = lensRadius.toPx(),
-                bandPx = lensEdge.toPx(),
+                radiusPx = lensRadius.toPx() * revealFraction,
+                bandPx = lensEdge.toPx() * revealFraction,
                 density = this,
                 lightX = light.x,
                 lightY = light.y,
@@ -593,9 +614,9 @@ fun Modifier.hapiLiquidGlass(
     val darkFill = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val fill = if (refract) {
         val scale = fillScale ?: if (darkFill) 0.62f else 0.78f
-        baseFill.copy(alpha = (baseFill.alpha * scale).coerceIn(0f, 1f))
+        baseFill.copy(alpha = (baseFill.alpha * scale * revealFraction).coerceIn(0f, 1f))
     } else {
-        baseFill
+        baseFill.copy(alpha = (baseFill.alpha * revealFraction).coerceIn(0f, 1f))
     }
     // 探针模式下罩色让位（见上）：否则外层拿到的永远是一块不透明的板。
     val backdropFill = if (probeOn) Color.Transparent else fill
@@ -616,7 +637,7 @@ fun Modifier.hapiLiquidGlass(
                         backdropFill.compositeOver(MaterialTheme.colorScheme.background)
                     },
                     tints = if (probeOn) emptyList() else listOf(HazeTint(fill)),
-                    blurRadius = blurRadius,
+                    blurRadius = blurRadius * revealFraction,
                     noiseFactor = 0f,
                     fallbackTint = HazeTint(fill),
                 ),
@@ -627,7 +648,7 @@ fun Modifier.hapiLiquidGlass(
     // 沿口跟着 24 小时主光源转：迎光面混时段色温，背光面收到极淡；
     // 聚焦仍是「沿口提亮」这条状态（V-01），由 helper 里的 boost 承担。
     // 薄雾和内阴影用同一份方向（2026-12-14），三件反光不再各说各话。
-    val lighting = rememberLitRim(material, focused)
+    val lighting = rememberLitRim(material, focused, revealFraction)
     return this
         .clip(shape)
         // 探针层必须包在 Haze 外面：它要读的正是 Haze 画完的那一版像素。

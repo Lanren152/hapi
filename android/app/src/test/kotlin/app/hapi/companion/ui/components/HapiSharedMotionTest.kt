@@ -8,15 +8,18 @@ class HapiSharedMotionTest {
 
     @Test
     fun `press scale only applies to enabled buttons while motion is allowed`() {
-        assertEquals(0.96f, hapiPressScaleTarget(pressed = true, enabled = true, motionEnabled = true))
+        // V2 §P0.3（2026-12-14）：小控件 0.97、大控件 0.985，按压覆膜 8%。
+        assertEquals(HAPI_PRESS_SCALE, hapiPressScaleTarget(pressed = true, enabled = true, motionEnabled = true))
+        assertEquals(0.97f, HAPI_PRESS_SCALE)
         assertEquals(1f, hapiPressScaleTarget(pressed = false, enabled = true, motionEnabled = true))
         assertEquals(1f, hapiPressScaleTarget(pressed = true, enabled = false, motionEnabled = true))
         assertEquals(1f, hapiPressScaleTarget(pressed = true, enabled = true, motionEnabled = false))
         // 图片这类大面积目标用轻按压：0.985，缩太多会晃眼。
         assertEquals(
             0.985f,
-            hapiPressScaleTarget(pressed = true, enabled = true, motionEnabled = true, scale = 0.985f),
+            hapiPressScaleTarget(pressed = true, enabled = true, motionEnabled = true, scale = HAPI_PRESS_SCALE_LARGE),
         )
+        assertEquals(0.08f, HAPI_PRESS_GLOW_ALPHA)
     }
 
     @Test

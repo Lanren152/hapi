@@ -77,7 +77,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -165,6 +164,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -208,14 +208,18 @@ import app.hapi.companion.ui.components.parsePickerTime
 import app.hapi.companion.ui.components.rememberHapiSheetState
 import app.hapi.companion.ui.components.weekdayToggled
 import app.hapi.companion.ui.theme.LocalAmbientMotion
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.hapiCardColor
+import app.hapi.companion.ui.theme.hapiRimSweep
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.data.api.HapiApi
 import app.hapi.protocol.wire.EventTrigger
 import app.hapi.protocol.wire.FileTrigger
@@ -1016,13 +1020,13 @@ fun ScheduleScreen(
                     } else {
                         val forward = targetState == TAB_ROUTINES
                         (
-                            fadeIn(Motion.enter(Motion.Standard)) +
-                                slideInHorizontally(Motion.enter(Motion.Standard)) {
+                            fadeIn(Motion.effects(Motion.Standard)) +
+                                slideInHorizontally(Motion.effects(Motion.Standard)) {
                                     if (forward) tabShiftPx else -tabShiftPx
                                 }
                             ).togetherWith(
-                            fadeOut(Motion.exit(Motion.Quick)) +
-                                slideOutHorizontally(Motion.exit(Motion.Quick)) {
+                            fadeOut(Motion.effects(Motion.Quick)) +
+                                slideOutHorizontally(Motion.effects(Motion.Quick)) {
                                     if (forward) -tabShiftPx else tabShiftPx
                                 }
                             )
@@ -1336,7 +1340,7 @@ fun ScheduleScreen(
 
     // Windows 立即运行：二次确认（会在电脑上真的执行）。
     runConfirmTarget?.let { schedule ->
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { runConfirmTarget = null },
             title = { Text(stringResource(R.string.schedule_cmd_confirm_title)) },
             text = {
@@ -1435,7 +1439,7 @@ fun ScheduleScreen(
     // 改别名（行内动作面板直达）。
     aliasTarget?.let { schedule ->
         var aliasText by remember(schedule.id) { mutableStateOf(schedule.alias.orEmpty()) }
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { aliasTarget = null },
             title = { Text(stringResource(R.string.schedule_alias_dialog_title)) },
             text = {
@@ -1481,7 +1485,7 @@ fun ScheduleScreen(
     batchConfirm?.let { confirmAction ->
         val targets = batchTargets(confirmAction, selectedSchedules)
         val enabling = confirmAction == ScheduleBatchAction.ENABLE
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { batchConfirm = null },
             title = {
                 Text(
@@ -1542,7 +1546,7 @@ fun ScheduleScreen(
 
     // 批量启停失败明细。
     batchResult?.let { result ->
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { batchResult = null },
             title = {
                 Text(stringResource(R.string.schedule_batch_failures_title, result.failures.size))
@@ -1705,7 +1709,7 @@ fun ScheduleScreen(
 
     // 任务助手绑定（207）：诊断 / 对话修改 / 对话新建共用一次引导。
     if (butlerSetupOpen) {
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = {
                 butlerSetupOpen = false
                 butlerIntent = null
@@ -2017,6 +2021,9 @@ private fun WeekStrip(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var rawDrag by remember { mutableFloatStateOf(0f) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
+    // V2 §P2.4：横向拖过 48dp 阈值（松手就会换周）时给一次触感。
+    val weekHaptics = LocalHapticFeedback.current
+    var weekThresholdArmed by remember { mutableStateOf(false) }
 
     fun settle(velocity: Float) {
         val shift = when {
@@ -2038,7 +2045,7 @@ private fun WeekStrip(
                     initialValue = dragOffset,
                     targetValue = 0f,
                     initialVelocity = velocity,
-                    animationSpec = Motion.Springs.Settle,
+                    animationSpec = Motion.Springs.settle<Float>(),
                 ) { value, _ -> dragOffset = value }
             } else {
                 // 过阈值：先顺着方向滑到预览上限，换周后从另一侧接上再吸附到 0。
@@ -2046,14 +2053,14 @@ private fun WeekStrip(
                     initialValue = dragOffset,
                     targetValue = -shift * maxDragPx,
                     initialVelocity = velocity,
-                    animationSpec = Motion.spatialOut(Motion.Quick),
+                    animationSpec = Motion.Springs.smooth<Float>(),
                 ) { value, _ -> dragOffset = value }
                 onShiftWeek(shift)
                 dragOffset = shift * maxDragPx
                 animate(
                     initialValue = dragOffset,
                     targetValue = 0f,
-                    animationSpec = Motion.spatialIn(Motion.Short),
+                    animationSpec = Motion.Springs.smooth<Float>(),
                 ) { value, _ -> dragOffset = value }
             }
             rawDrag = 0f
@@ -2102,11 +2109,19 @@ private fun WeekStrip(
                         state = rememberDraggableState { delta ->
                             rawDrag += delta
                             dragOffset = rubberBandDragOffset(rawDrag, maxDragPx)
+                            val armed = kotlin.math.abs(rawDrag) >= shiftThresholdPx
+                            if (armed != weekThresholdArmed) {
+                                weekThresholdArmed = armed
+                                if (armed) {
+                                    weekHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                            }
                         },
                         orientation = Orientation.Horizontal,
                         onDragStarted = {
                             settleJob?.cancel()
                             rawDrag = dragOffset
+                            weekThresholdArmed = false
                         },
                         onDragStopped = { velocity -> settle(velocity) },
                     ),
@@ -2234,19 +2249,19 @@ private fun DayTimeline(
             val exitDelay = index.coerceAtMost(3) * 20
             AnimatedVisibility(
                 visible = !slot.exiting,
-                enter = expandVertically(Motion.spatialIn(Motion.Short)) +
+                enter = expandVertically(Motion.Springs.smooth<IntSize>()) +
                     fadeIn(Motion.effects(Motion.Quick)),
                 exit = shrinkVertically(
                     tween(
                         durationMillis = Motion.Short,
                         delayMillis = exitDelay,
-                        easing = Motion.SpatialExit,
+                        easing = Motion.Effects,
                     ),
                 ) + fadeOut(
                     tween(
                         durationMillis = Motion.Quick,
                         delayMillis = exitDelay,
-                        easing = Motion.Exit,
+                        easing = Motion.Effects,
                     ),
                 ),
             ) {
@@ -2997,19 +3012,19 @@ private fun ScheduleGroupCard(
                 val exitDelay = index.coerceAtMost(3) * 20
                 AnimatedVisibility(
                     visible = !slot.exiting,
-                    enter = expandVertically(Motion.spatialIn(Motion.Short)) +
+                    enter = expandVertically(Motion.Springs.smooth<IntSize>()) +
                         fadeIn(Motion.effects(Motion.Quick)),
                     exit = shrinkVertically(
                         tween(
                             durationMillis = Motion.Short,
                             delayMillis = exitDelay,
-                            easing = Motion.SpatialExit,
+                            easing = Motion.Effects,
                         ),
                     ) + fadeOut(
                         tween(
                             durationMillis = Motion.Quick,
                             delayMillis = exitDelay,
-                            easing = Motion.Exit,
+                            easing = Motion.Effects,
                         ),
                     ),
                 ) {
@@ -3788,6 +3803,8 @@ private fun HoldToConfirmDeleteRow(
     val progress = remember { Animatable(0f) }
     var completed by remember { mutableStateOf(false) }
     var holdJob by remember { mutableStateOf<Job?>(null) }
+    // V2 §P2.4：按满 900ms 的瞬间给一次触感，用户不用盯着进度条确认。
+    val haptics = LocalHapticFeedback.current
     val errorColor = MaterialTheme.colorScheme.error
     val doneColor = MaterialTheme.colorScheme.primary
     DisposableEffect(Unit) {
@@ -3804,6 +3821,9 @@ private fun HoldToConfirmDeleteRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            // V2 §P2.2：长按删除到量（completed=true）时扫一道沿口光，
+            // 替代原来只有底色变绿的那一下。
+            .hapiRimSweep(shape = RectangleShape, trigger = completed)
             .drawBehind {
                 if (progress.value > 0f) {
                     drawRect(
@@ -3841,6 +3861,7 @@ private fun HoldToConfirmDeleteRow(
                             progress.snapTo(1f)
                         }
                         completed = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         delay(Motion.DeleteComplete.toLong())
                         onConfirm()
                         completed = false
@@ -5230,7 +5251,7 @@ private fun ScheduleDetailSheet(
     }
 
     if (deleteHoldOpen) {
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { deleteHoldOpen = false },
             title = { Text(stringResource(R.string.schedule_delete)) },
             text = {
@@ -7042,7 +7063,7 @@ private fun ScheduleFormSheet(
     }
 
     if (upstreamPickerOpen) {
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { upstreamPickerOpen = false },
             title = { Text(stringResource(R.string.schedule_form_upstream)) },
             text = {
@@ -7568,7 +7589,7 @@ private fun ScheduleFormSheet(
     }
 
     if (discardConfirm) {
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { discardConfirm = false },
             title = { Text(stringResource(R.string.schedule_form_discard_title)) },
             text = { Text(stringResource(R.string.schedule_form_discard_body)) },
@@ -7923,7 +7944,7 @@ internal fun SessionPickerDialog(
                 session.metadata?.path?.contains(needle, ignoreCase = true) == true
         }
     }
-    AlertDialog(
+    HapiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.schedule_form_target)) },
         text = {

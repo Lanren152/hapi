@@ -1,5 +1,10 @@
 package app.hapi.companion.feature.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -10,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -36,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
 import app.hapi.companion.R
 import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.feature.chat.blocks.AgentEventBlockView
@@ -46,6 +54,7 @@ import app.hapi.companion.ui.components.CollapsibleDetailSection
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeShort
 import app.hapi.companion.ui.markdown.MarkdownPiece
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.protocol.chat.AgentEventBlock
@@ -244,19 +253,37 @@ private fun ProcessFoldRow(fold: app.hapi.companion.feature.chat.ProcessFoldEntr
         )
         // 还在跑：三个点依次点亮（2026-12-09，曹大人要的「123123」节拍）。
         // 纯装饰，不重复进入读屏——「进行中」已由 stateDescription 报。
-        if (fold.running) RunningDots()
+        // V2 §P2.3：结束时不硬消失，150ms 淡出，和呼吸点的收尾同一条时间线。
+        AnimatedVisibility(
+            visible = fold.running,
+            enter = fadeIn(tween(Motion.Quick)) + scaleIn(
+                animationSpec = Motion.Springs.snappy<Float>(),
+                initialScale = 0.8f,
+            ),
+            exit = fadeOut(tween(150)) + scaleOut(
+                animationSpec = tween(150),
+                targetScale = 0.8f,
+            ),
+        ) {
+            RunningDots()
+        }
     }
 }
 
-/** 跑动三点：一秒一轮，1→2→3 依次亮。 */
+/** 跑动三点（V2 §P0.6，2026-12-14）：1.2 秒一轮正弦波，三点相位差 120°。
+ *
+ *  旧版是「1→2→3 依次点亮」的锯齿波（900ms），节奏偏抢眼。V2 改成连续波：
+ *  透明度在 0.35–1 之间起伏、尺寸在 0.88–1.05 之间呼吸，读起来是「在转」，
+ *  而同屏的思考光晕（Breath 2400ms）比它慢一倍，两个节拍不会互相打架。
+ */
 @Composable
 private fun RunningDots() {
     val transition = rememberInfiniteTransition(label = "process-dots")
     val phase by transition.animateFloat(
         initialValue = 0f,
-        targetValue = 3f,
+        targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
+            animation = tween(durationMillis = Motion.DotsWave, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "process-dots-phase",
@@ -268,11 +295,18 @@ private fun RunningDots() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(3) { index ->
-            val alpha = (1f - kotlin.math.abs(phase - index)).coerceIn(0.2f, 1f)
+            val wave = sin(phase - index * (2f * PI.toFloat() / 3f))
+            val level = (wave + 1f) / 2f
             androidx.compose.foundation.layout.Box(
                 Modifier
                     .size(4.dp)
-                    .background(color.copy(alpha = alpha), CircleShape),
+                    .graphicsLayer {
+                        alpha = 0.35f + 0.65f * level
+                        val scale = 0.88f + 0.17f * level
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .background(color, CircleShape),
             )
         }
     }

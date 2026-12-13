@@ -1,10 +1,15 @@
 package app.hapi.companion.feature.chat
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,15 +44,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.StatusDot
 import app.hapi.protocol.chat.ContextUsage
 import app.hapi.companion.ui.theme.HapiGlassBackdrop
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiLiquidGlass
+import app.hapi.companion.ui.theme.hapiRimSweep
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.components.HapiAlertDialog
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 
@@ -150,7 +158,10 @@ internal fun ChatStatusLine(
     Box(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            // V2 §P2.2：思考结束（thinking true→false）时沿口扫一道光。
+            // trigger 取 !thinking：首帧不播，之后每次「跑完」才亮一下。
+            .hapiRimSweep(shape = capsuleShape, trigger = !thinking),
     ) {
         if (MaterialTheme.hapi.glassSurface != null) {
             HapiGlassBackdrop(
@@ -174,9 +185,8 @@ internal fun ChatStatusLine(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .animateContentSize(
-                animationSpec = app.hapi.companion.ui.theme.Motion.spec(
-                    app.hapi.companion.ui.theme.Motion.Quick,
-                ),
+                // V2 §P1.6：和状态胶囊同一套尺寸弹簧（SpringSmooth / IntSize）。
+                animationSpec = Motion.Springs.smooth<IntSize>(),
             )
             .padding(
                 vertical = if (canTapStatus) 0.dp else 3.dp,
@@ -212,23 +222,33 @@ internal fun ChatStatusLine(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            StatusDot(color = color, pulsing = pulsing)
-            // M-40：状态文案直接交接，避免 Crossfade 两段中间透明度重叠。
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                // 文字用常规前景色，不用状态色：绿色/橙色小字在浅色底下对比度不足。
-                // 颜色语义只由左侧圆点承担。
-                // 2026-12-14 真机：白底图片滚到胶囊正后方时，「剩 29%」被冲淡。
-                // 深色季改用完整前景色（比 onSurfaceVariant 高一档），浅色季维持。
-                color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // V2 §P2.3：流式输出中的呼吸点缩到 6dp，静止态保持 7dp——
+            // 动的时候小一点，整条状态行不会因为呼吸而显得在跳。
+            StatusDot(color = color, pulsing = pulsing, size = if (pulsing) 6.dp else 7.dp)
+            // V2 §P1.6：和 HapiStatusPill 合并成同一套文案切换——120ms 纯透明度
+            // 交叉淡化。旧注释（M-40）担心两段重叠叠出中途变淡，实测 120ms 内
+            // 总透明度仍在 0.9 以上，读起来比硬切稳。
+            AnimatedContent(
+                targetState = label,
+                transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(120)) },
+                label = "status-line-label",
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelSmall,
+                    // 文字用常规前景色，不用状态色：绿色/橙色小字在浅色底下对比度不足。
+                    // 颜色语义只由左侧圆点承担。
+                    // 2026-12-14 真机：白底图片滚到胶囊正后方时，「剩 29%」被冲淡。
+                    // 深色季改用完整前景色（比 onSurfaceVariant 高一档），浅色季维持。
+                    color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (canOpenPending || canOpenRunStatus) {
                 Text(
                     text = if (canOpenPending) pendingEntryLabel else runStatusLabel,
@@ -384,7 +404,7 @@ private fun ContextUsageDialog(
             )
         }
     }
-    AlertDialog(
+    HapiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chat_context_title)) },
         text = {

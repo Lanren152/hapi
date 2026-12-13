@@ -1,6 +1,8 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -110,11 +114,28 @@ fun UserTextBlockView(
     val textScale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
 
     val fullText = if (showFullTextEntry) preview.text else displayText
+    // V2 §P2.3：刚发出的消息 140ms 淡入 + 0.97→1。只给乐观行（localId != null）
+    // 且第一次出现时播——滚动回来、重进会话都不重播（id 记账见文件末尾）。
+    val freshSend = remember(block.id) {
+        block.localId != null && AppearedUserMessages.mark(block.id)
+    }
+    val appear = remember(block.id) { Animatable(if (freshSend) 0f else 1f) }
+    LaunchedEffect(block.id) {
+        if (freshSend) {
+            appear.animateTo(1f, tween(140, easing = Motion.Effects))
+        }
+    }
     MessageFrame(
         text = displayText,
         isUser = true,
         createdAt = block.createdAt,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            val p = appear.value
+            alpha = p
+            val scale = 0.97f + 0.03f * p
+            scaleX = scale
+            scaleY = scale
+        },
         probeId = block.id,
         onMore = onMore,
     ) {
@@ -720,4 +741,25 @@ private fun ParentChip(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/**
+ * 「这条用户消息的入场动画已经播过」的进程内记账（V2 §P2.3）。
+ *
+ * 为什么需要记账：LazyColumn 滚出屏幕会销毁组合，滚回来重新组合——
+ * 只看 localId 的话，每次滚回来都要再淡入一遍，长会话里非常吵。
+ * 这里按 block id 记一次，LRU 上限 512 条，够覆盖一个会话里最近发送的消息，
+ * 也不会无限增长；进程重启后重置，属可接受（重启后不会立刻重播历史）。
+ */
+private object AppearedUserMessages {
+    private val ids: MutableSet<String> = java.util.Collections.newSetFromMap(
+        object : java.util.LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, Boolean>?,
+            ): Boolean = size > 512
+        },
+    )
+
+    /** 第一次见到返回 true（该播动画），之后返回 false。 */
+    fun mark(id: String): Boolean = ids.add(id)
 }

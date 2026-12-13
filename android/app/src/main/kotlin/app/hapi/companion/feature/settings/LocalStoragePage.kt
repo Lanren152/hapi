@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -44,6 +43,7 @@ import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiCardLift
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiAlertDialog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -450,7 +450,7 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
     }
 
     if (confirmOpen) {
-        AlertDialog(
+        HapiAlertDialog(
             onDismissRequest = { confirmOpen = false },
             title = { Text(stringResource(R.string.settings_local_storage_confirm_title)) },
             text = {

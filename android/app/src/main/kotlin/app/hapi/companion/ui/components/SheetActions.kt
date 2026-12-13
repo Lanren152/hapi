@@ -141,12 +141,12 @@ private fun SheetActionButton(
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
                 enabled = action.enabled,
                 role = Role.Button,
                 onClick = action.onClick,
             )
-            .hapiPressScale(interactionSource, action.enabled)
+            .hapiPressScale(interactionSource, action.enabled, glowShape = shape)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center,
     ) {

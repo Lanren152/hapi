@@ -220,7 +220,7 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
                     )
                     .clickable(
                         interactionSource = interaction,
-                        indication = LocalIndication.current,
+                        indication = null,
                     ) {
                         if (openGallery != null) {
                             openGallery(block.imageId)
@@ -620,7 +620,7 @@ internal fun ImageGalleryDialog(
     LaunchedEffect(Unit) {
         appear.animateTo(
             1f,
-            app.hapi.companion.ui.theme.Motion.enter(app.hapi.companion.ui.theme.Motion.Short),
+            app.hapi.companion.ui.theme.Motion.Springs.gentle<Float>(),
         )
     }
     Dialog(
