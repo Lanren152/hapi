@@ -80,6 +80,7 @@ import app.hapi.companion.ui.components.ChoiceOption
 import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.protocol.chat.GeneratedImageBlock
 import java.io.File
 import java.io.OutputStream
@@ -1261,12 +1262,28 @@ private fun MediaCardRow(
     }
     val timeText = rememberMessageTimestamp(createdAt)
     val meta = listOfNotNull(style.label, sizeText, timeText).joinToString(" · ")
+    val cardShape = RoundedCornerShape(MaterialTheme.radii.small)
+    val glassCard = MaterialTheme.hapi.glassSurface != null
+    val cardLens = remember { Any() }
     PlainSurface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(MaterialTheme.radii.small),
+        color = if (glassCard) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+        shape = cardShape,
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 6.dp)
+            .then(
+                if (glassCard) {
+                    // V2.1 第二档交互玻璃：列表内不做离屏模糊，只保留半透填充与沿口折射。
+                    Modifier.hapiLiquidGlass(
+                        shape = cardShape,
+                        lensKey = cardLens,
+                        lensRadius = MaterialTheme.radii.small,
+                        lensEdge = 6.dp,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         // PlainSurface 的内容是 Box：行、进度条、footer 要竖直排，必须自己套 Column，
         // 否则进度条和音频进度条会叠在文件名上（2026-12-07 真机发现）。
@@ -1295,22 +1312,20 @@ private fun MediaCardRow(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 文件类型的色块改成「浅底托」：原来的实心方块在卡片里最重，
-            // 把视线从文件名上抢走（2026-12-13）。底色留 14% 的类型色，
-            // 再加一圈 35% 细线，白字改成同色字——类型身份还在，分量轻了。
+            // V2.1：36dp 玻璃底托，12% 类型色 + 细线，等宽小字角标；去掉高饱和实心块。
             val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
             val badgeColor = if (dark) lerp(style.color, Color.White, 0.45f) else style.color
-            val badgeShape = RoundedCornerShape(MaterialTheme.radii.small)
+            val badgeShape = RoundedCornerShape(10.dp)
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .background(badgeColor.copy(alpha = 0.14f), badgeShape)
-                    .border(0.75.dp, badgeColor.copy(alpha = 0.35f), badgeShape),
+                    .size(36.dp)
+                    .background(badgeColor.copy(alpha = 0.12f), badgeShape)
+                    .border(0.6.dp, badgeColor.copy(alpha = 0.30f), badgeShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = style.badge,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = app.hapi.companion.ui.theme.HapiTypography.monoLabel(),
                     fontWeight = FontWeight.SemiBold,
                     color = badgeColor,
                     maxLines = 1,
