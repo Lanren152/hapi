@@ -1,5 +1,6 @@
 package app.hapi.companion.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -23,7 +24,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import app.hapi.companion.ui.theme.hapi
-import app.hapi.companion.ui.theme.hapiGlassSurface
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.radii
 
 /**
@@ -131,28 +132,47 @@ private fun LegacyHapiModalBottomSheet(
         // （2026-11-23 真机白屏事故）。
         dragHandle = null,
         content = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (useGlass) {
-                            Modifier.hapiGlassSurface()
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                // M3 的手柄槽默认横向居中；挪进内容 Column 后要自己套居中容器，
-                // 否则 Column 的 Start 对齐会把 32dp 手柄顶到左边（2026-11-23 真机）。
-                dragHandle?.let { handle ->
+            val sheetShape = androidx.compose.foundation.shape.RoundedCornerShape(
+                topStart = MaterialTheme.radii.sheet,
+                topEnd = MaterialTheme.radii.sheet,
+            )
+            Box(Modifier.fillMaxWidth()) {
+                if (MaterialTheme.hapi.glassSurface == null) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp, bottom = 2.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { handle() }
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                if (opaque) {
+                                    MaterialTheme.colorScheme.surface
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                sheetShape,
+                            ),
+                    )
+                } else {
+                    // 预览路径没有 Host 的页面采样源，只画半透底板，不做折射。
+                    HapiGlassBackdrop(
+                        shape = sheetShape,
+                        lensRadius = MaterialTheme.radii.sheet,
+                        lensEdge = 14.dp,
+                        blurRadius = 48.dp,
+                        fillScale = 0.88f,
+                    )
                 }
-                content()
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // M3 的手柄槽默认横向居中；挪进内容 Column 后要自己套居中容器，
+                    // 否则 Column 的 Start 对齐会把 32dp 手柄顶到左边（2026-11-23 真机）。
+                    dragHandle?.let { handle ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp, bottom = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { handle() }
+                    }
+                    content()
+                }
             }
         },
     )

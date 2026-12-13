@@ -24,7 +24,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidPath
@@ -38,10 +37,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.components.softShadowTwoLayer
@@ -208,13 +207,12 @@ fun hapiFloatingChipBorder(): BorderStroke {
 
 /**
  * 菜单玻璃面（2026-12-07）：窗口内绘制，才能用 Haze 采到同窗页面。
- * 30dp 背景模糊 + 菜单烟熏色 + 上亮下暗沿口 + 顶部柔光。
+ * 30dp 背景模糊 + 菜单烟熏色 + 跟天光转的沿口与薄雾（2026-12-14）。
  */
 @Composable
 fun Modifier.hapiMenuGlassSurface(): Modifier {
     val shape = RoundedCornerShape(MaterialTheme.radii.card)
     val tint = hapiMenuSurfaceColor()
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hazeState = LocalHapiHazeState.current
     val haze = if (hazeState != null) {
         Modifier.hazeEffect(
@@ -231,22 +229,39 @@ fun Modifier.hapiMenuGlassSurface(): Modifier {
         Modifier.background(tint, shape)
     }
     val material = hapiGlassMaterial()
+    // 沿口、薄雾、内阴影共用一份光源（2026-12-14）：菜单以前是写死的「顶亮底暗」，
+    // 和会转的胶囊并排时像另一个年代的东西。
+    val lighting = rememberLitRim(material, focused = false)
     return this
         .clip(shape)
         .then(haze)
         .drawWithContent {
-            drawGlassEdgeLight(material = material, sheenHeight = 20.dp.toPx())
-            drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
-            val hairline = 1.dp.toPx()
-            drawLine(
-                color = Color.White.copy(alpha = if (dark) 0.26f else 0.90f),
-                start = Offset(0f, hairline / 2f),
-                end = Offset(size.width, hairline / 2f),
-                strokeWidth = hairline,
+            drawGlassEdgeLight(
+                material = material,
+                sheenHeight = 20.dp.toPx(),
+                sheen = lighting.sheen,
             )
+            drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
             drawContent()
         }
-        .border(0.8.dp, material.rimBrush(), shape)
+        .then(lighting.tracker)
+        .border(0.8.dp, lighting.rim, shape)
+}
+
+/**
+ * 给外置玻璃面补一圈跟光的沿口（2026-12-14）。
+ *
+ * 下拉菜单这类面画在独立 Popup 里，用的是 PixelCopy 快照 + RenderNode 模糊
+ * （[app.hapi.companion.ui.components.hapiMenuFrost]），没有走上面三个玻璃函数，
+ * 沿口一直缺着——和会转的胶囊并排时就显得平。这里只补沿口，不碰模糊和罩色。
+ */
+@Composable
+fun Modifier.hapiLitRim(shape: Shape, width: Dp = 0.8.dp): Modifier {
+    val material = hapiGlassMaterial()
+    val lighting = rememberLitRim(material, focused = false)
+    return this
+        .then(lighting.tracker)
+        .border(width, lighting.rim, shape)
 }
 
 /**
@@ -262,59 +277,65 @@ fun hapiTopBarColors(): TopAppBarColors =
         scrolledContainerColor = Color.Transparent,
     )
 
-/** 弹层顶部圆角，跟家族圆角档走（纸张 28 / 琉璃 30）。 */
-@Composable
-private fun hapiSheetShape(): RoundedCornerShape = RoundedCornerShape(
-    topStart = MaterialTheme.radii.sheet,
-    topEnd = MaterialTheme.radii.sheet,
-)
-
 /** 浮层背后的页面采样状态；由 HapiOverlayHost 提供，没有 Host 的场合为 null。 */
 val LocalHapiHazeState = staticCompositionLocalOf<HazeState?> { null }
 
 /**
- * 玻璃沿口的光照层（2026-12-12 定稿）。
+ * 玻璃沿口的光照层（2026-12-12 定稿；2026-12-14 改成跟光源走）。
  *
  * 液态玻璃的形态是「边缘把背后的东西轻轻弯折、中间保持清晰」。没有离屏折射
- * 的成本档里只剩三件能画的东西：顶沿一道窄雾、底沿一圈内阴影，加上调用方
- * 那圈 0.5dp 受光沿口；1px 顶高光由调用方画。四件都是静态的——玻璃的「液态」
- * 来自沿口曲线的连续，不来自反光漂移。V-01 要求发光只表达状态和层级，
- * 没有信息量的漂移光池属于装饰，2026-12-12 删掉。
+ * 的成本档里只剩三件能画的东西：受光边一道窄雾、背光边一圈内阴影，加上调用方
+ * 那圈 0.5dp 受光沿口。
+ *
+ * 2026-12-14：窄雾和内阴影原来都写死「顶亮底暗」，和 24 小时天光是两套东西——
+ * 光从侧面来时，所有玻璃的亮边还在正上方，弹窗看着就是一块僵直的灰板。
+ * 现在两件都沿受光方向铺：窄雾贴着迎光的边往里收，内阴影落在背光的边；
+ * 没量到位置的第一帧退回旧的顶亮底暗，不会闪。
  *
  * 调用方负责 clip 到形状；这里只绘制，不改测量、不注册语义。
  */
 private fun DrawScope.drawGlassEdgeLight(
     material: HapiMaterial,
     sheenHeight: Float,
+    sheen: GlassSheen?,
 ) {
-    // 顶沿薄雾：只占顶部一条窄带，越往下越透明，中间区域一点不压。
-    if (material.sheenAlpha > 0f) {
+    // 受光方向（从中心指向光源）；没量到时按「光在正上方」画。
+    val ux = sheen?.ux ?: 0f
+    val uy = sheen?.uy ?: -1f
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val half = Offset(size.width / 2f, size.height / 2f)
+    // 矩形在受光方向上的半宽：渐变从迎光边起步，走到对面。
+    val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
+    val sheenAlpha = sheen?.alpha ?: material.sheenAlpha
+    if (sheenAlpha > 0f) {
+        // 受光边薄雾：迎光边上最亮，往玻璃中心方向在 sheenHeight 内收干净。
+        val lit = Offset(center.x + ux * projection, center.y + uy * projection)
+        val inward = Offset(lit.x - ux * sheenHeight, lit.y - uy * sheenHeight)
         drawRect(
-            brush = Brush.verticalGradient(
+            brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = material.sheenAlpha),
+                    (sheen?.color ?: Color.White).copy(alpha = sheenAlpha),
                     Color.Transparent,
                 ),
-                startY = 0f,
-                endY = sheenHeight,
+                start = lit,
+                end = inward,
             ),
-            size = Size(size.width, sheenHeight),
         )
     }
-    // 底沿内阴影：最后 1dp–2dp 压暗，玻璃才有厚度，不是一张贴纸。
     if (material.innerShadeAlpha > 0f) {
+        // 背光边内阴影：最后 1dp–2dp 压暗，玻璃才有厚度，不是一张贴纸。
         val shadeHeight = (size.height * 0.10f).coerceAtMost(2.dp.toPx()).coerceAtLeast(1.dp.toPx())
+        val far = Offset(center.x - ux * projection, center.y - uy * projection)
+        val inward = Offset(far.x + ux * shadeHeight, far.y + uy * shadeHeight)
         drawRect(
-            brush = Brush.verticalGradient(
+            brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.Transparent,
                     Color.Black.copy(alpha = material.innerShadeAlpha),
+                    Color.Transparent,
                 ),
-                startY = size.height - shadeHeight,
-                endY = size.height,
+                start = far,
+                end = inward,
             ),
-            topLeft = Offset(0f, size.height - shadeHeight),
-            size = Size(size.width, shadeHeight),
         )
     }
 }
@@ -322,6 +343,29 @@ private fun DrawScope.drawGlassEdgeLight(
 /** 玻璃沿口：从上到下的三档受光，直接给 `border` 用（无光源信息时的退路）。 */
 private fun HapiMaterial.rimBrush(): Brush = Brush.verticalGradient(
     listOf(rimTop, rimMiddle, rimBottom),
+)
+
+/** 迎光边薄雾的受光参数：方向、颜色、已经算好的 alpha。 */
+private class GlassSheen(
+    /** 从玻璃中心指向光源的单位向量。 */
+    val ux: Float,
+    val uy: Float,
+    /** 迎光色：白与当前时段天色的克制混合。 */
+    val color: Color,
+    /** 已经乘过光强和聚焦增益的薄雾 alpha。 */
+    val alpha: Float,
+)
+
+/**
+ * 一段玻璃的整套光照：沿口渐变、边缘薄雾的受光参数、位置追踪器。
+ *
+ * 2026-12-14 之前只有沿口跟光，薄雾和内阴影是写死的；现在三件共用同一份
+ * [LocalHapiLight]，玻璃面上所有反光都从同一个光源来。
+ */
+private class GlassLighting(
+    val rim: Brush,
+    val sheen: GlassSheen?,
+    val tracker: Modifier,
 )
 
 /**
@@ -332,26 +376,37 @@ private fun HapiMaterial.rimBrush(): Brush = Brush.verticalGradient(
  * 屏幕上的中心算出受光方向，让 1dp 描边的渐变从迎光面起步、到背光面收到极淡；
  * 迎光色不再用死白，混入当前时段的天色（清晨偏橙、正午近白、夜里偏冷）。
  *
- * 第一帧还没量到位置时退回原来的竖直沿口，不会闪。
+ * 同一个方向也交给边缘薄雾和内阴影用：薄雾贴迎光边，阴影落背光边。
+ * 第一帧还没量到位置时退回原来的竖直沿口和顶亮薄雾，不会闪。
  */
 @Composable
 private fun rememberLitRim(
     material: HapiMaterial,
     focused: Boolean,
-): Pair<Brush, Modifier> {
+): GlassLighting {
     val light = LocalHapiLight.current
-    val window = LocalWindowInfo.current
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var center by remember { mutableStateOf(Offset.Unspecified) }
     var half by remember { mutableStateOf(Offset.Zero) }
     val tracker = Modifier.onGloballyPositioned { coordinates ->
-        val bounds = coordinates.boundsInRoot()
-        center = bounds.center
-        half = Offset(bounds.width / 2f, bounds.height / 2f)
+        // 用屏幕坐标（2026-12-14）：下拉菜单画在独立 Popup 里，root 原点是弹窗
+        // 自己，拿它和主窗口的光位相减会指错方向。
+        val origin = coordinates.positionOnScreen()
+        center = Offset(
+            origin.x + coordinates.size.width / 2f,
+            origin.y + coordinates.size.height / 2f,
+        )
+        half = Offset(coordinates.size.width / 2f, coordinates.size.height / 2f)
     }
-    if (center == Offset.Unspecified) return material.rimBrush() to tracker
-    val screen = window.containerSize
-    val lightPx = Offset(light.x * screen.width, light.y * screen.height)
+    if (center == Offset.Unspecified) {
+        return GlassLighting(material.rimBrush(), null, tracker)
+    }
+    // 光位按整块屏幕算，和 [hapiLightAt] 的输出口径一致。
+    val screenWidth = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val lightPx = Offset(light.x * screenWidth, light.y * screenHeight)
     val dx = lightPx.x - center.x
     val dy = lightPx.y - center.y
     val distance = hypot(dx, dy).coerceAtLeast(1f)
@@ -373,69 +428,17 @@ private fun rememberLitRim(
         start = start,
         end = end,
     )
-    return brush to tracker
-}
-
-/**
- * 浮层玻璃（GlassSurface，2026-11-23）。
- *
- * 纸张家族：`surfaceContainerHigh` 94%；琉璃：`glassSurface`（深 50% 墨绿灰 /
- * 浅 90% 白），有 Haze Host 时采整页真模糊，否则退回半透色。
- *
- * 2026-12-14 起浮层只做模糊、不做折射：弹层是半屏到整屏的大面板，逐像素
- * SDF 加模糊链在整面上太贵，而且大平面上真玻璃的弯折只在边缘一圈。
- * 折射统一归 [hapiLiquidGlass] 的 [GlassRefraction]，全仓一套。
- * 画法仍是 0.5dp 描边 + 1px 高光 + 3% 颗粒。
- */
-@Composable
-fun Modifier.hapiGlassSurface(): Modifier {
-    // 玻璃家族给的是半透墨绿灰/白；纸张家族退回 94% 容器色。
-    val material = hapiGlassMaterial()
-    val container = material.fill
-    val shape = hapiSheetShape()
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    // 罩色不再因为透镜打折（2026-12-13 真机教训）：中心可读性靠罩色 + 模糊，
-    // 边缘交给着色器；两件事互不替代。
-    val tint = container
-    val (rim, rimTracker) = rememberLitRim(material, focused = false)
-
-    // 有 Host 时采真实背景：把整页画进采样层再模糊，浮层里看到的是压扁后的
-    // 页面本身（磨砂玻璃）；没有 Host（预览、独立 Dialog）退回纯色半透。
-    val hazeState = LocalHapiHazeState.current
-    val haze = if (hazeState != null) {
-        Modifier.hazeEffect(
-            state = hazeState,
-            style = HazeStyle(
-                backgroundColor = tint.compositeOver(MaterialTheme.colorScheme.background),
-                tints = listOf(HazeTint(tint)),
-                blurRadius = 48.dp,
-                noiseFactor = 0f,
-                fallbackTint = HazeTint(tint),
-            ),
-        )
-    } else {
-        Modifier.background(tint, shape)
-    }
-
-    return this
-        .clip(shape)
-        .then(haze)
-        .drawWithContent {
-            drawGlassEdgeLight(
-                material = material,
-                // 浮层大、受光带要窄：88dp 时第一行像换了块底，收到 24dp 只剩一道亮沿。
-                sheenHeight = 24.dp.toPx(),
-            )
-            // 颗粒压在底色上、文字下；SrcOver + 逐像素 alpha，API 26 稳定。
-            drawRect(
-                brush = hapiGrainBrush(),
-                alpha = material.grainAlpha,
-            )
-            drawContent()
-        }
-        // 原来正上方那条死白 1px 去掉：沿口本身已经按天光方向受光。
-        .then(rimTracker)
-        .border(0.8.dp, rim, shape)
+    // 薄雾也跟着光强走：深夜只剩一层很淡的月光，正午最亮。
+    // 聚焦是状态（V-01），亮一档仍然是「沿口提亮」这条语言。
+    val sheenAlpha = (
+        material.sheenAlpha * (0.30f + 0.80f * light.intensity) *
+            if (focused) 1.35f else 1f
+        ).coerceIn(0f, 0.92f)
+    return GlassLighting(
+        rim = brush,
+        sheen = GlassSheen(ux = ux, uy = uy, color = lit, alpha = sheenAlpha),
+        tracker = tracker,
+    )
 }
 
 /**
@@ -459,6 +462,11 @@ fun BoxScope.HapiGlassBackdrop(
     hazeState: HazeState? = null,
     blurRadius: Dp = 24.dp,
     fillOverride: Color? = null,
+    /**
+     * 罩色相对原值的倍率（2026-12-14）。不传时按胶囊档位走（深 0.62 / 浅 0.78）；
+     * 弹层这类大面积、文字密的玻璃传 0.88 左右，既透出背后的页面，又压得住正文。
+     */
+    fillScale: Float? = null,
     focused: Boolean = false,
     refract: Boolean = false,
     probeName: String? = null,
@@ -473,6 +481,7 @@ fun BoxScope.HapiGlassBackdrop(
                 lensEdge = lensEdge,
                 hazeState = hazeState,
                 fillOverride = fillOverride,
+                fillScale = fillScale,
                 blurRadius = blurRadius,
                 probeName = probeName,
                 refract = refract,
@@ -510,6 +519,11 @@ fun Modifier.hapiLiquidGlass(
     fillOverride: Color? = null,
     /** 背后采样模糊半径（V2.1 第二档：顶栏胶囊 20dp）。 */
     blurRadius: Dp = 24.dp,
+    /**
+     * 罩色倍率（2026-12-14）：不传时按胶囊档位走（深 0.62 / 浅 0.78）。
+     * 弹层这类面积大、文字密的玻璃传高一点，保住正文对比度。
+     */
+    fillScale: Float? = null,
     /**
      * 玻璃管线诊断（2026-12-14，P0）：传了名字的玻璃会上报自己的实测状态，
      * 并在探针打开时把罩色换成全透明、在 Haze 外面套一层 AGSL。
@@ -578,7 +592,8 @@ fun Modifier.hapiLiquidGlass(
     // 再淡文字就散了）。这一档是 1009 装机后按「看得出背后」定的。
     val darkFill = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val fill = if (refract) {
-        baseFill.copy(alpha = baseFill.alpha * if (darkFill) 0.62f else 0.78f)
+        val scale = fillScale ?: if (darkFill) 0.62f else 0.78f
+        baseFill.copy(alpha = (baseFill.alpha * scale).coerceIn(0f, 1f))
     } else {
         baseFill
     }
@@ -611,7 +626,8 @@ fun Modifier.hapiLiquidGlass(
     }
     // 沿口跟着 24 小时主光源转：迎光面混时段色温，背光面收到极淡；
     // 聚焦仍是「沿口提亮」这条状态（V-01），由 helper 里的 boost 承担。
-    val (rim, rimTracker) = rememberLitRim(material, focused)
+    // 薄雾和内阴影用同一份方向（2026-12-14），三件反光不再各说各话。
+    val lighting = rememberLitRim(material, focused)
     return this
         .clip(shape)
         // 探针层必须包在 Haze 外面：它要读的正是 Haze 画完的那一版像素。
@@ -624,10 +640,11 @@ fun Modifier.hapiLiquidGlass(
             drawGlassEdgeLight(
                 material = material,
                 sheenHeight = (if (focused) 22.dp else 16.dp).toPx(),
+                sheen = lighting.sheen,
             )
             drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
             drawContent()
         }
-        .then(rimTracker)
-        .border(0.5.dp, rim, shape)
+        .then(lighting.tracker)
+        .border(0.5.dp, lighting.rim, shape)
 }

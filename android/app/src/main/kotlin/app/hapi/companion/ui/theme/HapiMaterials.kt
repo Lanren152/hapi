@@ -28,16 +28,17 @@ data class HapiMaterial(
     val rimTop: Color,
     val rimMiddle: Color,
     val rimBottom: Color,
-    /** 顶沿薄雾的起始 alpha；0 = 不画。 */
+    /** 受光边薄雾的起始 alpha（沿天光方向铺）；0 = 不画。 */
     val sheenAlpha: Float,
     /** 材质内部的颗粒 alpha；0 = 不画。 */
     val grainAlpha: Float,
-    /** 底沿内阴影 alpha；0 = 不画。 */
+    /** 背光边内阴影 alpha；0 = 不画。 */
     val innerShadeAlpha: Float,
 )
 
 /**
- * 玻璃：填充走 `glassSurface`（深 50% 墨绿灰 / 浅 90% 白），沿口上亮下暗。
+ * 玻璃：填充走 `glassSurface`（深 50% 墨绿灰 / 浅 90% 白）。沿口、薄雾、
+ * 内阴影都按天光方向受光（2026-12-14 起三件共用同一个光源）。
  * 深色沿口三档用白 alpha，浅色底上改用黑线收底，否则白沿口在白纸上看不见。
  */
 @Composable

@@ -88,7 +88,7 @@ import app.hapi.companion.ui.theme.LocalHapiHazeState
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
-import app.hapi.companion.ui.theme.hapiGlassSurface
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.hapiMenuGlassSurface
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -190,9 +190,10 @@ fun HapiOverlayHost(
             }
 
             if (visible != null) {
-                // V2.1：玻璃浮层遮罩浅 32% / 深 26%；纸张家族仍用 42%。
+                // V2.1：玻璃浮层遮罩浅 24% / 深 18%（2026-12-14 再降一档：
+                // 遮罩太重时背后没有光，玻璃再透也只剩一块灰）；纸张家族仍用 42%。
                 val sheetScrimAlpha = if (MaterialTheme.hapi.glassSurface != null) {
-                    if (MaterialTheme.hapi.isDark) 0.26f else 0.32f
+                    if (MaterialTheme.hapi.isDark) 0.18f else 0.24f
                 } else {
                     ScrimAlpha
                 }
@@ -640,7 +641,7 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
     ) {
         Box(Modifier.fillMaxSize().onSizeChanged { availableSize = it }) {
             CompositionLocalProvider(*providedLocals.toTypedArray()) {
-                Column(
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = 640.dp)
@@ -694,37 +695,62 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
                                 // 还没量到尺寸：先别在屏幕底部闪一帧原尺寸浮层。
                                 alpha = 0f
                             }
-                        }
-                        .then(
-                            if (spec.opaque && MaterialTheme.hapi.glassSurface == null) {
-                                Modifier.background(MaterialTheme.colorScheme.surface)
-                            } else {
-                                // 浮层玻璃只做真模糊，不接折射：整面大面板的
-                                // 逐像素 SDF 太贵，弯折也只在边缘一圈才看得见。
-                                Modifier.hapiGlassSurface()
-                            },
-                        )
-                        // 安全区：玻璃铺到屏幕底，内容让开手势条；水平方向兼顾挖孔。
-                        .windowInsetsPadding(
-                            WindowInsets.navigationBars.only(
-                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                            ),
-                        )
-                        .nestedScroll(nestedScroll)
-                        .draggable(
-                            state = rememberDraggableState { delta ->
-                                // 直接读状态：rememberDraggableState 可能持有首帧的
-                                // lambda，闭包里用最新测得的浮层高度。
-                                val limit = sheetSize.height.toFloat()
-                                dragOffset = (dragOffset + delta)
-                                    .coerceIn(0f, if (limit > 0f) limit else Float.MAX_VALUE)
-                            },
-                            orientation = Orientation.Vertical,
-                            onDragStopped = { velocity -> settle(velocity) },
-                        )
-                        .focusRequester(focusRequester)
-                        .focusable(),
+                        },
                 ) {
+                    if (MaterialTheme.hapi.glassSurface == null) {
+                        // 纸张家族没有玻璃：不透明变体铺 surface，普通浮层铺容器色。
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(
+                                    if (spec.opaque) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                ),
+                        )
+                    } else {
+                        // 底板一层、内容一层（2026-12-14）：弹层也接真折射，
+                        // 弯折只作用在底板上，浮层里的文字按钮保持平直。
+                        HapiGlassBackdrop(
+                            shape = RoundedCornerShape(
+                                topStart = MaterialTheme.radii.sheet,
+                                topEnd = MaterialTheme.radii.sheet,
+                            ),
+                            lensRadius = MaterialTheme.radii.sheet,
+                            lensEdge = 14.dp,
+                            hazeState = LocalHapiHazeState.current,
+                            blurRadius = 48.dp,
+                            // 弹层面积大、正文密：罩色只让一成多，别透到读不清。
+                            fillScale = 0.88f,
+                            refract = true,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 安全区：玻璃铺到屏幕底，内容让开手势条；水平方向兼顾挖孔。
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBars.only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                ),
+                            )
+                            .nestedScroll(nestedScroll)
+                            .draggable(
+                                state = rememberDraggableState { delta ->
+                                    // 直接读状态：rememberDraggableState 可能持有首帧的
+                                    // lambda，闭包里用最新测得的浮层高度。
+                                    val limit = sheetSize.height.toFloat()
+                                    dragOffset = (dragOffset + delta)
+                                        .coerceIn(0f, if (limit > 0f) limit else Float.MAX_VALUE)
+                                },
+                                orientation = Orientation.Vertical,
+                                onDragStopped = { velocity -> settle(velocity) },
+                            )
+                            .focusRequester(focusRequester)
+                            .focusable(),
+                    ) {
                     // 两张浮层在同一帧交接时，按 entry 分组，避免上一张的
                     // remember（滚动位置、文本状态）串到下一张。
                     key(entry) {
@@ -741,6 +767,7 @@ private fun HapiOverlaySheetLayer(host: HapiOverlayHostState, entry: HapiOverlay
                         }
                         spec.content(this)
                     }
+                }
                 }
             }
         }

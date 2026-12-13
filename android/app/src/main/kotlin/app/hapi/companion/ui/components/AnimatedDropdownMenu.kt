@@ -54,6 +54,7 @@ import app.hapi.companion.R
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapiLitRim
 import app.hapi.companion.ui.theme.hapiMenuSurfaceColor
 import app.hapi.companion.ui.theme.radii
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -272,6 +273,7 @@ private fun LegacyDropdownMenu(
         }
     }
     if (!popupVisible) return
+    val menuShape = RoundedCornerShape(MaterialTheme.radii.card)
     DropdownMenu(
         expanded = true,
         onDismissRequest = {
@@ -292,10 +294,12 @@ private fun LegacyDropdownMenu(
                 radius = MaterialTheme.radii.card,
                 tint = hapiMenuSurfaceColor(),
                 dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
-            ),
+            )
+            // 沿口跟着天光转（2026-12-14）：外置菜单原来没有沿口，平得像张贴纸。
+            .hapiLitRim(menuShape),
         // 底色交给 hapiMenuFrost 自己画，Surface 保持透明。
         containerColor = Color.Transparent,
-        shape = RoundedCornerShape(MaterialTheme.radii.card),
+        shape = menuShape,
         tonalElevation = 0.dp,
         shadowElevation = 12.dp,
         border = null,
