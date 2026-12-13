@@ -303,24 +303,25 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
     } else {
         HapiBackdropColors(
             top = GlassLightScheme.background,
-            bottom = Color(0xFFF3F1EC),
+            bottom = Color(0xFFEEEBE2),
             grainAlpha = 0.030f,
             lights = listOf(
-                // 白天的光只能是「加白」：右上窗光，左下淡玉，底部一层香槟。
-                // 浅底上直接叠深色灯会把纸压脏，这是 2026-12-12 调色时踩到的坑。
-                // 2026-12-13：三盏都慢速漂移，窗光在顶部左右走，地面光反向跟。
+                // 白天的光（2026-12-13 曹大人：白色模式怎么看不出光晕）：
+                // 纯白灯打在白纸上等于没开灯——白加白没有落差。改成给纸
+                // 一点色温：右上暖日光、左下淡玉、底部香槟，浓度翻倍；
+                // 页底同时压深一档，光才有地方「亮」出来。
                 HapiLight(
-                    Color(0x52FFFFFF), x = 0.68f, y = 0.05f, radius = 1.1f,
+                    Color(0x5CFFF0D8), x = 0.68f, y = 0.05f, radius = 1.1f,
                     scaleX = 1.35f, scaleY = 0.55f,
                     motion = HapiLightMotion.Line(
                         0.5f, 0.02f, 0.86f, 0.08f, 100f,
                         pingPong = true, fadeEnds = false,
                     ),
                     scaleAmp = 0.04f, scalePeriodSeconds = 40f,
-                    colorAlt = Color(0xFFFFF8EC), colorPeriodSeconds = 56f,
+                    colorAlt = Color(0xFFFFFBF2), colorPeriodSeconds = 56f,
                 ),
                 HapiLight(
-                    Color(0x2CD7EADF), x = 0.12f, y = 0.9f, radius = 0.8f,
+                    Color(0x40CFE7DC), x = 0.12f, y = 0.9f, radius = 0.8f,
                     scaleX = 1.05f, scaleY = 0.9f,
                     motion = HapiLightMotion.Line(
                         0.1f, 0.9f, 0.3f, 0.86f, 120f,
@@ -329,7 +330,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     scaleAmp = 0.04f, scalePeriodSeconds = 44f,
                 ),
                 HapiLight(
-                    Color(0x2AF3E4C8), x = 0.5f, y = 0.62f, radius = 1.4f,
+                    Color(0x3AF7E4C4), x = 0.5f, y = 0.62f, radius = 1.2f,
                     motion = HapiLightMotion.Line(
                         0.4f, 0.55f, 0.7f, 0.7f, 120f,
                         pingPong = true, fadeEnds = false,

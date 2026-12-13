@@ -150,12 +150,12 @@ class HapiThemePaletteTest {
         val tokens = hapiThemeTokens(HapiPalette.GRAPHITE, dark = false)
         val backdrop = tokens.backdrop
         assertEquals(Color(0xFFF8F7F4), backdrop.top)
-        assertEquals(Color(0xFFF3F1EC), backdrop.bottom)
+        assertEquals(Color(0xFFEEEBE2), backdrop.bottom)
         assertEquals(0.030f, backdrop.grainAlpha)
         assertEquals(3, backdrop.lights.size)
-        assertEquals(Color(0x52FFFFFF), backdrop.lights[0].color)
-        assertEquals(Color(0x2CD7EADF), backdrop.lights[1].color)
-        assertEquals(Color(0x2AF3E4C8), backdrop.lights[2].color)
+        assertEquals(Color(0x5CFFF0D8), backdrop.lights[0].color)
+        assertEquals(Color(0x40CFE7DC), backdrop.lights[1].color)
+        assertEquals(Color(0x3AF7E4C4), backdrop.lights[2].color)
         // 2026-12-13 曹大人「太素」：三盏窗光都改成慢速往返漂移，不再锁在中点。
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
         assertEquals(Color(0xFF1E6B53), tokens.scheme.primary)
