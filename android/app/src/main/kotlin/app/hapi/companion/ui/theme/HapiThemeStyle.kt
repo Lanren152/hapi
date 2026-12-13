@@ -10,6 +10,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Shape
@@ -28,6 +33,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.components.softShadowTwoLayer
@@ -35,6 +43,8 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * 材质与控件的公共取值（2026-11-04 合并主题后只剩一套）。
@@ -313,10 +323,62 @@ private fun DrawScope.drawGlassEdgeLight(
     }
 }
 
-/** 玻璃沿口：从上到下的三档受光，直接给 `border` 用。 */
+/** 玻璃沿口：从上到下的三档受光，直接给 `border` 用（无光源信息时的退路）。 */
 private fun HapiMaterial.rimBrush(): Brush = Brush.verticalGradient(
     listOf(rimTop, rimMiddle, rimBottom),
 )
+
+/**
+ * 会跟着天光转的沿口（2026-12-13）。
+ *
+ * 旧沿口写死「上亮下暗」，和 24 小时天光是两套互不相干的东西：傍晚光从右边
+ * 来，玻璃的亮边却还在正上方。这里拿 [LocalHapiLight] 给的位置，按组件在
+ * 屏幕上的中心算出受光方向，让 1dp 描边的渐变从迎光面起步、到背光面收到极淡；
+ * 迎光色不再用死白，混入当前时段的天色（清晨偏橙、正午近白、夜里偏冷）。
+ *
+ * 第一帧还没量到位置时退回原来的竖直沿口，不会闪。
+ */
+@Composable
+private fun rememberLitRim(
+    material: HapiMaterial,
+    focused: Boolean,
+): Pair<Brush, Modifier> {
+    val light = LocalHapiLight.current
+    val window = LocalWindowInfo.current
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    var center by remember { mutableStateOf(Offset.Unspecified) }
+    var half by remember { mutableStateOf(Offset.Zero) }
+    val tracker = Modifier.onGloballyPositioned { coordinates ->
+        val bounds = coordinates.boundsInRoot()
+        center = bounds.center
+        half = Offset(bounds.width / 2f, bounds.height / 2f)
+    }
+    if (center == Offset.Unspecified) return material.rimBrush() to tracker
+    val screen = window.containerSize
+    val lightPx = Offset(light.x * screen.width, light.y * screen.height)
+    val dx = lightPx.x - center.x
+    val dy = lightPx.y - center.y
+    val distance = hypot(dx, dy).coerceAtLeast(1f)
+    val ux = dx / distance
+    val uy = dy / distance
+    // 矩形在受光方向上的半宽：渐变从这一侧的沿口走到对面沿口。
+    val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
+    val start = Offset(half.x + ux * projection, half.y + uy * projection)
+    val end = Offset(half.x - ux * projection, half.y - uy * projection)
+    val boost = (0.72f + 0.55f * light.intensity) * if (focused) 1.5f else 1f
+    val litAlpha = (material.rimTop.alpha * boost).coerceAtMost(1f)
+    // 迎光面：白与时段色温的克制混合；深色季少混一点，避免沿口发脏。
+    val lit = lerp(Color.White, light.color, if (dark) 0.30f else 0.38f)
+        .copy(alpha = litAlpha)
+    val brush = Brush.linearGradient(
+        0f to lit,
+        0.45f to material.rimMiddle,
+        1f to material.rimBottom,
+        start = start,
+        end = end,
+    )
+    return brush to tracker
+}
 
 /**
  * 浮层玻璃（GlassSurface，2026-11-23；2026-12-13 接真折射）。
@@ -346,13 +408,10 @@ fun Modifier.hapiGlassSurface(
     } else {
         Modifier
     }
-    // 有真折射时罩子要更透：模糊交给 Haze，边缘弯折交给着色器，
-    // 底色只负责把字托住，不负责把页面盖死。
-    val tint = if (lensOn) {
-        container.copy(alpha = container.alpha * 0.5f)
-    } else {
-        container
-    }
+    // 罩色不再因为透镜打折（2026-12-13 真机教训）：中心可读性靠罩色 + 模糊，
+    // 边缘交给着色器；两件事互不替代。
+    val tint = container
+    val (rim, rimTracker) = rememberLitRim(material, focused = false)
 
     // 有 Host 时采真实背景：把整页画进采样层再模糊，浮层里看到的是压扁后的
     // 页面本身（磨砂玻璃）；没有 Host（预览、独立 Dialog）退回纯色半透。
@@ -387,16 +446,11 @@ fun Modifier.hapiGlassSurface(
                 brush = hapiGrainBrush(),
                 alpha = material.grainAlpha,
             )
-            val hairline = 1.dp.toPx()
-            drawLine(
-                color = Color.White.copy(alpha = if (dark) 0.30f else 0.90f),
-                start = Offset(0f, hairline / 2f),
-                end = Offset(size.width, hairline / 2f),
-                strokeWidth = hairline,
-            )
             drawContent()
         }
-        .border(0.8.dp, material.rimBrush(), shape)
+        // 原来正上方那条死白 1px 去掉：沿口本身已经按天光方向受光。
+        .then(rimTracker)
+        .border(0.8.dp, rim, shape)
 }
 
 /**
@@ -434,12 +488,10 @@ fun Modifier.hapiLiquidGlass(
     if (MaterialTheme.hapi.glassSurface == null) return this
     val material = hapiGlassMaterial()
     val lensOn = hapiLensAvailable(lensKey)
-    // 有真折射时玻璃可以更清：中间的清晰度交给透镜，不靠厚底罩。
-    val fill = fillOverride ?: if (lensOn) {
-        material.fill.copy(alpha = material.fill.alpha * 0.62f)
-    } else {
-        material.fill
-    }
+    // 2026-12-13 真机教训：透镜只弯沿口那几 dp，中心的可读性仍靠罩色和背后模糊；
+    // 有透镜时把罩色乘 0.62，胶囊只剩一圈描边，API 33+ 上文字直接穿过去。
+    // 罩色一律按 V2.1 原值，透镜只负责边缘。
+    val fill = fillOverride ?: material.fill
     val lensModifier = if (lensOn) {
         // 透镜环回渗的是这块玻璃自己的罩色：气泡传了 fillOverride 时
         // 回渗玉色，不是通用墨绿灰（2026-12-13）。
@@ -447,33 +499,28 @@ fun Modifier.hapiLiquidGlass(
     } else {
         Modifier
     }
-    // 有采样源就把「背后」交给 Haze：模糊 + 罩色一次画完；没有就退回半透底色。
+    // 有采样源就把「背后」交给 Haze：模糊 + 罩色一次画完。
+    // 底罩永远先画一层：Haze 万一拿不到采样源（API 33+ 根层着色器冲突），
+    // 胶囊仍是一块有颜色的玻璃，不会退化成透明塑料片。
     val backdrop = if (hazeState != null) {
-        Modifier.hazeEffect(
-            state = hazeState,
-            style = HazeStyle(
-                backgroundColor = fill.compositeOver(MaterialTheme.colorScheme.background),
-                tints = listOf(HazeTint(fill)),
-                blurRadius = blurRadius,
-                noiseFactor = 0f,
-                fallbackTint = HazeTint(fill),
-            ),
-        )
+        Modifier
+            .background(fill, shape)
+            .hazeEffect(
+                state = hazeState,
+                style = HazeStyle(
+                    backgroundColor = fill.compositeOver(MaterialTheme.colorScheme.background),
+                    tints = listOf(HazeTint(fill)),
+                    blurRadius = blurRadius,
+                    noiseFactor = 0f,
+                    fallbackTint = HazeTint(fill),
+                ),
+            )
     } else {
         Modifier.background(fill, shape)
     }
-    // 聚焦是一条状态：沿口提亮（上沿最明显），不换色、不加光晕（V-01）。
-    val rim = if (focused) {
-        Brush.verticalGradient(
-            listOf(
-                material.rimTop.copy(alpha = (material.rimTop.alpha * 1.5f).coerceAtMost(1f)),
-                material.rimMiddle.copy(alpha = (material.rimMiddle.alpha * 1.4f).coerceAtMost(1f)),
-                material.rimBottom,
-            ),
-        )
-    } else {
-        material.rimBrush()
-    }
+    // 沿口跟着 24 小时主光源转：迎光面混时段色温，背光面收到极淡；
+    // 聚焦仍是「沿口提亮」这条状态（V-01），由 helper 里的 boost 承担。
+    val (rim, rimTracker) = rememberLitRim(material, focused)
     return this
         .clip(shape)
         .then(lensModifier)
@@ -486,5 +533,6 @@ fun Modifier.hapiLiquidGlass(
             drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
             drawContent()
         }
+        .then(rimTracker)
         .border(0.5.dp, rim, shape)
 }

@@ -504,6 +504,12 @@ internal fun ChatTranscript(
     jumpRequest: Pair<String, Long>? = null,
     /** 顶栏浮层高度：列表用它做 contentPadding，消息才能从顶栏背后穿过去。 */
     topInset: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f),
+    /**
+     * 底部浮层高度（2026-12-13 曹大人）：状态胶囊、待发送条和输入条现在各自
+     * 浮在列表上方，列表一直铺到屏幕底。留白按这一簇的实测高度给，滚到最底
+     * 时最后一行才不会被压住。
+     */
+    bottomInset: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f),
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     readingState: TranscriptReadingState = rememberTranscriptReadingState(state.sessionId),
@@ -931,26 +937,13 @@ internal fun ChatTranscript(
     ) {
     // 整个转录区（含行与浮层）归一个系统选择域，长按正文即选字，跨段拖选靠它。
     FreeCopyScope(enabled = true) {
-    // V2.1：列表最底端 28dp 柔化渐隐，文字滚到底时淡出，不再被硬切一刀。
-    val fadeColor = MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+    // V2.1（2026-12-13 曹大人）：底部 28dp 渐隐删除。底部改成独立的悬浮玻璃，
+    // 正文本来就要从缝里穿过去，再压一层暗带只会把「穿过」读成「掉进去」。
     Box(
         modifier
             .fillMaxSize()
             .probeBounds("viewport")
-            .tapProbeListener()
-            .drawWithContent {
-                drawContent()
-                val fade = 28.dp.toPx()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, fadeColor),
-                        startY = size.height - fade,
-                        endY = size.height,
-                    ),
-                    topLeft = Offset(0f, size.height - fade),
-                    size = Size(size.width, fade),
-                )
-            },
+            .tapProbeListener(),
     ) {
         // M-41：首屏主信息始终完全不透明；只让真正追加的新行走入场动画。
         if (!tailSettled) ChatSkeleton(Modifier.fillMaxSize())
@@ -970,7 +963,8 @@ internal fun ChatTranscript(
             contentPadding = PaddingValues(
                 // 顶部让出浮层顶栏：静止时第一条消息在顶栏下面，滚动后从顶栏背后穿过。
                 top = 10.dp + topInset,
-                bottom = 10.dp,
+                // 让出底部那一簇浮层，再多 6dp：滚到最底时最后一行贴着缝的上沿。
+                bottom = 10.dp + bottomInset,
             ),
             // 行距由每行自己加（拆行后同回合的片之间是片内 padding，不能再被
             // 列表统一间距隔开）；仅保留「内容不足一屏时贴底」的对齐。

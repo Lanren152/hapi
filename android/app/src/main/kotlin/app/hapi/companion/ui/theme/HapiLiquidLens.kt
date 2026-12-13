@@ -124,10 +124,17 @@ fun Modifier.hapiLensRegion(
  * 现在着色器与 Effect 只建一次，之后只改 uniform——一帧内所有可见矩形
  * 仍由同一个根部通道统一计算，没有离屏模糊采样。
  */
+/**
+ * 诊断开关（2026-12-13）：主力机 Android 16 上胶囊只显示一圈描边、背后文字
+ * 完全锐利穿透，怀疑根部整窗 RenderEffect 与 Haze 的图层采样互相盖掉。
+ * 先关宿主做 A/B；确认后再决定改局部折射还是彻底去掉。
+ */
+private const val HAPI_LENS_HOST_ENABLED = false
+
 @Composable
 internal fun HapiLiquidLensHost(state: HapiLiquidLensState) {
     val view = LocalView.current
-    val supported = state.isSupported && !view.isInEditMode
+    val supported = HAPI_LENS_HOST_ENABLED && state.isSupported && !view.isInEditMode
     DisposableEffect(view) {
         onDispose {
             if (Build.VERSION.SDK_INT >= 33) view.setRenderEffect(null)

@@ -262,14 +262,15 @@ fun HapiOverlayScaffold(
 
         if (floatingTopBar && statusBarHeight > 0.dp) {
             // 悬浮胶囊顶栏不再压整块遮罩，但状态栏那一小条必须托住系统图标：
-            // 滚动正文从时钟后面穿过会读成两层字。只压状态栏 + 8dp，往下化开。
+            // 滚动正文从时钟后面穿过会读成两层字。0.78 在真机截图里仍能认出
+            // 笔画，抬到 0.92，并把过渡区从 8dp 加到 16dp（2026-12-13 曹大人）。
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(statusBarHeight + 8.dp)
+                    .height(statusBarHeight + 16.dp)
                     .background(
                         Brush.verticalGradient(
-                            0f to background.copy(alpha = 0.78f),
+                            0f to background.copy(alpha = 0.92f),
                             1f to Color.Transparent,
                         ),
                     ),

@@ -222,6 +222,12 @@ fun HapiTheme(
     val ambientClock = rememberAmbientClock(systemAnimationsEnabled)
     // 真玻璃的登记表：玻璃组件把矩形和圆角放进来，根部效果宿主统一折射。
     val liquidLens = remember { HapiLiquidLensState() }
+    // 一天的时刻与主光源（2026-12-13）：背景和玻璃沿口共用一份，
+    // 调试滑块一拖，光斑位置、色温、沿口方向同一帧一起变。
+    // 调试滑块必须从这里显式传进来：provider 在下面几行，函数里再读
+    // LocalDayHourOverride 只能读到默认的 null，滑块就永远不生效（2026-12-13 真机查）。
+    val dayHours = rememberDayHours(dayHourOverride)
+    val light = remember(dayHours.value) { hapiLightAt(dayHours.value) }
 
     CompositionLocalProvider(
         LocalHapiExtendedColors provides extendedColors,
@@ -234,6 +240,8 @@ fun HapiTheme(
         LocalAmbientMotion provides ambientMotion,
         LocalNightGlow provides nightGlow,
         LocalDayHourOverride provides dayHourOverride,
+        LocalDayHours provides dayHours,
+        LocalHapiLight provides light,
         LocalHapiLiquidLens provides liquidLens,
     ) {
         MaterialTheme(

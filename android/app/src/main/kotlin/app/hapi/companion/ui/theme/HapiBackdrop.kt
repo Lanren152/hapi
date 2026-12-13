@@ -304,6 +304,42 @@ val LocalNightGlow = staticCompositionLocalOf {
  */
 val LocalDayHourOverride = staticCompositionLocalOf<Float?> { null }
 
+/**
+ * 根部的一天时刻状态（2026-12-13）：主题层建一份，背景和玻璃沿口共用，
+ * 拖动调试滑块时两边同一帧跟着变。
+ */
+val LocalDayHours = staticCompositionLocalOf<State<Float>?> { null }
+
+/**
+ * 当前主光源（2026-12-13）：归一化屏幕坐标 + 时段色温 + 强度。
+ * 玻璃沿口按它算受光方向，高光跟着 24 小时天光走。
+ *
+ * 名字避开 [HapiLight]：那个是背景里的一盏灯（带轨迹、呼吸），
+ * 这里是「此刻光从哪来」的单一事实，两者不是一回事。
+ */
+@Immutable
+data class HapiDayLight(
+    val x: Float,
+    val y: Float,
+    val color: Color,
+    val intensity: Float,
+)
+
+val LocalHapiLight = staticCompositionLocalOf {
+    HapiDayLight(x = 0.5f, y = 0.08f, color = Color.White, intensity = 0.8f)
+}
+
+/** 由小时数推主光源：位置走六段轨迹，颜色取天色并混入傍晚暖调。 */
+internal fun hapiLightAt(hours: Float): HapiDayLight {
+    val position = hapiDayLightPosition(hours)
+    val sky = hapiDaySkyTint(hours)
+    val warm = hapiEveningWarmth(hours)
+    val color = lerp(sky, Color(0xFFFFB168), warm * 0.55f)
+    // 正午天色接近纯白，最亮；深夜蓝亮度低，沿口自然收暗。
+    val intensity = (0.35f + 0.65f * sky.luminance()).coerceIn(0f, 1f)
+    return HapiDayLight(position.x, position.y, color, intensity)
+}
+
 @Immutable
 internal data class HapiAmbientPhase(
     val seconds: Float,
@@ -347,7 +383,8 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
     val systemAnimationsEnabled = rememberSystemAnimationsEnabled().value
     val sharedClock = LocalHapiAmbientClock.current
     val clock = sharedClock ?: rememberAmbientClock(systemAnimationsEnabled)
-    val dayHours = rememberDayHours()
+    // 主题层建的时刻状态优先：玻璃沿口和背景必须吃同一个值。
+    val dayHours = LocalDayHours.current ?: rememberDayHours()
     Canvas(
         modifier
             .fillMaxSize()
@@ -840,8 +877,7 @@ internal fun rememberAmbientClock(animatorsEnabled: Boolean): State<Float> {
  * 一分钟一次足够——太阳一分钟走 0.25°，肉眼一天才看得出位移。
  */
 @Composable
-private fun rememberDayHours(): State<Float> {
-    val override = LocalDayHourOverride.current
+internal fun rememberDayHours(override: Float? = LocalDayHourOverride.current): State<Float> {
     val state = remember { mutableStateOf(localDayHours(System.currentTimeMillis())) }
     LaunchedEffect(override) {
         if (override != null) {

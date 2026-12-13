@@ -133,7 +133,10 @@ private fun Modifier.topBarCapsule(shape: Shape, haze: dev.chrisbanes.haze.HazeS
     }
     val lensKey = remember { Any() }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val fill = glass.compositeOver(MaterialTheme.colorScheme.background)
+    // 深色顶栏压在正文上时，V2.1 的 42% 玻璃太透：白字从胶囊里透出来，
+    // 标题和消息打架。顶栏这一处抬到 55%，浅色保持 68%。
+    val topFill = if (dark) glass.copy(alpha = maxOf(glass.alpha, 0.55f)) else glass
+    val fill = topFill.compositeOver(MaterialTheme.colorScheme.background)
     return this
         .then(
             if (!dark) {
@@ -152,5 +155,6 @@ private fun Modifier.topBarCapsule(shape: Shape, haze: dev.chrisbanes.haze.HazeS
             lensEdge = 7.dp,
             hazeState = haze,
             blurRadius = 20.dp,
+            fillOverride = topFill,
         )
 }

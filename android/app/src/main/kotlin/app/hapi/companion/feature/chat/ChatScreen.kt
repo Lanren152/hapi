@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -530,107 +532,112 @@ internal fun ChatScreen(
     // 聊天页自己身上，返回首页时这层光跟着页面一起滑走，看着像一块发光的板
     // 在移动。背景统一交给主题那一层，只跟着整个窗口走，页面切换时只有内容
     // 在动。阅读模式保留的差异是排版：不套卡片、工具行变细。
+    // V2.1（2026-12-13 曹大人）：底部不再是一条通栏底板。状态胶囊、待发送条和
+    // 输入条各自是独立的悬浮玻璃，消息列表一直铺到屏幕底，滚动时文字从它们
+    // 之间的缝里穿过；这一簇的实测高度转交给转录区做底部留白。
+    var bottomClusterHeightPx by remember { mutableStateOf(0) }
+    val bottomClusterHeight = with(LocalDensity.current) { bottomClusterHeightPx.toDp() }
+    val bottomCluster: @Composable () -> Unit = {
+        app.hapi.companion.ui.theme.ReadingColumn {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                AnimatedVisibility(
+                    visible = !state.header.active && !state.isInitialLoading && !state.loadFailed,
+                    enter = Motion.bannerEnter,
+                    exit = Motion.bannerExit,
+                ) {
+                    InactiveSessionBar(onReopen = viewModel::reopenSession)
+                }
+                QueuedMessagesBar(
+                    rows = queuedRows,
+                    onSteer = viewModel::steerQueuedMessage,
+                    onRetry = viewModel::retryIndeterminateMessage,
+                    onEdit = viewModel::editQueuedMessage,
+                    onCancel = viewModel::cancelQueuedMessage,
+                    onMerge = viewModel::mergeQueuedMessages,
+                    mergePending = queuedOpInFlight,
+                    onReschedule = viewModel::rescheduleQueuedMessage,
+                    onRescheduleBlocked = viewModel::notifyScheduledRescheduleBlocked,
+                )
+                // 状态条：跑一轮时显示中文脉冲词，空闲「在线」，
+                // 有授权请求「等待授权」。权限档位在会话设置面板里，这里不重复。
+                ChatStatusLine(
+                    active = state.header.active,
+                    thinking = state.header.thinking,
+                    pendingPermissions = state.pendingPermissions,
+                    backgroundTaskCount = state.header.backgroundTaskCount,
+                    runStatusAvailable = state.runStatus != null,
+                    onOpenRunStatus = { runStatusOpen = true },
+                    // 等待授权：打开审批面板，直接允许/拒绝（2026-12-09）。
+                    onOpenPendingApproval = { pendingApprovalsOpen = true },
+                    // 分母：消息自带 contextWindow 优先（服务端实报），拿不到才按
+                    // flavor/model 估；估不出来就只显示 token 数、不显示百分比。
+                    contextSize = state.latestUsage?.contextSize,
+                    contextBudget = state.latestUsage?.let { usage ->
+                        usage.contextWindow
+                            ?: app.hapi.protocol.chat.ContextUsage.budgetTokens(usage.model, state.flavor)
+                    },
+                    cacheRead = state.latestUsage?.cacheRead,
+                )
+                ChatComposer(
+                    state = composerState,
+                    hazeState = composerHaze,
+                    onTextChange = viewModel::setComposerInput,
+                    onSend = {
+                        if (chatDisplay.sendChime) {
+                            app.hapi.companion.ui.components.CompletionChime.playSend()
+                        }
+                        viewModel.sendMessage()
+                    },
+                    onSendSteer = {
+                        if (chatDisplay.sendChime) {
+                            app.hapi.companion.ui.components.CompletionChime.playSend()
+                        }
+                        viewModel.sendMessage(steer = true)
+                    },
+                    onAbort = viewModel::abortSession,
+                    attachments = attachmentItems,
+                    onAddAttachment = { attachmentSheetOpen = true },
+                    onAttachmentRetry = viewModel.attachments::retry,
+                    onAttachmentRemove = viewModel.attachments::remove,
+                    modelLabel = modelSummary,
+                    quotaBadge = quota?.first,
+                    quotaDescription = quota?.second,
+                    onOpenModelConfig = { configSheetOpen = true },
+                    onExpandEditor = { expandEditorOpen = true },
+                    slashSuggestions = slashSuggestions,
+                    onSlashCommandSelected = viewModel::selectSlashCommand,
+                    skillSuggestions = skillSuggestions,
+                    onSkillSelected = viewModel::selectSkill,
+                    mentionSuggestions = mentionSuggestions,
+                    onSessionMentionSelected = viewModel::selectSessionMention,
+                    dictation = if (dictationAvailable) dictationState else null,
+                    onDictationToggle = onDictationToggle,
+                    onDictationCancel = { dictation?.cancel() },
+                    hardwareEnterSends = chatDisplay.hardwareEnterSends,
+                )
+            }
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         // 透明：整页只有主题那一层画布，Scaffold 不再铺自己的底色。
         // 否则底色会把渐变和光晕盖掉，顶部和底部就成了两块实心板。
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        snackbarHost = { HapiSnackbarHost(snackbarHostState) },
-        bottomBar = {
-            PlainSurface(
-                color = androidx.compose.ui.graphics.Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
-            app.hapi.companion.ui.theme.ReadingColumn {
-                // Edge-to-edge (enforced by targetSdk 35+): the bar owns its own
-                // system insets — nav-bar padding when the keyboard is closed,
-                // IME padding when open (inset consumption prevents doubling).
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .imePadding(),
-                ) {
-                    AnimatedVisibility(
-                        visible = !state.header.active && !state.isInitialLoading && !state.loadFailed,
-                        enter = Motion.bannerEnter,
-                        exit = Motion.bannerExit,
-                    ) {
-                        InactiveSessionBar(onReopen = viewModel::reopenSession)
-                    }
-                    QueuedMessagesBar(
-                        rows = queuedRows,
-                        onSteer = viewModel::steerQueuedMessage,
-                        onRetry = viewModel::retryIndeterminateMessage,
-                        onEdit = viewModel::editQueuedMessage,
-                        onCancel = viewModel::cancelQueuedMessage,
-                        onMerge = viewModel::mergeQueuedMessages,
-                        mergePending = queuedOpInFlight,
-                        onReschedule = viewModel::rescheduleQueuedMessage,
-                        onRescheduleBlocked = viewModel::notifyScheduledRescheduleBlocked,
-                    )
-                    // 状态条：跑一轮时显示中文脉冲词，空闲「在线」，
-                    // 有授权请求「等待授权」。权限档位在会话设置面板里，这里不重复。
-                    ChatStatusLine(
-                        active = state.header.active,
-                        thinking = state.header.thinking,
-                        pendingPermissions = state.pendingPermissions,
-                        backgroundTaskCount = state.header.backgroundTaskCount,
-                        runStatusAvailable = state.runStatus != null,
-                        onOpenRunStatus = { runStatusOpen = true },
-                        // 等待授权：打开审批面板，直接允许/拒绝（2026-12-09）。
-                        onOpenPendingApproval = { pendingApprovalsOpen = true },
-                        // 分母：消息自带 contextWindow 优先（服务端实报），拿不到才按
-                        // flavor/model 估；估不出来就只显示 token 数、不显示百分比。
-                        contextSize = state.latestUsage?.contextSize,
-                        contextBudget = state.latestUsage?.let { usage ->
-                            usage.contextWindow
-                                ?: app.hapi.protocol.chat.ContextUsage.budgetTokens(usage.model, state.flavor)
-                        },
-                        cacheRead = state.latestUsage?.cacheRead,
-                    )
-                    ChatComposer(
-                        state = composerState,
-                        hazeState = composerHaze,
-                        onTextChange = viewModel::setComposerInput,
-                        onSend = {
-                            if (chatDisplay.sendChime) {
-                                app.hapi.companion.ui.components.CompletionChime.playSend()
-                            }
-                            viewModel.sendMessage()
-                        },
-                        onSendSteer = {
-                            if (chatDisplay.sendChime) {
-                                app.hapi.companion.ui.components.CompletionChime.playSend()
-                            }
-                            viewModel.sendMessage(steer = true)
-                        },
-                        onAbort = viewModel::abortSession,
-                        attachments = attachmentItems,
-                        onAddAttachment = { attachmentSheetOpen = true },
-                        onAttachmentRetry = viewModel.attachments::retry,
-                        onAttachmentRemove = viewModel.attachments::remove,
-                        modelLabel = modelSummary,
-                        quotaBadge = quota?.first,
-                        quotaDescription = quota?.second,
-                        onOpenModelConfig = { configSheetOpen = true },
-                        onExpandEditor = { expandEditorOpen = true },
-                        slashSuggestions = slashSuggestions,
-                        onSlashCommandSelected = viewModel::selectSlashCommand,
-                        skillSuggestions = skillSuggestions,
-                        onSkillSelected = viewModel::selectSkill,
-                        mentionSuggestions = mentionSuggestions,
-                        onSessionMentionSelected = viewModel::selectSessionMention,
-                        dictation = if (dictationAvailable) dictationState else null,
-                        onDictationToggle = onDictationToggle,
-                        onDictationCancel = { dictation?.cancel() },
-                        hardwareEnterSends = chatDisplay.hardwareEnterSends,
-                    )
-                }
-            }
-            }
+        // V2.1：内容铺到系统栏后面，底部留白由那一簇浮层自己量。
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            HapiSnackbarHost(
+                snackbarHostState,
+                modifier = Modifier.padding(bottom = bottomClusterHeight),
+            )
         },
-    ) { padding ->
+    ) { _ ->
         CompositionLocalProvider(
             LocalMarkdownRenderCache provides viewModel.markdownCache,
             LocalChatMedia provides media,
@@ -667,9 +674,9 @@ internal fun ChatScreen(
             )
             // 顶栏浮层（2026-11-04）：消息铺满，滚动时从顶栏背后穿过去。
             HapiOverlayScaffold(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = padding.calculateBottomPadding()),
+                // V2.1（2026-12-13 曹大人）：整页一直铺到屏幕底，底部不再被
+                // 通栏底板截断——消息滚到输入条背后，从状态胶囊与输入条的缝里穿过。
+                modifier = Modifier.fillMaxSize(),
                 // 遮罩用聊天画布色；跟随主题时画布是透明的，交给主题背景。
                 topBar = {
                     HapiFloatingTopBar(
@@ -800,6 +807,9 @@ internal fun ChatScreen(
                                 jumpRequest = jumpRequest,
                                 listState = transcriptList, readingState = readingState,
                                 topInset = if (routineHeader == null) inner.calculateTopPadding() else 0.dp,
+                                // 滚到最底时最后一行要能完整露出来：让出输入条一簇
+                                // 的高度，再多给 16dp 喘气（2026-12-13 曹大人）。
+                                bottomInset = bottomClusterHeight + 16.dp,
                             )
                         }
                     }
@@ -819,6 +829,17 @@ internal fun ChatScreen(
                         }
                     }
                 }
+            }
+            // 底部一簇浮在消息列表上方：各自有玻璃，之间留一条干净的缝，
+            // 向上滚动时正文从缝里穿过（2026-12-13 曹大人）。实测高度回传给
+            // 转录区当底部留白，滚到最底时最后一行完整露出。
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { bottomClusterHeightPx = it.height },
+            ) {
+                bottomCluster()
             }
             }
             }

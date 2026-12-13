@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.rememberHapiMenuAnchor
+import app.hapi.companion.ui.components.LocalHapiPageHazeState
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -44,6 +46,7 @@ import app.hapi.companion.feature.chat.mergeEligibleCount
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
@@ -103,15 +106,23 @@ fun QueuedMessagesBar(
         enter = Motion.bannerEnter,
         exit = Motion.bannerExit,
     ) {
-        // 一张内嵌卡：标题、合并入口和所有排队行共用同一个圆角容器，
-        // 行间用发丝线分隔，不再一行一张卡。
-        PlainSurface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(MaterialTheme.radii.block),
-            border = hapiCardBorder(),
+        // V2.1（2026-12-13 曹大人）：待发送条同样浮在消息列表上方，用和状态
+        // 胶囊、输入条一样的玻璃；不再是一条压在页面上的内嵌卡，滚动的正文
+        // 从它下面和两侧的缝里穿过去。行间仍用发丝线分隔。
+        val shape = RoundedCornerShape(MaterialTheme.radii.card)
+        Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = MaterialTheme.spacing.lg, vertical = MaterialTheme.spacing.xs),
+                .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.xs)
+                .clip(shape)
+                .hapiLiquidGlass(
+                    shape = shape,
+                    lensKey = "chat-queued-bar",
+                    lensRadius = MaterialTheme.radii.card,
+                    lensEdge = 8.dp,
+                    hazeState = LocalHapiPageHazeState.current,
+                    blurRadius = 20.dp,
+                ),
         ) {
             Column {
                 Row(
