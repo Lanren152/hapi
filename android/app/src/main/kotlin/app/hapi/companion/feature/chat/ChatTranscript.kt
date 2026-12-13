@@ -71,6 +71,7 @@ import app.hapi.companion.feature.chat.share.ShareTurnSelection
 import app.hapi.companion.ui.components.CLIPBOARD_TEXT_LIMIT
 import app.hapi.companion.ui.components.FullTextActionResult
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.copyOrExportText
 import app.hapi.companion.ui.components.exportFullText
 import app.hapi.companion.ui.components.TapProbe
@@ -911,6 +912,8 @@ internal fun ChatTranscript(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                // 顶栏模糊的采样源（2026-12-13）。
+                .hapiPageHazeSource()
                 // 首帧还在顶部，尾随校正随后才把视图拽到最新；落位前透明，
                 // 避免用户先看到旧的一屏再闪跳到最新。1200ms 保险丝在别处。
                 .alpha(if (tailSettled) 1f else 0f)

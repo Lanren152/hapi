@@ -115,6 +115,69 @@ data class HapiLight(
 )
 
 /**
+ * 主光的昼夜轨迹（2026-12-13，按本地时间）。
+ *
+ * 太阳从左下升起、上午停在左上、午后滑到右上、傍晚落到右侧中下、夜里沉到
+ * 右下，凌晨贴着底部回左下。位置只是「灯在哪」，颜色仍取各家族自己的签名色
+ * 和点缀色——换家族时灯自动换色，这张坐标表不用动。
+ *
+ * 返回屏幕比例坐标；[hours] 是本地时间的小时数（6.5 = 六点半）。
+ */
+internal fun hapiDayLightPosition(hours: Float): Offset {
+    val h = ((hours % 24f) + 24f) % 24f
+    // 凌晨 0–6 点接在 24 点之后，坐标表按 6 → 30 走一圈。
+    val t = if (h < 6f) h + 24f else h
+    val anchors = DAY_LIGHT_TRACK
+    for (i in 0 until anchors.size - 1) {
+        val (h0, p0) = anchors[i]
+        val (h1, p1) = anchors[i + 1]
+        if (t <= h1) {
+            val f = ((t - h0) / (h1 - h0)).coerceIn(0f, 1f)
+            return Offset(lerpF(p0.x, p1.x, f), lerpF(p0.y, p1.y, f))
+        }
+    }
+    return anchors.last().second
+}
+
+private val DAY_LIGHT_TRACK: List<Pair<Float, Offset>> = listOf(
+    6f to Offset(0.18f, 0.92f),   // 清晨：左下升起
+    9.5f to Offset(0.22f, 0.10f), // 上午：左上到顶
+    14.5f to Offset(0.80f, 0.12f),// 午后：右上
+    18f to Offset(0.86f, 0.62f),  // 傍晚：右侧中下
+    22f to Offset(0.80f, 0.90f),  // 夜里：右下
+    26f to Offset(0.20f, 0.95f),  // 凌晨两点：贴底回左下
+    30f to Offset(0.18f, 0.92f),  // 次日清晨：接回起点
+)
+
+/** 傍晚的暖度 0–1：17 点起升，20 点到顶，23 点落回。给色温用，不动位置。 */
+internal fun hapiEveningWarmth(hours: Float): Float {
+    val h = ((hours % 24f) + 24f) % 24f
+    return when {
+        h < 17f || h >= 23f -> 0f
+        h < 20f -> (h - 17f) / 3f
+        else -> (23f - h) / 3f
+    }.coerceIn(0f, 1f)
+}
+
+/** 本地时间的小时数（含分钟小数）。 */
+internal fun localDayHours(millis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Float {
+    val time = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalTime()
+    return time.hour + time.minute / 60f + time.second / 3600f
+}
+
+/**
+ * 主光位置按时间混入的比例。留一半给各家族自己摆的灯位：家族构图不被
+ * 时间表完全盖掉，昼夜感又看得出来。
+ */
+private const val DAY_TRACK_BLEND = 0.45f
+
+/** 光斑收紧到原来的 88%：局部透光才像照片里的窗，铺满整屏就成洗白。 */
+private const val LIGHT_TIGHTEN = 0.88f
+
+/** 收紧后补回一点亮度，整页不至于变暗。 */
+private const val LIGHT_GAIN = 1.08f
+
+/**
  * 页面背景（2026-11-03，2026-11-11 改成灯位表）。
  *
  * 一条极淡的竖向渐变，再叠几团几乎看不见的光。页面自己透明，背景只在
@@ -178,6 +241,7 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
     val systemAnimationsEnabled = rememberSystemAnimationsEnabled().value
     val sharedClock = LocalHapiAmbientClock.current
     val clock = sharedClock ?: rememberAmbientClock(systemAnimationsEnabled)
+    val dayHours = rememberDayHours()
     Canvas(
         modifier
             .fillMaxSize()
@@ -205,6 +269,8 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
         val seconds = phase.seconds
         val animate = phase.breathing && seconds > 0f
         val moving = phase.moving && animate
+        val dayAnchor = hapiDayLightPosition(dayHours.value)
+        val evening = hapiEveningWarmth(dayHours.value)
 
         fun wave(periodSeconds: Float, phase: Float): Float =
             if (!animate || periodSeconds <= 0f) 0f else sin(seconds / periodSeconds * TWO_PI + phase)
@@ -216,17 +282,24 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
             val angleWave = if (moving) wave(light.anglePeriodSeconds, phase + 2.1f) else 0f
             val colorWave = if (moving) wave(light.colorPeriodSeconds, phase + 3.3f) else 0f
 
-            val baseColor = if (moving && light.colorAlt != null) {
-                // 0–10% 的邻近色摆动：光在空气里换了温度，不是换了颜色。
-                lerp(light.color, light.colorAlt, 0.05f + 0.05f * colorWave)
+            // 主光（第一盏、且本来就会走的灯）跟着本地时间巡游；烛火这类
+            // 钉死不动的灯保持原地，不硬拖。
+            val mainLight = index == 0 && light.motion !is HapiLightMotion.Still
+            val dayWarmth = if (mainLight) 0.06f * evening else 0f
+            val baseColor = if (light.colorAlt != null && (moving || dayWarmth > 0f)) {
+                // 5–10% 的邻近色摆动 + 傍晚一小档暖度：光换了温度，没换颜色。
+                val swing = if (moving) 0.05f + 0.05f * colorWave else 0f
+                lerp(light.color, light.colorAlt, (swing + dayWarmth).coerceIn(0f, 0.2f))
             } else {
                 light.color
             }
-            val (px, py, envelope) = light.motionPoint(seconds, moving)
-            val alpha = (baseColor.alpha * envelope * (1f + 0.18f * breath))
+            val (motionX, motionY, envelope) = light.motionPoint(seconds, moving)
+            val px = if (mainLight) lerpF(motionX, dayAnchor.x, DAY_TRACK_BLEND) else motionX
+            val py = if (mainLight) lerpF(motionY, dayAnchor.y, DAY_TRACK_BLEND) else motionY
+            val alpha = (baseColor.alpha * envelope * (1f + 0.18f * breath) * LIGHT_GAIN)
                 .coerceIn(0f, 1f)
             if (alpha <= 0.001f) return@forEachIndexed
-            val radius = longest * light.radius * (1f + light.scaleAmp * sizeWave)
+            val radius = longest * light.radius * LIGHT_TIGHTEN * (1f + light.scaleAmp * sizeWave)
             val angle = light.angleDegrees + light.angleAmpDegrees * angleWave
             val center = Offset(size.width * px, size.height * py)
             withTransform({
@@ -399,6 +472,22 @@ internal fun rememberAmbientClock(animatorsEnabled: Boolean): State<Float> {
                     state.value = elapsed / 1000f
                 }
             }
+        }
+    }
+    return state
+}
+
+/**
+ * 昼夜轨迹的时钟：每分钟取一次本地时间，背景按小时数挪主光。
+ * 一分钟一次足够——太阳一分钟走 0.25°，肉眼一天才看得出位移。
+ */
+@Composable
+private fun rememberDayHours(): State<Float> {
+    val state = remember { mutableStateOf(localDayHours(System.currentTimeMillis())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            state.value = localDayHours(System.currentTimeMillis())
+            kotlinx.coroutines.delay(60_000L)
         }
     }
     return state

@@ -19,11 +19,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -87,6 +95,20 @@ val LocalPageTransitionIsPop = staticCompositionLocalOf { false }
  *
  * 经典主题羽化为 0（实心块，和改动前一致）；升级主题 24dp。
  */
+/**
+ * 页面内容的采样源（2026-12-13）：页面把滚动容器登记给 [hazeSource]，
+ * 顶栏用同一份状态做轻模糊。只在顶栏那一带画，遮罩照旧压在上面。
+ * 没有登记源的页面（详情、预览这类）顶栏什么都不画，和改动前一致。
+ */
+val LocalHapiPageHazeState = staticCompositionLocalOf<HazeState?> { null }
+
+/** 页面把自己的滚动容器登记成顶栏模糊的采样源；没有 Scaffold 时原样返回。 */
+@Composable
+fun Modifier.hapiPageHazeSource(): Modifier {
+    val state = LocalHapiPageHazeState.current ?: return this
+    return hazeSource(state)
+}
+
 @Composable
 fun HapiOverlayScaffold(
     modifier: Modifier = Modifier,
@@ -134,6 +156,8 @@ fun HapiOverlayScaffold(
         label = "page-veil",
     )
 
+    val pageHaze = rememberHazeState()
+
     Box(modifier.fillMaxSize()) {
         // 遮罩画的是根层同一帧的完整背景，不是一块平涂纸色：
         // 淡出时只有光在呼吸，不会整页变暗/变亮（2026-11-28 曹大人报）。
@@ -146,7 +170,9 @@ fun HapiOverlayScaffold(
                 app.hapi.companion.ui.theme.HapiBackdrop()
             }
         }
-        content(PaddingValues(top = barHeight))
+        CompositionLocalProvider(LocalHapiPageHazeState provides pageHaze) {
+            content(PaddingValues(top = barHeight))
+        }
 
         if (barHeightPx > 0) {
             val total = barHeight + feather
@@ -160,6 +186,30 @@ fun HapiOverlayScaffold(
                 val barStop = (barHeight.value / total.value).coerceIn(statusStop, 1f)
                 val midStop = ((barHeight.value + feather.value * 0.45f) / total.value)
                     .coerceIn(barStop, 1f)
+                // 顶栏轻模糊（2026-12-13）：页面把滚动容器登记给 pageHaze，
+                // 这里在顶栏那一带画 16dp 模糊，往下渐隐。滚动文字从标题下
+                // 穿过时是化开的，不带一层能读出来的重影；遮罩仍压在上面管
+                // 对比度。页面没登记采样源时这一层是透明的，等于没画。
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(total)
+                        .hazeEffect(
+                            state = pageHaze,
+                            style = HazeStyle(
+                                backgroundColor = Color.Transparent,
+                                tints = emptyList(),
+                                blurRadius = 16.dp,
+                                noiseFactor = 0f,
+                                fallbackTint = HazeTint(Color.Transparent),
+                            ),
+                        ) {
+                            progressive = HazeProgressive.verticalGradient(
+                                startIntensity = 1f,
+                                endIntensity = 0f,
+                            )
+                        },
+                )
                 Box(
                     Modifier
                         .fillMaxWidth()

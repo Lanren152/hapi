@@ -48,12 +48,14 @@ fun hapiGlassMaterial(): HapiMaterial {
     return if (dark) {
         HapiMaterial(
             fill = fill,
-            rimTop = Color.White.copy(alpha = 0.30f),
-            rimMiddle = Color.White.copy(alpha = 0.10f),
-            rimBottom = Color.White.copy(alpha = 0.04f),
-            sheenAlpha = 0.10f,
+            // 深色玻璃的轮廓全压在沿口上（不投影，V-14）：顶沿再提一档、
+            // 底沿内阴影加深，暗底上的浮层才有厚度（2026-12-13）。
+            rimTop = Color.White.copy(alpha = 0.36f),
+            rimMiddle = Color.White.copy(alpha = 0.12f),
+            rimBottom = Color.White.copy(alpha = 0.05f),
+            sheenAlpha = 0.12f,
             grainAlpha = 0.025f,
-            innerShadeAlpha = 0.18f,
+            innerShadeAlpha = 0.24f,
         )
     } else {
         HapiMaterial(

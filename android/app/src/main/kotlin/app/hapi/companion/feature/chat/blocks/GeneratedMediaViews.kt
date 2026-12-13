@@ -8,6 +8,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -1292,17 +1295,24 @@ private fun MediaCardRow(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 文件类型的色块改成「浅底托」：原来的实心方块在卡片里最重，
+            // 把视线从文件名上抢走（2026-12-13）。底色留 14% 的类型色，
+            // 再加一圈 35% 细线，白字改成同色字——类型身份还在，分量轻了。
+            val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val badgeColor = if (dark) lerp(style.color, Color.White, 0.45f) else style.color
+            val badgeShape = RoundedCornerShape(MaterialTheme.radii.small)
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(style.color, RoundedCornerShape(MaterialTheme.radii.small)),
+                    .background(badgeColor.copy(alpha = 0.14f), badgeShape)
+                    .border(0.75.dp, badgeColor.copy(alpha = 0.35f), badgeShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = style.badge,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = badgeColor,
                     maxLines = 1,
                 )
             }

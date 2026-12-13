@@ -87,6 +87,7 @@ import androidx.compose.material3.Surface
 import app.hapi.companion.feature.home.RunnerSkewBanner
 import app.hapi.companion.feature.home.RunnerSkewDialog
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiSearchField
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
@@ -966,16 +967,10 @@ fun SessionListScreen(
             }
         }
         if (!selectionMode) onNewSession?.let { openNewSession ->
-            // 白球 + 阴影（2026-10-09 曹大人定稿）：原来的亮绿圆角方块跟
-            // 页面配色不协调。白色球体靠阴影浮起来，加号用常规前景色。
-            // 白球 + 强阴影（2026-10-09 二次调整）：离屏幕边远一点（22dp），
-            // 抬升拉到 12dp——6dp 在浅灰底上几乎看不出「浮着」。
-            // 白球只属于浅色（2026-10-09 定稿）。深色下必须是深色球：
-            // 原来写死白色底配 onSurface 图标，深色里就是白底浅灰加号，
-            // 图标 1.1:1，基本看不见（2026-11-04 曹大人指出）。
-            // 深色里还补一圈 0.5dp 描边——阴影在深底上不显形，靠亮度差和
-            // 细线把球从页面上托起来。
-            val darkCanvas = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            // 新建按钮一直是页面右下角的浮球。2026-10-09 用过白球 + 阴影，
+            // 2026-12-13 起改成实心主色球：全屏只留一个实心主色元素，
+            // 「新建」就是首页的主色锚点；深色下用主色亮档 + 一圈签名色细边。
+            // 离屏幕边 22dp、抬升 12dp，压到导航栏之上。
             val ballShape = androidx.compose.foundation.shape.CircleShape
             Row(
                 modifier = Modifier
@@ -1003,12 +998,22 @@ fun SessionListScreen(
                         onClick = { setArchivedOnly(!archivedOnly) },
                     )
                 }
+                // 归档视图里不摆新建按钮（2026-12-13）：这是「翻旧账」的视图，
+                // 右下角只留一颗返回胶囊，两个浮件挤在一起谁都按不准。
+                AnimatedVisibility(
+                    visible = !archivedOnly,
+                    enter = fadeIn(Motion.enter(Motion.Quick)) +
+                        expandHorizontally(Motion.enter(Motion.Quick), expandFrom = Alignment.End),
+                    exit = fadeOut(Motion.exit(Motion.Quick)) +
+                        shrinkHorizontally(Motion.exit(Motion.Quick), shrinkTowards = Alignment.End),
+                ) {
                 FloatingActionButton(
                     onClick = openNewSession,
                     shape = ballShape,
-                    containerColor = if (darkCanvas) MaterialTheme.colorScheme.surfaceContainerHigh
-                    else MaterialTheme.colorScheme.surfaceContainerLowest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    // 实心主色球（2026-12-13）：全屏只留这一个实心主色元素，
+                    // 「新建」成为页面上唯一的主色锚点。深色用主色的亮档。
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
                         defaultElevation = 12.dp,
                         pressedElevation = 6.dp,
@@ -1016,7 +1021,7 @@ fun SessionListScreen(
                     modifier = Modifier
                         .hapiActionGlow(MaterialTheme.colorScheme.primary, ballShape)
                         .then(
-                            if (darkCanvas || MaterialTheme.hapi.signature != null) {
+                            if (MaterialTheme.hapi.signature != null) {
                                 // 曜夜（明暗两版）给球加一圈金边；其他主题没有签名色。
                                 val signature = MaterialTheme.hapi.signature
                                 Modifier.border(
@@ -1034,6 +1039,7 @@ fun SessionListScreen(
                         Icons.Default.Add,
                         contentDescription = stringResource(R.string.new_session_fab),
                     )
+                }
                 }
             }
         }
@@ -2193,7 +2199,8 @@ private fun SessionRows(
     val glassRows = MaterialTheme.hapi.glassSurface != null
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        // 顶栏模糊的采样源：滚动中的行从标题下穿过时是化开的。
+        modifier = Modifier.fillMaxSize().hapiPageHazeSource(),
         // 顶栏是浮层：列表从屏幕顶上开始，用 contentPadding 让出顶栏，
         // 这样滚动时行会从顶栏背后穿过去（2026-11-04）。
         // 底部留出 FAB + 归档胶囊的高度，最后一行不被盖住（2026-11-11）。
@@ -2620,10 +2627,16 @@ internal fun SessionRow(
                     )
                 }
             }
-            // Dimming expresses "disconnected" (web parity): connected is the
-            // resting state here, so only the exception gets marked — no
-            // per-row presence dot.
-            .alpha(if (summary.active) 1f else 0.5f),
+            // 压暗表达「断开」（对齐 web）：在线是常态，只标例外，不加在线点。
+            // 归档行统一走一个次级档（2026-12-13）：归档视图里父行还挂着在线
+            // 子会话，原本不压暗，和叶行一深一淡，整页像两种东西。
+            .alpha(
+                when {
+                    row.isArchived() -> 0.78f
+                    summary.active -> 1f
+                    else -> 0.5f
+                },
+            ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(end = MaterialTheme.spacing.xxxl),

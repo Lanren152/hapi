@@ -205,8 +205,9 @@ private val GlassLightExtended: HapiExtendedColors = HapiLightExtendedColors.cop
     agentBubble = Color(0xFFFFFFFF),
     onAgentBubble = Color(0xFF1A1B19),
     agentBubbleInner = Color(0xFFF7F6F2),
-    // 浮层玻璃：90% 白，底下的字和色能透上来。
-    glassSurface = Color(0xE6FFFFFF),
+    // 浮层玻璃：白里混 4% 玉、88% 不透明。纯白玻璃压在暖白底上是一层灰雾，
+    // 掺一点本家族的签名色后，背后的光晕能在玻璃沿口透出色温（2026-12-13）。
+    glassSurface = Color(0xE0F6F9F8),
 )
 
 private val GlassDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(

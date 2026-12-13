@@ -34,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import app.hapi.companion.ui.components.PillTabs
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -201,6 +202,7 @@ private fun UsageDashboardTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .hapiPageHazeSource()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = MaterialTheme.spacing.xxl)
             .padding(bottom = MaterialTheme.spacing.xxl),
@@ -285,6 +287,7 @@ internal fun UsageQuotaSection(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .hapiPageHazeSource()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = MaterialTheme.spacing.xxl)
             .padding(bottom = MaterialTheme.spacing.xxl),

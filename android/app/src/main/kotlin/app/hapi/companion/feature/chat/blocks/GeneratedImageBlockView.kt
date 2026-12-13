@@ -96,6 +96,7 @@ import app.hapi.companion.feature.files.mimeTypeFor
 import app.hapi.companion.feature.chat.composer.ImageGlyph
 import app.hapi.companion.feature.chat.modelOf
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiCardLift
 import app.hapi.protocol.chat.GeneratedImageBlock
 import coil.ImageLoader
 import coil.compose.SubcomposeAsyncImage
@@ -186,33 +187,59 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
     val localFile = localState.file
     val interaction = remember { MutableInteractionSource() }
     Column(modifier = modifier.fillMaxWidth()) {
-        SubcomposeAsyncImage(
-            model = localFile ?: url,
-            imageLoader = media.imageLoader,
-            contentDescription = block.fileName,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 360.dp)
-                .testTag("chat-image-" + block.imageId)
-                // 玻璃只包边：外沿把图从页底分出来，图本体不糊（I-77）。
-                .hapiMediaFrame(
-                    shape = RoundedCornerShape(MaterialTheme.radii.block),
-                    interactionSource = interaction,
-                )
-                .clickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                ) {
-                    if (openGallery != null) {
-                        openGallery(block.imageId)
-                    } else {
-                        fallbackViewerOpen = true
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // 竖图按自身比例收紧外框（2026-12-13）：整行铺满时，竖图两侧各让出
+            // 一大片空白，玻璃边贴着空白走。比例读到之前照旧铺满，读到后只对
+            // 竖图收窄；横向和方形图不受影响。
+            var ratio by remember(block.imageId) { mutableFloatStateOf(0f) }
+            val narrow = ratio in 0.05f..SINGLE_IMAGE_PORTRAIT_RATIO
+            val sizeModifier = if (narrow) {
+                Modifier
+                    .widthIn(max = maxWidth * SINGLE_IMAGE_PORTRAIT_MAX)
+                    .heightIn(max = 360.dp)
+                    .aspectRatio(ratio)
+                    .align(Alignment.CenterStart)
+            } else {
+                Modifier.fillMaxWidth().heightIn(max = 360.dp)
+            }
+            SubcomposeAsyncImage(
+                model = localFile ?: url,
+                imageLoader = media.imageLoader,
+                contentDescription = block.fileName,
+                contentScale = ContentScale.Fit,
+                modifier = sizeModifier
+                    .testTag("chat-image-" + block.imageId)
+                    // 玻璃只包边：外沿把图从页底分出来，图本体不糊（I-77）。
+                    .hapiMediaFrame(
+                        shape = RoundedCornerShape(MaterialTheme.radii.block),
+                        interactionSource = interaction,
+                    )
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                    ) {
+                        if (openGallery != null) {
+                            openGallery(block.imageId)
+                        } else {
+                            fallbackViewerOpen = true
+                        }
+                    },
+                loading = { ImageLoadingPlaceholder() },
+                error = { ImageLoadFailedPlaceholder() },
+                success = { state ->
+                    val isz = state.painter.intrinsicSize
+                    if (isz.width.isFinite() && isz.height.isFinite() &&
+                        isz.width > 0f && isz.height > 0f
+                    ) {
+                        val real = isz.width / isz.height
+                        LaunchedEffect(real) {
+                            if (abs(real - ratio) > 0.001f) ratio = real
+                        }
                     }
+                    SubcomposeAsyncImageContent()
                 },
-            loading = { ImageLoadingPlaceholder() },
-            error = { ImageLoadFailedPlaceholder() },
-        )
+            )
+        }
         if (localState.downloading && localFile == null) {
             MediaDownloadProgress(percent = localState.percent)
         }
@@ -235,11 +262,24 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
 /** 照片卡最大高度；行高统一靠它。 */
 private val FanMaxHeight = 196.dp
 
+/** 单张竖图最多占内容宽度的比例；横向、方形图仍铺满（2026-12-13）。 */
+private const val SINGLE_IMAGE_PORTRAIT_MAX = 0.62f
+
+/** 宽/高低于这个值算竖图。 */
+private const val SINGLE_IMAGE_PORTRAIT_RATIO = 0.94f
+
 /** 单张卡片最多占容器宽度的比例。 */
 private const val FanCardWidthFraction = 0.46f
 
 /** 左右两张邻居照片露出的宽度。 */
 private val PeekVisible = 7.dp
+
+/** 邻居照片往后退：压暗 6%、缩 3%，主卡才立得出来（2026-12-13）。 */
+private const val PeekDim = 0.94f
+private const val PeekScale = 0.97f
+
+/** 缩小后补回的露出宽度：退后的卡片仍露同样一条边，不然像被吃掉了。 */
+private val PeekRecede = 2.dp
 
 /**
  * 一组连续生成的图片，照微信多图消息的样子摆（2026-12-09 曹大人定稿）。
@@ -303,7 +343,13 @@ internal fun ImageStackView(images: List<GeneratedImageBlock>, modifier: Modifie
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(frontWidthDp, frontHeightDp)
-                        .graphicsLayer { translationX = -PeekVisible.toPx() },
+                        // 退后一格：压暗 + 缩小，露出的边补回缩放吃掉的宽度。
+                        .graphicsLayer {
+                            translationX = -(PeekVisible + PeekRecede).toPx()
+                            alpha = PeekDim
+                            scaleX = PeekScale
+                            scaleY = PeekScale
+                        },
                 )
             }
             if (currentPage < images.lastIndex) {
@@ -312,7 +358,12 @@ internal fun ImageStackView(images: List<GeneratedImageBlock>, modifier: Modifie
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(frontWidthDp, frontHeightDp)
-                        .graphicsLayer { translationX = PeekVisible.toPx() },
+                        .graphicsLayer {
+                            translationX = (PeekVisible + PeekRecede).toPx()
+                            alpha = PeekDim
+                            scaleX = PeekScale
+                            scaleY = PeekScale
+                        },
                 )
             }
         }
@@ -407,6 +458,12 @@ private fun FanImageCard(
             .widthIn(max = maxWidth)
             .heightIn(max = FanMaxHeight)
             .aspectRatio(ratio)
+            // 主卡离地：一圈轻接触影，前后两张退后才能分出前后（浅色才画）。
+            .hapiCardLift(
+                fill = MaterialTheme.colorScheme.surfaceContainerHighest,
+                radius = 6.dp,
+                topLight = false,
+            )
             .hapiMediaFrame(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clearAndSetSemantics {},

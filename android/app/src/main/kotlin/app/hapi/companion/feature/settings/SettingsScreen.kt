@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
@@ -93,6 +95,7 @@ import app.hapi.companion.R
 import app.hapi.companion.feature.shared.pageTitleFocus
 import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.ui.components.HapiSwitchRow
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.ChoiceOption
 import app.hapi.companion.ui.components.ChoiceRow
@@ -112,6 +115,7 @@ import app.hapi.companion.ui.theme.signatureColor
 import app.hapi.companion.ui.theme.hapiCardColor
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiThemeTokens
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
@@ -286,6 +290,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .hapiPageHazeSource()
                     .verticalScroll(rememberScrollState()),
             ) {
             Spacer(Modifier.height(padding.calculateTopPadding()))
@@ -319,12 +324,12 @@ fun SettingsScreen(
                     SettingsSection(title = stringResource(R.string.settings_palette)) {
                         // 配色家族（2026-12-09）：缩略图直接画一间小屋子（底色/卡片/
                         // 用户气泡/签名色），不再用一句说明文字介绍颜色。
-                        HapiPalette.entries.forEach { palette ->
-                            ChoiceRow(
-                                label = stringResource(paletteLabelRes(palette)),
-                                selected = palette == theme.palette,
-                                onClick = { viewModel.setThemePalette(palette) },
-                                leading = { PaletteThumb(palette) },
+                        // 2026-12-13：四行改四列并排——节省上半屏高度，背景流动、
+                        // 字号这些常用开关在首屏就能露出来。
+                        SettingsBlock {
+                            PaletteGrid(
+                                selected = theme.palette,
+                                onSelect = viewModel::setThemePalette,
                             )
                         }
                     }
@@ -1696,19 +1701,75 @@ private fun paletteLabelRes(palette: HapiPalette): Int = when (palette) {
     HapiPalette.OBSIDIAN -> R.string.settings_palette_obsidian
 }
 
-/** 配色缩略图（2026-12-09）：画一间小屋子——底色、Agent 卡片、用户气泡、签名色。
- *  纯装饰，读屏只读行标题与选中态。 */
+/**
+ * 四套配色并排（2026-12-13）：每格一张小屋缩略图 + 名字。
+ * 选中用「2dp 主色环 + 名字加粗」表达（跟选择行同一套语言，不铺底色）。
+ * 整格是读屏的一个焦点，`selectable` 负责播报「已选中 / 未选中」。
+ */
 @Composable
-private fun PaletteThumb(palette: HapiPalette) {
+private fun PaletteGrid(selected: HapiPalette, onSelect: (HapiPalette) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.lg, vertical = MaterialTheme.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+    ) {
+        HapiPalette.entries.forEach { palette ->
+            val checked = palette == selected
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(MaterialTheme.radii.small))
+                    .selectable(selected = checked, onClick = { onSelect(palette) })
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PaletteThumb(
+                    palette = palette,
+                    selected = checked,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = stringResource(paletteLabelRes(palette)),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (checked) FontWeight.SemiBold else null,
+                    color = if (checked) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** 配色缩略图（2026-12-09）：画一间小屋子——底色、Agent 卡片、用户气泡、签名色。
+ *  纯装饰，读屏只读格子标题与选中态。 */
+@Composable
+private fun PaletteThumb(
+    palette: HapiPalette,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val scheme = hapiThemeTokens(palette, dark).scheme
     val shape = RoundedCornerShape(10.dp)
     Box(
-        modifier = Modifier
-            .size(width = 56.dp, height = 44.dp)
+        modifier = modifier
+            .height(44.dp)
             .clip(shape)
             .background(palette.previewBackground(dark))
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            // 四格并排没有放勾的位置：选中态就是一圈 2dp 主色环。
+            .border(
+                if (selected) 2.dp else 0.5.dp,
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
+                shape,
+            )
             .clearAndSetSemantics { },
     ) {
         // 用户气泡（右上，家族签名色的浅层）
