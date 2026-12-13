@@ -110,9 +110,9 @@ private val GlassLightScheme: ColorScheme = LightColorScheme.copy(
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFF2E6D3),
     onTertiaryContainer = Color(0xFF2E1F0A),
-    background = Color(0xFFF8F7F4),
+    background = Color(0xFFF5F4F0),
     onBackground = Color(0xFF1A1B19),
-    surface = Color(0xFFF8F7F4),
+    surface = Color(0xFFF5F4F0),
     onSurface = Color(0xFF1A1B19),
     surfaceVariant = Color(0xFFEFEDE7),
     onSurfaceVariant = Color(0xFF5A625C),
@@ -151,9 +151,9 @@ private val GlassDarkScheme: ColorScheme = DarkColorScheme.copy(
     onTertiary = Color(0xFF2A1D06),
     tertiaryContainer = Color(0xFF332815),
     onTertiaryContainer = Color(0xFFF3E2C4),
-    background = Color(0xFF0E1512),
+    background = Color(0xFF0C1310),
     onBackground = Color(0xFFE9EEE9),
-    surface = Color(0xFF0E1512),
+    surface = Color(0xFF0C1310),
     onSurface = Color(0xFFE9EEE9),
     surfaceVariant = Color(0xFF121A16),
     onSurfaceVariant = Color(0xFFA4AFA8),
@@ -177,7 +177,7 @@ private val GlassDarkScheme: ColorScheme = DarkColorScheme.copy(
 )
 
 private val GlassLightExtended: HapiExtendedColors = HapiLightExtendedColors.copy(
-    codeBackground = Color(0xFFF3F1EC),
+    codeBackground = Color(0xD9F3F1EC),
     codeHeaderBackground = Color(0xFFEDEAE3),
     codeHeaderForeground = Color(0xFF5C675F),
     codeBorder = Color(0xFFE1DED6),
@@ -200,18 +200,17 @@ private val GlassLightExtended: HapiExtendedColors = HapiLightExtendedColors.cop
     link = Color(0xFF2A6A86),
     progress = Color(0xFF4E8FA6),
     hint = Color(0xFF5E6A63),
-    userBubble = Color(0xFFDFEAE4),
+    userBubble = Color(0xADDFEAE4),
     onUserBubble = Color(0xFF123026),
     agentBubble = Color(0xFFFFFFFF),
     onAgentBubble = Color(0xFF1A1B19),
     agentBubbleInner = Color(0xFFF7F6F2),
-    // 浮层玻璃：白里混 4% 玉、74% 不透明。玻璃要透出背后的色温，
-    // 白得太实就是一块灰纸；掺一点签名色、放低不透明度，光晕才透得上来（2026-12-13）。
-    glassSurface = Color(0xBDF6F9F8),
+    // 浮层玻璃：白里混 4% 玉、68% 不透明（V2.1 去灰提透）。
+    glassSurface = Color(0xADF4F8F6),
 )
 
 private val GlassDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
-    codeBackground = Color(0xFF0C1210),
+    codeBackground = Color(0xCC0C1210),
     codeHeaderBackground = Color(0xFF131B17),
     codeHeaderForeground = Color(0xFF9FACA5),
     codeBorder = Color(0xFF26302A),
@@ -233,15 +232,14 @@ private val GlassDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
     link = Color(0xFF86B7CC),
     progress = Color(0xFF7FB9CF),
     hint = Color(0xFF98A49D),
-    // 「我说的话」统一用家族玉绿：80% 的玉玻璃，和浅色的玉 tint 同一支。
-    userBubble = Color(0xCC1E3A30),
+    // 「我说的话」统一用家族玉绿：60% 的玉玻璃（V2.1）。
+    userBubble = Color(0x991E3A30),
     onUserBubble = Color(0xFFD8EDE3),
     agentBubble = Color(0x14FFFFFF),
     onAgentBubble = Color(0xFFE6EDE8),
     agentBubbleInner = Color(0x1EFFFFFF),
-    // 浮层玻璃：38% 的墨绿灰罩子。有 Haze 在后面垫着，罩子再薄一点也压得住字，
-    // 背后的页面和光能透上来，玻璃才有厚度可看（2026-12-13）。
-    glassSurface = Color(0x61202823),
+    // 浮层玻璃：42% 的墨绿灰罩子（V2.1）。
+    glassSurface = Color(0x6B1D2621),
 )
 
 private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
@@ -359,9 +357,14 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
 // ---------------------------------------------------------------- 书斋 --
 
 private val StudyLightScheme: ColorScheme = LightColorScheme.copy(
-    background = Color(0xFFF5E9D6),
+    // V2.1：家族签名色即动作色，书斋是温润琥珀。
+    primary = Color(0xFFA66E32),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0x24A66E32),
+    onPrimaryContainer = Color(0xFF3A2410),
+    background = Color(0xFFF4E8D4),
     onBackground = Color(0xFF3A2D20),
-    surface = Color(0xFFF5E9D6),
+    surface = Color(0xFFF4E8D4),
     onSurface = Color(0xFF3A2D20),
     surfaceVariant = Color(0xFFEFE3CF),
     onSurfaceVariant = Color(0xFF6A5A48),
@@ -383,9 +386,13 @@ private val StudyLightScheme: ColorScheme = LightColorScheme.copy(
 )
 
 private val StudyDarkScheme: ColorScheme = DarkColorScheme.copy(
-    background = Color(0xFF1B140D),
+    primary = Color(0xFFDFA660),
+    onPrimary = Color(0xFF2A1D06),
+    primaryContainer = Color(0x29DFA660),
+    onPrimaryContainer = Color(0xFFF3E2C4),
+    background = Color(0xFF1A130C),
     onBackground = Color(0xFFF2E8D6),
-    surface = Color(0xFF1B140D),
+    surface = Color(0xFF1A130C),
     onSurface = Color(0xFFF2E8D6),
     surfaceVariant = Color(0xFF2E2317),
     onSurfaceVariant = Color(0xFFC0B29C),
@@ -407,7 +414,7 @@ private val StudyDarkScheme: ColorScheme = DarkColorScheme.copy(
 )
 
 private val StudyLightExtended: HapiExtendedColors = HapiLightExtendedColors.copy(
-    codeBackground = Color(0xFFF4E7D2),
+    codeBackground = Color(0xD9F4E7D2),
     codeHeaderBackground = Color(0xFFEEDCC2),
     codeHeaderForeground = Color(0xFF6E5A44),
     codeBorder = Color(0xFFE3CCAB),
@@ -422,15 +429,16 @@ private val StudyLightExtended: HapiExtendedColors = HapiLightExtendedColors.cop
     tableHeaderBackground = Color(0xFFF2E2CA),
     divider = Color(0xFFE3CCAB),
     hint = Color(0xFF6E5B46),
-    userBubble = Color(0xFFEAD7B4),
+    userBubble = Color(0xADEAD7B4),
     onUserBubble = Color(0xFF3A2A12),
     agentBubble = Color(0xFFFFFCF6),
     onAgentBubble = Color(0xFF3A2D20),
     agentBubbleInner = Color(0xFFF7EAD5),
+    glassSurface = Color(0xADFDFBF9),
 )
 
 private val StudyDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
-    codeBackground = Color(0xFF211811),
+    codeBackground = Color(0xCC211811),
     codeHeaderBackground = Color(0xFF2A1F15),
     codeHeaderForeground = Color(0xFFC0B29C),
     codeBorder = Color(0xFF3A2F21),
@@ -445,11 +453,12 @@ private val StudyDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
     tableHeaderBackground = Color(0xFF2A1F15),
     divider = Color(0xFF3A2F21),
     hint = Color(0xFFAC9B84),
-    userBubble = Color(0xFF45351F),
+    userBubble = Color(0x9945351F),
     onUserBubble = Color(0xFFF6E9CC),
     agentBubble = Color(0xFF261C12),
     onAgentBubble = Color(0xFFF2E8D6),
     agentBubbleInner = Color(0xFF2E2317),
+    glassSurface = Color(0x6B281D17),
 )
 
 private fun studyTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
@@ -511,9 +520,14 @@ private fun studyTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
 // ---------------------------------------------------------------- 晴空 --
 
 private val SkyLightScheme: ColorScheme = LightColorScheme.copy(
-    background = Color(0xFFD9EAF7),
+    // V2.1：晴空的动作色是清透天青。
+    primary = Color(0xFF26688A),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0x2426688A),
+    onPrimaryContainer = Color(0xFF0B2A3B),
+    background = Color(0xFFDCEBF7),
     onBackground = Color(0xFF13303F),
-    surface = Color(0xFFD9EAF7),
+    surface = Color(0xFFDCEBF7),
     onSurface = Color(0xFF13303F),
     surfaceVariant = Color(0xFFD4E6F4),
     onSurfaceVariant = Color(0xFF4F6675),
@@ -535,9 +549,13 @@ private val SkyLightScheme: ColorScheme = LightColorScheme.copy(
 )
 
 private val SkyDarkScheme: ColorScheme = DarkColorScheme.copy(
-    background = Color(0xFF0E1A27),
+    primary = Color(0xFF88C2DE),
+    onPrimary = Color(0xFF06283A),
+    primaryContainer = Color(0x2988C2DE),
+    onPrimaryContainer = Color(0xFFD6ECF8),
+    background = Color(0xFF0D1926),
     onBackground = Color(0xFFDEEBF6),
-    surface = Color(0xFF0E1A27),
+    surface = Color(0xFF0D1926),
     onSurface = Color(0xFFDEEBF6),
     surfaceVariant = Color(0xFF1E3142),
     onSurfaceVariant = Color(0xFF9DB1C2),
@@ -559,7 +577,7 @@ private val SkyDarkScheme: ColorScheme = DarkColorScheme.copy(
 )
 
 private val SkyLightExtended: HapiExtendedColors = HapiLightExtendedColors.copy(
-    codeBackground = Color(0xFFE3F0FB),
+    codeBackground = Color(0xD9E3F0FB),
     codeHeaderBackground = Color(0xFFD9EAFA),
     codeHeaderForeground = Color(0xFF4A6478),
     codeBorder = Color(0xFFC0D9EC),
@@ -574,15 +592,16 @@ private val SkyLightExtended: HapiExtendedColors = HapiLightExtendedColors.copy(
     tableHeaderBackground = Color(0xFFDDEDFB),
     divider = Color(0xFFC0D9EC),
     hint = Color(0xFF4A6478),
-    userBubble = Color(0xFFC7E0F4),
+    userBubble = Color(0xADC7E0F4),
     onUserBubble = Color(0xFF123449),
     agentBubble = Color(0xFFF9FDFF),
     onAgentBubble = Color(0xFF13303F),
     agentBubbleInner = Color(0xFFE9F4FD),
+    glassSurface = Color(0xADF3F7FA),
 )
 
 private val SkyDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
-    codeBackground = Color(0xFF14222F),
+    codeBackground = Color(0xCC14222F),
     codeHeaderBackground = Color(0xFF1B2D3D),
     codeHeaderForeground = Color(0xFF9DB1C2),
     codeBorder = Color(0xFF263C4E),
@@ -597,11 +616,12 @@ private val SkyDarkExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
     tableHeaderBackground = Color(0xFF1B2D3D),
     divider = Color(0xFF263C4E),
     hint = Color(0xFF8FA4B5),
-    userBubble = Color(0xFF1F3A50),
+    userBubble = Color(0x991F3A50),
     onUserBubble = Color(0xFFDDEBF8),
     agentBubble = Color(0xFF172734),
     onAgentBubble = Color(0xFFDEEBF6),
     agentBubbleInner = Color(0xFF1D2F3E),
+    glassSurface = Color(0x6B11212F),
 )
 
 private fun skyTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
@@ -677,9 +697,14 @@ private fun skyTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
 // ---------------------------------------------------------------- 曜夜 --
 
 private val ObsidianScheme: ColorScheme = DarkColorScheme.copy(
-    background = Color(0xFF050505),
+    // V2.1：曜夜的动作色是黑金。
+    primary = Color(0xFFD4B26A),
+    onPrimary = Color(0xFF241A05),
+    primaryContainer = Color(0x29D4B26A),
+    onPrimaryContainer = Color(0xFFF3E2C4),
+    background = Color(0xFF060608),
     onBackground = Color(0xFFECE6D9),
-    surface = Color(0xFF050505),
+    surface = Color(0xFF060608),
     onSurface = Color(0xFFECE6D9),
     surfaceVariant = Color(0xFF19191E),
     onSurfaceVariant = Color(0xFFA29C8E),
@@ -701,7 +726,7 @@ private val ObsidianScheme: ColorScheme = DarkColorScheme.copy(
 )
 
 private val ObsidianExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
-    codeBackground = Color(0xFF0A0A0B),
+    codeBackground = Color(0xCC0A0A0B),
     codeHeaderBackground = Color(0xFF121214),
     codeHeaderForeground = Color(0xFFA8A294),
     codeBorder = Color(0xFF232320),
@@ -716,20 +741,26 @@ private val ObsidianExtended: HapiExtendedColors = HapiDarkExtendedColors.copy(
     tableHeaderBackground = Color(0xFF121214),
     divider = Color(0xFF232320),
     hint = Color(0xFF8F897B),
-    userBubble = Color(0xFF2C2415),
+    userBubble = Color(0x992C2415),
     onUserBubble = Color(0xFFF3E5C4),
     agentBubble = Color(0xFF08080A),
     onAgentBubble = Color(0xFFECE6D9),
     agentBubbleInner = Color(0xFF121214),
     signature = Color(0xFFC9A96E),
+    glassSurface = Color(0x6B121110),
 )
 
 private val ObsidianLightScheme: ColorScheme = LightColorScheme.copy(
     // 2026-11-28：曜夜补浅色。黑金家族的白天是象牙纸 + 墨字，不是书斋的
     // 暖棕纸；色温更中性、对比更硬，才像同一块曜石翻了个面。
-    background = Color(0xFFF4F2EC),
+    // V2.1：浅色动作色用暗金，前景对比压住 4.5:1。
+    primary = Color(0xFF8A6B2E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0x248A6B2E),
+    onPrimaryContainer = Color(0xFF33270C),
+    background = Color(0xFFF2F0EA),
     onBackground = Color(0xFF1A1813),
-    surface = Color(0xFFF4F2EC),
+    surface = Color(0xFFF2F0EA),
     onSurface = Color(0xFF1A1813),
     surfaceVariant = Color(0xFFEAE6DB),
     onSurfaceVariant = Color(0xFF5F5A4E),
@@ -751,7 +782,7 @@ private val ObsidianLightScheme: ColorScheme = LightColorScheme.copy(
 )
 
 private val ObsidianLightExtended: HapiExtendedColors = HapiLightExtendedColors.copy(
-    codeBackground = Color(0xFFF2EEE3),
+    codeBackground = Color(0xD9F2EEE3),
     codeHeaderBackground = Color(0xFFEAE4D6),
     codeHeaderForeground = Color(0xFF5D574A),
     codeBorder = Color(0xFFDDD5C4),
@@ -766,12 +797,13 @@ private val ObsidianLightExtended: HapiExtendedColors = HapiLightExtendedColors.
     tableHeaderBackground = Color(0xFFEFE9DC),
     divider = Color(0xFFDDD5C4),
     hint = Color(0xFF6A6355),
-    userBubble = Color(0xFFE9DFC7),
+    userBubble = Color(0xADE9DFC7),
     onUserBubble = Color(0xFF332B18),
     agentBubble = Color(0xFFFFFFFF),
     onAgentBubble = Color(0xFF1A1813),
     agentBubbleInner = Color(0xFFF7F4EC),
     signature = Color(0xFF8C6F32),
+    glassSurface = Color(0xADFCFBF8),
 )
 
 private fun obsidianTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(

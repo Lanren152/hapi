@@ -118,7 +118,7 @@ private fun LegacyHapiModalBottomSheet(
         sheetState = rememberModalBottomSheetState(),
         // 玻璃浮层不再靠黑幕压页面：背后要看得见，玻璃才有内容可折射。
         scrimColor = if (useGlass) {
-            Color.Black.copy(alpha = 0.22f)
+            Color.Black.copy(alpha = if (MaterialTheme.hapi.isDark) 0.26f else 0.32f)
         } else {
             Color.Black.copy(alpha = 0.42f)
         },

@@ -190,8 +190,12 @@ fun HapiOverlayHost(
             }
 
             if (visible != null) {
-                // 琉璃的玻璃浮层要能看见背后的页面，黑幕降到 22%；纸张家族仍用 42%。
-                val sheetScrimAlpha = if (MaterialTheme.hapi.glassSurface != null) 0.22f else ScrimAlpha
+                // V2.1：玻璃浮层遮罩浅 32% / 深 26%；纸张家族仍用 42%。
+                val sheetScrimAlpha = if (MaterialTheme.hapi.glassSurface != null) {
+                    if (MaterialTheme.hapi.isDark) 0.26f else 0.32f
+                } else {
+                    ScrimAlpha
+                }
                 // 遮罩：画在页面之上、浮层之下；点按关闭，拦截一切触摸。
                 Box(
                     Modifier

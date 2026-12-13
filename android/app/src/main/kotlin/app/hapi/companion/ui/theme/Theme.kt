@@ -261,6 +261,8 @@ fun HapiTheme(
 data class HapiRadii(
     val small: androidx.compose.ui.unit.Dp,
     val block: androidx.compose.ui.unit.Dp,
+    /** 浮层内部嵌套的内胆卡片（2026-12-13 V2.1）。 */
+    val innerCard: androidx.compose.ui.unit.Dp,
     val card: androidx.compose.ui.unit.Dp,
     val bubble: androidx.compose.ui.unit.Dp,
     val bubbleTail: androidx.compose.ui.unit.Dp,
@@ -269,19 +271,21 @@ data class HapiRadii(
 ) {
     companion object {
         val Default = HapiRadii(
-            small = 10.dp,
-            block = 12.dp,
-            card = 20.dp,
-            bubble = 16.dp,
-            bubbleTail = 4.dp,
-            field = 20.dp,
-            sheet = 28.dp,
+            small = 12.dp,
+            block = 14.dp,
+            innerCard = 18.dp,
+            card = 24.dp,
+            bubble = 18.dp,
+            bubbleTail = 6.dp,
+            field = 22.dp,
+            sheet = 30.dp,
         )
 
-        /** 琉璃：玻璃块要更大的转角才立得住，和 HyperOS 的卡面同一档。 */
+        /** 琉璃：V2.1 起与纸张家族同档，全站一套圆角。 */
         val Glass = HapiRadii(
             small = 12.dp,
             block = 14.dp,
+            innerCard = 18.dp,
             card = 24.dp,
             bubble = 18.dp,
             bubbleTail = 6.dp,
