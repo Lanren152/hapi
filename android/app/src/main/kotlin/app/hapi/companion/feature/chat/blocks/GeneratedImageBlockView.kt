@@ -191,6 +191,9 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
             // 竖图按自身比例收紧外框（2026-12-13）：整行铺满时，竖图两侧各让出
             // 一大片空白，玻璃边贴着空白走。比例读到之前照旧铺满，读到后只对
             // 竖图收窄；横向和方形图不受影响。
+            // 收窄后居中（2026-12-13 曹大人）：靠左时右边剩一大片空，像没排满的
+            // 版面；居中左右留白相等，读起来是「一张照片」。扇形图组的主卡本来
+            // 就居中，单图和它对齐。
             var ratio by remember(block.imageId) { mutableFloatStateOf(0f) }
             val narrow = ratio in 0.05f..SINGLE_IMAGE_PORTRAIT_RATIO
             val sizeModifier = if (narrow) {
@@ -198,7 +201,7 @@ fun GeneratedImageBlockView(block: GeneratedImageBlock, modifier: Modifier = Mod
                     .widthIn(max = maxWidth * SINGLE_IMAGE_PORTRAIT_MAX)
                     .heightIn(max = 360.dp)
                     .aspectRatio(ratio)
-                    .align(Alignment.CenterStart)
+                    .align(Alignment.Center)
             } else {
                 Modifier.fillMaxWidth().heightIn(max = 360.dp)
             }
