@@ -719,17 +719,16 @@ internal fun ChatScreen(
                 },
             ) { inner ->
             // 聊天页保留背景光（2026-12-13 曹大人：聊天页停留最长，也要光），
-            // 只让它做环境光：整页罩一层页面底色，光透出约四成。正文直接铺在
-            // 光上，满强度时那团光会从字后面走过、把对比度读成「一条打进来的
-            // 光」；压到四成后只剩随钟点走的明暗和色温，字不晃。玻璃气泡和
-            // 输入条照旧透出这部分光。以前这里是纯色底，光被完全盖住，已撤。
+            // 只让它做环境光：整页罩一层页面底色（V2.1：深 32% / 浅 28%），
+            // 天光、星海与烛光能穿过气泡和输入条。正文直接铺在光上；这个浓度
+            // 下表意足够，字仍压得住（对比度需在真机复核）。
             val pageScrim = MaterialTheme.colorScheme.background
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         pageScrim.copy(
-                            alpha = if (MaterialTheme.hapi.isDark) 0.58f else 0.50f,
+                            alpha = if (MaterialTheme.hapi.isDark) 0.32f else 0.28f,
                         ),
                     ),
             ) {

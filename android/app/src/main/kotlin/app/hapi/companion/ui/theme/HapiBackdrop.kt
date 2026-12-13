@@ -126,8 +126,8 @@ data class HapiLight(
  */
 internal fun hapiDayLightPosition(hours: Float): Offset {
     val h = ((hours % 24f) + 24f) % 24f
-    // 凌晨 0–6 点接在 24 点之后，坐标表按 6 → 30 走一圈。
-    val t = if (h < 6f) h + 24f else h
+    // 凌晨 0–4:30 接在 24 点之后，坐标表按 4.5 → 30.5 走一圈。
+    val t = if (h < 4.5f) h + 24f else h
     val anchors = DAY_LIGHT_TRACK
     for (i in 0 until anchors.size - 1) {
         val (h0, p0) = anchors[i]
@@ -141,13 +141,16 @@ internal fun hapiDayLightPosition(hours: Float): Offset {
 }
 
 private val DAY_LIGHT_TRACK: List<Pair<Float, Offset>> = listOf(
-    6f to Offset(0.18f, 0.92f),   // 清晨：左下升起
-    9.5f to Offset(0.22f, 0.10f), // 上午：左上到顶
-    14.5f to Offset(0.80f, 0.12f),// 午后：右上
-    18f to Offset(0.86f, 0.62f),  // 傍晚：右侧中下
-    22f to Offset(0.80f, 0.90f),  // 夜里：右下
-    26f to Offset(0.20f, 0.95f),  // 凌晨两点：贴底回左下
-    30f to Offset(0.18f, 0.92f),  // 次日清晨：接回起点
+    // V2.1 全天六段：拂晓左下蓄力 → 清晨沿左上升 → 正午顶部中段 →
+    // 午后滑向右侧 → 入夜沉到右下 → 深夜贴底回流。
+    4.5f to Offset(0.06f, 0.80f),
+    6.5f to Offset(0.06f, 0.55f),
+    9.5f to Offset(0.10f, 0.28f),
+    15f to Offset(0.48f, 0.12f),
+    19f to Offset(0.90f, 0.42f),
+    22f to Offset(0.88f, 0.84f),
+    28.5f to Offset(0.10f, 0.88f),
+    30.5f to Offset(0.06f, 0.80f),
 )
 
 /** 傍晚的暖度 0–1：17 点起升，20 点到顶，23 点落回。给色温用，不动位置。 */
@@ -192,17 +195,20 @@ private fun lerpColor(start: Color, stop: Color, fraction: Float): Color = Color
 )
 
 private val DAY_SKY_TRACK: List<Pair<Float, Color>> = listOf(
-    5f to Color(0xFF8FA6CC),    // 夜将尽：深蓝
+    // V2.1 六段：拂晓蓝 → 暖橙柔黄 → 暖白日光 → 晚霞红 → 暮色紫 → 夜空蓝。
+    4.5f to Color(0xFF8FA6CC),  // 拂晓：清冷蓝
     6.5f to Color(0xFFA9C4E4),  // 日出前：晨蓝
-    7.5f to Color(0xFFFFCFA1),  // 日出：橙
-    9f to Color(0xFFFFF0D2),    // 上午：金白
-    12f to Color(0xFFFFFFFF),   // 正午：纯白
-    15f to Color(0xFFFFF6DE),   // 下午：暖白
-    17.5f to Color(0xFFFFDFAE), // 傍晚前：暖黄
-    19f to Color(0xFFFFB58C),   // 日落：橙红
-    20.5f to Color(0xFFCDB0D2), // 黄昏：紫
-    22f to Color(0xFF9AAFD4),   // 入夜：蓝
-    29f to Color(0xFF8FA6CC),   // 次晨接回
+    8f to Color(0xFFFFCFA1),    // 清晨：暖橙
+    9.5f to Color(0xFFFFEFC8),  // 上午：柔黄
+    12f to Color(0xFFFFFFFF),   // 正午：洁净日光白
+    15f to Color(0xFFFFF2D8),   // 午后：澄澈暖白
+    17.5f to Color(0xFFFFC79A), // 傍晚：暖橙
+    18.8f to Color(0xFFFF9E86), // 日落：晚霞红
+    20f to Color(0xFFC9A8CE),   // 黄昏：低饱和暮色紫
+    21.5f to Color(0xFFA3A8CF), // 入夜：暮紫转蓝
+    22.5f to Color(0xFF8EA3C9), // 夜间：深蓝
+    28.5f to Color(0xFF7B8CB0), // 深夜：近黑蓝
+    29.5f to Color(0xFF8FA6CC), // 次晨接回拂晓
 )
 
 /** 本地时间的小时数（含分钟小数）。 */
@@ -272,6 +278,11 @@ data class HapiBackdropColors(
     val daySkyAlphaLift: Float = 0f,
     /** 星光的最大透明度（0 = 不画）。只有琉璃深色季开，且只在真实夜里出现。 */
     val starAlpha: Float = 0f,
+    /**
+     * 夜晚下半屏烛光的最大透明度（V2.1，0 = 不画）。
+     * 浅色季也保留：只托住底部玻璃，不进星空。
+     */
+    val candleAlpha: Float = 0.18f,
 )
 
 val LocalHapiBackdrop = staticCompositionLocalOf {
@@ -436,6 +447,31 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
                 )
                 if (moving) {
                     hapiMeteorAt(seconds)?.let { drawHapiMeteor(it, density) }
+                }
+            }
+        }
+        // 下半屏烛光（V2.1）：暖琥珀底光，8–12 秒极慢呼吸，小幅左右轻摆。
+        // 托住输入条、归档胶囊与 FAB；浅色季也保留，只是不进星空。
+        if (colors.candleAlpha > 0f) {
+            val night = hapiStarVisibility(dayHours.value)
+            if (night > 0.001f) {
+                val breath = if (animate) 0.5f + 0.5f * sin(seconds / 10f * TWO_PI) else 0.6f
+                val sway = if (moving) sin(seconds / 23f * TWO_PI) * 0.02f else 0f
+                val alpha = colors.candleAlpha * night * (0.78f + 0.22f * breath)
+                val center = Offset(size.width * (0.5f + sway), size.height * 0.94f)
+                val radius = size.width * 0.78f
+                withTransform({ scale(1f, 0.52f, pivot = center) }) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to Color(0xFFE8B268).copy(alpha = alpha),
+                            0.45f to Color(0xFFD89A50).copy(alpha = alpha * 0.55f),
+                            1f to Color(0xFFD89A50).copy(alpha = 0f),
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
                 }
             }
         }

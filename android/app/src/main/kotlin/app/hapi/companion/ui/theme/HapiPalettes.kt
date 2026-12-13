@@ -268,6 +268,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             // 天上没有星星。30 颗实心亮核、大星带光晕，明灭在 0.35–1 之间
             // 摆得看得见；每 7–16 秒一颗流星划过。
             starAlpha = 0.5f,
+            candleAlpha = 0.20f,
             lights = listOf(
                 // 顶部一盏月光白（2026-12-13 曹大人：绿色光晕不好看）。光只负责
                 // 明暗和走位，颜色交给卡片和按钮——玉色留在签名色和状态点上，
@@ -317,6 +318,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             grainAlpha = 0.030f,
             // 窗光按一天的天色走（2026-12-13 曹大人定的方向）。
             daySky = true,
+            candleAlpha = 0.16f,
             lights = listOf(
                 // 白天的光（2026-12-13 曹大人：白色模式怎么看不出光晕）：
                 // 纯白灯打在白纸上等于没开灯——白加白没有落差。改成给纸
