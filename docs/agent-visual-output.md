@@ -164,6 +164,7 @@ Claude、Codex、grok、opencode 都接了这一步。**新 flavor 只要在 sys
 ```
 
 - `kind`：`markdown` / `text` / `html`。
+- HTML 在应用内走**静态沙箱**：JavaScript、网络、表单、iframe、外链资源全部剥掉，只留内联 CSS 和 `data:` 图片；CSS 动画和交互也没有。适合静态报告、排版表格、内联 SVG 图；交互图表和数据看板用 openui，不要塞 ECharts/D3。
 - 先写文件，再发块；块本身不携带内容。
 - 需要让用户直接拿到文件本体（APK、压缩包、大图）时，走第 1 节的 `display_media` 或分享链接。
 

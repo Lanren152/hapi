@@ -34,6 +34,12 @@ describe('rich block instruction', () => {
         expect(prompt).toContain('Never leave a bare URL or absolute path as the only content when a card can carry it.');
     });
 
+    it('keeps HTML artifacts static and points interactive views to openui', () => {
+        const prompt = withRichBlockInstruction('base');
+        expect(prompt).toContain('HTML artifacts render in a static sandbox');
+        expect(prompt).toContain('for interactive charts and data views use openui instead');
+    });
+
     it('keeps the openui section out when rich blocks are switched off', () => {
         expect(withRichBlockInstruction('base', { HAPI_RICH_BLOCKS: '0' })).toBe('base');
     });
