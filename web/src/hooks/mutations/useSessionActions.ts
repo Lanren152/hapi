@@ -32,6 +32,7 @@ export function useSessionActions(
     suggestSessionTitle: () => Promise<string>
     updateSessionSummary: (text: string, titleLocked?: boolean) => Promise<void>
     setPinMode: (mode: 'none' | 'project' | 'global') => Promise<void>
+    setProtected: (isProtected: boolean) => Promise<void>
     deleteSession: () => Promise<void>
     isPending: boolean
 } {
@@ -277,6 +278,14 @@ export function useSessionActions(
         onSuccess: () => void invalidateSession(),
     })
 
+    const protectedMutation = useMutation({
+        mutationFn: async (isProtected: boolean) => {
+            if (!api || !sessionId) throw new Error('Session unavailable')
+            await api.setSessionProtected(sessionId, isProtected)
+        },
+        onSuccess: () => void invalidateSession(),
+    })
+
     const deleteMutation = useMutation({
         mutationFn: async () => {
             if (!api || !sessionId) {
@@ -308,6 +317,7 @@ export function useSessionActions(
         suggestSessionTitle: titleSuggestionMutation.mutateAsync,
         updateSessionSummary: (text: string, titleLocked?: boolean) => summaryMutation.mutateAsync({ text, titleLocked }),
         setPinMode: pinMutation.mutateAsync,
+        setProtected: protectedMutation.mutateAsync,
         deleteSession: deleteMutation.mutateAsync,
         isPending: abortMutation.isPending
             || archiveMutation.isPending
@@ -324,6 +334,7 @@ export function useSessionActions(
             || titleSuggestionMutation.isPending
             || summaryMutation.isPending
             || pinMutation.isPending
+            || protectedMutation.isPending
             || deleteMutation.isPending,
     }
 }

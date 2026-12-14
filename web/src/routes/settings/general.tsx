@@ -191,6 +191,42 @@ export default function SettingsGeneralPage() {
                     ) : null}
                 </SettingsSection>
             ) : null}
+            {isOwner ? (
+                <SettingsSection
+                    title={t('settings.general.orchestration.title')}
+                    description={t('settings.general.orchestration.description')}
+                >
+                    {hubSettingsQuery.data ? (
+                        <>
+                            <SettingsChoiceGroup
+                                label={t('settings.general.orchestration.permissionMode')}
+                                description={t('settings.general.orchestration.permissionMode.desc')}
+                                value={hubSettingsQuery.data.orchestrationPermissionMode ?? 'allow'}
+                                options={[
+                                    { value: 'allow', label: t('settings.general.orchestration.permissionMode.allow') },
+                                    { value: 'inherit', label: t('settings.general.orchestration.permissionMode.inherit') },
+                                ]}
+                                columns={2}
+                                onChange={(mode) => {
+                                    if (hubSettingsMutation.isPending) return
+                                    hubSettingsMutation.mutate({
+                                        orchestrationPermissionMode: mode === 'inherit' ? 'inherit' : 'allow'
+                                    })
+                                }}
+                            />
+                            <SettingsSwitch
+                                label={t('settings.general.orchestration.dispatcher')}
+                                description={t('settings.general.orchestration.dispatcher.desc')}
+                                checked={hubSettingsQuery.data.orchestrationDispatcherMode === true}
+                                onChange={(checked) => {
+                                    if (hubSettingsMutation.isPending) return
+                                    hubSettingsMutation.mutate({ orchestrationDispatcherMode: checked })
+                                }}
+                            />
+                        </>
+                    ) : null}
+                </SettingsSection>
+            ) : null}
             <SettingsSection title={t('settings.companion.title')}>
                 <div className="px-3 py-3">
                     <CompanionPairing baseUrl={baseUrl} />

@@ -17,7 +17,13 @@ type SessionActionMenuProps = {
     onRename: () => void
     sessionPinned?: boolean
     sessionGlobalPinned?: boolean
+    sessionProtected?: boolean
     onSetPinMode?: (mode: 'none' | 'project' | 'global') => void
+    onSetProtected?: (next: boolean) => void
+    /** Direct parent when this session was spawned by another session. */
+    parentSessionId?: string
+    parentSessionLabel?: string | null
+    onOpenParent?: (parentId: string) => void
     onExport?: () => void
     onMarkUnread?: () => void
     /** 打开该会话的工作区文件浏览器（2026-10-31 从顶栏图标并入此菜单）。 */
@@ -79,6 +85,27 @@ function PinIcon(props: { className?: string; filled?: boolean }) {
             <path d="M12 17v5" />
             <path d="M5 17h14" />
             <path d="M7 4V2h10v2l-2 5v4l2 2H7l2-2V9Z" />
+        </svg>
+    )
+}
+
+function ShieldIcon(props: { className?: string; filled?: boolean }) {
+    return (
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+            fill={props.filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round" className={props.className}>
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+        </svg>
+    )
+}
+
+function ParentIcon(props: { className?: string }) {
+    return (
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+            strokeLinejoin="round" className={props.className}>
+            <path d="M9 14 4 9l5-5" />
+            <path d="M4 9h10a6 6 0 0 1 6 6v5" />
         </svg>
     )
 }
@@ -241,7 +268,12 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         onRename,
         sessionPinned = false,
         sessionGlobalPinned = false,
+        sessionProtected = false,
         onSetPinMode,
+        onSetProtected,
+        parentSessionId,
+        parentSessionLabel,
+        onOpenParent,
         onExport,
         onMarkUnread,
         onOpenFiles,
@@ -280,6 +312,17 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
     const handleSetPinMode = (mode: 'none' | 'project' | 'global') => {
         onClose()
         onSetPinMode?.(mode)
+    }
+
+    const handleSetProtected = () => {
+        onClose()
+        onSetProtected?.(!sessionProtected)
+    }
+
+    const handleOpenParent = () => {
+        if (!parentSessionId) return
+        onClose()
+        onOpenParent?.(parentSessionId)
     }
 
     const handleArchive = () => {
@@ -361,6 +404,21 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     <FolderIcon className="text-[var(--app-hint)]" />
                     {t('files.page.title')}
                 </button>
+
+                {parentSessionId && onOpenParent ? (
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
+                        onClick={handleOpenParent}
+                    >
+                        <ParentIcon className="text-[var(--app-hint)]" />
+                        {t('session.action.openParent')}
+                        <span className="ml-auto max-w-[10rem] truncate pl-3 text-xs text-[var(--app-hint)]">
+                            {parentSessionLabel?.trim() || parentSessionId.slice(0, 8)}
+                        </span>
+                    </button>
+                ) : null}
 
                 <button
                     type="button"
@@ -455,6 +513,18 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                             {t(sessionGlobalPinned ? 'session.action.unpinGlobal' : 'session.action.pinGlobal')}
                         </button>
                     </>
+                ) : null}
+
+                {onSetProtected ? (
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
+                        onClick={handleSetProtected}
+                    >
+                        <ShieldIcon filled={sessionProtected} className="text-[var(--app-hint)]" />
+                        {t(sessionProtected ? 'session.action.unprotect' : 'session.action.protect')}
+                    </button>
                 ) : null}
 
                 {onExport ? (

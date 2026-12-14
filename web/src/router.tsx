@@ -81,6 +81,8 @@ import SettingsAboutPage from '@/routes/settings/about'
 import SettingsStoragePage from '@/routes/settings/storage'
 import SettingsUsagePage from '@/routes/settings/usage'
 import SharePage from '@/routes/share'
+import SchedulesPage from '@/routes/schedules'
+import ScheduleDetailPage from '@/routes/schedules/$scheduleId'
 import { retargetSharePendingTransfer, setSharePendingTransfer } from '@/lib/sharePendingState'
 import { deleteShareTransfer, parseShareSearch } from '@/lib/shareTransfer'
 
@@ -119,6 +121,29 @@ function FolderOpenIcon(props: { className?: string }) {
             className={props.className}
         >
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+        </svg>
+    )
+}
+
+function SchedulesIcon(props: { className?: string }) {
+    return (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={props.className}
+        >
+            <rect x="3" y="4" width="18" height="17" rx="2" />
+            <path d="M8 2v4" />
+            <path d="M16 2v4" />
+            <path d="M3 10h18" />
+            <path d="M12 14v3l2 1" />
         </svg>
     )
 }
@@ -309,8 +334,9 @@ function SessionsPage() {
                         onBrowse={canBrowse ? () => navigate({ to: '/browse' }) : undefined}
                         onRefresh={handleRefresh}
                         isLoading={isLoading}
-                        // Keep ranks: new 4, sort and filter 5, settings 6,
-                        // mark-all 7, browse 8. Higher sheds into More first (#2039).
+                        // Keep ranks: new 4, sort and filter 5, schedules 5,
+                        // settings 6, mark-all 7, browse 8. Higher sheds into
+                        // More first (#2039).
                         renderHeader
                         toolbarExtras={[
                             ...(canBrowse ? [{
@@ -327,6 +353,21 @@ function SessionsPage() {
                                     </button>
                                 )
                             }] : []),
+                            {
+                                id: 'schedules',
+                                keep: 5,
+                                node: (
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate({ to: '/schedules' })}
+                                        className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
+                                        title={t('schedules.nav')}
+                                        aria-label={t('schedules.nav')}
+                                    >
+                                        <SchedulesIcon className="h-5 w-5" />
+                                    </button>
+                                )
+                            },
                             {
                                 id: 'settings',
                                 keep: 6,
@@ -1367,6 +1408,18 @@ const browseRoute = createRoute({
     component: BrowsePage,
 })
 
+const schedulesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/schedules',
+    component: SchedulesPage,
+})
+
+const scheduleDetailRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/schedules/$scheduleId',
+    component: ScheduleDetailPage,
+})
+
 const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings',
@@ -1463,6 +1516,8 @@ export const routeTree = rootRoute.addChildren([
         ]),
     ]),
     browseRoute,
+    schedulesRoute,
+    scheduleDetailRoute,
     settingsRoute.addChildren([
         settingsIndexRoute,
         settingsGeneralRoute,

@@ -1157,7 +1157,7 @@ const SessionItem = memo(function SessionItem(props: {
         ? t('session.action.reopenCursorUnverified')
         : undefined
 
-    const { archiveSession, reopenSession, renameSession, suggestSessionTitle, updateSessionSummary, deleteSession, setPinMode, isPending } = useSessionActions(
+    const { archiveSession, reopenSession, renameSession, suggestSessionTitle, updateSessionSummary, deleteSession, setPinMode, setProtected, isPending } = useSessionActions(
         api,
         s.id,
         s.metadata?.flavor ?? null
@@ -1177,6 +1177,19 @@ const SessionItem = memo(function SessionItem(props: {
         } catch (error) {
             addToast({
                 title: t('session.action.pinFailed'),
+                body: error instanceof Error ? error.message : t('dialog.error.default'),
+                sessionId: s.id,
+                url: `/sessions/${s.id}`
+            })
+        }
+    }
+
+    const handleSetProtected = async (isProtected: boolean) => {
+        try {
+            await setProtected(isProtected)
+        } catch (error) {
+            addToast({
+                title: t('session.action.protectFailed'),
                 body: error instanceof Error ? error.message : t('dialog.error.default'),
                 sessionId: s.id,
                 url: `/sessions/${s.id}`
@@ -1377,7 +1390,12 @@ const SessionItem = memo(function SessionItem(props: {
                 sessionActive={s.active}
                 sessionPinned={Boolean(s.pinned)}
                 sessionGlobalPinned={Boolean(s.globalPinned)}
+                sessionProtected={Boolean(s.metadata?.protectedAt)}
                 onSetPinMode={(mode) => void handleSetPinMode(mode)}
+                onSetProtected={(next) => void handleSetProtected(next)}
+                parentSessionId={s.metadata?.parentSessionId}
+                parentSessionLabel={treeMeta?.parentName ?? null}
+                onOpenParent={(parentSessionId) => onSelect(parentSessionId)}
                 onRename={() => setRenameOpen(true)}
                 onExport={() => setExportOpen(true)}
                 onMarkUnread={() => markSessionUnread(s.id, s.readState)}

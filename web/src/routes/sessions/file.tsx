@@ -24,7 +24,7 @@ import {
     type MarkdownPreviewMode,
 } from '@/lib/file-markdown-preview'
 import { downloadBase64File } from '@/lib/file-download'
-import { artifactHtmlDocument } from '@/lib/html-sandbox'
+import { HTML_PREVIEW_SANDBOX, htmlPreviewDocument } from '@/lib/html-sandbox'
 import { useCodeWrap } from '@/hooks/useCodeWrap'
 import { useSession } from '@/hooks/queries/useSession'
 
@@ -215,18 +215,12 @@ function extractCommandError(result: GitCommandResponse | undefined): string | n
 }
 
 function HtmlPreview(props: { content: string; fileName: string }) {
-    const srcDoc = useMemo(() => {
-        const style = getComputedStyle(document.documentElement)
-        return artifactHtmlDocument(props.content, {
-            background: style.getPropertyValue('--app-bg').trim() || '#ffffff',
-            foreground: style.getPropertyValue('--app-fg').trim() || '#111111',
-        })
-    }, [props.content])
+    const srcDoc = useMemo(() => htmlPreviewDocument(props.content), [props.content])
     return (
         <iframe
             data-testid="artifact-html-preview"
             title={props.fileName}
-            sandbox=""
+            sandbox={HTML_PREVIEW_SANDBOX}
             referrerPolicy="no-referrer"
             srcDoc={srcDoc}
             className="h-[70vh] min-h-[320px] w-full rounded-md border border-[var(--app-border)] bg-[var(--app-bg)]"

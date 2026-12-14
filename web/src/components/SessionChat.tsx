@@ -2073,6 +2073,13 @@ function SessionChatInner(props: SessionChatProps) {
                 reopenDisabledReason={props.reopenDisabledReason}
                 reopenHint={props.reopenHint}
                 onSessionDeleted={props.onBack}
+                onOpenParent={props.session.metadata?.parentSessionId
+                    ? (parentSessionId) => navigate({
+                        to: '/sessions/$sessionId',
+                        params: { sessionId: parentSessionId },
+                        ...PRESERVE_SESSION_SIDEBAR_SCROLL,
+                    })
+                    : undefined}
                 onSessionReopened={async (newSessionId) => {
                     await transferComposerDraftThenNavigate(
                         props.session.id,

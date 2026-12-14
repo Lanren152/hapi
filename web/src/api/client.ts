@@ -36,6 +36,15 @@ import type {
     SessionContentSearchResponse
 } from '@/types/api'
 import type {
+    ScheduleCommandAction,
+    ScheduleCreateInput,
+    SchedulePatchInput,
+    ScheduleRecord,
+    ScheduleRunRecord,
+    ScheduleRunsResponse,
+    SchedulesResponse
+} from '@/types/schedule'
+import type {
     AgyModelsResponse,
     AgentAvailabilityResponse,
     CodexModelsResponse,
@@ -1220,6 +1229,13 @@ export class ApiClient {
         })
     }
 
+    async setSessionProtected(sessionId: string, isProtected: boolean): Promise<void> {
+        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/protected`, {
+            method: 'PUT',
+            body: JSON.stringify({ protected: isProtected })
+        })
+    }
+
     async deleteSession(sessionId: string): Promise<void> {
         await this.request(`/api/sessions/${encodeURIComponent(sessionId)}`, {
             method: 'DELETE'
@@ -1452,6 +1468,53 @@ export class ApiClient {
         return await this.request('/api/voice/gemini-token', {
             method: 'POST',
             body: JSON.stringify({})
+        })
+    }
+
+    async getSchedules(): Promise<SchedulesResponse> {
+        return await this.request('/api/schedules')
+    }
+
+    async getScheduleRuns(scheduleId: string, limit: number = 20): Promise<ScheduleRunsResponse> {
+        return await this.request(`/api/schedules/${encodeURIComponent(scheduleId)}/runs?limit=${limit}`)
+    }
+
+    async createSchedule(input: ScheduleCreateInput): Promise<{ schedule: ScheduleRecord }> {
+        return await this.request('/api/schedules', {
+            method: 'POST',
+            body: JSON.stringify(input)
+        })
+    }
+
+    async updateSchedule(scheduleId: string, patch: SchedulePatchInput): Promise<{ schedule: ScheduleRecord }> {
+        return await this.request(`/api/schedules/${encodeURIComponent(scheduleId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(patch)
+        })
+    }
+
+    async deleteSchedule(scheduleId: string): Promise<{ ok: true }> {
+        return await this.request(`/api/schedules/${encodeURIComponent(scheduleId)}`, {
+            method: 'DELETE'
+        })
+    }
+
+    async restoreSchedule(scheduleId: string): Promise<{ schedule: ScheduleRecord }> {
+        return await this.request(`/api/schedules/${encodeURIComponent(scheduleId)}/restore`, {
+            method: 'POST'
+        })
+    }
+
+    async runScheduleNow(scheduleId: string): Promise<{ run: ScheduleRunRecord }> {
+        return await this.request(`/api/schedules/${encodeURIComponent(scheduleId)}/run`, {
+            method: 'POST'
+        })
+    }
+
+    async createScheduleCommand(scheduleId: string, action: ScheduleCommandAction): Promise<{ command: { id: string; status: string } }> {
+        return await this.request(`/api/schedules/${encodeURIComponent(scheduleId)}/commands`, {
+            method: 'POST',
+            body: JSON.stringify({ action })
         })
     }
 }

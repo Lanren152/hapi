@@ -262,9 +262,10 @@ export function useSSE(options: {
     const pendingInvalidationsRef = useRef<{
         sessions: boolean
         machines: boolean
+        schedules: boolean
         sessionIds: Set<string>
         scratchlistSessionIds: Set<string>
-    }>({ sessions: false, machines: false, sessionIds: new Set(), scratchlistSessionIds: new Set() })
+    }>({ sessions: false, machines: false, schedules: false, sessionIds: new Set(), scratchlistSessionIds: new Set() })
     const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const reconnectAttemptRef = useRef(0)
     // Set when a reconnect was due while the tab was hidden. Hidden tabs do
@@ -317,6 +318,7 @@ export function useSSE(options: {
             }
             pendingInvalidationsRef.current.sessions = false
             pendingInvalidationsRef.current.machines = false
+            pendingInvalidationsRef.current.schedules = false
             pendingInvalidationsRef.current.sessionIds.clear()
             pendingInvalidationsRef.current.scratchlistSessionIds.clear()
             if (reconnectTimerRef.current) {
@@ -403,6 +405,7 @@ export function useSSE(options: {
             if (
                 !pending.sessions
                 && !pending.machines
+                && !pending.schedules
                 && pending.sessionIds.size === 0
                 && pending.scratchlistSessionIds.size === 0
             ) {
@@ -411,11 +414,13 @@ export function useSSE(options: {
 
             const shouldInvalidateSessions = pending.sessions
             const shouldInvalidateMachines = pending.machines
+            const shouldInvalidateSchedules = pending.schedules
             const sessionIds = Array.from(pending.sessionIds)
             const scratchlistSessionIds = Array.from(pending.scratchlistSessionIds)
 
             pending.sessions = false
             pending.machines = false
+            pending.schedules = false
             pending.sessionIds.clear()
             pending.scratchlistSessionIds.clear()
 
@@ -431,6 +436,10 @@ export function useSSE(options: {
             }
             if (shouldInvalidateMachines) {
                 tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.machines }))
+            }
+            if (shouldInvalidateSchedules) {
+                tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.schedules }))
+                tasks.push(queryClient.invalidateQueries({ queryKey: ['schedule-runs'] }))
             }
 
             if (tasks.length === 0) {
@@ -466,6 +475,11 @@ export function useSSE(options: {
 
         const queueMachinesInvalidation = () => {
             pendingInvalidationsRef.current.machines = true
+            scheduleInvalidationFlush()
+        }
+
+        const queueSchedulesInvalidation = () => {
+            pendingInvalidationsRef.current.schedules = true
             scheduleInvalidationFlush()
         }
 
@@ -672,6 +686,17 @@ export function useSSE(options: {
             if (event.type === 'toast') {
                 onToastRef.current?.(event)
                 return
+            }
+
+            if (
+                event.type === 'schedule-updated'
+                || event.type === 'schedule-due'
+                || event.type === 'schedule-failed'
+                || event.type === 'schedule-digest'
+                || event.type === 'schedule-run-finished'
+                || event.type === 'schedule-command-updated'
+            ) {
+                queueSchedulesInvalidation()
             }
 
             if (shouldInvalidateSessionListForEvent(scope, event.type)) {
@@ -922,6 +947,7 @@ export function useSSE(options: {
             }
             pendingInvalidationsRef.current.sessions = false
             pendingInvalidationsRef.current.machines = false
+            pendingInvalidationsRef.current.schedules = false
             pendingInvalidationsRef.current.sessionIds.clear()
             if (reconnectTimerRef.current) {
                 clearTimeout(reconnectTimerRef.current)

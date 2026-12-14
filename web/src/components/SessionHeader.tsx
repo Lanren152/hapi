@@ -159,6 +159,7 @@ export function SessionHeader(props: {
     reopenHint?: string
     onSessionDeleted?: () => void
     onSessionReopened?: (newSessionId: string) => void | Promise<void>
+    onOpenParent?: (parentSessionId: string) => void
 }) {
     const { t, locale } = useTranslation()
     const queryClient = useQueryClient()
@@ -234,7 +235,7 @@ export function SessionHeader(props: {
     const [isSyncingCodex, setIsSyncingCodex] = useState(false)
     const [isSyncingPi, setIsSyncingPi] = useState(false)
 
-    const { archiveSession, reopenSession, renameSession, suggestSessionTitle, updateSessionSummary, setPinMode, deleteSession, isPending: isActionPending } = useSessionActions(
+    const { archiveSession, reopenSession, renameSession, suggestSessionTitle, updateSessionSummary, setPinMode, setProtected, deleteSession, isPending: isActionPending } = useSessionActions(
         api,
         session.id,
         session.metadata?.flavor ?? null
@@ -249,6 +250,19 @@ export function SessionHeader(props: {
         } catch (error) {
             addToast({
                 title: t('session.action.pinFailed'),
+                body: error instanceof Error ? error.message : t('dialog.error.default'),
+                sessionId: session.id,
+                url: `/sessions/${session.id}`
+            })
+        }
+    }
+
+    const handleSetProtected = async (isProtected: boolean) => {
+        try {
+            await setProtected(isProtected)
+        } catch (error) {
+            addToast({
+                title: t('session.action.protectFailed'),
                 body: error instanceof Error ? error.message : t('dialog.error.default'),
                 sessionId: session.id,
                 url: `/sessions/${session.id}`
@@ -549,9 +563,13 @@ export function SessionHeader(props: {
                 sessionActive={session.active}
                 sessionPinned={Boolean(session.pinned)}
                 sessionGlobalPinned={Boolean(session.globalPinned)}
+                sessionProtected={Boolean(session.metadata?.protectedAt)}
                 onRename={() => setRenameOpen(true)}
                 onMarkUnread={() => markSessionUnread(session.id, session.readState)}
                 onSetPinMode={api ? (mode) => void handleSetPinMode(mode) : undefined}
+                onSetProtected={api ? (next) => void handleSetProtected(next) : undefined}
+                parentSessionId={session.metadata?.parentSessionId}
+                onOpenParent={props.onOpenParent}
                 onExport={() => setExportOpen(true)}
                 onSyncCodex={api && codexSessionId && !session.active ? handleSyncCodex : undefined}
                 onSyncPi={api && piSessionId && !session.active ? handleSyncPi : undefined}
