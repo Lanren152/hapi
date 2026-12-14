@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +38,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -89,6 +87,8 @@ import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.HapiSearchField
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 import app.hapi.protocol.git.GitFileStatus
 import app.hapi.protocol.wire.FileSearchItem
 import androidx.compose.ui.semantics.Role
@@ -306,16 +306,16 @@ private fun FileActionsMenu(actions: FileMenuActions, rowId: String, path: Strin
             color = MaterialTheme.hapi.hint,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
-        DropdownMenuItem(
+        HapiMenuItem(
             text = { Text(stringResource(R.string.files_menu_copy_path)) },
             onClick = { copy(path) },
         )
-        DropdownMenuItem(
+        HapiMenuItem(
             text = { Text(stringResource(R.string.files_menu_copy_absolute_path)) },
             onClick = { copy(FilePaths.resolveAbsoluteFilePath(actions.workspacePath, path)) },
         )
         actions.onAddToComposer?.let { addToComposer ->
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.files_menu_add_to_composer)) },
                 onClick = {
                     actions.onDismissMenu()
@@ -346,7 +346,7 @@ private fun DirectorySortMenuButton(sort: DirectorySort, onChange: (DirectorySor
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
             DirectorySortField.entries.forEach { field ->
-                DropdownMenuItem(
+                HapiMenuItem(
                     text = { Text(stringResource(sortFieldLabelRes(field))) },
                     onClick = {
                         onChange(sort.copy(field = field))
@@ -358,7 +358,7 @@ private fun DirectorySortMenuButton(sort: DirectorySort, onChange: (DirectorySor
                 )
             }
             DirectorySortDirection.entries.forEach { direction ->
-                DropdownMenuItem(
+                HapiMenuItem(
                     text = { Text(stringResource(sortDirectionLabelRes(sort.field, direction))) },
                     onClick = {
                         onChange(sort.copy(direction = direction))
@@ -654,7 +654,7 @@ private fun BrowseTab(
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = onRetry) {
+                            HapiTextButton(onClick = onRetry) {
                                 Text(
                                     stringResource(R.string.runtime_retry),
                                     color = MaterialTheme.colorScheme.error,
@@ -930,7 +930,7 @@ private fun ErrorBanner(onRetry: () -> Unit) {
                 .weight(1f)
                 .padding(vertical = MaterialTheme.spacing.md),
         )
-        TextButton(onClick = onRetry) {
+        HapiTextButton(onClick = onRetry) {
             Text(
                 stringResource(R.string.runtime_retry),
                 color = MaterialTheme.colorScheme.onErrorContainer,

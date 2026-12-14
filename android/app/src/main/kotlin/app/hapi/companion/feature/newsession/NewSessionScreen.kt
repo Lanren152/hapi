@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -36,7 +35,6 @@ import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +76,8 @@ import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 
 /**
  * NEW SESSION (B-M3d): machine → directory → agent/options → spawn. State
@@ -423,7 +423,7 @@ private fun DirectorySection(
                 Column {
                     state.suggestions.forEachIndexed { index, suggestion ->
                         if (index > 0) HorizontalDivider()
-                        DropdownMenuItem(
+                        HapiMenuItem(
                             text = {
                                 Text(
                                     text = suggestion,
@@ -576,7 +576,7 @@ private fun AgentSection(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
-                TextButton(onClick = onRetryAvailability) {
+                HapiTextButton(onClick = onRetryAvailability) {
                     Text(stringResource(R.string.new_session_retry))
                 }
             }

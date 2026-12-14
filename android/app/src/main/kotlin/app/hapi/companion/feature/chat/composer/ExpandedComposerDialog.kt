@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.hapi.companion.R
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.components.HapiTextButton
 
 /**
  * 「放大编辑」：把输入框铺成整屏，方便写长文。
@@ -93,7 +93,7 @@ internal fun ExpandedComposerDialog(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
+                    HapiTextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.chat_expand_editor_done))
                     }
                 }

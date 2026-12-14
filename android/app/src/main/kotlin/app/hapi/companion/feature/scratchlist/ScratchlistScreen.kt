@@ -45,7 +45,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
@@ -96,6 +95,7 @@ import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.wire.ScratchlistAttachment
 import app.hapi.protocol.wire.ScratchlistEntry
 import coil.ImageLoader
@@ -410,7 +410,7 @@ private fun ScratchlistEntryCard(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 if (onSendToComposer != null) {
-                    TextButton(onClick = onSendToComposer) {
+                    HapiTextButton(onClick = onSendToComposer) {
                         Text(stringResource(R.string.scratchlist_to_composer), style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -521,7 +521,7 @@ private fun DeleteEntryDialog(
         title = { Text(stringResource(R.string.scratchlist_delete_confirm_title)) },
         text = { Text(stringResource(R.string.scratchlist_delete_confirm_body)) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            HapiTextButton(onClick = onConfirm) {
                 Text(
                     text = stringResource(R.string.scratchlist_delete),
                     color = MaterialTheme.colorScheme.error,
@@ -529,7 +529,7 @@ private fun DeleteEntryDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.scratchlist_cancel)) }
+            HapiTextButton(onClick = onDismiss) { Text(stringResource(R.string.scratchlist_cancel)) }
         },
     )
 }
@@ -720,12 +720,12 @@ private fun ScratchlistEditorSheet(
             Spacer(modifier = Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) {
+                    HapiTextButton(onClick = onDelete) {
                         Text(stringResource(R.string.scratchlist_delete), color = MaterialTheme.colorScheme.error)
                     }
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.scratchlist_cancel)) }
+                HapiTextButton(onClick = onDismiss) { Text(stringResource(R.string.scratchlist_cancel)) }
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(onClick = onSave, enabled = !editor.isUploading) {
                     Text(stringResource(R.string.scratchlist_save))

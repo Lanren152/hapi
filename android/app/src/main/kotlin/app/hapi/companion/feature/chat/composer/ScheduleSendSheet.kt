@@ -9,7 +9,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +22,7 @@ import app.hapi.companion.R
 import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.HapiTimePickerDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -99,7 +99,7 @@ internal fun ScheduleSendSheet(
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
-                TextButton(onClick = {
+                HapiTextButton(onClick = {
                     val millis = dateState.selectedDateMillis
                     if (millis != null) {
                         pickedDate = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
@@ -108,7 +108,7 @@ internal fun ScheduleSendSheet(
                 }) { Text(stringResource(R.string.chat_schedule_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
+                HapiTextButton(onClick = { showDatePicker = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },

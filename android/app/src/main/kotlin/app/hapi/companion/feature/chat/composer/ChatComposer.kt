@@ -49,7 +49,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +62,6 @@ import app.hapi.companion.ui.components.softShadowTwoLayer
 import app.hapi.companion.ui.components.TapProbe
 import app.hapi.companion.ui.components.probeBounds
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -127,6 +125,8 @@ import app.hapi.companion.ui.theme.hapiRimSweep
 import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 import app.hapi.protocol.wire.SlashCommand
 import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -1078,7 +1078,7 @@ private fun RecordingChip(
                     .weight(1f)
                     .padding(start = MaterialTheme.spacing.xl, top = MaterialTheme.spacing.xs, bottom = MaterialTheme.spacing.xs),
             )
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.chat_cancel)) }
+            HapiTextButton(onClick = onCancel) { Text(stringResource(R.string.chat_cancel)) }
         }
     }
 }
@@ -1237,7 +1237,7 @@ private fun PrimaryActionButton(
                 onDismissRequest = { steerMenuOpen = false },
                 anchor = menuAnchor.bounds,
             ) {
-                DropdownMenuItem(
+                HapiMenuItem(
                     text = { Text(stringResource(R.string.chat_send_steer)) },
                     onClick = {
                         steerMenuOpen = false

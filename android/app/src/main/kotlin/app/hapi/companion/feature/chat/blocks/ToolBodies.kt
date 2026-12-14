@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +28,7 @@ import app.hapi.companion.ui.components.DiffView
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.getInputString
 import app.hapi.protocol.chat.getInputStringAny
@@ -77,7 +77,7 @@ internal fun ToolCallBody(tool: ChatToolCall, basePath: String?, modifier: Modif
         }
         var sourceExpanded by rememberSaveable(tool.id) { mutableStateOf(false) }
         if (tool.input != null || tool.result != null || answers != null) {
-            TextButton(onClick = { sourceExpanded = !sourceExpanded }) {
+            HapiTextButton(onClick = { sourceExpanded = !sourceExpanded }) {
                 Text(stringResource(R.string.files_viewer_source))
             }
             if (sourceExpanded) {

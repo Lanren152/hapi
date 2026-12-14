@@ -42,6 +42,7 @@ import app.hapi.companion.ui.theme.ReadingColumn
 import android.provider.Settings
 import app.hapi.companion.ui.components.LocalPageTransitionSettled
 import app.hapi.companion.ui.theme.hapiTopBarColors
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -363,10 +364,10 @@ internal fun MessageReader(text: String, stale: Boolean, back: () -> Unit, close
         bottomBar = {
             ReadingColumn(Modifier.navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { starts = starts.dropLast(1) }, enabled = starts.size > 1,
+                    HapiTextButton(onClick = { starts = starts.dropLast(1) }, enabled = starts.size > 1,
                         modifier = Modifier.weight(1f).testTag("reader-previous")) { Text(stringResource(R.string.chat_previous_part)) }
-                    TextButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_part_number, starts.size)) }
-                    TextButton(onClick = { starts = starts + page.end }, enabled = page.end < text.length,
+                    HapiTextButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_part_number, starts.size)) }
+                    HapiTextButton(onClick = { starts = starts + page.end }, enabled = page.end < text.length,
                         modifier = Modifier.weight(1f).testTag("reader-next")) { Text(stringResource(R.string.chat_next_part)) }
                 }
             }
@@ -436,7 +437,7 @@ private fun ToolReader(
                             }
                         }
                         if (path != null && name in setOf("Edit", "MultiEdit", "Write", "NotebookEdit")) {
-                            TextButton(onClick = { openFile(path, null) }) { Text(stringResource(R.string.chat_view_current_file)) }
+                            HapiTextButton(onClick = { openFile(path, null) }) { Text(stringResource(R.string.chat_view_current_file)) }
                         }
                         ToolCallBody(tool, basePath)
                         val permission = tool.permission

@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +56,7 @@ import app.hapi.companion.ui.theme.hapiLiquidGlass
 import app.hapi.companion.ui.theme.hapiRimSweep
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 
@@ -425,7 +425,7 @@ private fun ContextUsageDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            HapiTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.chat_context_close))
             }
         },

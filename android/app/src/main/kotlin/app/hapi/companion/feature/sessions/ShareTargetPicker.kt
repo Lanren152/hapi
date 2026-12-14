@@ -25,7 +25,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +44,7 @@ import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 
 /**
  * 系统分享的「选择会话」页（2026-10-25，照微信那套）：
@@ -191,7 +191,7 @@ internal fun ShareTargetPicker(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onCancel) {
+                    HapiTextButton(onClick = onCancel) {
                         Text(stringResource(R.string.sessions_share_cancel))
                     }
                     Button(
@@ -235,7 +235,7 @@ internal fun ShareTargetPicker(
                 }
             },
             confirmButton = {
-                TextButton(modifier = Modifier.testTag("share-send"), onClick = {
+                HapiTextButton(modifier = Modifier.testTag("share-send"), onClick = {
                     confirmOpen = false
                     val text = draft.takeIf { it.isNotBlank() }
                     val target = selected
@@ -245,7 +245,7 @@ internal fun ShareTargetPicker(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmOpen = false }) {
+                HapiTextButton(onClick = { confirmOpen = false }) {
                     Text(stringResource(R.string.sessions_share_cancel))
                 }
             },

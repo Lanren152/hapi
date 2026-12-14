@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -57,6 +56,7 @@ import app.hapi.companion.ui.markdown.MarkdownPiece
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.AgentEventBlock
 import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.AgentTextBlock
@@ -319,7 +319,7 @@ private fun RunningDots() {
 @Composable
 private fun GroupBrowserRow(entry: GroupBrowserEntry) {
     val inspection = LocalChatInspection.current
-    TextButton(
+    HapiTextButton(
         onClick = {
             TapProbe.record("FIRE group-browser:" + probeShort(entry.groupId))
             inspection?.openGroup(entry.groupId)

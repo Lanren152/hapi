@@ -101,7 +101,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.TextButton
 import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.SheetAction
 import app.hapi.companion.ui.components.SheetActionEmphasis
@@ -229,6 +228,7 @@ import app.hapi.companion.ui.theme.hapiGrainBrush
 import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.wire.AttachedJob
 import app.hapi.protocol.wire.PendingRequest
 import app.hapi.protocol.wire.SessionListSort
@@ -1747,7 +1747,7 @@ private fun ArchivedCleanupBar(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onOpen) {
+        HapiTextButton(onClick = onOpen) {
             Text(stringResource(R.string.sessions_cleanup_open))
         }
     }
@@ -4026,10 +4026,10 @@ private fun SelectionActionBar(
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onArchive, enabled = count > 0) {
+        HapiTextButton(onClick = onArchive, enabled = count > 0) {
             Text(stringResource(R.string.sessions_selection_archive))
         }
-        TextButton(onClick = onDelete, enabled = count > 0) {
+        HapiTextButton(onClick = onDelete, enabled = count > 0) {
             Text(
                 text = stringResource(R.string.sessions_selection_delete),
                 color = MaterialTheme.colorScheme.error,

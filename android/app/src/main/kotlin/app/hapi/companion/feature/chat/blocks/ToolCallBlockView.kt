@@ -55,6 +55,7 @@ import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolPermission
@@ -156,7 +157,7 @@ fun ToolCallBlockView(
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             )
-                            androidx.compose.material3.TextButton(onClick = { inspection?.openTool(block.id) }) {
+                            HapiTextButton(onClick = { inspection?.openTool(block.id) }) {
                                 Text(stringResource(R.string.chat_view_full_input))
                             }
                             PendingPermissionFooter(
@@ -169,7 +170,7 @@ fun ToolCallBlockView(
                 } else PermissionStateRow(permission)
             }
             if (steps != null) {
-                androidx.compose.material3.TextButton(onClick = { inspection?.openTool(block.id) }) {
+                HapiTextButton(onClick = { inspection?.openTool(block.id) }) {
                     Text(stringResource(R.string.chat_view_process, steps))
                 }
             }

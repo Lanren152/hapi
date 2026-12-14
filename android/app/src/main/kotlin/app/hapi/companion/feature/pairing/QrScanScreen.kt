@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.pairing.BindLink
 import app.hapi.protocol.pairing.PairingLinks
 import com.journeyapps.barcodescanner.ScanContract
@@ -242,7 +242,7 @@ fun QrScanScreen(
             ) {
                 Text(stringResource(R.string.pairing_manual_entry))
             }
-            TextButton(
+            HapiTextButton(
                 onClick = onBack,
                 enabled = state !is PairingUiState.Validating,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

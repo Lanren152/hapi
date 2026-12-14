@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
@@ -92,6 +91,7 @@ import app.hapi.companion.ui.markdown.openUiViewsFor
 import app.hapi.companion.ui.markdown.renderOpenUi
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.components.HapiMenuItem
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -501,14 +501,14 @@ private fun CardActionMenu(actions: OpenUiCardActions) {
             onDismissRequest = { open = false },
             anchor = menuAnchor.bounds,
         ) {
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(if (copyState.copied) "已复制" else "复制文本") },
                 onClick = {
                     copyState.invoke()
                     open = false
                 },
             )
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text("保存图片") },
                 onClick = {
                     open = false
@@ -517,7 +517,7 @@ private fun CardActionMenu(actions: OpenUiCardActions) {
                     }
                 },
             )
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text("分享图片") },
                 onClick = {
                     open = false
@@ -584,7 +584,7 @@ private fun PanelSurface(
                             switchables.forEach { (key, item) ->
                                 val active = current(key) ?: activeViews[key] ?: item.current
                                 item.views.forEach { view ->
-                                    DropdownMenuItem(
+                                    HapiMenuItem(
                                         text = { Text("${item.label} · ${viewLabel(view)}") },
                                         trailingIcon = if (view == active) {
                                             { Text("✓", color = MaterialTheme.colorScheme.primary) }

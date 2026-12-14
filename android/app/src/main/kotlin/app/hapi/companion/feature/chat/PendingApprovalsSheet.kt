@@ -13,7 +13,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,6 +28,7 @@ import app.hapi.companion.ui.components.rememberHapiSheetState
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiTextButton
 
 /**
  * 待授权面板（2026-12-09）：从状态条「等待授权」直接打开。
@@ -121,7 +121,7 @@ private fun PendingApprovalCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextButton(onClick = onDeny) {
+                HapiTextButton(onClick = onDeny) {
                     Text(
                         text = stringResource(R.string.chat_perm_deny),
                         color = MaterialTheme.hapiSemantic.danger,

@@ -34,7 +34,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -79,6 +78,7 @@ import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import app.hapi.companion.ui.components.HapiTextButton
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.OutputStream
@@ -660,7 +660,7 @@ private fun HintBlock(
             )
         }
         if (onRetry != null) {
-            TextButton(onClick = onRetry) {
+            HapiTextButton(onClick = onRetry) {
                 Text(stringResource(R.string.runtime_retry))
             }
         }

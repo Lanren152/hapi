@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiTextButton
 
 /**
  * Manual fallback for `--relay`-less local hubs: hub URL + access token,
@@ -109,7 +109,7 @@ fun ManualEntryScreen(
                 Text(stringResource(R.string.pairing_pair_button))
             }
             Spacer(modifier = Modifier.height(8.dp))
-            TextButton(onClick = onBack, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
+            HapiTextButton(onClick = onBack, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.pairing_back))
             }
         }

@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -26,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import app.hapi.companion.ui.components.HapiModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 
 /** Reusable presentation for [RemoteDirectoryBrowserController]. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -77,7 +77,7 @@ fun RemoteDirectoryBrowserSheet(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 state.breadcrumbs.forEach { breadcrumb ->
-                    TextButton(onClick = { onNavigate(breadcrumb.path) }) {
+                    HapiTextButton(onClick = { onNavigate(breadcrumb.path) }) {
                         Text(breadcrumb.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -145,7 +145,7 @@ fun RemoteDirectoryBrowserSheet(
                 ) {
                     state.entries.forEachIndexed { index, entry ->
                         if (index > 0) HorizontalDivider()
-                        DropdownMenuItem(
+                        HapiMenuItem(
                             text = { Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             onClick = { onNavigateEntry(entry.name) },
                         )

@@ -13,7 +13,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -213,6 +212,6 @@ internal fun FullTextAction(source: String, compact: Boolean = false) {
             }
         }
     } else {
-        TextButton(enabled = !state.busy, onClick = state.invoke) { Text(state.label) }
+        HapiTextButton(enabled = !state.busy, onClick = state.invoke) { Text(state.label) }
     }
 }

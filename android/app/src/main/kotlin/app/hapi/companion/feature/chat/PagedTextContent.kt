@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.FullTextAction
+import app.hapi.companion.ui.components.HapiTextButton
 
 /** One mounted text part, regardless of how many parts have been visited. */
 @Composable
@@ -34,12 +34,12 @@ internal fun PagedTextContent(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FullTextAction(source)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(
+            HapiTextButton(
                 onClick = { starts = starts.dropLast(1) }, enabled = starts.size > 1,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reader-previous"),
             ) { Text(stringResource(R.string.chat_previous_part)) }
-            TextButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_part_number, starts.size)) }
-            TextButton(
+            HapiTextButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_part_number, starts.size)) }
+            HapiTextButton(
                 onClick = { starts = starts + page.end }, enabled = page.end < source.length,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reader-next"),
             ) { Text(stringResource(R.string.chat_next_part)) }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +35,7 @@ import app.hapi.companion.feature.chat.stableId
 import app.hapi.companion.ui.components.textShareIntent
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.VisibleChatBlock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -225,7 +225,7 @@ internal fun ShareTurnDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            HapiTextButton(
                 onClick = {
                     val card = prepared
                     when {
@@ -245,7 +245,7 @@ internal fun ShareTurnDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            HapiTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.chat_context_close))
             }
         },

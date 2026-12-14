@@ -21,13 +21,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiTextButton
 
 /**
  * Pairing landing: explains the self-hosted model, offers Scan QR / Manual
@@ -147,7 +147,7 @@ internal fun PairingStatus(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(text = pairingErrorText(state.error), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = onDismissError, modifier = Modifier.align(Alignment.End)) {
+                    HapiTextButton(onClick = onDismissError, modifier = Modifier.align(Alignment.End)) {
                         Text(stringResource(R.string.pairing_error_dismiss))
                     }
                 }
@@ -168,7 +168,7 @@ private fun NoticeCard(text: String, onDismiss: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = text, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+            HapiTextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
                 Text(stringResource(R.string.pairing_notice_dismiss))
             }
         }
@@ -217,7 +217,7 @@ private fun PrefillConfirmCard(
                     Text(stringResource(R.string.pairing_confirm_pair))
                 }
             }
-            TextButton(onClick = onDismiss, enabled = !validating, modifier = Modifier.align(Alignment.End)) {
+            HapiTextButton(onClick = onDismiss, enabled = !validating, modifier = Modifier.align(Alignment.End)) {
                 Text(stringResource(R.string.pairing_confirm_cancel))
             }
         }

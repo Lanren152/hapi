@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -18,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.wire.ModelError
 
 internal data class ModelErrorUi(
@@ -62,11 +62,11 @@ internal fun ModelErrorBanner(ui: ModelErrorUi, onResolve: (eventId: String, bri
             }
             Row {
                 if (ui.canBridge || ui.bridging) {
-                    TextButton(onClick = { onResolve(error.eventId, true) }, enabled = ui.canBridge && !ui.busy) {
+                    HapiTextButton(onClick = { onResolve(error.eventId, true) }, enabled = ui.canBridge && !ui.busy) {
                         Text(stringResource(if (ui.bridging) R.string.chat_model_error_bridging else R.string.chat_model_error_bridge))
                     }
                 }
-                TextButton(onClick = { onResolve(error.eventId, false) }, enabled = !ui.busy) {
+                HapiTextButton(onClick = { onResolve(error.eventId, false) }, enabled = !ui.busy) {
                     Text(stringResource(R.string.notif_action_dismiss))
                 }
             }

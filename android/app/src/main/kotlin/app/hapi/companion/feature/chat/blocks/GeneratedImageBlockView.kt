@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +97,7 @@ import app.hapi.companion.feature.chat.composer.ImageGlyph
 import app.hapi.companion.feature.chat.modelOf
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiCardLift
+import app.hapi.companion.ui.components.HapiMenuItem
 import app.hapi.protocol.chat.GeneratedImageBlock
 import coil.ImageLoader
 import coil.compose.SubcomposeAsyncImage
@@ -704,7 +704,7 @@ internal fun ImageGalleryDialog(
                         onDismissRequest = { menuOpen = false },
                         anchor = menuAnchor.bounds,
                     ) {
-                        DropdownMenuItem(
+                        HapiMenuItem(
                             text = { Text(stringResource(R.string.image_save_to_device)) },
                             leadingIcon = { Icon(DownloadIcon, contentDescription = null) },
                             onClick = {
@@ -713,7 +713,7 @@ internal fun ImageGalleryDialog(
                             },
                         )
                         if (onShare != null) {
-                            DropdownMenuItem(
+                            HapiMenuItem(
                                 text = { Text(stringResource(R.string.image_share)) },
                                 leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
                                 onClick = {
@@ -722,7 +722,7 @@ internal fun ImageGalleryDialog(
                                 },
                             )
                         }
-                        DropdownMenuItem(
+                        HapiMenuItem(
                             text = { Text(stringResource(R.string.image_close)) },
                             onClick = {
                                 menuOpen = false

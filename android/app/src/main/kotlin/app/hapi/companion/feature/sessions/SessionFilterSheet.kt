@@ -41,6 +41,8 @@ import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.rememberHapiSheetState
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 import app.hapi.protocol.wire.MachineHealth
 import app.hapi.protocol.wire.SessionListSort
 import java.time.Instant
@@ -138,10 +140,10 @@ internal fun SessionFilterSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onReset, enabled = state.hasActiveFilters, modifier = Modifier.heightIn(min = 48.dp)) {
+            HapiTextButton(onClick = onReset, enabled = state.hasActiveFilters, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.sessions_filters_reset))
             }
-            TextButton(
+            HapiTextButton(
                 onClick = { scope.launch { sheetState.hide(); dismiss() } },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
@@ -279,7 +281,7 @@ internal fun SessionFilterSheet(
         DatePickerDialog(
             onDismissRequest = { showCustomPicker = false },
             confirmButton = {
-                TextButton(onClick = {
+                HapiTextButton(onClick = {
                     val start = pickerState.selectedStartDateMillis
                     if (start != null) {
                         val end = pickerState.selectedEndDateMillis ?: start
@@ -291,7 +293,7 @@ internal fun SessionFilterSheet(
                 }) { Text(stringResource(R.string.sessions_filter_custom).replace("…", "")) }
             },
             dismissButton = {
-                TextButton(onClick = { showCustomPicker = false }) {
+                HapiTextButton(onClick = { showCustomPicker = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },
@@ -366,7 +368,7 @@ private fun DimensionRow(
 
 @Composable
 private fun MenuChoice(label: String, selected: Boolean, onClick: () -> Unit) {
-    DropdownMenuItem(
+    HapiMenuItem(
         text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         onClick = onClick,
         leadingIcon = {
@@ -395,7 +397,7 @@ private fun MachineMenuChoice(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(
+    HapiMenuItem(
         text = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {

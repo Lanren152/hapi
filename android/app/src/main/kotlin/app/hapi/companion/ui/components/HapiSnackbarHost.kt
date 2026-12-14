@@ -7,7 +7,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +51,7 @@ fun HapiSnackbarHost(
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (actionLabel != null) {
-                TextButton(onClick = { data.performAction() }) {
+                HapiTextButton(onClick = { data.performAction() }) {
                     Text(
                         text = actionLabel,
                         style = MaterialTheme.typography.labelLarge,

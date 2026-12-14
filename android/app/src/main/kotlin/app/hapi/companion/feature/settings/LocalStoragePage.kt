@@ -20,7 +20,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +43,7 @@ import app.hapi.companion.ui.theme.hapiCardLift
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -335,7 +335,7 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
                 onToggle = { toggleCategory(LocalCategory.DOWNLOADS) },
             )
             if (files.isNotEmpty()) {
-                TextButton(
+                HapiTextButton(
                     onClick = { filesExpanded = !filesExpanded },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 ) {
@@ -388,12 +388,12 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.lg),
                 ) {
-                    TextButton(onClick = {
+                    HapiTextButton(onClick = {
                         selectedFiles = checkedFiles + filteredFiles.map { it.key }
                     }) {
                         Text(stringResource(R.string.settings_local_storage_select_all))
                     }
-                    TextButton(onClick = {
+                    HapiTextButton(onClick = {
                         selectedFiles = checkedFiles - filteredFiles.map { it.key }.toSet()
                     }) {
                         Text(stringResource(R.string.settings_local_storage_select_none))
@@ -463,7 +463,7 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                HapiTextButton(onClick = {
                     confirmOpen = false
                     runCleanup()
                 }) {
@@ -471,7 +471,7 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmOpen = false }) {
+                HapiTextButton(onClick = { confirmOpen = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },

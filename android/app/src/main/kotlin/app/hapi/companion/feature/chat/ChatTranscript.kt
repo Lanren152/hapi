@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -93,6 +92,7 @@ import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.tapProbeListener
 import app.hapi.companion.ui.components.notifyA11ySubtreeChanged
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.ToolCallBlock
@@ -1088,7 +1088,7 @@ internal fun ChatTranscript(
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    HapiTextButton(
                         onClick = {
                             forkConfirm = null
                             if (!forkBlocked) fork()
@@ -1106,7 +1106,7 @@ internal fun ChatTranscript(
                 dismissButton = {
                     // 阻塞态只有一个「知道了」，不留第二个按钮。
                     if (!forkBlocked) {
-                        TextButton(onClick = { forkConfirm = null }) {
+                        HapiTextButton(onClick = { forkConfirm = null }) {
                             Text(stringResource(android.R.string.cancel))
                         }
                     }
@@ -1167,7 +1167,7 @@ internal fun ChatTranscript(
                 shape = jumpShape,
                 backdrop = jumpBackdrop,
             ) {
-                TextButton(
+                HapiTextButton(
                     onClick = onJumpToLatest, enabled = !jumpingLatest,
                     modifier = Modifier.testTag("chat-latest"),
                 ) {
@@ -1287,7 +1287,7 @@ private fun HistoryControl(
 ) {
     val busy = phase == ChatHistoryPagingState.Phase.Loading ||
         phase == ChatHistoryPagingState.Phase.Retrying || phase is ChatHistoryPagingState.Phase.AwaitingLayout
-    TextButton(
+    HapiTextButton(
         onClick = onClick, enabled = hasMore && !busy && !syncing,
         // 48dp 触摸目标（原 44dp）：长列表顶上的窄条，读屏/手指都不好够。
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("chat-history"),

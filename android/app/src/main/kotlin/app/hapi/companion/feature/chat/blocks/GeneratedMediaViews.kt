@@ -38,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -84,6 +83,7 @@ import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.findActivity
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiLiquidGlass
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.GeneratedImageBlock
 import java.io.File
 import java.io.OutputStream
@@ -710,7 +710,7 @@ private fun VideoPlayerDialog(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                HapiTextButton(
                     onClick = { setLandscape(!landscape) },
                     modifier = Modifier
                         .heightIn(min = 48.dp)

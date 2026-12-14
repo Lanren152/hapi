@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -54,6 +53,7 @@ import app.hapi.companion.ui.markdown.richBlockCopyText
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.AgentTextBlock
 
@@ -93,7 +93,7 @@ fun AgentTextBlockView(
             modifier = Modifier.fillMaxWidth(),
         )
         if (showFullTextEntry && preview.end < block.text.length) {
-            TextButton(
+            HapiTextButton(
                 onClick = { inspection?.openMessage(block.id) },
                 enabled = inspection != null,
             ) {

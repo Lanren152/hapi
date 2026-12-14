@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +16,7 @@ import app.hapi.companion.R
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 
 /**
  * Runner 能力代差横幅（2026-11-06）：
@@ -47,7 +47,7 @@ internal fun RunnerSkewBanner(
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onShowDetails) {
+            HapiTextButton(onClick = onShowDetails) {
                 Text(stringResource(R.string.runner_skew_details))
             }
         }
@@ -72,7 +72,7 @@ internal fun RunnerSkewDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.runner_skew_ok)) }
+            HapiTextButton(onClick = onDismiss) { Text(stringResource(R.string.runner_skew_ok)) }
         },
     )
 }

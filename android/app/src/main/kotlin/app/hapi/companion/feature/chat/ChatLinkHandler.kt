@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +16,7 @@ import androidx.core.net.toUri
 import app.hapi.companion.R
 import app.hapi.companion.ui.markdown.MarkdownLinkHandler
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.markdown.HrefDecision
 
 /**
@@ -42,7 +42,7 @@ fun rememberChatLinkHandler(
             title = { Text(stringResource(R.string.chat_link_open_title)) },
             text = { Text(url) },
             confirmButton = {
-                TextButton(
+                HapiTextButton(
                     onClick = {
                         confirmUrl = null
                         context.openUrl(url)
@@ -50,7 +50,7 @@ fun rememberChatLinkHandler(
                 ) { Text(stringResource(R.string.chat_link_open)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmUrl = null }) { Text(stringResource(R.string.chat_cancel)) }
+                HapiTextButton(onClick = { confirmUrl = null }) { Text(stringResource(R.string.chat_cancel)) }
             },
         )
     }

@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,7 +26,6 @@ import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +64,8 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.isAskUserQuestionToolName
 import app.hapi.protocol.chat.isRequestUserInputToolName
@@ -182,7 +182,7 @@ private fun PermissionActionsRow(
         } else if (codex || canAllowForSession || canAllowAllEdits) {
             val menuAnchor = rememberHapiMenuAnchor()
             Box(menuAnchor.modifier) {
-                TextButton(
+                HapiTextButton(
                     onClick = { overflowOpen = true },
                     modifier = Modifier.semantics { contentDescription = moreActionsLabel },
                 ) {
@@ -194,7 +194,7 @@ private fun PermissionActionsRow(
                     anchor = menuAnchor.bounds,
                 ) {
                     if (codex || canAllowForSession) {
-                        DropdownMenuItem(
+                        HapiMenuItem(
                             text = { Text(stringResource(R.string.chat_perm_allow_for_session)) },
                             onClick = {
                                 overflowOpen = false
@@ -203,7 +203,7 @@ private fun PermissionActionsRow(
                         )
                     }
                     if (canAllowAllEdits) {
-                        DropdownMenuItem(
+                        HapiMenuItem(
                             text = { Text(stringResource(R.string.chat_perm_allow_all_edits)) },
                             onClick = {
                                 overflowOpen = false
@@ -371,13 +371,13 @@ private fun AskUserQuestionFooter(
             } else {
                 val typeAnswerFirst = stringResource(R.string.chat_perm_type_answer_first)
                 val answerEveryQuestion = stringResource(R.string.chat_perm_answer_all)
-                TextButton(onClick = {
+                HapiTextButton(onClick = {
                     val answers = linkedMapOf<String, List<String>>()
                     if (questions.isEmpty()) {
                         val text = otherText.value[0].orEmpty().trim()
                         if (text.isEmpty()) {
                             validationError = typeAnswerFirst
-                            return@TextButton
+                            return@HapiTextButton
                         }
                         answers["0"] = listOf(text)
                     } else {
@@ -395,7 +395,7 @@ private fun AskUserQuestionFooter(
                             otherText.value[index]?.trim()?.takeIf { it.isNotEmpty() }?.let { values += it }
                             if (values.isEmpty()) {
                                 validationError = answerEveryQuestion
-                                return@TextButton
+                                return@HapiTextButton
                             }
                             answers[question.answerKey(index, cursorDialect)] = values
                         }
@@ -610,13 +610,13 @@ private fun RequestUserInputFooter(
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
                 val answerEveryRequired = stringResource(R.string.chat_perm_answer_required)
-                TextButton(onClick = {
+                HapiTextButton(onClick = {
                     for (question in questions) {
                         val questionSelected = (selected.value[question.id] ?: emptySet()).toList()
                         val note = notes.value[question.id].orEmpty()
                         if (!isRequestUserInputAnswered(question, questionSelected, note)) {
                             validationError = answerEveryRequired
-                            return@TextButton
+                            return@HapiTextButton
                         }
                     }
                     // 登录类请求：必须先选中「打开登录页」确认项，然后打开页面再提交。
@@ -636,7 +636,7 @@ private fun RequestUserInputFooter(
                                 validationError = context.getString(
                                     app.hapi.companion.R.string.chat_perm_open_signin_failed,
                                 )
-                                return@TextButton
+                                return@HapiTextButton
                             }
                         }
                     }

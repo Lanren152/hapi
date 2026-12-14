@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +66,7 @@ import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.feature.chat.attachments.PreviewImage
 import app.hapi.companion.feature.chat.attachments.rememberPreviewImage
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.ChatAttachment
 import app.hapi.protocol.chat.UserTextBlock
 import androidx.compose.ui.semantics.Role
@@ -172,7 +172,7 @@ fun UserTextBlockView(
             )
         }
         if (showFullTextEntry && preview.end < displayText.length) {
-            TextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
+            HapiTextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
                 Text(stringResource(R.string.chat_view_full_message))
             }
         }
@@ -249,7 +249,7 @@ private fun UserMessageBody(
     }
 
     if (expanded || overflowed) {
-        TextButton(
+        HapiTextButton(
             onClick = { expanded = !expanded },
             modifier = Modifier.heightIn(min = 48.dp).testTag("user-message-fold"),
         ) {
@@ -514,7 +514,7 @@ private fun PeerMessageCard(
                     )
                 }
                 if (showFullTextEntry && preview.end < block.text.length) {
-                    TextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
+                    HapiTextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
                         Text(stringResource(R.string.chat_view_full_message))
                     }
                 }
@@ -670,7 +670,7 @@ private fun OrchestratorNoticeBody(
         )
         // 子会话等待授权时，通知里只有一串文字，以前只能自己退回列表再找那个窗口。
         if (childId != null && onOpenChild != null) {
-            TextButton(
+            HapiTextButton(
                 onClick = { onOpenChild(childId) },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
@@ -678,7 +678,7 @@ private fun OrchestratorNoticeBody(
             }
         }
         openSettings?.let { open ->
-            TextButton(
+            HapiTextButton(
                 onClick = open,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {

@@ -43,7 +43,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -126,6 +125,7 @@ import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.wire.SUPPORTED_PROTOCOL_VERSION
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.onClick
@@ -1014,7 +1014,7 @@ fun SettingsScreen(
             title = { Text(stringResource(R.string.settings_orchestration_what)) },
             text = { Text(stringResource(R.string.settings_orchestration_what_body)) },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { showOrchestrationInfo = false }) {
+                HapiTextButton(onClick = { showOrchestrationInfo = false }) {
                     Text(stringResource(R.string.settings_orchestration_ok))
                 }
             },
@@ -1431,7 +1431,7 @@ private fun LocalMediaSection(
             title = { Text(stringResource(R.string.settings_local_media_clear_confirm_title)) },
             text = { Text(stringResource(R.string.settings_local_media_clear_confirm_body)) },
             confirmButton = {
-                TextButton(onClick = {
+                HapiTextButton(onClick = {
                     confirmOpen = false
                     scope.launch {
                         runCatching { onClear() }
@@ -1442,7 +1442,7 @@ private fun LocalMediaSection(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmOpen = false }) {
+                HapiTextButton(onClick = { confirmOpen = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },
@@ -1623,7 +1623,7 @@ private fun DebugDayHourSection(current: Float?, onSet: (Float?) -> Unit) {
                 onValueChangeFinished = { onSet(draft) },
                 modifier = Modifier.fillMaxWidth(),
             )
-            TextButton(onClick = { onSet(null) }, enabled = current != null) {
+            HapiTextButton(onClick = { onSet(null) }, enabled = current != null) {
                 Text(stringResource(R.string.settings_debug_time_reset))
             }
         }

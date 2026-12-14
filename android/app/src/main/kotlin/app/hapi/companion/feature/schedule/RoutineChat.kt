@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -23,6 +22,7 @@ import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.hapiCardColor
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.wire.Schedule
 
 /**
@@ -70,14 +70,14 @@ fun RoutineContextCard(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onOpenConfig) {
+                HapiTextButton(onClick = onOpenConfig) {
                     Text(stringResource(R.string.schedule_routine_view_config))
                 }
-                TextButton(onClick = onEdit) {
+                HapiTextButton(onClick = onEdit) {
                     Text(stringResource(R.string.schedule_routine_form_edit))
                 }
                 if (schedule.isManual) {
-                    TextButton(onClick = onRunNow) {
+                    HapiTextButton(onClick = onRunNow) {
                         Text(stringResource(R.string.schedule_run_now))
                     }
                 }
@@ -140,7 +140,7 @@ fun RoutineMissing(onBack: () -> Unit) {
             modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(12.dp))
-        TextButton(onClick = onBack) {
+        HapiTextButton(onClick = onBack) {
             Text(stringResource(R.string.settings_back))
         }
     }
@@ -177,10 +177,10 @@ fun RoutineTargetPrompt(
         )
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onChoose) {
+            HapiTextButton(onClick = onChoose) {
                 Text(stringResource(R.string.schedule_conversation_target_choose))
             }
-            TextButton(onClick = onBack) {
+            HapiTextButton(onClick = onBack) {
                 Text(stringResource(R.string.settings_back))
             }
         }

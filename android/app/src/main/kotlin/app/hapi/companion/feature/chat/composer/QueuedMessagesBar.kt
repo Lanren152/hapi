@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,7 +19,6 @@ import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.LocalHapiPageHazeState
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +48,8 @@ import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 import java.text.DateFormat
 import java.util.Date
 
@@ -144,7 +144,7 @@ fun QueuedMessagesBar(
                         modifier = Modifier.weight(1f),
                     )
                     if (mergeable >= 2) {
-                        TextButton(
+                        HapiTextButton(
                             onClick = onMerge,
                             enabled = !mergePending,
                             modifier = Modifier.testTag("chat-queued-merge"),
@@ -240,7 +240,7 @@ private fun QueuedRow(
                 }
             }
             if (row.indeterminate) {
-                TextButton(onClick = { onRetry(row.id) }, enabled = row.canAct) { Text(stringResource(R.string.chat_queued_retry)) }
+                HapiTextButton(onClick = { onRetry(row.id) }, enabled = row.canAct) { Text(stringResource(R.string.chat_queued_retry)) }
             } else if (row.scheduledAt != null) {
                 // 已触发/已发送的行不会进队列（invokedAt 一旦落盘就离开 isQueuedForInvocation），
                 // 所以这里只剩「还没到点」的行，改期/取消是安全的。
@@ -273,7 +273,7 @@ private fun ActiveRowActions(
     val moreLabel = stringResource(R.string.chat_queued_more_actions)
     val menuAnchor = rememberHapiMenuAnchor()
     Box(menuAnchor.modifier) {
-        TextButton(
+        HapiTextButton(
             onClick = { open = true },
             enabled = row.canAct,
             modifier = Modifier.semantics { contentDescription = moreLabel },
@@ -287,17 +287,17 @@ private fun ActiveRowActions(
             anchor = menuAnchor.bounds,
         ) {
             if (row.canSteer) {
-                DropdownMenuItem(
+                HapiMenuItem(
                     text = { Text(stringResource(R.string.chat_queued_steer)) },
                     onClick = { open = false; onSteer(row.id) },
                 )
             }
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.chat_queued_edit)) },
                 enabled = row.canAct,
                 onClick = { open = false; onEdit(row.id) },
             )
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.chat_cancel), color = MaterialTheme.colorScheme.error) },
                 enabled = row.canAct,
                 onClick = { open = false; onCancel(row.id) },
@@ -323,7 +323,7 @@ private fun ScheduledRowActions(
     val moreLabel = stringResource(R.string.chat_queued_more_actions)
     val menuAnchor = rememberHapiMenuAnchor()
     Box(menuAnchor.modifier) {
-        TextButton(
+        HapiTextButton(
             onClick = { open = true },
             enabled = row.canAct,
             modifier = Modifier
@@ -338,7 +338,7 @@ private fun ScheduledRowActions(
             onDismissRequest = { open = false },
             anchor = menuAnchor.bounds,
         ) {
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.chat_queued_reschedule)) },
                 modifier = Modifier.testTag("chat-queued-reschedule"),
                 enabled = row.canAct,
@@ -351,7 +351,7 @@ private fun ScheduledRowActions(
                     }
                 },
             )
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.chat_queued_edit)) },
                 modifier = Modifier.testTag("chat-queued-edit-scheduled"),
                 enabled = row.canAct,
@@ -360,7 +360,7 @@ private fun ScheduledRowActions(
                     onEdit(row.id)
                 },
             )
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = {
                     Text(
                         text = stringResource(R.string.chat_queued_cancel_scheduled),

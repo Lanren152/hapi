@@ -85,7 +85,6 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -101,7 +100,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -220,6 +218,7 @@ import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiMenuItem
 import app.hapi.data.api.HapiApi
 import app.hapi.protocol.wire.EventTrigger
 import app.hapi.protocol.wire.FileTrigger
@@ -896,7 +895,7 @@ fun ScheduleScreen(
                                 onDismissRequest = { overflowOpen = false },
                                 anchor = menuAnchor.bounds,
                             ) {
-                                DropdownMenuItem(
+                                HapiMenuItem(
                                     text = { Text(stringResource(R.string.schedule_butler_entry)) },
                                     leadingIcon = {
                                         if (butlerCreating) {
@@ -914,7 +913,7 @@ fun ScheduleScreen(
                                     },
                                 )
                                 if (tabIndex == TAB_ROUTINES) {
-                                    DropdownMenuItem(
+                                    HapiMenuItem(
                                         text = { Text(stringResource(R.string.schedule_filter)) },
                                         leadingIcon = {
                                             Icon(
@@ -929,7 +928,7 @@ fun ScheduleScreen(
                                     )
                                 }
                                 if (tabIndex == TAB_ROUTINES && allSchedules.isNotEmpty() && !batch.running) {
-                                    DropdownMenuItem(
+                                    HapiMenuItem(
                                         text = { Text(stringResource(R.string.schedule_select)) },
                                         leadingIcon = {
                                             Icon(Icons.Filled.Check, contentDescription = null)
@@ -4371,7 +4370,7 @@ private fun ScheduleRetimeSheet(
         DatePickerDialog(
             onDismissRequest = { datePickerOpen = false },
             confirmButton = {
-                TextButton(onClick = {
+                HapiTextButton(onClick = {
                     dateState.selectedDateMillis?.let { millis ->
                         onceDate = Instant.ofEpochMilli(millis)
                             .atZone(ZoneId.of("UTC"))
@@ -4383,7 +4382,7 @@ private fun ScheduleRetimeSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { datePickerOpen = false }) {
+                HapiTextButton(onClick = { datePickerOpen = false }) {
                     Text(stringResource(R.string.schedule_cancel))
                 }
             },
@@ -4981,7 +4980,7 @@ private fun ScheduleDetailSheet(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
                         ) {
-                            DropdownMenuItem(
+                            HapiMenuItem(
                                 text = {
                                     Text(
                                         stringResource(
@@ -4996,7 +4995,7 @@ private fun ScheduleDetailSheet(
                                 },
                                 enabled = actionsEnabled,
                             )
-                            DropdownMenuItem(
+                            HapiMenuItem(
                                 text = {
                                     Text(
                                         stringResource(
@@ -5012,14 +5011,14 @@ private fun ScheduleDetailSheet(
                                 enabled = actionsEnabled,
                             )
                             if (schedule.isManual) {
-                                DropdownMenuItem(
+                                HapiMenuItem(
                                     text = { Text(stringResource(R.string.schedule_edit)) },
                                     onClick = {
                                         menuOpen = false
                                         onEdit()
                                     },
                                 )
-                                DropdownMenuItem(
+                                HapiMenuItem(
                                     text = { Text(stringResource(R.string.schedule_delete)) },
                                     onClick = {
                                         menuOpen = false
@@ -5266,7 +5265,7 @@ private fun ScheduleDetailSheet(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { deleteHoldOpen = false }) {
+                HapiTextButton(onClick = { deleteHoldOpen = false }) {
                     Text(stringResource(R.string.schedule_cancel))
                 }
             },
@@ -7363,7 +7362,7 @@ private fun ScheduleFormSheet(
                                 }
                             },
                             trailingIcon = {
-                                TextButton(onClick = {
+                                HapiTextButton(onClick = {
                                     upstreamTouched = true
                                     upstreamPickerOpen = true
                                 }) {
@@ -7876,7 +7875,7 @@ private fun ScheduleValuePicker(
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (key, label) ->
-                DropdownMenuItem(
+                HapiMenuItem(
                     text = { Text(label) },
                     onClick = {
                         onSelect(key)

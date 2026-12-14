@@ -23,7 +23,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,6 +63,7 @@ import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import app.hapi.companion.ui.components.HapiMenuItem
 
 /** Session list with one hub/settings menu, centered title and a filter action. */
 @Composable
@@ -362,7 +362,7 @@ internal fun HomeTopBar(
                         val peerRoute = activeHubGroupKey != null &&
                             hub != activeHubUrl &&
                             routeGroupOf(hub) == activeHubGroupKey
-                        DropdownMenuItem(
+                        HapiMenuItem(
                             text = {
                                 val label = Uri.parse(hub).authority ?: hub
                                 Text(
@@ -383,13 +383,13 @@ internal fun HomeTopBar(
                             },
                         )
                     }
-                    DropdownMenuItem(
+                    HapiMenuItem(
                         text = { Text(stringResource(R.string.home_pair_another)) },
                         leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                         onClick = { menuOpen = false; onPairAnotherHub() },
                     )
                     HorizontalDivider()
-                    DropdownMenuItem(
+                    HapiMenuItem(
                         text = { Text(stringResource(R.string.home_sign_out), color = MaterialTheme.colorScheme.error) },
                         onClick = { menuOpen = false; onSignOut() },
                     )
@@ -443,7 +443,7 @@ internal fun HomeTopBar(
                     onDismissRequest = { overflowOpen = false },
                     anchor = overflowAnchor.bounds,
                 ) {
-                    DropdownMenuItem(
+                    HapiMenuItem(
                         text = { Text(stringResource(R.string.sessions_selection_enter)) },
                         leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
                         enabled = onStartSelection != null,
@@ -453,7 +453,7 @@ internal fun HomeTopBar(
                         },
                     )
                     HorizontalDivider()
-                    DropdownMenuItem(
+                    HapiMenuItem(
                         text = { Text(stringResource(R.string.home_filter)) },
                         leadingIcon = { Icon(painterResource(R.drawable.ic_filter_list), contentDescription = null) },
                         onClick = {
@@ -461,7 +461,7 @@ internal fun HomeTopBar(
                             onOpenFilters()
                         },
                     )
-                    DropdownMenuItem(
+                    HapiMenuItem(
                         text = { Text(stringResource(R.string.home_schedule)) },
                         leadingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
                         enabled = onOpenSchedule != null,
@@ -471,7 +471,7 @@ internal fun HomeTopBar(
                         },
                     )
                     HorizontalDivider()
-                    DropdownMenuItem(
+                    HapiMenuItem(
                         text = { Text(stringResource(R.string.home_settings)) },
                         leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                         enabled = onOpenSettings != null,

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,7 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -128,6 +126,8 @@ import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiMenuItem
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.chat.LatestUsage
 import java.io.File
@@ -1037,7 +1037,7 @@ private fun SessionOverflowMenu(
         anchor = menuAnchor.bounds,
     ) {
         if (onOpenParentSession != null && parentSessionName != null) {
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.chat_action_open_parent_window, parentSessionName)) },
                 onClick = {
                     open = false
@@ -1047,7 +1047,7 @@ private fun SessionOverflowMenu(
             HorizontalDivider()
         }
         onCopyReference?.let { copy ->
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.sessions_action_copy_reference)) },
                 onClick = {
                     open = false
@@ -1056,7 +1056,7 @@ private fun SessionOverflowMenu(
             )
         }
         onMarkUnread?.let { mark ->
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.sessions_action_mark_unread)) },
                 onClick = {
                     open = false
@@ -1065,7 +1065,7 @@ private fun SessionOverflowMenu(
             )
         }
         HorizontalDivider()
-        DropdownMenuItem(
+        HapiMenuItem(
             text = { Text(stringResource(R.string.chat_open_files)) },
             leadingIcon = { Icon(FolderGlyph, contentDescription = null) },
             onClick = {
@@ -1074,7 +1074,7 @@ private fun SessionOverflowMenu(
             },
         )
         if (onOpenScratchlist != null) {
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = {
                     Text(
                         if (scratchlistCount > 0) {
@@ -1091,7 +1091,7 @@ private fun SessionOverflowMenu(
             )
         }
         HorizontalDivider()
-        DropdownMenuItem(
+        HapiMenuItem(
             text = { Text(stringResource(R.string.sessions_action_rename)) },
             onClick = {
                 open = false
@@ -1099,7 +1099,7 @@ private fun SessionOverflowMenu(
             },
         )
         if (onParkDraft != null) {
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.chat_park_draft)) },
                 onClick = {
                     open = false
@@ -1108,7 +1108,7 @@ private fun SessionOverflowMenu(
             )
         }
         if (!active) {
-            DropdownMenuItem(
+            HapiMenuItem(
                 text = { Text(stringResource(R.string.sessions_action_reopen)) },
                 onClick = {
                     open = false
@@ -1116,7 +1116,7 @@ private fun SessionOverflowMenu(
                 },
             )
         }
-        DropdownMenuItem(
+        HapiMenuItem(
             text = { Text(stringResource(R.string.sessions_action_delete), color = MaterialTheme.colorScheme.error) },
             onClick = {
                 open = false
@@ -1149,7 +1149,7 @@ private fun InactiveSessionBar(onReopen: () -> Unit) {
                     .weight(1f)
                     .padding(start = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.xs, bottom = MaterialTheme.spacing.xs),
             )
-            TextButton(onClick = onReopen) { Text(stringResource(R.string.sessions_action_reopen)) }
+            HapiTextButton(onClick = onReopen) { Text(stringResource(R.string.sessions_action_reopen)) }
         }
     }
 }
@@ -1199,7 +1199,7 @@ private fun DegradedBanner(warning: String, onRetry: () -> Unit) {
                     .weight(1f)
                     .padding(start = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.sm, bottom = MaterialTheme.spacing.sm),
             )
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.chat_retry)) }
+            HapiTextButton(onClick = onRetry) { Text(stringResource(R.string.chat_retry)) }
         }
     }
 }
