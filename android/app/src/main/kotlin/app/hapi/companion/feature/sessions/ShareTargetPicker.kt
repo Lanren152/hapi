@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,11 +36,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.companion.ui.components.HapiTextButton
@@ -76,9 +75,8 @@ internal fun ShareTargetPicker(
     }
     val selectedRow = rows.firstOrNull { it.id == selected }
 
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onCancel,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         A11yCacheRepair()
         PlainSurface(
@@ -194,12 +192,11 @@ internal fun ShareTargetPicker(
                     HapiTextButton(onClick = onCancel) {
                         Text(stringResource(R.string.sessions_share_cancel))
                     }
-                    Button(
+                    HapiPrimaryButton(
+                        text = stringResource(R.string.sessions_share_next),
                         onClick = { if (selected != null) confirmOpen = true },
                         enabled = selected != null,
-                    ) {
-                        Text(stringResource(R.string.sessions_share_next))
-                    }
+                    )
                 }
             }
         }

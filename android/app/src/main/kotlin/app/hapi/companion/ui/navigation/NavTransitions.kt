@@ -36,23 +36,23 @@ private const val PAGE_PARALLAX_RETREAT = 0.22f
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiEnter(): EnterTransition =
     slideInHorizontally(
         initialOffsetX = { it },
-        animationSpec = tween(durationMillis = Motion.Page, easing = Motion.Effects),
+        animationSpec = tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
     )
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiExit(): ExitTransition =
     slideOutHorizontally(
         targetOffsetX = { -(it * PAGE_PARALLAX_RETREAT).toInt() },
-        animationSpec = tween(durationMillis = Motion.Page, easing = Motion.Effects),
+        animationSpec = tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
     )
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiPopEnter(): EnterTransition =
     slideInHorizontally(
-        initialOffsetX = { -it },
-        animationSpec = tween(durationMillis = Motion.Standard, easing = Motion.Effects),
+        initialOffsetX = { -(it * PAGE_PARALLAX_RETREAT).toInt() },
+        animationSpec = tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
     )
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiPopExit(): ExitTransition =
     slideOutHorizontally(
-        targetOffsetX = { (it * PAGE_PARALLAX_RETREAT).toInt() },
-        animationSpec = tween(durationMillis = Motion.Short, easing = Motion.Effects),
+        targetOffsetX = { it },
+        animationSpec = tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
     )

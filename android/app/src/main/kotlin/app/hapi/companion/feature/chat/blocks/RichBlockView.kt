@@ -88,8 +88,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -104,6 +102,7 @@ import app.hapi.companion.feature.files.mimeTypeFor
 import app.hapi.companion.feature.files.saveToDownloads
 import app.hapi.companion.feature.files.sharedFileDownloadUrl
 import app.hapi.companion.ui.components.HapiDownloadIcon
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.components.PlainSurface
@@ -467,9 +466,8 @@ internal fun RichTable(block: RichBlock.Table, showChrome: Boolean = true) {
 
 @Composable
 private fun RichTablePreviewDialog(block: RichBlock.Table, onDismiss: () -> Unit) {
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
             modifier = Modifier

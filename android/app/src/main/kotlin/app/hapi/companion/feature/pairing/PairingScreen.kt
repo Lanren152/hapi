@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiPrimaryButton
+import app.hapi.companion.ui.components.HapiSecondaryButton
 
 /**
  * Pairing landing: explains the self-hosted model, offers Scan QR / Manual
@@ -92,21 +92,19 @@ fun PairingScreen(
 
             PairingStatus(state = state, onDismissError = onDismissError)
 
-            Button(
+            HapiPrimaryButton(
+                text = stringResource(R.string.pairing_scan_qr),
                 onClick = onScanQr,
                 enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.pairing_scan_qr))
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
+            HapiSecondaryButton(
+                text = stringResource(R.string.pairing_manual_entry),
                 onClick = onManualEntry,
                 enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.pairing_manual_entry))
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
             app.hapi.companion.ui.components.PrivacyPolicyLink()
         }
     }
@@ -205,17 +203,26 @@ private fun PrefillConfirmCard(
             }
             Spacer(modifier = Modifier.height(16.dp))
             if (prefill.alreadyPaired) {
-                Button(onClick = onSwitch, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pairing_confirm_switch))
-                }
+                HapiPrimaryButton(
+                    text = stringResource(R.string.pairing_confirm_switch),
+                    onClick = onSwitch,
+                    enabled = !validating,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(onClick = onPair, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pairing_confirm_repair))
-                }
+                HapiSecondaryButton(
+                    text = stringResource(R.string.pairing_confirm_repair),
+                    onClick = onPair,
+                    enabled = !validating,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             } else {
-                Button(onClick = onPair, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pairing_confirm_pair))
-                }
+                HapiPrimaryButton(
+                    text = stringResource(R.string.pairing_confirm_pair),
+                    onClick = onPair,
+                    enabled = !validating,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             HapiTextButton(onClick = onDismiss, enabled = !validating, modifier = Modifier.align(Alignment.End)) {
                 Text(stringResource(R.string.pairing_confirm_cancel))

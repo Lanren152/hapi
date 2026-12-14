@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.files.formatFileSize
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiCardLift
 import app.hapi.companion.ui.theme.radii
@@ -435,17 +434,14 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(
+            HapiPrimaryButton(
+                text = stringResource(R.string.settings_local_storage_clear_selected),
                 onClick = { confirmOpen = true },
                 enabled = selectedItemCount > 0,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.hapi.progress,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
+                containerColor = MaterialTheme.hapi.progress,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.align(Alignment.End),
-            ) {
-                Text(stringResource(R.string.settings_local_storage_clear_selected))
-            }
+            )
         }
     }
 

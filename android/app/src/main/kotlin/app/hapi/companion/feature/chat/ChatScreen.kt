@@ -529,8 +529,6 @@ internal fun ChatScreen(
         }
     }
     val quota = quotaBadge(configState.providerUsage)
-    // 输入条玻璃的采样源：转录区登记，输入条取模糊（2026-12-13）。
-    val composerHaze = rememberHazeState()
 
     // 页面背景**不画在这一页上**（2026-11-05）：阅读模式原来把整屏渐变画在
     // 聊天页自己身上，返回首页时这层光跟着页面一起滑走，看着像一块发光的板
@@ -589,7 +587,7 @@ internal fun ChatScreen(
                 )
                 ChatComposer(
                     state = composerState,
-                    hazeState = composerHaze,
+                    hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
                     onTextChange = viewModel::setComposerInput,
                     onSend = {
                         if (chatDisplay.sendChime) {
@@ -628,6 +626,8 @@ internal fun ChatScreen(
         }
     }
 
+    val pageTransitionRunning = !app.hapi.companion.ui.components.LocalPageTransitionSettled.current
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         // 透明：整页只有主题那一层画布，Scaffold 不再铺自己的底色。
@@ -642,34 +642,41 @@ internal fun ChatScreen(
             )
         },
     ) { _ ->
+        val latestSessionNames by androidx.compose.runtime.rememberUpdatedState(sessionNames)
+        val sessionNameResolver = remember { { id: String -> latestSessionNames[id] } }
+        val richBlockRenderer = remember(interactions) {
+            @Composable { block: app.hapi.companion.ui.markdown.RichBlock, _: String ->
+                RichBlockView(
+                    block = block,
+                    onAction = interactions.submitAction,
+                    onOpenArtifact = interactions.openArtifact,
+                    onDownloadArtifact = interactions.downloadArtifact,
+                    onShareArtifact = interactions.shareArtifact,
+                )
+            }
+        }
+        val openUiRenderer = remember(interactions) {
+            @Composable { source: String ->
+                OpenUiBlockView(
+                    source = source,
+                    onAction = interactions.submitAction,
+                )
+            }
+        }
         CompositionLocalProvider(
             LocalMarkdownRenderCache provides viewModel.markdownCache,
             LocalChatMedia provides media,
             LocalChatHubUrl provides viewModel.hubUrl,
-            LocalChatComposerHaze provides composerHaze,
             LocalMarkdownLinkHandler provides rememberChatLinkHandler(
                 onOpenFile = onOpenFile,
                 onOpenSession = onOpenSession,
             ),
             LocalChatInteractions provides interactions,
-            LocalRichBlockRenderer provides { block, _ ->
-                RichBlockView(
-                    block = block,
-                    onAction = interactions?.submitAction,
-                    onOpenArtifact = interactions?.openArtifact,
-                    onDownloadArtifact = interactions?.downloadArtifact,
-                    onShareArtifact = interactions?.shareArtifact,
-                )
-            },
-            LocalOpenUiRenderer provides { source ->
-                OpenUiBlockView(
-                    source = source,
-                    onAction = interactions?.submitAction,
-                )
-            },
+            LocalRichBlockRenderer provides richBlockRenderer,
+            LocalOpenUiRenderer provides openUiRenderer,
             app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,
             app.hapi.companion.di.LocalSessionLinkOpener provides onOpenSession,
-            app.hapi.companion.di.LocalSessionNameResolver provides { id -> sessionNames[id] },
+            app.hapi.companion.di.LocalSessionNameResolver provides sessionNameResolver,
         ) {
             // Repair follows every content revision, including streaming updates that
             // keep the block count and history page unchanged.
@@ -764,17 +771,15 @@ internal fun ChatScreen(
                         state.blocks.isEmpty() && !state.hasMore -> ChatStateMode.Empty
                         else -> ChatStateMode.Transcript
                     }
-                    // 首屏加载完成时**不做淡入**（2026-11-05）：整块转录区做透明度
-                    // 动画要给整屏开一层离屏缓冲，偏偏这时候页面还在横推，两层
-                    // 动画叠在一起就是明显的卡顿。空/出错之间的切换仍然淡。
+                    // 首帧加载完成时做短淡入：仅在页面转场已结束时播放 160ms 透明度过渡，
+                    // 避免冷进加载完单帧硬弹正文；转场运行中则直接落位不抢主线程。
                     androidx.compose.animation.AnimatedContent(
                         targetState = mode,
                         transitionSpec = {
                             if (initialState == ChatStateMode.Loading ||
                                 targetState == ChatStateMode.Loading
                             ) {
-                                if (navSettled) {
-                                    // 转场已结束再淡入，避免和页面横推抢主线程。
+                                if (!pageTransitionRunning) {
                                     androidx.compose.animation.fadeIn(tween(Motion.Quick)) togetherWith
                                         androidx.compose.animation.fadeOut(tween(Motion.Quick))
                                 } else {

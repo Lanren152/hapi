@@ -1,6 +1,26 @@
 # HAPI 安卓动效全量清单（2026-12-14，v0.30.7-local.1011）
 
-给外部模型逐条审阅用。范围是 `android/app/src/main/kotlin/app/hapi/companion` 下全部 Compose 动画，
+## 统一动效语言与架构门禁索引（2026-12-14 定稿）
+
+全仓动效已收口至 `ANIMATION_UNIFICATION_PLAN.md` 定稿规范，自动化门禁入口为
+`android/app/src/test/kotlin/app/hapi/companion/ui/AnimationArchitectureTest.kt`：
+
+- **4 类动效角色**：
+  1. **跨页层级（Push / Pop）**：顶层 `NavHost` + `NavTransitions.kt`（`Motion.PageEasing`，300ms 进 / 240ms 退，下层退让 22% 并压暗 14%，上层由 `HapiOverlayScaffold` 统一铺底板）。
+  2. **同页切换（In-Page Switch）**：统一走 `HapiTabContent` 或 `Crossfade`（轻位移交叉淡化，严禁铺纯色或 `HapiBackdrop()` 底板）。
+  3. **原位浮层（Overlay）**：统一走 `HapiOverlayHost`（`HapiModalBottomSheet` / `HapiAlertDialog` / `HapiDropdownMenu`）与 `HapiFullscreenOverlay`（0.94→1.0 缩放渐显）。
+  4. **控件微交互（Micro）**：纯缩放、透明度与 Canvas 绘制相位（`HapiSlider`、`HapiSwitch` 等），不接 Haze 与 AGSL。
+- **3 条光学铁律**：亮度恒定律（挂起折射不改罩色亮度）、底板唯一律（业务层零 `HapiBackdrop()`）、就绪放行律（聊天页等落底后再撤骨架）。
+- **5 条自动化架构门禁（`AnimationArchitectureTest`）**：
+  1. `Navigation.kt` 所有顶层 `composable(` 必须包裹 `WithNavTransitionState(`。
+  2. `feature/` 禁止手写 `slideInHorizontally(` / `slideOutHorizontally(`。
+  3. `feature/` 禁止直调原生 `ModalBottomSheet(`、`AlertDialog(`、`DropdownMenu(`、`Dialog(`、`Popup(`。
+  4. `feature/` 禁止直接调用 `HapiBackdrop(`。
+  5. `feature/` 除 `ChatHost.kt` 外禁止覆写 `LocalPageTransitionSettled provides`。
+
+---
+
+范围是 `android/app/src/main/kotlin/app/hapi/companion` 下全部 Compose 动画，
 含手势驱动的动效与系统组件自带动效。文件行号对应当前工作区提交 `f8e7a12b`。
 
 每条按四栏写：**触发 / 方向与方式 / 类型与时长 / 对其他界面的影响**。

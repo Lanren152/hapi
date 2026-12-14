@@ -33,11 +33,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.blocks.fileExtension
 import app.hapi.companion.feature.chat.blocks.isPreviewableText
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.markdown.CodeBlock
 import app.hapi.companion.ui.markdown.Markdown
@@ -197,9 +196,8 @@ fun FilePreviewDialog(
     onDismiss: () -> Unit,
 ) {
     val kind = remember(fileName, mime) { previewKindFor(fileName, mime) }
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         PlainSurface(
             color = MaterialTheme.colorScheme.surface,

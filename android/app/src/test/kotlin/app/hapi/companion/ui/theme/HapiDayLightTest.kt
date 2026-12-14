@@ -12,24 +12,24 @@ class HapiDayLightTest {
     @Test
     fun `track follows the sun from bottom left to top right and back`() {
         val dawn = hapiDayLightPosition(6f)
-        assertEquals(0.18f, dawn.x, 0.01f)
-        assertEquals(0.92f, dawn.y, 0.01f)
+        assertEquals(0.06f, dawn.x, 0.01f)
+        assertEquals(0.6125f, dawn.y, 0.01f)
 
         val morning = hapiDayLightPosition(9.5f)
-        assertEquals(0.22f, morning.x, 0.01f)
-        assertEquals(0.10f, morning.y, 0.01f)
+        assertEquals(0.10f, morning.x, 0.01f)
+        assertEquals(0.28f, morning.y, 0.01f)
 
         val afternoon = hapiDayLightPosition(14.5f)
-        assertEquals(0.80f, afternoon.x, 0.01f)
-        assertEquals(0.12f, afternoon.y, 0.01f)
+        assertEquals(0.445f, afternoon.x, 0.01f)
+        assertEquals(0.135f, afternoon.y, 0.01f)
 
         val evening = hapiDayLightPosition(18f)
-        assertEquals(0.86f, evening.x, 0.01f)
-        assertEquals(0.62f, evening.y, 0.01f)
+        assertEquals(0.795f, evening.x, 0.01f)
+        assertEquals(0.345f, evening.y, 0.01f)
 
         val night = hapiDayLightPosition(22f)
-        assertEquals(0.80f, night.x, 0.01f)
-        assertEquals(0.90f, night.y, 0.01f)
+        assertEquals(0.88f, night.x, 0.01f)
+        assertEquals(0.84f, night.y, 0.01f)
     }
 
     @Test
@@ -38,8 +38,8 @@ class HapiDayLightTest {
         val twentySix = hapiDayLightPosition(26f)
         assertEquals(twoAm.x, twentySix.x, 0.0001f)
         assertEquals(twoAm.y, twentySix.y, 0.0001f)
-        assertEquals(0.20f, twoAm.x, 0.01f)
-        assertEquals(0.95f, twoAm.y, 0.01f)
+        assertEquals(0.40f, twoAm.x, 0.01f)
+        assertEquals(0.865f, twoAm.y, 0.01f)
     }
 
     @Test
@@ -83,15 +83,15 @@ class HapiDayLightTest {
     fun `sky tint walks blue to gold to white and back through dusk`() {
         // 一天的天色（2026-12-13）：夜蓝 → 晨蓝 → 日出橙 → 金白 → 正午白 →
         // 暖白 → 暖黄 → 日落橙红 → 黄昏紫 → 夜蓝。
-        assertColor(0xFF8FA6CC, hapiDaySkyTint(5f))
+        assertColor(0xFF96AED2, hapiDaySkyTint(5f))
         assertColor(0xFFA9C4E4, hapiDaySkyTint(6.5f))
-        assertColor(0xFFFFCFA1, hapiDaySkyTint(7.5f))
-        assertColor(0xFFFFF0D2, hapiDaySkyTint(9f))
+        assertColor(0xFFE3CBB7, hapiDaySkyTint(7.5f))
+        assertColor(0xFFFFE5BA, hapiDaySkyTint(9f))
         assertColor(0xFFFFFFFF, hapiDaySkyTint(12f))
-        assertColor(0xFFFFDFAE, hapiDaySkyTint(17.5f))
-        assertColor(0xFFFFB58C, hapiDaySkyTint(19f))
-        assertColor(0xFFCDB0D2, hapiDaySkyTint(20.5f))
-        assertColor(0xFF9AAFD4, hapiDaySkyTint(22f))
+        assertColor(0xFFFFC79A, hapiDaySkyTint(17.5f))
+        assertColor(0xFFF6A092, hapiDaySkyTint(19f))
+        assertColor(0xFFBDA8CE, hapiDaySkyTint(20.5f))
+        assertColor(0xFF99A6CC, hapiDaySkyTint(22f))
     }
 
     @Test
@@ -105,11 +105,10 @@ class HapiDayLightTest {
 
     @Test
     fun `noon is colorless and dusk carries the most color`() {
-        // 深色季按彩度补亮度（2026-12-13）：正午彩度 0，深色模式中午保持
-        // 月光白；日落橙红彩度最高，补得最多，仍守在 +30% 上限内。
+        // 彩度计算（2026-12-14）：正午彩度 0，日落晚霞彩度最高，黄昏落回 0.25 以内。
         assertEquals(0f, hapiSkyColorfulness(hapiDaySkyTint(12f)), 0.001f)
-        assertTrue(hapiSkyColorfulness(hapiDaySkyTint(19f)) > 0.4f)
-        assertTrue(hapiSkyColorfulness(hapiDaySkyTint(20.5f)) < 0.2f)
+        assertTrue(hapiSkyColorfulness(hapiDaySkyTint(19f)) > 0.35f)
+        assertTrue(hapiSkyColorfulness(hapiDaySkyTint(20.5f)) < 0.25f)
         var hour = 0f
         while (hour < 24f) {
             val colorfulness = hapiSkyColorfulness(hapiDaySkyTint(hour))

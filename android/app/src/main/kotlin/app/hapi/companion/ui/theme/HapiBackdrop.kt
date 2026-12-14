@@ -167,16 +167,20 @@ internal fun hapiEveningWarmth(hours: Float): Float {
 /**
  * 一天的天光色（2026-12-13 曹大人：天色从蓝到橙黄白，下午黄橙红紫，再回蓝）。
  *
- * 清晨从蓝里透出橙，上午转金白，正午纯白；下午发暖黄，日落橙红，
- * 黄昏转紫，入夜回到蓝。两季共用，混色比例分开：浅色季混得重——纸是
- * 白的，光要有色温才看得见；深色季混得轻——暗底上颜色本能就显眼。
- * 深色模式不只在夜里开（2026-12-13 曹大人）：正午开着深色模式，这里
- * 给的就是白色，窗光保持月光白。颜色跟真实钟点走，跟模式无关。
+ * 浅色季：清晨从蓝里透出橙，上午转金白，正午纯白；下午发暖黄，日落橙红，
+ * 黄昏转紫，入夜回到蓝。
+ *
+ * 深色季单独一张冷色表（2026-12-14）：墨绿暗底吃不下暖红橙，四成晚霞红
+ * 与底色补色中和成灰褐泥渍（18:50 实测约 #393833）。深色季的清晨换成清冷
+ * 天蓝、日落换成低灰暮紫，全天避开红绿交叉的珊瑚橙。两张表的混色比例仍
+ * 分开：浅色季混得重——纸是白的，光要有色温才看得见；深色季混得轻——暗底
+ * 上颜色本能就显眼。深色模式不只在夜里开（2026-12-13 曹大人）：正午两张
+ * 表都是白色，窗光保持月光白。颜色跟真实钟点走，跟模式无关。
  */
-internal fun hapiDaySkyTint(hours: Float): Color {
+internal fun hapiDaySkyTint(hours: Float, dark: Boolean = false): Color {
     val h = ((hours % 24f) + 24f) % 24f
     val t = if (h < 5f) h + 24f else h
-    val anchors = DAY_SKY_TRACK
+    val anchors = if (dark) DARK_DAY_SKY_TRACK else DAY_SKY_TRACK
     for (i in 0 until anchors.size - 1) {
         val (h0, c0) = anchors[i]
         val (h1, c1) = anchors[i + 1]
@@ -196,7 +200,7 @@ private fun lerpColor(start: Color, stop: Color, fraction: Float): Color = Color
 )
 
 private val DAY_SKY_TRACK: List<Pair<Float, Color>> = listOf(
-    // V2.1 六段：拂晓蓝 → 暖橙柔黄 → 暖白日光 → 晚霞红 → 暮色紫 → 夜空蓝。
+    // 浅色季六段：拂晓蓝 → 暖橙柔黄 → 暖白日光 → 晚霞红 → 暮色紫 → 夜空蓝。
     4.5f to Color(0xFF8FA6CC),  // 拂晓：清冷蓝
     6.5f to Color(0xFFA9C4E4),  // 日出前：晨蓝
     8f to Color(0xFFFFCFA1),    // 清晨：暖橙
@@ -210,6 +214,29 @@ private val DAY_SKY_TRACK: List<Pair<Float, Color>> = listOf(
     22.5f to Color(0xFF8EA3C9), // 夜间：深蓝
     28.5f to Color(0xFF7B8CB0), // 深夜：近黑蓝
     29.5f to Color(0xFF8FA6CC), // 次晨接回拂晓
+)
+
+/**
+ * 深色季专用天光表（2026-12-14）：只走冷色。
+ *
+ * 墨绿底上暖红橙会补色中和成泥褐，所以清晨用清冷天蓝、日落用低灰暮紫，
+ * 全天不出现高红绿交叉的珊瑚橙；正午与午后保留近白，深色模式在白天仍像
+ * 月光。跟浅色表共用钟点锚点，换季只换颜色。
+ */
+private val DARK_DAY_SKY_TRACK: List<Pair<Float, Color>> = listOf(
+    4.5f to Color(0xFF7E9BC4),  // 拂晓：清冷蓝
+    6.5f to Color(0xFF8FB4D6),  // 日出前：晨蓝
+    8f to Color(0xFF7CB8D4),    // 清晨：清冷天蓝
+    9.5f to Color(0xFFA9CEDD),  // 上午：浅天青
+    12f to Color(0xFFFFFFFF),   // 正午：洁净日光白
+    15f to Color(0xFFF3F0E2),   // 午后：极淡暖白
+    17.5f to Color(0xFFD5C4DC), // 傍晚：淡藕紫
+    18.8f to Color(0xFF7D78B8), // 日落：低灰暮紫
+    20f to Color(0xFF6B6FA6),   // 黄昏：深靛
+    21.5f to Color(0xFF65749F), // 入夜：靛蓝
+    22.5f to Color(0xFF62779D), // 夜间：深蓝
+    28.5f to Color(0xFF54688C), // 深夜：近黑蓝
+    29.5f to Color(0xFF7E9BC4), // 次晨接回拂晓
 )
 
 /** 本地时间的小时数（含分钟小数）。 */
@@ -325,7 +352,7 @@ data class HapiDayLight(
     val intensity: Float,
 )
 
-val LocalHapiLight = staticCompositionLocalOf {
+val LocalHapiLight = androidx.compose.runtime.compositionLocalOf {
     HapiDayLight(x = 0.5f, y = 0.08f, color = Color.White, intensity = 0.8f)
 }
 
@@ -415,7 +442,7 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
         val dayAnchor = hapiDayLightPosition(dayHours.value)
         val evening = hapiEveningWarmth(dayHours.value)
         val darkBackdrop = colors.top.luminance() < 0.5f
-        val skyTint = if (colors.daySky) hapiDaySkyTint(dayHours.value) else null
+        val skyTint = if (colors.daySky) hapiDaySkyTint(dayHours.value, dark = darkBackdrop) else null
         // 深色季：天色越彩，窗光在暗底上越弱，按彩度补最多三成亮度
         // （2026-12-13：日落橙和清晨橙不加亮根本压不住暗底）。正午彩度为 0，
         // 深色模式在中午依然是月光白。

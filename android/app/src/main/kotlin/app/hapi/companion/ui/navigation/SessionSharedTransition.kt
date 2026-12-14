@@ -5,6 +5,7 @@ package app.hapi.companion.ui.navigation
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -37,25 +38,11 @@ internal val LocalSessionSharedTitleId = staticCompositionLocalOf<String?> { nul
 internal fun sessionTitleSharedKey(sessionId: String): String = "session-title:$sessionId"
 
 /**
- * 给标题加共享元素。条件不满足时原样返回 [this]，不注册任何转场：
- * - 页面外（预览、组件测试）没有 scope；
- * - 只有「列表 → 聊天」这对 destination 提供会话 id，例程会话等入口为 null；
- * - 减弱动效（App 的环境动效开关或系统动画时长为 0）时直接切页。
- * 通知深链等没有可见源行的入口仍会注册 key，找不到配对元素就不播动画。
+ * 会话行标题 ⇄ 聊天页顶栏标题的共享元素转场入口。
+ *
+ * 2026-12-14 定稿：关闭标题斜飞共享动画。横向轻视差转场已提供清晰的空间进退隐喻，
+ * 标题在横推中斜飞会产生矢量打架，且返回（240ms）与标题飞行（300ms）不同步导致
+ * 60ms 拖尾。这里直接返回原修饰符，保留签名方便调用点零改动。
  */
 @Composable
-internal fun Modifier.sessionTitleSharedElement(sessionId: String?): Modifier {
-    val sharedScope = LocalSessionSharedTransitionScope.current ?: return this
-    val visibility = LocalSessionSharedVisibility.current ?: return this
-    if (sessionId == null) return this
-    if (!LocalAmbientMotion.current || !ValueAnimator.areAnimatorsEnabled()) return this
-    return with(sharedScope) {
-        this@sessionTitleSharedElement.sharedElement(
-            sharedContentState = rememberSharedContentState(key = sessionTitleSharedKey(sessionId)),
-            animatedVisibilityScope = visibility,
-            // 位置/尺寸走全 app 的 Motion token：和页面轻视差同一条 SpringGentle 时间线，
-            // 标题落位与页面落位同时结束，不会出现「页停了标题还在追」。
-            boundsTransform = { _, _ -> Motion.Springs.gentle() },
-        )
-    }
-}
+internal fun Modifier.sessionTitleSharedElement(sessionId: String?): Modifier = this

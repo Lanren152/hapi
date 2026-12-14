@@ -9,13 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -82,15 +79,10 @@ fun HapiSwitchRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Switch(
+        HapiSwitch(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
-            // DESIGN §4：轨道主色、拇指白色。深色主题的 onPrimary 是深色，用它会得到脏拇指。
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                checkedThumbColor = Color.White,
-            ),
             modifier = Modifier.clearAndSetSemantics { },
         )
     }

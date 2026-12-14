@@ -100,6 +100,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
@@ -548,6 +549,7 @@ class ChatViewModel(
     /** 缓存作用域（hub origin）。 */
     private val hubKey: String = "",
     private val messageWindows: MessageWindowStores,
+    private val snapshotCache: ChatUiSnapshotCache? = null,
     private val sseEngine: SseEngine,
     syncTargets: SyncTargets,
     private val scope: CoroutineScope,
@@ -584,6 +586,8 @@ class ChatViewModel(
     private val workerContext = scope.coroutineContext.minusKey(Job)
     private val router = SyncEventRouter(syncTargets)
     private val subscriptionKey = SseSubscriptionKey.Session(sessionId)
+
+    private val initialSnapshot = snapshotCache?.get(sessionId)?.takeUnless { it.state.requiresLatestReset }
 
     private val windowStore = MutableStateFlow<MessageWindowStore?>(null)
     private val detailLoadFailed = MutableStateFlow(false)
@@ -792,7 +796,7 @@ class ChatViewModel(
     // Pipeline memo state — touched only inside the single uiState map stage.
     private val normalizeCache = HashMap<String, NormalizeCacheEntry>()
     private var previousGroups: List<ToolGroupBlock> = emptyList()
-    internal val markdownCache = MarkdownRenderCache()
+    internal val markdownCache = initialSnapshot?.markdownCache ?: MarkdownRenderCache()
     private var previousMarkdownSources = emptySet<String>()
 
     private class NormalizeCacheEntry(val source: WindowMessage, val normalized: NormalizedMessage?)
@@ -829,8 +833,13 @@ class ChatViewModel(
             delay(pipelineIntervalMs)
         }
         .map(::buildUiState)
+        .onEach { next ->
+            if (!next.requiresLatestReset) {
+                snapshotCache?.put(sessionId, next, markdownCache)
+            }
+        }
         .flowOn(pipelineDispatcher)
-        .stateIn(scope, SharingStarted.Eagerly, initialState())
+        .stateIn(scope, SharingStarted.Eagerly, initialSnapshot?.state ?: initialState())
 
     /** Composer bar state (text is VM-owned so drafts and edit-prefill flow through it). */
     val composer: StateFlow<ComposerUiState> = combine(
@@ -3233,11 +3242,27 @@ class ChatViewModel(
             ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.active
             ?: false
 
+    private fun cachedSubtitle(): String? {
+        val detail = sessionStore.currentDetail(sessionId)
+        val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
+        val flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor
+        val machineId = detail?.metadata?.machineId ?: summary?.metadata?.machineId
+        val machineLabel = machineId?.let { id ->
+            val metadata = machineStore.machines.value.firstOrNull { it.id == id }?.metadata
+            metadata?.displayName?.takeIf { it.isNotBlank() } ?: metadata?.host ?: id.take(8)
+        }
+        val worktree = (detail?.metadata?.worktree ?: summary?.metadata?.worktree)
+            ?.let { it.name.ifBlank { it.branch } }
+        return listOfNotNull(flavor?.let(Flavors::label), machineLabel, worktree)
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(" · ")
+    }
+
     private fun initialState() = ChatUiState(
         sessionId = sessionId,
         header = ChatHeaderUi(
             title = cachedTitle() ?: sessionId.take(8),
-            subtitle = null, active = cachedActive(), thinking = false,
+            subtitle = cachedSubtitle(), active = cachedActive(), thinking = false,
         ),
         flavor = null,
         basePath = null,
@@ -3573,5 +3598,19 @@ class ChatViewModel(
                         name.startsWith("OpenCode") || name.startsWith("Copilot") ||
                         name.startsWith("Cursor")
                 } == true
+    }
+
+    /**
+     * 预热命中时把已开的 store 作为首个窗口值（2026-12-14）。
+     *
+     * 必须放在类体最末：Kotlin 按声明顺序执行属性初始化与 init 块。
+     * `uiState`/`queuedRows` 是 `SharingStarted.Eagerly` 的 stateIn，构造期
+     * 就在 Default 线程起协程；若在属性初始化阶段就给出非空 store，协程会
+     * 抢在 `queuedOrder`（2407 行）等后置字段初始化之前执行 buildQueuedRows，
+     * 读到 null 直接崩（2026-12-14 真机：点会话必崩 NPE）。种子挪到这里，
+     * 保证所有字段就绪后才让流水线拿到第一个值。
+     */
+    init {
+        windowStore.value = messageWindows.peekNow(sessionId)
     }
 }

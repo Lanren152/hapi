@@ -33,7 +33,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.PlainSurface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
@@ -65,7 +64,6 @@ import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.ui.components.SegmentedChoice
 import app.hapi.companion.ui.components.ChoiceSheet
 import app.hapi.companion.ui.components.ChoiceOption
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.clickable
 import app.hapi.companion.feature.directorybrowser.RemoteDirectoryBrowserSheet
@@ -78,6 +76,7 @@ import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.companion.ui.components.HapiMenuItem
+import app.hapi.companion.ui.components.HapiSwitch
 
 /**
  * NEW SESSION (B-M3d): machine → directory → agent/options → spawn. State
@@ -633,15 +632,11 @@ private fun PermissionSection(
                         )
                     }
                 }
-                Switch(
+                HapiSwitch(
                     checked = state.form.yolo,
                     onCheckedChange = null,
                     enabled = !state.isSpawning,
                     modifier = Modifier.clearAndSetSemantics { },
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        checkedThumbColor = androidx.compose.ui.graphics.Color.White,
-                    ),
                 )
             }
         }

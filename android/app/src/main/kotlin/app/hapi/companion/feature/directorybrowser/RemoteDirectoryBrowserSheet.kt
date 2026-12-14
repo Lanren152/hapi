@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -23,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import app.hapi.companion.ui.components.HapiModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,6 +35,8 @@ import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.companion.ui.components.HapiMenuItem
+import app.hapi.companion.ui.components.HapiPrimaryButton
+import app.hapi.companion.ui.components.HapiSwitch
 
 /** Reusable presentation for [RemoteDirectoryBrowserController]. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -118,7 +118,7 @@ fun RemoteDirectoryBrowserSheet(
                         stringResource(R.string.directory_browser_show_hidden),
                         style = MaterialTheme.typography.labelSmall,
                     )
-                    Switch(
+                    HapiSwitch(
                         checked = state.includeHidden,
                         onCheckedChange = null,
                         enabled = !state.loading,
@@ -153,13 +153,12 @@ fun RemoteDirectoryBrowserSheet(
                 }
             }
             if (showConfirm) {
-                Button(
+                HapiPrimaryButton(
+                    text = stringResource(R.string.directory_browser_select_current),
                     onClick = { onSelect(state.path) },
                     enabled = !state.loading && state.error == null,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.directory_browser_select_current))
-                }
+                )
             }
         }
     }

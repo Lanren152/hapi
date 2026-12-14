@@ -255,16 +255,18 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             // 露出一块「压在玻璃上的黑板」。
             top = GlassDarkScheme.background,
             bottom = Color(0xFF0B110E),
-            // 大面积渐变底按 V-12 压 3% 颗粒：够细，不形成可见纹理，只为破色带。
-            grainAlpha = 0.030f,
+            // 大面积渐变底压 1.5% 颗粒（2026-12-14，原 3%）：被窗光抬到中暗灰
+            // 的区域里，3% 颗粒会显成一层蒙灰的脏噪点。只为破色带，够细就行。
+            grainAlpha = 0.015f,
             // 深色季节也认一天的天色（2026-12-13 曹大人：深色模式不只在夜里
-            // 开）。混得比浅色季轻：暗底上颜色本能就显眼，四成读得出时段又
-            // 不会成一盏彩色灯；彩色的时段按彩度补最多三成亮度，余晖和晨光
-            // 才压得住暗底。正午天色是白的，深色模式在中午仍是月光白。
+            // 开）。混得比浅色季轻：暗底上颜色本能就显眼，28% 读得出时段又
+            // 不会成一盏彩色灯。深色季走专用冷色表（2026-12-14，见
+            // hapiDaySkyTint），不再按彩度补亮度——0.3 的提亮会把彩色时段的
+            // 光斑糊成整屏脏雾。正午天色是白的，深色模式在中午仍是月光白。
             daySky = true,
-            daySkyMix = 0.4f,
+            daySkyMix = 0.28f,
             daySkyBandMix = 0.25f,
-            daySkyAlphaLift = 0.3f,
+            daySkyAlphaLift = 0f,
             // 星光和流星（2026-12-13）：只在真实夜里出现，正午的深色模式
             // 天上没有星星。30 颗实心亮核、大星带光晕，明灭在 0.35–1 之间
             // 摆得看得见；每 7–16 秒一颗流星划过。
@@ -273,9 +275,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             lights = listOf(
                 // 顶部一盏月光白（2026-12-13 曹大人：绿色光晕不好看）。光只负责
                 // 明暗和走位，颜色交给卡片和按钮——玉色留在签名色和状态点上，
-                // 背景再铺一层绿就成绿雾了。白里带 4% 玉，暗底上不冷。
+                // 背景再铺一层绿就成绿雾了。半径收到 0.58（2026-12-14）：0.85
+                // 的巨斑几乎铺满上半屏，光韵糊成整片灰雾，收紧后只留边缘一团。
                 HapiLight(
-                    Color(0x26DFEDE6), x = 0.5f, y = 0.0f, radius = 0.85f,
+                    Color(0x26DFEDE6), x = 0.5f, y = 0.0f, radius = 0.58f,
                     scaleX = 1.35f, scaleY = 0.55f,
                     motion = HapiLightMotion.Line(
                         0.22f, 0.02f, 0.78f, 0.0f, 60f,
@@ -286,9 +289,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     colorAlt = Color(0xFFF4FAF6), colorPeriodSeconds = 56f,
                 ),
                 // 左下一点黄铜地光：给月光一个暖侧，不做第二强调色；克制到
-                // 刚能觉出暖，不跟顶光抢。地光反向漂。
+                // 刚能觉出暖。2026-12-14 透明度减半（0x10→0x08）：暖灰地光与
+                // 顶光在中屏交汇曾一起发浑。地光反向漂。
                 HapiLight(
-                    Color(0x10C9A46A), x = 0.14f, y = 0.92f, radius = 0.55f,
+                    Color(0x08C9A46A), x = 0.14f, y = 0.92f, radius = 0.55f,
                     scaleX = 1.1f, scaleY = 0.5f,
                     motion = HapiLightMotion.Line(
                         0.1f, 0.9f, 0.3f, 0.95f, 85f,
@@ -360,10 +364,10 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
 // ---------------------------------------------------------------- 书斋 --
 
 private val StudyLightScheme: ColorScheme = LightColorScheme.copy(
-    // V2.1：家族签名色即动作色，书斋是温润琥珀。
-    primary = Color(0xFFA66E32),
+    // V2.1：家族签名色即动作色，书斋是温润琥珀（#9E672B 在浅底与白字上均满足 ≥ 4.5:1）。
+    primary = Color(0xFF9E672B),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0x24A66E32),
+    primaryContainer = Color(0x249E672B),
     onPrimaryContainer = Color(0xFF3A2410),
     background = Color(0xFFF4E8D4),
     onBackground = Color(0xFF3A2D20),

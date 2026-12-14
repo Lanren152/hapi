@@ -82,7 +82,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -97,11 +96,10 @@ import app.hapi.companion.ui.components.softShadowTwoLayer
 import app.hapi.companion.ui.components.HapiSearchField
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import app.hapi.companion.ui.components.HapiModalBottomSheet
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.components.SheetAction
 import app.hapi.companion.ui.components.SheetActionEmphasis
 import app.hapi.companion.ui.components.SheetActionGroup
@@ -164,10 +162,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
@@ -587,7 +581,7 @@ fun SessionListScreen(
     val rowMotionEnabled = LocalAmbientMotion.current && ValueAnimator.areAnimatorsEnabled()
     var growRowIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var removedRowGhosts by remember { mutableStateOf<List<RemovedRowGhost>>(emptyList()) }
-    val rowBoundsById = remember { mutableStateMapOf<String, Rect>() }
+    val rowBoundsById = remember { HashMap<String, Rect>() }
     var previousVisibleRows by remember { mutableStateOf<List<SessionRowUi>>(emptyList()) }
     var previousArchivedOnly by remember { mutableStateOf(archivedOnly) }
     val visibleRowsNow = remember(rowsVisible, archivedVisible) { rowsVisible + archivedVisible }
@@ -721,6 +715,9 @@ fun SessionListScreen(
             true
         }
     }
+    // 按住滑选高亮（2026-12-14 方案一起停用）：行手势不再喂位移，菜单不会
+    // 跟着手指点亮条目，松手也不会代执行。保留入口，覆盖层仍按
+    // pressHighlight 渲染（恒为 -1）。
     val movePressMenu: (Offset) -> Unit = { position ->
         pressHighlight = pressMenuIndexAt(
             position = position,
@@ -744,15 +741,11 @@ fun SessionListScreen(
         }
     }
     val endPressMenu: () -> Unit = {
-        val index = pressHighlight
-        if (index >= 0) {
-            // 按住拖到某一项再松手 = 直接执行。
-            runPressOption(index)
-        } else {
-            // 普通长按松手：菜单留下，等用户点。之前这里无条件关掉，
-            // 结果「长按想编辑，一松手菜单就没了」（2026-11-28 曹大人报）。
-            pressHighlight = -1
-        }
+        // 松手一律保留菜单（2026-12-14 方案一）：9 项菜单宽 240dp，常被屏幕
+        // 边缘挤到手指正下方；抬指时 1px 微颤就会把手指底下的条目刷成高亮，
+        // 随后静默执行——「归档」「删除」也在里面，代价太大。菜单开着就绝不
+        // 代执行，由用户看清后自己点。
+        pressHighlight = -1
     }
     // 菜单浮着时返回键只收起菜单，不退出列表，也不执行任何项。
     BackHandler(enabled = pressMenu != null) {
@@ -810,7 +803,7 @@ fun SessionListScreen(
             // chip 挪到机器块下面，机器块在任何视图里位置都一样。
             if (machineHealthShown) {
                 state.machineFilters.singleOrNull()?.let { machine ->
-                    MachineHealthCard(machine)
+                    MachineHealthCard(machine, viewModel.machineHealthById)
                 }
             }
             // 生效中的筛选收成一行 chip（2026-11-06）：原来机器、日期各占一行，
@@ -2578,8 +2571,8 @@ internal fun SessionRow(
     val pressInteraction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val boundsHolder = remember { object { var value = Rect.Zero } }
     val currentPressStart = rememberUpdatedState(onPressMenuStart)
-    val currentPressMove = rememberUpdatedState(onPressMenuMove)
     val currentPressEnd = rememberUpdatedState(onPressMenuEnd)
     // M-21：筛选刚补进来的行从 55% 高度长到 100%；只动缩放，不改变布局高度。
     val growProgress = remember { Animatable(if (growOnAppear) 0f else 1f) }
@@ -2759,7 +2752,7 @@ internal fun SessionRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .onGloballyPositioned { rowBounds = it.boundsInRoot() }
+                    .onGloballyPositioned { boundsHolder.value = it.boundsInRoot() }
                     // 轻点仍走标准 clickable（滚动取消与 48dp 触点保留）；
                     // V2 §P0.3：卡片是玻璃面，不叠 M3 水波，按压由 8% 覆膜 + 0.985 缩放负责。
                     // 长按由下面的 pointerInput 计时，到点后接管整条手势，松手不再触发点击。
@@ -2778,7 +2771,7 @@ internal fun SessionRow(
                     .semantics {
                         onLongClick(label = quickMenuLabel) {
                             val startMenu = currentPressStart.value ?: return@onLongClick false
-                            startMenu(row, rowBounds, rowBounds.center)
+                            startMenu(row, boundsHolder.value, boundsHolder.value.center)
                         }
                     }
                     .pointerInput(row.id, selectionMode) {
@@ -2817,11 +2810,15 @@ internal fun SessionRow(
                             if (canceled || lifted) return@awaitEachGesture
                             val startMenu = currentPressStart.value ?: return@awaitEachGesture
                             // 菜单以长按那一点为原点：触点从行内坐标换算到根坐标。
-                            if (!startMenu(row, rowBounds, rowBounds.topLeft + pressPosition)) {
+                            val currentBounds = boundsHolder.value
+                            if (!startMenu(row, currentBounds, currentBounds.topLeft + pressPosition)) {
                                 return@awaitEachGesture
                             }
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            // 接管后消费位移，列表不再跟着滚；松手时执行/取消。
+                            // 接管后消费位移，列表不再跟着滚；松手后菜单保留。
+                            // 位移不再喂给滑选高亮（2026-12-14 方案一）：菜单
+                            // 盖在手指上时，微颤会点亮手指底下的条目，读起来像
+                            // 已经选好；松手又不执行，两头都误导。
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Main)
                                 val change = event.changes.firstOrNull { it.id == pointerId } ?: break
@@ -2831,7 +2828,6 @@ internal fun SessionRow(
                                     break
                                 }
                                 change.consume()
-                                currentPressMove.value?.invoke(rowBounds.topLeft + change.position)
                             }
                         }
                     }
@@ -3725,17 +3721,12 @@ private fun SessionPressMenuOverlay(
         }
     }
     if (!dialogVisible) return
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false,
-            dismissOnBackPress = true,
-        ),
+        dismissOnClickOutside = false,
+        dismissOnBackPress = true,
+        dimAmount = 0f,
     ) {
-        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
-        LaunchedEffect(dialogWindow) { dialogWindow?.setDimAmount(0f) }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -3943,7 +3934,7 @@ private fun SessionActionsSheet(
     onMarkUnread: () -> Unit,
 ) {
     val summary = row.summary
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    HapiModalBottomSheet(onDismissRequest = onDismiss) {
         // 弹窗一打开内容就齐，稳定后补一次读屏缓存重建。见 A11yCacheRepair。
         A11yCacheRepair()
         Text(
@@ -4151,8 +4142,12 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
  * 两条常绿进度条会把「在线」和「吃紧」混在一起。整块合并成一个读屏节点。
  */
 @Composable
-private fun MachineHealthCard(machine: MachineFilterUi) {
-    val health = machine.health ?: return
+private fun MachineHealthCard(
+    machine: MachineFilterUi,
+    healthFlow: kotlinx.coroutines.flow.StateFlow<Map<String, app.hapi.protocol.wire.MachineHealth>>,
+) {
+    val healthMap by healthFlow.collectAsState()
+    val health = healthMap[machine.id] ?: machine.health ?: return
     val cpu = health.cpuPercent
     val memory = health.memoryPercent
     val worst = maxOf(cpu ?: 0.0, memory ?: 0.0)

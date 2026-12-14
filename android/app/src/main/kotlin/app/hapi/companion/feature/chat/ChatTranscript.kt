@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -561,7 +562,16 @@ internal fun ChatTranscript(
     // （上面还露着「加载更早的消息」），尾随校正随后才把视图拽到最新——用户
     // 看到的是一段文字先跳一下。落位前把转录区透明，落位即原样显示；本来
     // 就在尾部（无需校正）或用户在翻历史（位置来自记忆）立刻可见。
-    var tailSettled by remember(state.sessionId) { mutableStateOf(false) }
+    // V2.1：取消热进会话首帧抢跑放行，严格等到尾部校正协程确认真正落底后再淡出横条纹骨架，
+    // 避免长会话先露出偏上的过往旧上下文再猛跳底部；翻历史模式（!followsTail）直接可见。
+    var tailSettled by remember(state.sessionId) {
+        mutableStateOf(!readingState.followsTail)
+    }
+    val transcriptAlpha by animateFloatAsState(
+        targetValue = if (tailSettled) 1f else 0f,
+        animationSpec = tween(durationMillis = Motion.Quick),
+        label = "transcript-alpha",
+    )
     // 保险丝：任何异常路径下最多 1200ms 也放开，绝不把内容永久藏住（手机正常
     // 路径几十毫秒就落位，这个数只兜病态情况）。
     LaunchedEffect(state.sessionId) {
@@ -726,6 +736,8 @@ internal fun ChatTranscript(
         }.collectLatest { tail ->
             if (tail == null || tail.lastIndex == 0 || tail.viewportHeight == 0 ||
                 tail.itemCount != tail.lastIndex + 1) return@collectLatest
+            // 窗口停在过往历史等待重拉最新尾部时，不提前放行旧画面，继续保持骨架遮罩。
+            if (currentState.requiresLatestReset) return@collectLatest
             if (!tail.canScrollForward && tail.lastHeight != null) {
                 // 已经贴底（内容不足一屏、或校正早已完成）：直接放行显示。
                 tailSettled = true
@@ -929,11 +941,11 @@ internal fun ChatTranscript(
             }
         }
     }
+    val openImageGallery = remember(state.sessionId) { { imageId: String -> galleryImageId = imageId } }
     CompositionLocalProvider(
         app.hapi.companion.feature.chat.blocks.LocalChatImageGallery provides imageGallery,
         app.hapi.companion.feature.chat.blocks.LocalGroupExpansion provides groupExpansion,
-        app.hapi.companion.feature.chat.blocks.LocalImageGalleryOpener provides
-            { imageId: String -> galleryImageId = imageId },
+        app.hapi.companion.feature.chat.blocks.LocalImageGalleryOpener provides openImageGallery,
     ) {
     // 整个转录区（含行与浮层）归一个系统选择域，长按正文即选字，跨段拖选靠它。
     FreeCopyScope(enabled = true) {
@@ -946,19 +958,19 @@ internal fun ChatTranscript(
             .tapProbeListener(),
     ) {
         // M-41：首屏主信息始终完全不透明；只让真正追加的新行走入场动画。
-        if (!tailSettled) ChatSkeleton(Modifier.fillMaxSize())
+        // 骨架按 1 - transcriptAlpha 同步淡出，避免 tailSettled 翻真首帧出现 1 帧纯空白。
+        if (transcriptAlpha < 0.99f) {
+            ChatSkeleton(Modifier.fillMaxSize().alpha(1f - transcriptAlpha))
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                // 顶栏模糊的采样源（2026-12-13）。
+                // 顶栏与输入条共用同一份页面模糊采样源，避免同一转录区登记两套 Haze 重复离屏采样。
                 .hapiPageHazeSource()
-                .then(
-                    LocalChatComposerHaze.current?.let { Modifier.hazeSource(it) } ?: Modifier,
-                )
                 // 首帧还在顶部，尾随校正随后才把视图拽到最新；落位前透明，
                 // 避免用户先看到旧的一屏再闪跳到最新。1200ms 保险丝在别处。
-                .alpha(if (tailSettled) 1f else 0f)
+                .alpha(transcriptAlpha)
                 .testTag("chat-transcript"),
             contentPadding = PaddingValues(
                 // 顶部让出浮层顶栏：静止时第一条消息在顶栏下面，滚动后从顶栏背后穿过。
@@ -1316,11 +1328,16 @@ private fun HistoryControl(
  */
 @Composable
 internal fun ChatSkeleton(modifier: Modifier = Modifier) {
-    val block = MaterialTheme.colorScheme.surfaceContainerHigh
+    val block = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.xxxl, vertical = 28.dp),
+            .padding(
+                start = MaterialTheme.spacing.xxxl,
+                end = MaterialTheme.spacing.xxxl,
+                top = 96.dp,
+                bottom = 28.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl),
     ) {
         Box(

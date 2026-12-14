@@ -36,7 +36,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalConfiguration
@@ -118,12 +120,13 @@ fun Modifier.hapiCardLift(
         softShadowTwoLayer(
             fill = fill,
             cornerRadius = radius,
-            contactAlpha = 0.04f,
-            ambientAlpha = 0.04f,
+            // 分组列表卡在浅色下合并为单层轻阴影，减少列表滚动时的双层模糊投影开销。
+            contactAlpha = if (grouped) 0f else 0.04f,
+            ambientAlpha = if (grouped) 0.06f else 0.04f,
             contactBlur = 4.dp,
             contactOffsetY = 1.dp,
-            ambientBlur = 12.dp,
-            ambientOffsetY = 4.dp,
+            ambientBlur = if (grouped) 10.dp else 12.dp,
+            ambientOffsetY = if (grouped) 3.dp else 4.dp,
             clipAbove = grouped,
         )
     }
@@ -133,11 +136,12 @@ fun Modifier.hapiCardLift(
  * 主操作光晕（2026-12-07）：只给琉璃家族。
  *
  * 用主色的柔和外发光把「能按」的动作托起来；纸张家族保持原来的静止阴影。
+ * 2026-12-14：改用 drawWithCache 缓存 Paint、BlurMaskFilter 与 Outline，消除每帧对象分配。
  */
 @Composable
 fun Modifier.hapiActionGlow(color: Color, shape: Shape = CircleShape): Modifier {
     if (LocalHapiPalette.current != HapiPalette.GRAPHITE) return this
-    return drawBehind {
+    return drawWithCache {
         // 用模糊蒙版画一圈柔光：平台阴影在纯黑底上看不见。
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color.toArgb()
@@ -149,19 +153,24 @@ fun Modifier.hapiActionGlow(color: Color, shape: Shape = CircleShape): Modifier 
             )
         }
         val outline = shape.createOutline(size, layoutDirection, this)
-        val canvas = drawContext.canvas.nativeCanvas
-        when (outline) {
-            is androidx.compose.ui.graphics.Outline.Rectangle -> {
-                val r = outline.rect
-                canvas.drawRect(r.left, r.top, r.right, r.bottom, paint)
+        val rectF = (outline as? androidx.compose.ui.graphics.Outline.Rounded)?.roundRect?.let { r ->
+            android.graphics.RectF(r.left, r.top, r.right, r.bottom)
+        }
+        val path = (outline as? androidx.compose.ui.graphics.Outline.Generic)?.path?.asAndroidPath()
+        onDrawBehind {
+            val canvas = drawContext.canvas.nativeCanvas
+            when (outline) {
+                is androidx.compose.ui.graphics.Outline.Rectangle -> {
+                    val r = outline.rect
+                    canvas.drawRect(r.left, r.top, r.right, r.bottom, paint)
+                }
+                is androidx.compose.ui.graphics.Outline.Rounded -> {
+                    val r = outline.roundRect
+                    canvas.drawRoundRect(rectF!!, r.topLeftCornerRadius.x, r.topLeftCornerRadius.y, paint)
+                }
+                is androidx.compose.ui.graphics.Outline.Generic ->
+                    canvas.drawPath(path!!, paint)
             }
-            is androidx.compose.ui.graphics.Outline.Rounded -> {
-                val r = outline.roundRect
-                val rectF = android.graphics.RectF(r.left, r.top, r.right, r.bottom)
-                canvas.drawRoundRect(rectF, r.topLeftCornerRadius.x, r.topLeftCornerRadius.y, paint)
-            }
-            is androidx.compose.ui.graphics.Outline.Generic ->
-                canvas.drawPath(outline.path.asAndroidPath(), paint)
         }
     }
 }
@@ -238,17 +247,13 @@ fun Modifier.hapiMenuGlassSurface(reveal: Float = 1f): Modifier {
     return this
         .clip(shape)
         .then(haze)
+        .then(lighting.tracker)
         .drawWithContent {
-            drawGlassEdgeLight(
-                material = material,
-                sheenHeight = 20.dp.toPx(),
-                sheen = lighting.sheen,
-            )
+            lighting.drawEdgeLight(this, sheenHeight = 20.dp.toPx())
             drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
             drawContent()
+            lighting.drawRimBorder(this, shape, 0.8.dp.toPx())
         }
-        .then(lighting.tracker)
-        .border(0.8.dp, lighting.rim, shape)
 }
 
 /**
@@ -264,7 +269,10 @@ fun Modifier.hapiLitRim(shape: Shape, width: Dp = 0.8.dp): Modifier {
     val lighting = rememberLitRim(material, focused = false)
     return this
         .then(lighting.tracker)
-        .border(width, lighting.rim, shape)
+        .drawWithContent {
+            drawContent()
+            lighting.drawRimBorder(this, shape, width.toPx())
+        }
 }
 
 /**
@@ -359,37 +367,88 @@ private class GlassSheen(
     val alpha: Float,
 )
 
-/**
- * 一段玻璃的整套光照：沿口渐变、边缘薄雾的受光参数、位置追踪器。
- *
- * 2026-12-14 之前只有沿口跟光，薄雾和内阴影是写死的；现在三件共用同一份
- * [LocalHapiLight]，玻璃面上所有反光都从同一个光源来。
- */
-private class GlassLighting(
-    val rim: Brush,
-    val sheen: GlassSheen?,
-    val tracker: Modifier,
-)
+/** 非 State 坐标容器：滚动时 onGloballyPositioned 只更新字段，不触发重组。 */
+private class RimBoundsHolder {
+    var center: Offset = Offset.Unspecified
+    var half: Offset = Offset.Zero
+}
 
 /**
- * 会跟着天光转的沿口（2026-12-13）。
- *
- * 旧沿口写死「上亮下暗」，和 24 小时天光是两套互不相干的东西：傍晚光从右边
- * 来，玻璃的亮边却还在正上方。这里拿 [LocalHapiLight] 给的位置，按组件在
- * 屏幕上的中心算出受光方向，让 1dp 描边的渐变从迎光面起步、到背光面收到极淡；
- * 迎光色不再用死白，混入当前时段的天色（清晨偏橙、正午近白、夜里偏冷）。
- *
- * 同一个方向也交给边缘薄雾和内阴影用：薄雾贴迎光边，阴影落背光边。
- * 第一帧还没量到位置时退回原来的竖直沿口和顶亮薄雾，不会闪。
+ * 一段玻璃的整套光照：把受光方向、沿口渐变和薄雾计算全部延迟到绘制阶段，
+ * 避免聊天页气泡/文件卡在滚动中因为屏幕坐标变化每帧重组（P0-1，2026-12-14）。
+ */
+private class GlassLighting(
+    private val material: HapiMaterial,
+    private val light: HapiDayLight,
+    private val dark: Boolean,
+    private val focused: Boolean,
+    private val reveal: Float,
+    private val screenWidth: Float,
+    private val screenHeight: Float,
+    private val bounds: RimBoundsHolder,
+    val tracker: Modifier,
+) {
+    private fun resolveDirection(): Pair<Float, Float>? {
+        val center = bounds.center
+        if (center == Offset.Unspecified) return null
+        val lightPx = Offset(light.x * screenWidth, light.y * screenHeight)
+        val dx = lightPx.x - center.x
+        val dy = lightPx.y - center.y
+        val distance = hypot(dx, dy).coerceAtLeast(1f)
+        return (dx / distance) to (dy / distance)
+    }
+
+    private fun litColor(): Color {
+        val boost = (0.72f + 0.55f * light.intensity) * if (focused) 1.5f else 1f
+        val litAlpha = (material.rimTop.alpha * boost * reveal).coerceAtMost(1f)
+        return lerp(Color.White, light.color, if (dark) 0.30f else 0.38f).copy(alpha = litAlpha)
+    }
+
+    fun drawEdgeLight(scope: DrawScope, sheenHeight: Float) {
+        val dir = resolveDirection()
+        val sheen = if (dir != null) {
+            val sheenAlpha = (
+                material.sheenAlpha * (0.30f + 0.80f * light.intensity) *
+                    if (focused) 1.35f else 1f
+                ).coerceIn(0f, 0.92f) * reveal
+            GlassSheen(ux = dir.first, uy = dir.second, color = litColor(), alpha = sheenAlpha)
+        } else {
+            null
+        }
+        scope.drawGlassEdgeLight(material = material, sheenHeight = sheenHeight, sheen = sheen)
+    }
+
+    fun drawRimBorder(scope: DrawScope, shape: Shape, widthPx: Float) {
+        val dir = resolveDirection()
+        val brush = if (dir != null) {
+            val half = Offset(scope.size.width / 2f, scope.size.height / 2f)
+            val ux = dir.first
+            val uy = dir.second
+            val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
+            val start = Offset(half.x + ux * projection, half.y + uy * projection)
+            val end = Offset(half.x - ux * projection, half.y - uy * projection)
+            Brush.linearGradient(
+                0f to litColor(),
+                0.45f to material.rimMiddle,
+                1f to material.rimBottom,
+                start = start,
+                end = end,
+            )
+        } else {
+            material.rimBrush()
+        }
+        val outline = shape.createOutline(scope.size, scope.layoutDirection, scope)
+        scope.drawOutline(outline = outline, brush = brush, style = Stroke(width = widthPx))
+    }
+}
+
+/**
+ * 会跟着天光转的沿口（2026-12-13；2026-12-14 下沉至绘制阶段，零滚动重组）。
  */
 @Composable
 private fun rememberLitRim(
     material: HapiMaterial,
     focused: Boolean,
-    /**
-     * 出场进度（V2 §P2.1，2026-12-14）：0 = 还没有玻璃，1 = 完全成形。
-     * 沿口和薄雾按它淡入，弹层滑入时玻璃是「长出来」的，不是先有一块再亮起来。
-     */
     reveal: Float = 1f,
 ): GlassLighting {
     val r = reveal.coerceIn(0f, 1f)
@@ -397,55 +456,28 @@ private fun rememberLitRim(
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    var center by remember { mutableStateOf(Offset.Unspecified) }
-    var half by remember { mutableStateOf(Offset.Zero) }
-    val tracker = Modifier.onGloballyPositioned { coordinates ->
-        // 用屏幕坐标（2026-12-14）：下拉菜单画在独立 Popup 里，root 原点是弹窗
-        // 自己，拿它和主窗口的光位相减会指错方向。
-        val origin = coordinates.positionOnScreen()
-        center = Offset(
-            origin.x + coordinates.size.width / 2f,
-            origin.y + coordinates.size.height / 2f,
-        )
-        half = Offset(coordinates.size.width / 2f, coordinates.size.height / 2f)
+    val bounds = remember { RimBoundsHolder() }
+    val tracker = remember(bounds) {
+        Modifier.onGloballyPositioned { coordinates ->
+            val origin = coordinates.positionOnScreen()
+            bounds.center = Offset(
+                origin.x + coordinates.size.width / 2f,
+                origin.y + coordinates.size.height / 2f,
+            )
+            bounds.half = Offset(coordinates.size.width / 2f, coordinates.size.height / 2f)
+        }
     }
-    if (center == Offset.Unspecified) {
-        return GlassLighting(material.rimBrush(), null, tracker)
-    }
-    // 光位按整块屏幕算，和 [hapiLightAt] 的输出口径一致。
     val screenWidth = with(density) { configuration.screenWidthDp.dp.toPx() }
     val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() }
-    val lightPx = Offset(light.x * screenWidth, light.y * screenHeight)
-    val dx = lightPx.x - center.x
-    val dy = lightPx.y - center.y
-    val distance = hypot(dx, dy).coerceAtLeast(1f)
-    val ux = dx / distance
-    val uy = dy / distance
-    // 矩形在受光方向上的半宽：渐变从这一侧的沿口走到对面沿口。
-    val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
-    val start = Offset(half.x + ux * projection, half.y + uy * projection)
-    val end = Offset(half.x - ux * projection, half.y - uy * projection)
-    val boost = (0.72f + 0.55f * light.intensity) * if (focused) 1.5f else 1f
-    val litAlpha = (material.rimTop.alpha * boost * r).coerceAtMost(1f)
-    // 迎光面：白与时段色温的克制混合；深色季少混一点，避免沿口发脏。
-    val lit = lerp(Color.White, light.color, if (dark) 0.30f else 0.38f)
-        .copy(alpha = litAlpha)
-    val brush = Brush.linearGradient(
-        0f to lit,
-        0.45f to material.rimMiddle,
-        1f to material.rimBottom,
-        start = start,
-        end = end,
-    )
-    // 薄雾也跟着光强走：深夜只剩一层很淡的月光，正午最亮。
-    // 聚焦是状态（V-01），亮一档仍然是「沿口提亮」这条语言。
-    val sheenAlpha = (
-        material.sheenAlpha * (0.30f + 0.80f * light.intensity) *
-            if (focused) 1.35f else 1f
-        ).coerceIn(0f, 0.92f) * r
     return GlassLighting(
-        rim = brush,
-        sheen = GlassSheen(ux = ux, uy = uy, color = lit, alpha = sheenAlpha),
+        material = material,
+        light = light,
+        dark = dark,
+        focused = focused,
+        reveal = r,
+        screenWidth = screenWidth,
+        screenHeight = screenHeight,
+        bounds = bounds,
         tracker = tracker,
     )
 }
@@ -581,11 +613,9 @@ fun Modifier.hapiLiquidGlass(
                 density = this,
                 lightX = light.x,
                 lightY = light.y,
+                hasHaze = effectiveHaze != null,
             )?.asComposeRenderEffect()
         }
-        // API 31–32：没有 RuntimeShader，折射层跳过；模糊照旧，补一层饱和度，
-        // 让背后的颜色还活着，不至于被半透明底色压成一块灰。
-        effectiveRefract -> GlassRefraction.api31Vibrancy()
         else -> Modifier
     }
     // 探针只在 API 33+ 有意义：低版本没有 RuntimeShader，打开只会把玻璃变透明。
@@ -620,8 +650,10 @@ fun Modifier.hapiLiquidGlass(
     // 有真模糊和真折射之后，罩色就该让位了：玻璃靠「透」立住，不靠压暗。
     // 深色压到 62%（顶栏 55%→34%），浅色留 78%（白玻璃压在白页上，
     // 再淡文字就散了）。这一档是 1009 装机后按「看得出背后」定的。
+    // 2026-12-14 闪烁修复：只要该控件开启了 refract，无论当前是否处于转场挂起态，
+    // 罩色统一沿用同一套缩放系数（深色 0.62 / 浅色 0.78），避免转场起止瞬间胶囊亮度跳变。
     val darkFill = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val fill = if (effectiveRefract) {
+    val fill = if (refract) {
         val scale = fillScale ?: if (darkFill) 0.62f else 0.78f
         baseFill.copy(alpha = (baseFill.alpha * scale * revealFraction).coerceIn(0f, 1f))
     } else {
@@ -646,7 +678,9 @@ fun Modifier.hapiLiquidGlass(
                         backdropFill.compositeOver(MaterialTheme.colorScheme.background)
                     },
                     tints = if (probeOn) emptyList() else listOf(HazeTint(fill)),
-                    blurRadius = blurRadius * revealFraction,
+                    // 常驻胶囊模糊半径收敛至 12dp 上限：视觉磨砂度接近 20dp，
+                    // 显著减少 Skia 高斯降采样 RenderTarget 数量与 GPU 带宽占用。
+                    blurRadius = blurRadius.coerceAtMost(12.dp) * revealFraction,
                     noiseFactor = 0f,
                     fallbackTint = HazeTint(fill),
                 ),
@@ -666,15 +700,11 @@ fun Modifier.hapiLiquidGlass(
         .then(refractLayer)
         .then(backdrop)
         .then(probeTracker)
+        .then(lighting.tracker)
         .drawWithContent {
-            drawGlassEdgeLight(
-                material = material,
-                sheenHeight = (if (focused) 22.dp else 16.dp).toPx(),
-                sheen = lighting.sheen,
-            )
+            lighting.drawEdgeLight(this, sheenHeight = (if (focused) 22.dp else 16.dp).toPx())
             drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
             drawContent()
+            lighting.drawRimBorder(this, shape, 0.5.dp.toPx())
         }
-        .then(lighting.tracker)
-        .border(0.5.dp, lighting.rim, shape)
 }

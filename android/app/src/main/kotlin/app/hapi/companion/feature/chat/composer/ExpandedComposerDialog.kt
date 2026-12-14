@@ -31,9 +31,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.components.HapiTextButton
@@ -50,14 +49,8 @@ internal fun ExpandedComposerDialog(
     onTextChange: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            // Let the surface own the insets so imePadding can lift the caret
-            // above the keyboard inside this dialog window.
-            decorFitsSystemWindows = false,
-        ),
     ) {
         A11yCacheRepair()
         PlainSurface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {

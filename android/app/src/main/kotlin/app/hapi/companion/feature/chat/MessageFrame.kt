@@ -117,13 +117,18 @@ internal fun MessageFrame(
             trailing()
         }
 
-        MessageChrome.BUBBLE -> BoxWithConstraints(modifier.fillMaxWidth()) {
-            val maxBubbleWidth = maxWidth * 0.86f
-            Row(modifier = Modifier.fillMaxWidth()) {
-                if (isUser) Spacer(modifier = Modifier.width(48.dp).weight(1f))
+        MessageChrome.BUBBLE -> Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            // 改用无子组合的 fillMaxWidth(0.86f) 包裹容器，与原 BoxWithConstraints(maxWidth * 0.86f)
+            // 视觉等价，但消除长列表快速甩动时每条气泡的 Subcomposition 开销（P2-8，2026-12-14）。
+            Box(
+                modifier = Modifier.fillMaxWidth(0.86f),
+                contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
                 Column(
                     horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-                    modifier = Modifier.widthIn(max = maxBubbleWidth),
                 ) {
                     if (isUser) {
                         val bubbleShape = RoundedCornerShape(
@@ -180,7 +185,6 @@ internal fun MessageFrame(
                     }
                     trailing()
                 }
-                if (!isUser) Spacer(modifier = Modifier.width(48.dp).weight(1f))
             }
         }
     }
@@ -303,13 +307,25 @@ internal fun messageTimestampSkeleton(epochMs: Long, nowMs: Long, zone: ZoneId):
  * 聊天尾行、搜索命中、媒体卡统一用这一处——旧的硬编码中文实现已经删除，
  * ru/en 界面不会再混中文。
  */
+private val messageTimestampFormatCache =
+    java.util.concurrent.ConcurrentHashMap<Pair<Locale, String>, ThreadLocal<SimpleDateFormat>>()
+
+private fun cachedTimestampFormat(locale: Locale, skeleton: String): SimpleDateFormat {
+    val tl = messageTimestampFormatCache.getOrPut(locale to skeleton) {
+        val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
+        object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat(pattern, locale)
+        }
+    }
+    return tl.get()!!
+}
+
 @Composable
 internal fun rememberMessageTimestamp(epochMs: Long): String {
     val locale = LocalConfiguration.current.locales[0]
-    val skeleton = messageTimestampSkeleton(epochMs, System.currentTimeMillis(), ZoneId.systemDefault())
-    return remember(epochMs, locale, skeleton) {
-        val pattern = DateFormat.getBestDateTimePattern(locale, skeleton.skeleton)
-        SimpleDateFormat(pattern, locale).format(Date(epochMs))
+    return remember(epochMs, locale) {
+        val skeleton = messageTimestampSkeleton(epochMs, System.currentTimeMillis(), ZoneId.systemDefault())
+        cachedTimestampFormat(locale, skeleton.skeleton).format(Date(epochMs))
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -26,9 +25,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.animation.Crossfade
@@ -103,11 +104,13 @@ fun StorageScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
+                .hapiPageHazeSource()
                 .verticalScroll(rememberScrollState())
-                .padding(MaterialTheme.spacing.xxl),
+                .padding(horizontal = MaterialTheme.spacing.xxl)
+                .padding(bottom = MaterialTheme.spacing.xxl),
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl),
         ) {
+            Spacer(Modifier.height(padding.calculateTopPadding() + MaterialTheme.spacing.sm))
             Text(
                 text = stringResource(R.string.settings_storage_description),
                 style = MaterialTheme.typography.bodyMedium,
@@ -150,22 +153,17 @@ fun StorageScreen(
                         // 否则刷新按钮会浮在说明文字/卡片上面（2026-12-06 报）。
                         Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xxl)) {
                             StorageUsageCard(usage = data.usage)
-                            Button(
+                            HapiPrimaryButton(
+                                text = stringResource(
+                                    if (data.isRefreshing) R.string.settings_storage_refreshing
+                                    else R.string.settings_storage_refresh
+                                ),
                                 onClick = viewModel::refresh,
                                 enabled = !data.isRefreshing,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.hapi.progress,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
+                                containerColor = MaterialTheme.hapi.progress,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.align(Alignment.End),
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (data.isRefreshing) R.string.settings_storage_refreshing
-                                        else R.string.settings_storage_refresh
-                                    ),
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -206,7 +204,10 @@ internal fun DashboardError(
                 )
             }
             if (!isForbidden) {
-                Button(onClick = onRetry) { Text(stringResource(R.string.settings_retry)) }
+                HapiPrimaryButton(
+                    text = stringResource(R.string.settings_retry),
+                    onClick = onRetry,
+                )
             }
         }
     }

@@ -19,11 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +37,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
+import app.hapi.companion.ui.components.HapiPrimaryButton
+import app.hapi.companion.ui.components.HapiSecondaryButton
 import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.pairing.BindLink
 import app.hapi.protocol.pairing.PairingLinks
@@ -204,20 +204,21 @@ fun QrScanScreen(
                 )
             }
 
-            Button(
+            HapiPrimaryButton(
+                text = stringResource(
+                    if (permissionDenied) R.string.pairing_scan_grant_camera
+                    else R.string.pairing_scan_start
+                ),
                 onClick = ::startScan,
                 enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(
-                    stringResource(
-                        if (permissionDenied) R.string.pairing_scan_grant_camera
-                        else R.string.pairing_scan_start
-                    )
-                )
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
+            HapiSecondaryButton(
+                text = stringResource(
+                    if (decoding) R.string.pairing_pick_image_reading
+                    else R.string.pairing_pick_image
+                ),
                 onClick = {
                     imageNoQr = false
                     pickLauncher.launch(
@@ -225,23 +226,15 @@ fun QrScanScreen(
                     )
                 },
                 enabled = state !is PairingUiState.Validating && !decoding,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(
-                    stringResource(
-                        if (decoding) R.string.pairing_pick_image_reading
-                        else R.string.pairing_pick_image
-                    )
-                )
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
+            HapiSecondaryButton(
+                text = stringResource(R.string.pairing_manual_entry),
                 onClick = onManualEntry,
                 enabled = state !is PairingUiState.Validating,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.pairing_manual_entry))
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
             HapiTextButton(
                 onClick = onBack,
                 enabled = state !is PairingUiState.Validating,

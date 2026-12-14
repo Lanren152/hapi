@@ -1,16 +1,14 @@
 package app.hapi.companion.feature.chat
 
+import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,20 +25,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,29 +59,74 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
-import app.hapi.companion.ui.components.StatusDot
-import app.hapi.protocol.chat.ContextUsage
-import app.hapi.companion.ui.theme.HapiGlassBackdrop
-import app.hapi.companion.ui.theme.Motion
-import app.hapi.companion.ui.theme.hapi
-import app.hapi.companion.ui.theme.hapiLiquidGlass
-import app.hapi.companion.ui.theme.hapiRimSweep
-import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.companion.ui.components.HapiTextButton
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.onClick
+import app.hapi.companion.ui.components.StatusDot
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
+import app.hapi.companion.ui.theme.LocalAmbientMotion
+import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiRimSweep
+import app.hapi.companion.ui.theme.hapiSemantic
+import app.hapi.protocol.chat.ContextUsage
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** 会话状态栏五态水意象（V2，2026-12-14）。 */
+private enum class StatusPhase {
+    /** 冻结：离线，无动画，空心灰点。 */
+    Offline,
+    /** 停住：等待授权，琥珀柔呼吸（非高频双闪），无外发光。 */
+    PendingApproval,
+    /** 流动：思考中，胶囊内裁切轻蓝波（3s 循环），无外发光。 */
+    Thinking,
+    /** 暗流：后台任务运行中，贴底轻蓝暗流波。 */
+    BackgroundTasks,
+    /** 静水：在线待命，无动画。 */
+    Online,
+}
+
+/** 30fps 限频间隔（毫秒）：慢速水波/呼吸在 30fps 与 120fps 肉眼无差，省绘制开销。 */
+private const val STATUS_ANIM_FRAME_MS = 33L
+
+/**
+ * 零重组时钟：仅在需要播放水波/呼吸且未处于页面转场时推进，
+ * 读数只在 `drawBehind` 阶段消费，绝不触发 `ChatStatusLine` 重组。
+ */
+@Composable
+private fun rememberStatusPhaseClock(active: Boolean): State<Float> {
+    val seconds = remember { mutableFloatStateOf(0f) }
+    val ambientMotion = LocalAmbientMotion.current
+    LaunchedEffect(active, ambientMotion) {
+        if (!active || !ambientMotion || !ValueAnimator.areAnimatorsEnabled()) {
+            seconds.floatValue = 0f
+            return@LaunchedEffect
+        }
+        val start = withFrameMillis { it }
+        var lastUpdate = Long.MIN_VALUE
+        while (true) {
+            withFrameMillis { now ->
+                val elapsed = now - start
+                if (lastUpdate == Long.MIN_VALUE || elapsed - lastUpdate >= STATUS_ANIM_FRAME_MS) {
+                    lastUpdate = elapsed
+                    seconds.floatValue = elapsed / 1000f
+                }
+            }
+        }
+    }
+    return seconds
+}
 
 /**
  * hub 网页版 `StatusBar.tsx` 那张状态条的安卓版：一个脉冲圆点 + 一句话，
  * 放在输入框正上方；右侧挂上下文用量，有运行状态时尾部再加一个「状态」入口。
  *
  * 五种相位（与网页一一对应，按优先级）：
- * - 会话不在线 → `offline`（灰）
- * - 有未决的工具授权请求 → `permission required`（橙，脉冲）
- * - 正在跑 → 随机彩蛋词 + `…`（蓝，脉冲），如 `concocting…`
- * - 没在跑但有后台任务 → 「N 个后台任务运行中」（蓝，脉冲）
- * - 其余 → `online`（绿）
+ * - 会话不在线 → `offline`（灰，空心圆点，冻结）
+ * - 有未决的工具授权请求 → `permission required`（橙，柔和呼吸）
+ * - 正在跑 → 随机彩蛋词 + `…`（蓝，内部轻蓝波）
+ * - 没在跑但有后台任务 → 「N 个后台任务运行中」（蓝，底部暗流波）
+ * - 其余 → `online`（绿，静水）
  *
  * 纯视觉：不注册 liveRegion，状态变化不会打断读屏正在读的内容；整行读起来
  * 就是一句状态说明 + 一个权限档位。
@@ -118,40 +174,54 @@ internal fun ChatStatusLine(
     val canOpenRunStatus = runStatusAvailable && onOpenRunStatus != null
     val canTapStatus = canOpenPending || canOpenRunStatus
 
+    val phase: StatusPhase
     val label: String
     val color: Color
     val pulsing: Boolean
     when {
         !active -> {
+            phase = StatusPhase.Offline
             label = offline
             color = MaterialTheme.hapiSemantic.idle
             pulsing = false
         }
 
         pendingPermissions > 0 -> {
+            phase = StatusPhase.PendingApproval
             label = permission
             color = MaterialTheme.hapiSemantic.attention
             pulsing = true
         }
 
         thinking -> {
+            phase = StatusPhase.Thinking
             label = vibingWord
             color = MaterialTheme.hapiSemantic.running
             pulsing = true
         }
 
         backgroundTaskCount > 0 -> {
+            phase = StatusPhase.BackgroundTasks
             label = backgroundTasks
             color = MaterialTheme.hapiSemantic.running
             pulsing = true
         }
 
         else -> {
+            phase = StatusPhase.Online
             label = online
             color = MaterialTheme.hapiSemantic.success
             pulsing = false
         }
     }
+
+    val transitionRunning =
+        !app.hapi.companion.ui.components.LocalPageTransitionSettled.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val needsAnimation = phase == StatusPhase.Thinking ||
+        phase == StatusPhase.PendingApproval ||
+        phase == StatusPhase.BackgroundTasks
+    val phaseClock = rememberStatusPhaseClock(active = needsAnimation && !transitionRunning)
 
     // V2.1：状态行收进第二档轻玻璃胶囊，与输入条留出间距，底部烛光从缝里透出。
     val capsuleShape = RoundedCornerShape(percent = 50)
@@ -181,101 +251,216 @@ internal fun ChatStatusLine(
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, capsuleShape),
             )
         }
-    val transitionRunning =
-        !app.hapi.companion.ui.components.LocalPageTransitionSettled.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .animateContentSize(
-                // V2 §P1.6：和状态胶囊同一套尺寸弹簧（SpringSmooth / IntSize）。
-                // 转场期间直接落位（2026-12-14 二稿）：进场时上下文进度接入会触发
-                // 一次宽度动画，胶囊在半秒里被拉宽、文字被裁着挤出去，录屏里就是
-                // 一条白雾带。位移中不需要这笔动画，落位后照常弹簧。
-                animationSpec = if (transitionRunning) {
-                    snap<IntSize>()
-                } else {
-                    Motion.Springs.smooth<IntSize>()
-                },
+        // V2 水态氛围层：画在玻璃底板之上、文字内容之下，严格裁切在胶囊内部，无外发光。
+        if (needsAnimation) {
+            val waveTint = color
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(capsuleShape)
+                    .drawBehind {
+                        drawStatusWaterAtmosphere(
+                            phase = phase,
+                            seconds = phaseClock.value,
+                            tint = waveTint,
+                            isDark = isDark,
+                        )
+                    },
             )
-            .padding(
-                vertical = if (canTapStatus) 0.dp else 3.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+        }
         Row(
             modifier = Modifier
-                .weight(1f, fill = false)
-                .then(
-                    if (canTapStatus) {
-                        Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable {
-                                if (canOpenPending) onOpenPendingApproval?.invoke()
-                                else onOpenRunStatus?.invoke()
-                            }
-                            .semantics {
-                                contentDescription = if (canOpenPending) {
-                                    pendingActionDescription
-                                } else {
-                                    "$label · $runStatusDescription"
-                                }
-                                role = androidx.compose.ui.semantics.Role.Button
-                            }
-                            .padding(end = 2.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                // 2026-12-14：锁死胶囊内容最小高度。右侧上下文百分比首次挂载时
+                // 会把 Row 撑高半行，垂直方向抖一下；下限钉在 32dp 后接入不再改高度。
+                .heightIn(min = 32.dp)
+                .animateContentSize(
+                    // V2 §P1.6：和状态胶囊同一套尺寸弹簧（SpringSmooth / IntSize）。
+                    // 转场期间直接落位（2026-12-14 二稿）：进场时上下文进度接入会触发
+                    // 一次宽度动画，胶囊在半秒里被拉宽、文字被裁着挤出去，录屏里就是
+                    // 一条白雾带。位移中不需要这笔动画，落位后照常弹簧。
+                    animationSpec = if (transitionRunning) {
+                        snap<IntSize>()
                     } else {
-                        Modifier
+                        Motion.Springs.smooth<IntSize>()
                     },
+                )
+                .padding(
+                    vertical = if (canTapStatus) 0.dp else 3.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // V2 §P2.3：流式输出中的呼吸点缩到 6dp，静止态保持 7dp——
-            // 动的时候小一点，整条状态行不会因为呼吸而显得在跳。
-            StatusDot(color = color, pulsing = pulsing, size = if (pulsing) 6.dp else 7.dp)
-            // V2 §P1.6：和 HapiStatusPill 合并成同一套文案切换——120ms 纯透明度
-            // 交叉淡化。旧注释（M-40）担心两段重叠叠出中途变淡，实测 120ms 内
-            // 总透明度仍在 0.9 以上，读起来比硬切稳。
-            AnimatedContent(
-                targetState = label,
-                transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(120)) },
-                label = "status-line-label",
-            ) { text ->
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelSmall,
-                    // 文字用常规前景色，不用状态色：绿色/橙色小字在浅色底下对比度不足。
-                    // 颜色语义只由左侧圆点承担。
-                    // 2026-12-14 真机：白底图片滚到胶囊正后方时，「剩 29%」被冲淡。
-                    // 深色季改用完整前景色（比 onSurfaceVariant 高一档），浅色季维持。
-                    color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            Row(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(
+                        if (canTapStatus) {
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    if (canOpenPending) onOpenPendingApproval?.invoke()
+                                    else onOpenRunStatus?.invoke()
+                                }
+                                .semantics {
+                                    contentDescription = if (canOpenPending) {
+                                        pendingActionDescription
+                                    } else {
+                                        "$label · $runStatusDescription"
+                                    }
+                                    role = Role.Button
+                                }
+                                .padding(end = 2.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (phase == StatusPhase.Offline) {
+                    // V2 冻结态：空心灰圆点，一眼区分离线与在线。
+                    Canvas(Modifier.size(7.dp)) {
+                        drawCircle(
+                            color = color,
+                            radius = size.minDimension / 2f - 0.7.dp.toPx(),
+                            style = Stroke(width = 1.4.dp.toPx()),
+                        )
+                    }
+                } else {
+                    // V2 §P2.3：流式输出中的呼吸点缩到 6dp，静止态保持 7dp——
+                    // 动的时候小一点，整条状态行不会因为呼吸而显得在跳。
+                    StatusDot(color = color, pulsing = pulsing, size = if (pulsing) 6.dp else 7.dp)
+                }
+                // V2 §P1.6：和 HapiStatusPill 合并成同一套文案切换——120ms 纯透明度
+                // 交叉淡化。旧注释（M-40）担心两段重叠叠出中途变淡，实测 120ms 内
+                // 总透明度仍在 0.9 以上，读起来比硬切稳。
+                AnimatedContent(
+                    targetState = label,
+                    transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(120)) },
+                    label = "status-line-label",
+                ) { text ->
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelSmall,
+                        // 文字用高对比前景色，不用状态色；浅色下加深一档防滚过白图冲淡。
+                        color = when {
+                            isDark -> MaterialTheme.colorScheme.onSurface
+                            phase == StatusPhase.Offline -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (canOpenPending || canOpenRunStatus) {
+                    Text(
+                        text = if (canOpenPending) pendingEntryLabel else runStatusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (contextSize != null) {
+                ContextUsageButton(
+                    contextSize = contextSize,
+                    contextBudget = contextBudget,
+                    cacheRead = cacheRead,
                 )
             }
-            if (canOpenPending || canOpenRunStatus) {
-                Text(
-                    text = if (canOpenPending) pendingEntryLabel else runStatusLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-            }
-        }
-        if (contextSize != null) {
-            ContextUsageButton(
-                contextSize = contextSize,
-                contextBudget = contextBudget,
-                cacheRead = cacheRead,
-            )
         }
     }
+}
+
+/**
+ * 胶囊内部水态氛围绘制（纯 Canvas，严格裁切在胶囊内，无外发光与离屏 saveLayer）。
+ */
+private fun DrawScope.drawStatusWaterAtmosphere(
+    phase: StatusPhase,
+    seconds: Float,
+    tint: Color,
+    isDark: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 1f || h <= 1f) return
+    val corner = CornerRadius(h / 2f, h / 2f)
+    when (phase) {
+        StatusPhase.Thinking -> {
+            // 3.0s 柔和蓝波自左向右循环流过，透明度克制在 12%–18%（深色略高保证可见）。
+            val progress = (seconds % 3.0f) / 3.0f
+            val baseAlpha = if (isDark) 0.22f else 0.16f
+            val waveCenter = w * (progress * 1.4f - 0.2f)
+            val span = w * 0.55f
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        tint.copy(alpha = baseAlpha * 0.35f),
+                        tint.copy(alpha = baseAlpha),
+                        tint.copy(alpha = baseAlpha * 0.35f),
+                    ),
+                    startX = waveCenter - span,
+                    endX = waveCenter + span,
+                ),
+            )
+            // 内部克制微亮沿口，替代外发光。
+            drawRoundRect(
+                color = tint.copy(alpha = if (isDark) 0.42f else 0.32f),
+                cornerRadius = corner,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+
+        StatusPhase.PendingApproval -> {
+            // 2.6s 柔和正弦呼吸（非高频双闪），左侧径向琥珀晕染，右侧保持玻璃通透。
+            val breath = 0.5f + 0.5f * sin(seconds / 2.6f * 2f * PI.toFloat())
+            val alpha = (if (isDark) 0.18f else 0.14f) + (if (isDark) 0.08f else 0.08f) * breath
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to tint.copy(alpha = alpha),
+                    0.55f to tint.copy(alpha = alpha * 0.55f),
+                    1f to tint.copy(alpha = alpha * 0.18f),
+                ),
+            )
+            drawRoundRect(
+                color = tint.copy(alpha = (if (isDark) 0.38f else 0.32f) + 0.20f * breath),
+                cornerRadius = corner,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+
+        StatusPhase.BackgroundTasks -> {
+            // 贴底暗流：只占底部约 26% 高度，3.6s 缓慢平缓波动，不打扰正文。
+            val phaseRad = (seconds % 3.6f) / 3.6f * 2f * PI.toFloat()
+            val baseLine = h * 0.78f
+            val amp = (h * 0.07f).coerceAtMost(2.5.dp.toPx())
+            val path = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, baseLine)
+                val steps = 12
+                for (i in 1..steps) {
+                    val x = w * i / steps
+                    val y = baseLine + sin(phaseRad + i * 0.85f) * amp
+                    lineTo(x, y)
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(
+                path = path,
+                color = tint.copy(alpha = if (isDark) 0.20f else 0.14f),
+            )
+            drawRoundRect(
+                color = tint.copy(alpha = if (isDark) 0.26f else 0.18f),
+                cornerRadius = corner,
+                style = Stroke(width = 0.8.dp.toPx()),
+            )
+        }
+
+        StatusPhase.Online, StatusPhase.Offline -> Unit
     }
 }
 
@@ -286,15 +471,11 @@ internal fun ChatStatusLine(
  * 曹大人实测反馈：全是文字不直观。所以上面那行只留「进度条 + 40%」，token 数挪进
  * 明细弹窗——一眼看得出还剩多少，要看具体数字再点。
  *
- * 颜色阈值 ≥90% 危险 / ≥70% 警示 / 其余常规。**没有照搬网页那支亮红 #FA5151**：
- * 它在浅底上只有 2.8:1，本项目对文字卡 4.5:1；这里用主题的 error / tertiary
- * （跟权限档位染色同一套，亮暗两种主题都达标）。没有分母时退化成纯 token 数——
- * 没有分母就没有进度可言，不该装作有。
+ * 颜色阈值 ≥90% 危险（余量 ≤10%）/ 其余常规。V2（2026-12-14）：进度条填充长度
+ * 与「剩 X%」文案同向（剩余多则条长，剩 8% 缩为小红点），与左侧会话状态完全解耦。
  *
  * 无障碍：**进度条是装饰**（一个纯背景 Box，本来就不进语义树），百分比数字在文字里；
- * 整行 `clickable` 会合并成一个节点，读屏停在上面听到「上下文详情 · 已用 40%」。
- * 这里给 contentDescription 是**带上数字的**——覆盖成光秃秃的「上下文详情」会把
- * 唯一的读数也弄没（网页那套 aria-label 不能直接搬）。
+ * 整行 `clickable` 会合并成一个节点，读屏停在上面听到「上下文详情 · 剩余 60%」。
  */
 @Composable
 private fun ContextUsageButton(
@@ -304,20 +485,27 @@ private fun ContextUsageButton(
 ) {
     var open by remember { mutableStateOf(false) }
     val usedPercent = ContextUsage.usedPercent(contextSize, contextBudget)
+    val isDanger = usedPercent != null && usedPercent >= ContextUsage.DANGER_PERCENT
     val tone = when {
         usedPercent == null -> MaterialTheme.colorScheme.onSurfaceVariant
         // 蓝=度量，红=危险；取消中间的橙色档（2026-12-06 统一进度配色）。
-        usedPercent >= ContextUsage.DANGER_PERCENT -> MaterialTheme.colorScheme.error
+        isDanger -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.hapi.progress
     }
     val tokens = ContextUsage.formatTokens(contextSize)
     // 显示剩余而不是已用（2026-11-05 吸收上游口径）：问「还剩多少」比问「用了多少」
-    // 更接近下一步决策。进度条本身仍然按已用填充，满格 = 快用完。
+    // 更接近下一步决策。V2 起进度条本身同样按剩余比例填充，与数字方向一致。
     val remainingPercent = usedPercent?.let { (100 - it).coerceIn(0, 100) }
     val description = if (remainingPercent == null) {
         stringResource(R.string.chat_context_action_a11y_tokens, tokens)
     } else {
         stringResource(R.string.chat_context_action_a11y, remainingPercent)
+    }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val percentTextColor = when {
+        isDanger -> MaterialTheme.colorScheme.error
+        isDark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
     }
     Row(
         modifier = Modifier
@@ -343,21 +531,26 @@ private fun ContextUsageButton(
             Text(
                 text = tokens,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = percentTextColor,
                 maxLines = 1,
             )
         } else {
+            val fillFraction = when (val rem = remainingPercent ?: 0) {
+                0 -> 0f
+                else -> (rem / 100f).coerceIn(0.08f, 1f)
+            }
             Box(
                 modifier = Modifier
-                    // V2.1（2.2）：进度条压到 4dp，和等宽百分比一起收进 30dp 胶囊。
+                    // V2.1（2.2）：进度条压到 4dp，和等宽百分比一起收进胶囊。
                     .size(width = 48.dp, height = 4.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth((usedPercent / 100f).coerceIn(0f, 1f))
+                        .fillMaxWidth(fillFraction)
                         .fillMaxHeight()
+                        .clip(CircleShape)
                         .background(tone),
                 )
             }
@@ -365,8 +558,7 @@ private fun ContextUsageButton(
                 text = stringResource(R.string.chat_context_remaining_only, remainingPercent ?: 0),
                 // 等宽数字：百分比跳动时胶囊宽度不跟着抖。
                 style = app.hapi.companion.ui.theme.HapiTypography.mono(size = 11.sp, lineHeight = 14.sp),
-                // 11sp 文字不用警示色（橙/红压浅底都在 4.3–4.5），颜色语义交给右侧色带。
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = percentTextColor,
                 maxLines = 1,
             )
         }

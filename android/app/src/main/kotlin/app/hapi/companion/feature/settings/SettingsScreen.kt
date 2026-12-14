@@ -39,9 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -71,7 +68,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.os.LocaleListCompat
@@ -97,6 +93,8 @@ import app.hapi.companion.R
 import app.hapi.companion.feature.shared.pageTitleFocus
 import app.hapi.companion.feature.shared.rememberPageTitleFocus
 import app.hapi.companion.ui.components.HapiSwitchRow
+import app.hapi.companion.ui.components.HapiSwitch
+import app.hapi.companion.ui.components.HapiSlider
 import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.ChoiceOption
@@ -105,11 +103,9 @@ import app.hapi.companion.ui.components.ChoiceSheet
 import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import app.hapi.companion.ui.components.HapiTabContent
 import app.hapi.companion.ui.theme.GlassProbe
 import app.hapi.companion.ui.theme.HapiPalette
 import app.hapi.companion.ui.theme.Motion
@@ -220,7 +216,6 @@ fun SettingsScreen(
     // 二级页返回回一级，而不是直接退出设置。
     BackHandler(enabled = page != SettingsPage.Main) { page = SettingsPage.Main }
 
-
     // 顶栏浮层（2026-11-04）：内容铺满整屏，滚动时从顶栏背后穿过去。
     HapiOverlayScaffold(
         modifier = modifier,
@@ -258,25 +253,12 @@ fun SettingsScreen(
             )
         },
     ) { padding ->
-        // 二级页切换（2026-12-14 V2）：并入全局轻视差标准——新页整页从侧向滑入，
-        // 旧页同向只退让 22% 屏宽，临界阻尼弹簧；旧页始终垫在新页下面，
-        // 新页的空白处不会透出旧页文字。
+        // 二级页切换（2026-12-14）：同页切换角色，复用 HapiTabContent 轻位移交叉淡化。
+        // 共用同一张根层天光背景与固定顶栏，严禁铺纯色或 HapiBackdrop 底板。
         val pageStates = rememberSaveableStateHolder()
-        AnimatedContent(
+        HapiTabContent(
             targetState = page,
-            transitionSpec = {
-                val forward = targetState != SettingsPage.Main
-                (
-                    slideInHorizontally(Motion.Springs.gentle<IntOffset>()) {
-                        if (forward) it else -it
-                    }
-                    ) togetherWith (
-                    slideOutHorizontally(Motion.Springs.gentle<IntOffset>()) {
-                        val retreat = (it * 0.22f).toInt()
-                        if (forward) -retreat else retreat
-                    }
-                    )
-            },
+            indexOf = { if (it == SettingsPage.Main) 0 else 1 },
             modifier = Modifier.fillMaxSize(),
             label = "settings-page",
         ) { current ->
@@ -294,7 +276,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hapiPageHazeSource()
+                    .then(if (current == page) Modifier.hapiPageHazeSource() else Modifier)
                     .verticalScroll(rememberScrollState()),
             ) {
             Spacer(Modifier.height(padding.calculateTopPadding()))
@@ -407,15 +389,6 @@ fun SettingsScreen(
                             enabled = true,
                             onCheckedChange = viewModel::setQuietMarkdownBlocks,
                         )
-                    }
-                    // V2.1 §3.3 调试位：只在调试包露出，正式包连入口都没有。
-                    if (BuildConfig.DEBUG) {
-                        DebugDayHourSection(
-                            current = theme.debugDayHour,
-                            onSet = viewModel::setDebugDayHour,
-                        )
-                        // 玻璃管线诊断（2026-12-14，P0）：调试包专用。
-                        GlassProbeSection()
                     }
                 }
 
@@ -909,40 +882,51 @@ fun SettingsScreen(
                     )
                 }
 
-                SettingsPage.About -> SettingsBlock {
-                    SettingsRow(
-                        label = stringResource(R.string.settings_app_version),
-                        value = BuildConfig.VERSION_NAME,
-                    )
-                    SettingsDivider()
-                    SettingsRow(
-                        label = stringResource(R.string.settings_protocol_version),
-                        value = SUPPORTED_PROTOCOL_VERSION.toString(),
-                    )
-                    SettingsDivider()
-                    SettingsRow(
-                        label = stringResource(R.string.settings_hub),
-                        value = viewModel.hubUrl,
-                        description = when (val info = hubInfo) {
-                            is HubInfoState.Loading -> stringResource(R.string.settings_hub_checking)
-                            is HubInfoState.Loaded -> stringResource(
-                                R.string.settings_hub_health,
-                                info.health.status,
-                                info.health.protocolVersion,
-                            )
-                            is HubInfoState.Failed -> stringResource(R.string.settings_hub_unreachable)
-                        },
-                        onClick = if (hubInfo is HubInfoState.Failed) viewModel::retryHubInfo else null,
-                    )
-                    SettingsDivider()
-                    // 临时：滚动闪跳排查用的诊断日志（定位完删掉）。
-                    SettingsRow(
-                        label = stringResource(R.string.settings_export_diagnostics),
-                        description = stringResource(R.string.settings_export_diagnostics_desc),
-                        onClick = { shareDiagnostics(context) },
-                    )
-                    SettingsDivider()
-                    app.hapi.companion.ui.components.PrivacyPolicyLink()
+                SettingsPage.About -> {
+                    SettingsBlock {
+                        SettingsRow(
+                            label = stringResource(R.string.settings_app_version),
+                            value = BuildConfig.VERSION_NAME,
+                        )
+                        SettingsDivider()
+                        SettingsRow(
+                            label = stringResource(R.string.settings_protocol_version),
+                            value = SUPPORTED_PROTOCOL_VERSION.toString(),
+                        )
+                        SettingsDivider()
+                        SettingsRow(
+                            label = stringResource(R.string.settings_hub),
+                            value = viewModel.hubUrl,
+                            description = when (val info = hubInfo) {
+                                is HubInfoState.Loading -> stringResource(R.string.settings_hub_checking)
+                                is HubInfoState.Loaded -> stringResource(
+                                    R.string.settings_hub_health,
+                                    info.health.status,
+                                    info.health.protocolVersion,
+                                )
+                                is HubInfoState.Failed -> stringResource(R.string.settings_hub_unreachable)
+                            },
+                            onClick = if (hubInfo is HubInfoState.Failed) viewModel::retryHubInfo else null,
+                        )
+                        SettingsDivider()
+                        // 临时：滚动闪跳排查用的诊断日志（定位完删掉）。
+                        SettingsRow(
+                            label = stringResource(R.string.settings_export_diagnostics),
+                            description = stringResource(R.string.settings_export_diagnostics_desc),
+                            onClick = { shareDiagnostics(context) },
+                        )
+                        SettingsDivider()
+                        app.hapi.companion.ui.components.PrivacyPolicyLink()
+                    }
+                    // V2.1 §3.3 调试位：只在调试包露出，正式包连入口都没有。
+                    if (BuildConfig.DEBUG) {
+                        DebugDayHourSection(
+                            current = theme.debugDayHour,
+                            onSet = viewModel::setDebugDayHour,
+                        )
+                        // 玻璃管线诊断（2026-12-14，P0）：调试包专用。
+                        GlassProbeSection()
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -1276,15 +1260,11 @@ private fun NotificationCategoryRow(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Switch(
+            HapiSwitch(
                 checked = checked,
                 onCheckedChange = null,
                 enabled = systemReady,
                 modifier = Modifier.clearAndSetSemantics { },
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    checkedThumbColor = Color.White,
-                ),
             )
         }
         // 渠道关着才出这一行（2026-12-10）：开着时每行底下重复「系统渠道：已开启」
@@ -1615,7 +1595,7 @@ private fun DebugDayHourSection(current: Float?, onSet: (Float?) -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Slider(
+            HapiSlider(
                 value = draft,
                 onValueChange = { draft = it },
                 valueRange = 0f..24f,
@@ -1654,16 +1634,19 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
     }
 }
 
-/** 通栏白块（无标题）——二级页直接用。 */
+/** 通栏白块（无标题）——二级页直接用。仅保留上下 0.5dp 细线，去掉左右贴屏边防滚动白闪。 */
 @Composable
 private fun SettingsBlock(content: @Composable () -> Unit) {
     PlainSurface(
         // 升级主题下是半透明的，页面渐变和光晕能透一点上来；经典主题原样实色。
         color = hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow),
-        border = hapiCardBorder(),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column { content() }
+        Column {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            content()
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        }
     }
 }
 

@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,7 +87,9 @@ import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.HapiSearchField
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.HapiMenuItem
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.protocol.git.GitFileStatus
 import app.hapi.protocol.wire.FileSearchItem
 import androidx.compose.ui.semantics.Role
@@ -283,7 +284,12 @@ private const val SECTION_SEARCH = "search"
 
 /** 行内长按菜单：复制相对/绝对路径，有聊天页时再加「添加到对话框」。 */
 @Composable
-private fun FileActionsMenu(actions: FileMenuActions, rowId: String, path: String) {
+private fun FileActionsMenu(
+    actions: FileMenuActions,
+    rowId: String,
+    path: String,
+    anchor: androidx.compose.ui.geometry.Rect? = null,
+) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
@@ -294,9 +300,10 @@ private fun FileActionsMenu(actions: FileMenuActions, rowId: String, path: Strin
         actions.onDismissMenu()
     }
 
-    DropdownMenu(
+    HapiDropdownMenu(
         expanded = actions.menuRow == rowId,
         onDismissRequest = actions.onDismissMenu,
+        anchor = anchor,
     ) {
         Text(
             text = stringResource(R.string.files_menu_title),
@@ -332,11 +339,16 @@ private fun FileActionsMenu(actions: FileMenuActions, rowId: String, path: Strin
 @Composable
 private fun DirectorySortMenuButton(sort: DirectorySort, onChange: (DirectorySort) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    val sortAnchor = rememberHapiMenuAnchor()
+    Box(sortAnchor.modifier) {
         IconButton(onClick = { expanded = true }) {
             Icon(SortGlyph, contentDescription = stringResource(R.string.files_sort))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        HapiDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            anchor = sortAnchor.bounds,
+        ) {
             Text(
                 text = stringResource(R.string.files_sort_by),
                 fontSize = 11.sp,
@@ -501,10 +513,12 @@ private fun GitFileRow(
 ) {
     val colors = MaterialTheme.hapi
     val rowId = menuRowId(file.fullPath, section)
+    val rowAnchor = rememberHapiMenuAnchor()
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(rowAnchor.modifier)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { menuActions.onOpenMenu(rowId) },
@@ -545,7 +559,7 @@ private fun GitFileRow(
             )
         }
         StatusBadge(file)
-        FileActionsMenu(menuActions, rowId, file.fullPath)
+        FileActionsMenu(menuActions, rowId, file.fullPath, anchor = rowAnchor.bounds)
     }
 }
 
@@ -739,10 +753,12 @@ private fun FileRow(
     val spoken = listOfNotNull(row.name, formatFileMetadata(row.size, row.modified))
         .joinToString("，")
     val rowId = menuRowId(row.path, SECTION_BROWSE)
+    val rowAnchor = rememberHapiMenuAnchor()
     val isDownloading = downloadingPath == row.path
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(rowAnchor.modifier)
             // 文件行前面留出目录箭头宽度，名字与同级目录对齐。
             .padding(start = rowIndent(row.depth) + 30.dp, end = MaterialTheme.spacing.xs)
             .heightIn(min = 48.dp),
@@ -798,7 +814,7 @@ private fun FileRow(
                 )
             }
         }
-        FileActionsMenu(menuActions, rowId, row.path)
+        FileActionsMenu(menuActions, rowId, row.path, anchor = rowAnchor.bounds)
     }
 }
 
@@ -872,9 +888,11 @@ private fun SearchResultRow(
     val spoken = listOfNotNull(item.fullPath, formatFileMetadata(item.size, item.modified))
         .joinToString("，")
     val rowId = menuRowId(item.fullPath, SECTION_SEARCH)
+    val rowAnchor = rememberHapiMenuAnchor()
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(rowAnchor.modifier)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { menuActions.onOpenMenu(rowId) },
@@ -906,7 +924,7 @@ private fun SearchResultRow(
                 Text(text = it, fontSize = 11.sp, color = MaterialTheme.hapi.hint)
             }
         }
-        FileActionsMenu(menuActions, rowId, item.fullPath)
+        FileActionsMenu(menuActions, rowId, item.fullPath, anchor = rowAnchor.bounds)
     }
 }
 

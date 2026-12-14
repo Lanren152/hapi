@@ -65,8 +65,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import app.hapi.companion.R
 import app.hapi.companion.feature.files.FilePreviewDialog
@@ -79,6 +77,8 @@ import androidx.compose.foundation.shape.CircleShape
 import app.hapi.companion.feature.chat.ChatMedia
 import app.hapi.companion.feature.chat.rememberMessageTimestamp
 import app.hapi.companion.ui.components.ChoiceRow
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
+import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.findActivity
 import app.hapi.companion.ui.theme.hapi
@@ -497,7 +497,6 @@ private class MediaActionController(
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun FileActionsMenu(
     fileName: String,
@@ -507,7 +506,7 @@ internal fun FileActionsMenu(
     onShare: () -> Unit,
     onPreview: (() -> Unit)? = null,
 ) {
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+    HapiModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
             Text(
                 text = fileName,
@@ -659,9 +658,8 @@ private fun VideoPlayerDialog(
         value = if (needsAuthHeaders) media.streamHeaders?.invoke() ?: emptyMap() else emptyMap()
     }
 
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             modifier = Modifier
@@ -980,7 +978,7 @@ private fun AudioSeekBar(
                 )
             }
         }
-        androidx.compose.material3.Slider(
+        app.hapi.companion.ui.components.HapiSlider(
             value = positionMs.coerceIn(0L, span).toFloat(),
             onValueChange = { onScrub(it.toLong()) },
             onValueChangeFinished = onScrubFinished,

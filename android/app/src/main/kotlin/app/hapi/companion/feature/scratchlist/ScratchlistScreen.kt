@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -40,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import app.hapi.companion.ui.components.HapiModalBottomSheet
+import app.hapi.companion.ui.components.HapiPrimaryButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -78,13 +78,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import android.content.Context
 import app.hapi.companion.R
 import app.hapi.companion.feature.sessions.localizedRelativeAge
 import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.ChoiceRow
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiTopBarColors
@@ -727,9 +726,11 @@ private fun ScratchlistEditorSheet(
                 Spacer(modifier = Modifier.weight(1f))
                 HapiTextButton(onClick = onDismiss) { Text(stringResource(R.string.scratchlist_cancel)) }
                 Spacer(modifier = Modifier.width(6.dp))
-                Button(onClick = onSave, enabled = !editor.isUploading) {
-                    Text(stringResource(R.string.scratchlist_save))
-                }
+                HapiPrimaryButton(
+                    text = stringResource(R.string.scratchlist_save),
+                    onClick = onSave,
+                    enabled = !editor.isUploading,
+                )
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
@@ -750,9 +751,8 @@ private fun AttachmentViewerDialog(
         onDismiss()
         return
     }
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             modifier = Modifier

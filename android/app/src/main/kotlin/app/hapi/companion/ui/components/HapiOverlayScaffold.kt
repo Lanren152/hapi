@@ -1,6 +1,7 @@
 package app.hapi.companion.ui.components
 
 import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -20,6 +21,8 @@ import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -34,10 +37,14 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import app.hapi.companion.ui.theme.Motion
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -52,7 +59,7 @@ import androidx.compose.ui.unit.dp
  * 底下透出来，FAB、菜单、图片都像残影。转场期间先铺一层不透明页面底，
  * 结束后淡出，既盖住旧页，又不在每页重复跑一套极光。
  */
-val LocalPageTransitionSettled = staticCompositionLocalOf { true }
+val LocalPageTransitionSettled = compositionLocalOf { true }
 
 /**
  * 当前导航目的地的 entry id（2026-11-28）。
@@ -61,7 +68,16 @@ val LocalPageTransitionSettled = staticCompositionLocalOf { true }
  * 铺不透明背景盖住旧页。旧页自己保持透明、照常滑出，不能也铺一层：
  * 旧页会在转场结束被直接销毁，那层背景来不及淡出，就会整屏闪一下。
  */
-val LocalCurrentNavEntryId = staticCompositionLocalOf<String?> { null }
+val LocalCurrentNavEntryId = compositionLocalOf<String?> { null }
+
+/**
+ * 顶层路由自身的 entry id（2026-12-14）。
+ *
+ * `ChatHost` 内部嵌套了子 `NavHost`，会覆写 `LocalViewModelStoreOwner`，导致
+ * `HapiOverlayScaffold` 拿到内层 `"thread"` 的 UUID 而不是外层 `"chat/{id}"` 的 ID。
+ * 顶层 `composable` 提供此 Local 后，`HapiOverlayScaffold` 优先读取它来识别当前页。
+ */
+val LocalHostNavEntryId = compositionLocalOf<String?> { null }
 
 /**
  * 本次转场的开始时刻与遮罩应持续的上限（毫秒，uptime 基准）。
@@ -70,9 +86,9 @@ val LocalCurrentNavEntryId = staticCompositionLocalOf<String?> { null }
  * 这时再铺遮罩，就会直接盖住旧页再淡出，看起来是整页闪一下。页面用
  * “实际过了多久”判断自己是不是迟到，迟到就不铺遮罩。
  */
-val LocalPageTransitionStartedAt = staticCompositionLocalOf { 0L }
-val LocalPageTransitionDurationMs = staticCompositionLocalOf { 0L }
-val LocalPageTransitionIsPop = staticCompositionLocalOf { false }
+val LocalPageTransitionStartedAt = compositionLocalOf { 0L }
+val LocalPageTransitionDurationMs = compositionLocalOf { 0L }
+val LocalPageTransitionIsPop = compositionLocalOf { false }
 
 /**
  * 顶栏浮在内容之上（2026-11-04）。
@@ -147,21 +163,39 @@ fun HapiOverlayScaffold(
     val feather = 8.dp
     val background = MaterialTheme.colorScheme.background
     val owner = LocalViewModelStoreOwner.current
-    val myEntryId = (owner as? NavBackStackEntry)?.id
+    val myEntryId = LocalHostNavEntryId.current ?: (owner as? NavBackStackEntry)?.id
     val currentEntryId = LocalCurrentNavEntryId.current
     val isCurrentPage = currentEntryId == null || myEntryId == null || myEntryId == currentEntryId
-    // 转场板（V2 §P1.4，2026-12-14 二稿）：只认「转场是否真的在跑」这一个信号。
-    //
-    // 旧版还挂了两个例外：返回不铺、晚到的页不铺。它们的出发点是不想让遮罩
-    // 盖在旧页上「洗白」，但结果是当前页在自己的组合帧里常常同时命中例外，
-    // 转场全程透明——两页文字直接叠在一起（录屏：聊天页里透出会话列表，
-    // 返回时列表标题压在聊天正文上）。
-    //
-    // 现在：旧页（非当前页）不铺，当前页全程铺满不透明底，落位当帧撤掉。
-    // 返回时目标列表页就是「当前页」，它的底板正好盖住滑出的聊天页；
-    // 晚组合进来的页面，第一帧就带底板，也不会闪出透明的一帧。
     val transitionRunning = !LocalPageTransitionSettled.current
-    val veilAlpha = if (isCurrentPage && transitionRunning) 1f else 0f
+    val isPop = LocalPageTransitionIsPop.current
+    // 推入时由新页（isCurrentPage）铺底板盖住旧页；返回时由位于 z-index 上层的
+    // 退场页（!isCurrentPage）铺底板盖住下层目标页，避免透明退出压在列表文字上撞字。
+    val showVeil = transitionRunning && if (isPop) !isCurrentPage else isCurrentPage
+    val veilAlpha = if (showVeil) 1f else 0f
+    // 前后景深（2026-12-14）：下层退让页叠加 0%↔14% 黑色压暗，上层滑入/滑出页
+    // 左边缘补一条 16dp 软影 + 0.5dp 极微弱分界线，彻底摆脱「两块纸板平推」感。
+    val isUnderlay = transitionRunning && !showVeil
+    val underlayScrim = remember { Animatable(0f) }
+    LaunchedEffect(isUnderlay, isPop) {
+        if (isUnderlay) {
+            if (isPop) {
+                underlayScrim.snapTo(0.14f)
+                underlayScrim.animateTo(
+                    0f,
+                    tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
+                )
+            } else {
+                underlayScrim.snapTo(0f)
+                underlayScrim.animateTo(
+                    0.14f,
+                    tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
+                )
+            }
+        } else {
+            underlayScrim.snapTo(0f)
+        }
+    }
+    val isDarkBg = background.luminance() < 0.5f
 
     val pageHaze = rememberHazeState()
 
@@ -171,7 +205,37 @@ fun HapiOverlayScaffold(
     CompositionLocalProvider(
         LocalHapiPageHazeState provides pageHaze,
     ) {
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .drawWithContent {
+                if (showVeil) {
+                    val shadowW = 16.dp.toPx()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = if (isDarkBg) 0.24f else 0.12f),
+                            startX = -shadowW,
+                            endX = 0f,
+                        ),
+                        topLeft = Offset(-shadowW, 0f),
+                        size = Size(shadowW, size.height),
+                    )
+                }
+                drawContent()
+                if (showVeil) {
+                    drawRect(
+                        color = if (isDarkBg) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
+                        topLeft = Offset.Zero,
+                        size = Size(0.5.dp.toPx(), size.height),
+                    )
+                }
+                val scrimAlpha = underlayScrim.value
+                if (scrimAlpha > 0.001f) {
+                    drawRect(color = Color.Black.copy(alpha = scrimAlpha))
+                }
+            },
+    ) {
         // 遮罩画的是根层同一帧的完整背景，不是一块平涂纸色：
         // 淡出时只有光在呼吸，不会整页变暗/变亮（2026-11-28 曹大人报）。
         if (veilAlpha > 0.001f) {
@@ -264,26 +328,29 @@ fun HapiOverlayScaffold(
         }
 
         if (floatingTopBar && statusBarHeight > 0.dp) {
-            // 悬浮胶囊顶栏不再压整块遮罩，但状态栏那一小条必须托住系统图标：
-            // 滚动正文从时钟后面穿过会读成两层字。2026-12-14 主力机截图里
-            // 0.92 仍能辨认出时间栏背后的正文与白图上沿，抬到 0.96。
-            // 状态栏自己接实时模糊之前，这一条不往下调。
-            // 诊断：染色开关打开时整条改成品红，用来确认这一层到底有没有画。
+            // 悬浮胶囊顶栏：状态栏区域只铺低浓度长羽化渐变（2026-12-14 四稿）。
+            // 实测全宽 HazeProgressive 多 Pass 渐进模糊会额外产生大量离屏 RenderTarget，
+            // 拖慢 120Hz 帧率并导致设置页通栏卡片滚过顶边时产生白闪拉扯；改用纯渐变羽化，
+            // 零离屏开销且保持顶部天光通透、无「黑脑门」硬切边。
             val debugTint = app.hapi.companion.ui.theme.GlassProbe.maskDebug
             val maskColor = if (debugTint) Color.Magenta else background
-            // 2026-12-14 真机定位：原来渐变是「0dp 处 0.96 → statusBar+16dp 处 0」，
-            // 整条从头顶就开始化开，时钟所在的那一带只剩五六成不透明度，正文自然
-            // 读得出来。改成「状态栏整段实心 0.96，只有下面 16dp 是过渡」。
-            val maskTotal = statusBarHeight + 16.dp
-            val solidStop = (statusBarHeight.value / maskTotal.value).coerceIn(0f, 1f)
+            val isDark = background.luminance() < 0.5f
+            val maskTotal = statusBarHeight + 36.dp
+            val statusStop = (statusBarHeight.value / maskTotal.value).coerceIn(0f, 1f)
+            val midStop = ((statusBarHeight.value + 18.dp.value) / maskTotal.value)
+                .coerceIn(statusStop, 1f)
+            val topAlpha = if (debugTint) 0.96f else if (isDark) 0.74f else 0.78f
+            val statusAlpha = if (debugTint) 0.96f else if (isDark) 0.50f else 0.56f
+            val midAlpha = if (debugTint) 0.96f else if (isDark) 0.18f else 0.20f
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(maskTotal)
                     .background(
                         Brush.verticalGradient(
-                            0f to maskColor.copy(alpha = 0.96f),
-                            solidStop to maskColor.copy(alpha = 0.96f),
+                            0f to maskColor.copy(alpha = topAlpha),
+                            statusStop to maskColor.copy(alpha = statusAlpha),
+                            midStop to maskColor.copy(alpha = midAlpha),
                             1f to Color.Transparent,
                         ),
                     ),

@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
@@ -74,6 +75,9 @@ object Motion {
 
     /** 颜色、透明度、模糊、遮罩统一曲线。 */
     val Effects = FastOutSlowInEasing
+
+    /** 页面横推/返回曲线（2026-12-14）：快起长缓停，点下首帧即刻跟出、末段丝滑刹停。 */
+    val PageEasing = CubicBezierEasing(0.18f, 0.9f, 0.12f, 1.0f)
 
     /** 光学过渡：颜色/透明度/阴影。 */
     fun <T> effects(durationMillis: Int = Quick): FiniteAnimationSpec<T> =

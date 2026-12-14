@@ -3,6 +3,7 @@ package app.hapi.data.store
 import app.hapi.data.api.MessagesApi
 import app.hapi.protocol.window.MessageWindowLogic
 import app.hapi.protocol.window.HISTORY_WINDOW_SIZE
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,11 +23,11 @@ class MessageWindowStores(
     private val historyRetentionLimit: Int = HISTORY_WINDOW_SIZE,
 ) {
     private val mutex = Mutex()
-    private val stores = HashMap<String, MessageWindowStore>()
+    private val stores = ConcurrentHashMap<String, MessageWindowStore>()
 
     /** The session's store, hydrating from its snapshot on first open. */
     suspend fun open(sessionId: String): MessageWindowStore {
-        mutex.withLock { stores[sessionId] }?.let { return it }
+        stores[sessionId]?.let { return it }
         // Hydrate outside the lock (disk I/O), then race-tolerantly install.
         val hydrated = snapshots?.load(sessionId)?.let { MessageWindowLogic.hydrate(sessionId, it) }
         return mutex.withLock {
@@ -44,8 +45,10 @@ class MessageWindowStores(
     }
 
     /** Already-open store, if any (no hydration). */
-    suspend fun peek(sessionId: String): MessageWindowStore? =
-        mutex.withLock { stores[sessionId] }
+    suspend fun peek(sessionId: String): MessageWindowStore? = stores[sessionId]
+
+    /** Synchronous non-suspending lookup for first-frame composition. */
+    fun peekNow(sessionId: String): MessageWindowStore? = stores[sessionId]
 
     /** Web `seedMessageWindowFromSession` for resume/reopen id migration. */
     suspend fun seed(fromSessionId: String, toSessionId: String) {

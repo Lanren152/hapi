@@ -83,7 +83,26 @@ internal fun ChatHost(
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
     val reading = rememberTranscriptReadingState(viewModel.sessionId)
-    val transcriptList = rememberLazyListState()
+    val foldProcess = app.hapi.companion.di.LocalChatDisplay.current.foldProcess
+    val initialRowCount = remember(viewModel.sessionId) {
+        val initial = viewModel.uiState.value
+        if (initial.blocks.isEmpty()) {
+            0
+        } else {
+            groupTranscriptItems(
+                blocks = initial.blocks,
+                markdownPieceCount = { text ->
+                    app.hapi.companion.ui.markdown.markdownPieceCount(text, viewModel.markdownCache)
+                },
+                foldProcess = foldProcess,
+                thinking = initial.header.thinking,
+            ).size
+        }
+    }
+    val transcriptList = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (initialRowCount > 0 && reading.followsTail) initialRowCount else 0,
+        initialFirstVisibleItemScrollOffset = if (initialRowCount > 0 && reading.followsTail) Int.MAX_VALUE / 2 else 0,
+    )
     val keyboard = LocalSoftwareKeyboardController.current
     val state by viewModel.uiState.collectAsState()
     LaunchedEffect(viewModel) {
@@ -205,7 +224,8 @@ internal fun ChatHost(
                 }
                 lastChatEntryId = id
             }
-            CompositionLocalProvider(LocalPageTransitionSettled provides chatSettled) {
+            val outerSettled = LocalPageTransitionSettled.current
+            CompositionLocalProvider(LocalPageTransitionSettled provides (outerSettled && chatSettled)) {
             NavHost(
                 navigation,
                 startDestination = "thread",

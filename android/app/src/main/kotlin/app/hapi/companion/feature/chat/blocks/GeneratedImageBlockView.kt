@@ -38,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,10 +79,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import app.hapi.companion.ui.components.HapiDropdownMenu
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
 import app.hapi.companion.ui.components.hapiMediaFrame
@@ -115,7 +113,7 @@ import kotlinx.coroutines.withContext
 internal data class ChatImageEntry(val imageId: String, val fileName: String)
 
 /** 本会话所有生成图片，按出现顺序——由 ChatTranscript 提供。 */
-internal val LocalChatImageGallery = staticCompositionLocalOf<List<ChatImageEntry>> { emptyList() }
+internal val LocalChatImageGallery = androidx.compose.runtime.compositionLocalOf<List<ChatImageEntry>> { emptyList() }
 
 /**
  * 打开图片查看器（按 imageId）——**状态不在行里**，由 ChatTranscript 持有。
@@ -125,7 +123,7 @@ internal val LocalChatImageGallery = staticCompositionLocalOf<List<ChatImageEntr
  * 那一行离开组合 → 状态没了 → 图片自动消失，人被拽到新消息上。
  * 开关提到列表外，行被回收也不影响。
  */
-internal val LocalImageGalleryOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
+internal val LocalImageGalleryOpener = androidx.compose.runtime.compositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * Hub-generated image (`/api/sessions/:id/generated-images/:imageId`), loaded
@@ -615,27 +613,12 @@ internal fun ImageGalleryDialog(
         }
     }
 
-    // 进场：淡入 + 0.96→1 轻微放大（2026-10-09，纯 transform，零开销）。
-    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) {
-        appear.animateTo(
-            1f,
-            app.hapi.companion.ui.theme.Motion.Springs.gentle<Float>(),
-        )
-    }
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    alpha = appear.value
-                    val scale = 0.96f + 0.04f * appear.value
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .background(Color.Black.copy(alpha = 0.94f)),
         ) {
             HorizontalPager(

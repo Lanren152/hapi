@@ -1,5 +1,6 @@
 package app.hapi.companion.di
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -59,4 +60,4 @@ val LocalSessionLinkOpener = staticCompositionLocalOf<((String) -> Unit)?> { nul
  * 跨窗口卡片的当前会话标题（2026-12-01）。发送时存的是名字快照；
  * 这里按 UUID 取会话列表里的最新标题，列表没有该会话时退回快照。
  */
-val LocalSessionNameResolver = staticCompositionLocalOf<((String) -> String?)?> { null }
+val LocalSessionNameResolver = compositionLocalOf<((String) -> String?)?> { null }

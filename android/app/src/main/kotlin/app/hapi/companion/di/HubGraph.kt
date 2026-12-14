@@ -161,6 +161,10 @@ class HubGraph(
 
     val lastSeenStore: LastSeenStore = LastSeenStore(scope, snapshotDir)
 
+    /** 热进会话的轻量 UI 快照缓存（容量 4），跳过返回后重进的异步开窗与解析等待。 */
+    internal val chatSnapshotCache: app.hapi.companion.feature.chat.ChatUiSnapshotCache =
+        app.hapi.companion.feature.chat.ChatUiSnapshotCache(maxEntries = 4)
+
     /** spawn_peer Parent 头的本机缓存；列表建树的服务端字段缺席时用它兜底。 */
     val parentStampStore: app.hapi.data.store.ParentStampStore =
         app.hapi.data.store.ParentStampStore(context)

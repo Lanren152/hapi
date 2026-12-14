@@ -42,7 +42,9 @@ import app.hapi.companion.ui.components.rememberHapiSheetState
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.HapiMenuItem
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.protocol.wire.MachineHealth
 import app.hapi.protocol.wire.SessionListSort
 import java.time.Instant
@@ -356,11 +358,17 @@ private fun DimensionRow(
             )
         }
         // 锚在这一行的右下角（值所在的位置），菜单从值下面展开。
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = MaterialTheme.spacing.xl)) {
-            DropdownMenu(
+        val anchor = rememberHapiMenuAnchor()
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = MaterialTheme.spacing.xl)
+                .then(anchor.modifier),
+        ) {
+            HapiDropdownMenu(
                 expanded = open,
                 onDismissRequest = { open = false },
-                shape = RoundedCornerShape(MaterialTheme.radii.block),
+                anchor = anchor.bounds,
             ) { menu { open = false } }
         }
     }

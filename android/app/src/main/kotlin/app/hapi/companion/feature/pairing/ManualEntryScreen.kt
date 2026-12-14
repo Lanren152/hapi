@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import app.hapi.companion.ui.components.PlainSurface
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiPrimaryButton
 
 /**
  * Manual fallback for `--relay`-less local hubs: hub URL + access token,
@@ -101,13 +101,12 @@ fun ManualEntryScreen(
 
             PairingStatus(state = state, onDismissError = onDismissError)
 
-            Button(
+            HapiPrimaryButton(
+                text = stringResource(R.string.pairing_pair_button),
                 onClick = { onPair(hubUrl, accessToken) },
                 enabled = !validating && hubUrl.isNotBlank() && accessToken.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.pairing_pair_button))
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(modifier = Modifier.height(8.dp))
             HapiTextButton(onClick = onBack, enabled = !validating, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.pairing_back))

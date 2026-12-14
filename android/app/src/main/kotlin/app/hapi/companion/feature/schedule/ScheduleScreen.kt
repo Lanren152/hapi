@@ -13,8 +13,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -84,7 +82,6 @@ import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -98,7 +95,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -195,6 +191,7 @@ import app.hapi.companion.ui.components.HapiSectionHeader
 import app.hapi.companion.ui.components.HapiSegmentedControl
 import app.hapi.companion.ui.components.HapiStatusPill
 import app.hapi.companion.ui.components.HapiSwitchRow
+import app.hapi.companion.ui.components.HapiSwitch
 import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.companion.ui.components.HapiTimePickerDialog
 import app.hapi.companion.ui.components.HapiTone
@@ -218,7 +215,10 @@ import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiAlertDialog
+import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.HapiMenuItem
+import app.hapi.companion.ui.components.HapiTabContent
+import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.data.api.HapiApi
 import app.hapi.protocol.wire.EventTrigger
 import app.hapi.protocol.wire.FileTrigger
@@ -1007,30 +1007,12 @@ fun ScheduleScreen(
                     modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.md),
                 )
             }
-            // 页签内容过渡（2026-11-29）：淡入淡出 + 8dp 横向位移；
+            // 页签内容过渡（2026-11-29）：统一使用 HapiTabContent 淡入淡出 + 8dp 横向位移；
             // 滚动状态按页签保存，来回切不回到顶部。
             val tabStateHolder = rememberSaveableStateHolder()
-            val tabShiftPx = with(LocalDensity.current) { 8.dp.roundToPx() }
-            AnimatedContent(
+            HapiTabContent(
                 targetState = if (tabIndex == TAB_ROUTINES || selecting) TAB_ROUTINES else 0,
-                transitionSpec = {
-                    if (!animationsEnabled) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        val forward = targetState == TAB_ROUTINES
-                        (
-                            fadeIn(Motion.effects(Motion.Standard)) +
-                                slideInHorizontally(Motion.effects(Motion.Standard)) {
-                                    if (forward) tabShiftPx else -tabShiftPx
-                                }
-                            ).togetherWith(
-                            fadeOut(Motion.effects(Motion.Quick)) +
-                                slideOutHorizontally(Motion.effects(Motion.Quick)) {
-                                    if (forward) -tabShiftPx else tabShiftPx
-                                }
-                            )
-                    }
-                },
+                indexOf = { it },
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 label = "schedule-tab",
             ) { targetTab ->
@@ -4966,7 +4948,8 @@ private fun ScheduleDetailSheet(
                             enabled = actionsEnabled,
                         )
                     }
-                    Box {
+                    val moreAnchor = rememberHapiMenuAnchor()
+                    Box(moreAnchor.modifier) {
                         IconButton(
                             onClick = { menuOpen = true },
                             modifier = Modifier.size(48.dp),
@@ -4976,9 +4959,10 @@ private fun ScheduleDetailSheet(
                                 contentDescription = stringResource(R.string.schedule_action_more),
                             )
                         }
-                        DropdownMenu(
+                        HapiDropdownMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
+                            anchor = moreAnchor.bounds,
                         ) {
                             HapiMenuItem(
                                 text = {
@@ -6069,7 +6053,7 @@ private fun ScheduleFileTriggerCard(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
+                    HapiSwitch(
                         checked = enabled,
                         onCheckedChange = null,
                         modifier = Modifier.clearAndSetSemantics {},
@@ -6358,7 +6342,7 @@ private fun ScheduleEventTriggerCard(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
+                    HapiSwitch(
                         checked = enabled,
                         onCheckedChange = null,
                         modifier = Modifier.clearAndSetSemantics {},
@@ -7513,7 +7497,7 @@ private fun ScheduleFormSheet(
                             )
                         }
                         ScheduleSettingRow(label = stringResource(R.string.schedule_form_enabled)) {
-                            Switch(checked = enabled, onCheckedChange = { enabled = it })
+                            HapiSwitch(checked = enabled, onCheckedChange = { enabled = it })
                         }
                     }
                 }
@@ -7847,8 +7831,9 @@ private fun ScheduleValuePicker(
     onSelect: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val pickerAnchor = rememberHapiMenuAnchor()
     val shape = RoundedCornerShape(MaterialTheme.radii.small)
-    Box {
+    Box(pickerAnchor.modifier) {
         // 视觉 40dp，触点 48dp（A-03）；圆角走主题 token（V-17）。
         Row(
             modifier = Modifier
@@ -7873,7 +7858,11 @@ private fun ScheduleValuePicker(
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        HapiDropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            anchor = pickerAnchor.bounds,
+        ) {
             options.forEach { (key, label) ->
                 HapiMenuItem(
                     text = { Text(label) },

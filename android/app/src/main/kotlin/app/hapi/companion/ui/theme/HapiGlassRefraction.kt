@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
  */
 internal class GlassRefraction {
 
+    private var shader: RuntimeShader? = null
+    private var shaderFailed = false
     private var cached: RenderEffect? = null
     private var kW = -1f
     private var kH = -1f
@@ -45,10 +47,12 @@ internal class GlassRefraction {
     private var kBand = -1f
     private var kLightX = 0f
     private var kLightY = 0f
+    private var kHasHaze = true
 
     /**
      * 取这块玻璃的折射效果。参数没变就返回上一次的实例——每帧新建一个
      * RenderEffect 会让图层反复重建，那是掉帧的直接原因。
+     * 尺寸变化时复用同一个 [RuntimeShader] 实例，只更新 uniform，避免重复编译。
      */
     fun effect(
         widthPx: Float,
@@ -58,6 +62,7 @@ internal class GlassRefraction {
         density: Density,
         lightX: Float,
         lightY: Float,
+        hasHaze: Boolean = true,
     ): RenderEffect? {
         if (Build.VERSION.SDK_INT < 33) return null
         if (widthPx <= 1f || heightPx <= 1f) return null
@@ -67,31 +72,39 @@ internal class GlassRefraction {
         val lx = rx / len
         val ly = ry / len
         if (widthPx == kW && heightPx == kH && radiusPx == kRadius && bandPx == kBand &&
-            lx == kLightX && ly == kLightY
+            lx == kLightX && ly == kLightY && hasHaze == kHasHaze
         ) {
             return cached
         }
-        val shader = runCatching { RuntimeShader(SHADER) }.getOrNull() ?: run {
-            Log.e(TAG, "shader compile failed")
-            return null
+        val activeShader = shader ?: run {
+            if (shaderFailed) return null
+            runCatching { RuntimeShader(SHADER) }.getOrNull()?.also { shader = it } ?: run {
+                shaderFailed = true
+                Log.e(TAG, "shader compile failed")
+                return null
+            }
         }
-        shader.setFloatUniform("size", widthPx, heightPx)
-        shader.setFloatUniform("radius", radiusPx)
-        shader.setFloatUniform("band", bandPx)
-        shader.setFloatUniform("vibrancy", VIBRANCY)
-        shader.setFloatUniform("toLight", lx, ly)
-        val bend = runCatching { RenderEffect.createRuntimeShaderEffect(shader, "content") }
+        activeShader.setFloatUniform("size", widthPx, heightPx)
+        activeShader.setFloatUniform("radius", radiusPx)
+        activeShader.setFloatUniform("band", bandPx)
+        activeShader.setFloatUniform("vibrancy", VIBRANCY)
+        activeShader.setFloatUniform("toLight", lx, ly)
+        val bend = runCatching { RenderEffect.createRuntimeShaderEffect(activeShader, "content") }
             .getOrNull() ?: run {
             Log.e(TAG, "runtime shader effect failed")
             return null
         }
-        // 先糊再弯：内侧这一遍很轻（4dp），只为把边缘那一圈采样抹软，
-        // 真正的大半径模糊仍由 Haze 负责。createChainEffect 里 inner 先跑。
-        val blurPx = with(density) { SOFTEN.toPx() }
-        val effect = RenderEffect.createChainEffect(
-            bend,
-            RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP),
-        )
+        // 外层已有 Haze 实时模糊时，跳过多余的 4dp 链式二次模糊，省掉一半离屏渲染开销；
+        // 仅在无 Haze 采样源时保留轻柔化。
+        val effect = if (hasHaze) {
+            bend
+        } else {
+            val blurPx = with(density) { SOFTEN.toPx() }
+            RenderEffect.createChainEffect(
+                bend,
+                RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP),
+            )
+        }
         cached = effect
         kW = widthPx
         kH = heightPx
@@ -99,6 +112,7 @@ internal class GlassRefraction {
         kBand = bandPx
         kLightX = lx
         kLightY = ly
+        kHasHaze = hasHaze
         return effect
     }
 
@@ -111,17 +125,10 @@ internal class GlassRefraction {
         private val SOFTEN = 4.dp
 
         /**
-         * API 31–32 的替代：没有 RuntimeShader，Haze 模糊照留，只在玻璃自己的
-         * 内容上盖一层饱和度。压暗会把背后的颜色吃干净，抬饱和才像玻璃。
+         * API 31–32 降级路径（2026-12-14）：移除逐帧 `canvas.saveLayer` 离屏合成，
+         * 避免在 Android 12 设备上多颗胶囊叠加导致帧率下降，直接保留 Haze 模糊与沿口。
          */
-        fun api31Vibrancy(): Modifier = Modifier.drawWithContent {
-            val paint = Paint().apply { colorFilter = SATURATION_FILTER }
-            drawIntoCanvas { canvas ->
-                canvas.saveLayer(Rect(0f, 0f, size.width, size.height), paint)
-                drawContent()
-                canvas.restore()
-            }
-        }
+        fun api31Vibrancy(): Modifier = Modifier
 
         private val SATURATION_FILTER: ColorFilter by lazy {
             ColorFilter.colorMatrix(

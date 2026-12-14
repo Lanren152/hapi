@@ -33,10 +33,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiActionGlow
 import app.hapi.companion.ui.theme.radii
 
@@ -67,19 +75,54 @@ fun HapiPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(MaterialTheme.radii.block)
+    val cornerDp = MaterialTheme.radii.block
+    val shape = RoundedCornerShape(cornerDp)
     val colors = MaterialTheme.colorScheme
-    val container = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.12f)
-    val content = if (enabled) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f)
+    val container = if (enabled) containerColor else colors.onSurface.copy(alpha = 0.12f)
+    val content = if (enabled) contentColor else colors.onSurface.copy(alpha = 0.38f)
+    val isGlass = MaterialTheme.hapi.glassSurface != null
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
             .background(container, shape)
-            .hapiActionGlow(colors.primary, shape)
+            .then(
+                if (enabled && isGlass) {
+                    // 玉质感主按钮：保留实心底色保证 4.5:1+ 对比度，仅叠极轻纵向受光与顶沿高光边。
+                    Modifier.drawWithContent {
+                        val r = cornerDp.toPx()
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.12f),
+                                0.55f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.08f),
+                            ),
+                            cornerRadius = CornerRadius(r, r),
+                        )
+                        drawContent()
+                        val stroke = 0.75.dp.toPx()
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.30f),
+                                0.5f to Color.White.copy(alpha = 0.06f),
+                                1f to Color.Transparent,
+                            ),
+                            topLeft = Offset(stroke / 2f, stroke / 2f),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            cornerRadius = CornerRadius(r - stroke / 2f, r - stroke / 2f),
+                            style = Stroke(width = stroke),
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .hapiActionGlow(containerColor, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -112,20 +155,44 @@ fun HapiSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    /** 破坏性操作用 error 色文字，但底仍然是描边。 */
+    /** 破坏性操作用 error 色文字，但底仍然是轻玻璃/描边。 */
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(MaterialTheme.radii.block)
+    val cornerDp = MaterialTheme.radii.block
+    val shape = RoundedCornerShape(cornerDp)
     val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val isGlass = MaterialTheme.hapi.glassSurface != null
     val outline = if (enabled) colors.outline else colors.outline.copy(alpha = 0.4f)
     val textColor = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
+    val glassFill = when {
+        !isGlass -> Color.Transparent
+        !enabled -> colors.onSurface.copy(alpha = 0.04f)
+        isDark -> colors.surfaceContainerHigh.copy(alpha = 0.56f)
+        else -> Color.White.copy(alpha = 0.64f)
+    }
+    val rimBrush = if (isGlass) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (enabled) (if (isDark) 0.24f else 0.75f) else 0.10f),
+            1f to outline.copy(alpha = if (enabled) (if (isDark) 0.45f else 0.35f) else 0.20f),
+        )
+    } else {
+        null
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
-            .border(BorderStroke(1.dp, outline), shape)
+            .then(if (isGlass) Modifier.background(glassFill, shape) else Modifier)
+            .then(
+                if (rimBrush != null) {
+                    Modifier.border(BorderStroke(0.75.dp, rimBrush), shape)
+                } else {
+                    Modifier.border(BorderStroke(1.dp, outline), shape)
+                },
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

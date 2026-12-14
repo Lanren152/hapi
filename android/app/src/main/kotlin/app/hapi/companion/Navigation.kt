@@ -15,6 +15,7 @@ import app.hapi.data.sse.SseSubscriptionKey
 import app.hapi.data.sse.reconnectNotice
 import app.hapi.companion.ui.components.LocalPageTransitionSettled
 import app.hapi.companion.ui.components.LocalCurrentNavEntryId
+import app.hapi.companion.ui.components.LocalHostNavEntryId
 import app.hapi.companion.ui.components.LocalPageTransitionStartedAt
 import app.hapi.companion.ui.components.LocalPageTransitionDurationMs
 import app.hapi.companion.ui.components.LocalPageTransitionIsPop
@@ -348,9 +349,10 @@ fun HapiNavigation() {
         popEnterTransition = { hapiPopEnter() },
         popExitTransition = { hapiPopExit() },
     ) {
-        composable(Routes.HOME) {
+        composable(Routes.HOME) { entry ->
             val activeHubUrl = registryState.activeHubUrl ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val scope = rememberCoroutineScope()
             val scheduleRows by hubGraph.scheduleStore.schedules.collectAsState()
             val butlerSessionId by hubGraph.scheduleButler.sessionId.collectAsState()
@@ -390,9 +392,11 @@ fun HapiNavigation() {
                 onSignOut = { scope.launch { graph.signOut(activeHubUrl) } },
                 // launchSingleTop：同一会话连点两下不会压第二层聊天页、也不重播转场。
                 onOpenSession = { sessionId ->
+                    scope.launch { hubGraph.messageWindows.open(sessionId) }
                     navController.navigate(Routes.chat(sessionId)) { launchSingleTop = true }
                 },
                 onOpenSessionAt = { sessionId, messageId ->
+                    scope.launch { hubGraph.messageWindows.open(sessionId) }
                     navController.navigate(Routes.chat(sessionId, messageId)) { launchSingleTop = true }
                 },
                 onNewSession = { navController.navigate(Routes.newSession()) },
@@ -401,6 +405,7 @@ fun HapiNavigation() {
                 onOpenOrchestrationSettings = { navController.navigate(Routes.settings("orchestration")) },
                 sessionTags = sessionTags,
             )
+            }
         }
 
         composable(
@@ -412,6 +417,7 @@ fun HapiNavigation() {
             ),
         ) { entry ->
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val directoryLookupError = LocalContext.current.getString(R.string.directory_browser_error)
             val holder = viewModel<ScheduleViewModelHolder>(
                 key = "schedule:${hubGraph.hubUrl}",
@@ -452,6 +458,7 @@ fun HapiNavigation() {
                 initialEdit = entry.arguments?.getBoolean("edit") ?: false,
                 initialDiagnose = entry.arguments?.getBoolean("diagnose") ?: false,
             )
+            }
         }
 
         composable(
@@ -460,6 +467,7 @@ fun HapiNavigation() {
         ) { entry ->
             val scheduleId = entry.arguments?.getString("scheduleId") ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val schedules by hubGraph.scheduleStore.schedules.collectAsState()
             LaunchedEffect(scheduleId) {
                 if (schedules.none { it.id == scheduleId }) hubGraph.scheduleStore.refresh()
@@ -475,7 +483,7 @@ fun HapiNavigation() {
             }
             if (schedule == null) {
                 RoutineMissing(onBack = backToList)
-                return@composable
+                return@WithNavTransitionState
             }
             var localTarget by remember(scheduleId) { mutableStateOf<String?>(null) }
             val target = schedule.targetSessionId ?: localTarget ?: routinePrefs.get(schedule.id)
@@ -498,7 +506,7 @@ fun HapiNavigation() {
                     onChoose = { pickerOpen = true },
                     onBack = backToList,
                 )
-                return@composable
+                return@WithNavTransitionState
             }
             DisposableEffect(target) {
                 graph.openChatSessionId.value = target
@@ -574,6 +582,7 @@ fun HapiNavigation() {
                 },
                 routinePreamble = routinePreamble(schedule),
             )
+            }
         }
 
         composable(
@@ -583,6 +592,7 @@ fun HapiNavigation() {
             ),
         ) { entry ->
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val holder = viewModel<SettingsViewModelHolder>(
                 key = "settings:${hubGraph.hubUrl}",
                 factory = viewModelFactory { SettingsViewModelHolder(graph, hubGraph) },
@@ -603,10 +613,12 @@ fun HapiNavigation() {
                 routeHealth = routeHealth,
                 onRouteCheck = graph::requestRouteCheck,
             )
+            }
         }
 
-        composable(Routes.SETTINGS_USAGE) {
+        composable(Routes.SETTINGS_USAGE) { entry ->
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val holder = viewModel<UsageViewModelHolder>(
                 key = "settingsUsage:${hubGraph.hubUrl}",
                 factory = viewModelFactory { UsageViewModelHolder(hubGraph) },
@@ -615,10 +627,12 @@ fun HapiNavigation() {
                 viewModel = holder.viewModel,
                 onBack = { navController.popBackStack() },
             )
+            }
         }
 
-        composable(Routes.SETTINGS_STORAGE) {
+        composable(Routes.SETTINGS_STORAGE) { entry ->
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val holder = viewModel<StorageViewModelHolder>(
                 key = "settingsStorage:${hubGraph.hubUrl}",
                 factory = viewModelFactory { StorageViewModelHolder(hubGraph) },
@@ -627,6 +641,7 @@ fun HapiNavigation() {
                 viewModel = holder.viewModel,
                 onBack = { navController.popBackStack() },
             )
+            }
         }
 
         composable(
@@ -700,6 +715,7 @@ fun HapiNavigation() {
                 snapshotFlow { chatTransition.currentState == chatTransition.targetState }
                     .collect { value = it }
             }
+            WithNavTransitionState(entry.id) {
             ChatHost(
                 enterSettled = chatTransitionSettled,
                 onOpenOrchestrationSettings = { navController.navigate(Routes.settings("orchestration")) },
@@ -793,6 +809,7 @@ fun HapiNavigation() {
                     ?.let { followUpPreamble(it) },
                 sessionTag = sessionTag,
             )
+            }
         }
 
         composable(
@@ -801,6 +818,7 @@ fun HapiNavigation() {
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId") ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val filesContext = LocalContext.current
             val holder = viewModel<FilesViewModelHolder>(
                 key = "files:${hubGraph.hubUrl}:$sessionId",
@@ -854,6 +872,7 @@ fun HapiNavigation() {
                     }
                 },
             )
+            }
         }
 
         composable(
@@ -886,6 +905,7 @@ fun HapiNavigation() {
             val hubGraph = activeHubGraph ?: return@composable
             val encodedPath = entry.arguments?.getString("path") ?: return@composable
             val path = Routes.decodeFilePath(encodedPath) ?: return@composable
+            WithNavTransitionState(entry.id) {
             val staged = entry.arguments?.getString("staged")?.toBooleanStrictOrNull()
             val mode = when (entry.arguments?.getString("mode")) {
                 "diff" -> ViewerMode.DIFF
@@ -907,6 +927,7 @@ fun HapiNavigation() {
                 viewModel = holder.viewModel,
                 onBack = { navController.popBackStack() },
             )
+            }
         }
 
         composable(
@@ -915,6 +936,7 @@ fun HapiNavigation() {
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId") ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val appContext = LocalContext.current.applicationContext
             val holder = viewModel<ScratchlistViewModelHolder>(
                 key = "scratchlist:${hubGraph.hubUrl}:$sessionId",
@@ -949,6 +971,7 @@ fun HapiNavigation() {
                     }
                 },
             )
+            }
         }
 
         composable(
@@ -962,6 +985,7 @@ fun HapiNavigation() {
             ),
         ) { entry ->
             val hubGraph = activeHubGraph ?: return@composable
+            WithNavTransitionState(entry.id) {
             val machineId = entry.arguments?.getString("machineId")
             val formContext = LocalContext.current
             val holder = viewModel<NewSessionViewModelHolder>(
@@ -990,10 +1014,12 @@ fun HapiNavigation() {
                     }
                 },
             )
+            }
         }
 
         navigation(startDestination = Routes.PAIRING_LANDING, route = Routes.PAIRING) {
             composable(Routes.PAIRING_LANDING) { entry ->
+                WithNavTransitionState(entry.id) {
                 val viewModel = pairingViewModel(navController, entry)
                 val state by viewModel.state.collectAsState()
                 val prefill by viewModel.prefill.collectAsState()
@@ -1020,9 +1046,11 @@ fun HapiNavigation() {
                     onDismissPrefill = viewModel::dismissPrefill,
                     onDismissError = viewModel::dismissError,
                 )
+                }
             }
 
             composable(Routes.PAIRING_SCAN) { entry ->
+                WithNavTransitionState(entry.id) {
                 val viewModel = pairingViewModel(navController, entry)
                 val state by viewModel.state.collectAsState()
                 NavigateHomeOnSuccess(navController, state)
@@ -1034,9 +1062,11 @@ fun HapiNavigation() {
                     onBack = { navController.popBackStack() },
                     onDismissError = viewModel::dismissError,
                 )
+                }
             }
 
             composable(Routes.PAIRING_MANUAL) { entry ->
+                WithNavTransitionState(entry.id) {
                 val viewModel = pairingViewModel(navController, entry)
                 val state by viewModel.state.collectAsState()
                 NavigateHomeOnSuccess(navController, state)
@@ -1047,6 +1077,7 @@ fun HapiNavigation() {
                     onBack = { navController.popBackStack() },
                     onDismissError = viewModel::dismissError,
                 )
+                }
             }
         }
     }
@@ -1054,6 +1085,36 @@ fun HapiNavigation() {
 }
 
 // ------------------------------------------------------ ViewModel holders --
+
+/**
+ * 绑定单个顶层路由的真实 `NavHost` 转场动画状态（2026-12-14）。
+ *
+ * `PageTransitionProvider` 的墙钟倒计时可能因首帧主线程布局耗时而早于
+ * `NavHost` 真实帧动画结束，导致转场末尾 1–3 帧提前撤掉底板并透出旧页。
+ * 这里把 `AnimatedVisibilityScope.transition` 与外层状态取交集，确保动画
+ * 彻底停稳前底板与玻璃挂起绝不提前解除。
+ */
+@Composable
+private fun AnimatedVisibilityScope.WithNavTransitionState(
+    entryId: String,
+    content: @Composable () -> Unit,
+) {
+    val outerSettled = LocalPageTransitionSettled.current
+    val ownSettled by androidx.compose.runtime.produceState(
+        initialValue = transition.currentState == transition.targetState,
+        transition,
+    ) {
+        value = transition.currentState == transition.targetState
+        snapshotFlow { transition.currentState == transition.targetState }
+            .collect { value = it }
+    }
+    CompositionLocalProvider(
+        LocalHostNavEntryId provides entryId,
+        LocalPageTransitionSettled provides (outerSettled && ownSettled),
+    ) {
+        content()
+    }
+}
 
 /**
  * 页面转场遮罩的全局开关：entry 变化后 340ms 内页面底保持不透明，
@@ -1079,7 +1140,7 @@ private fun PageTransitionProvider(
     // 关键：开始时刻在**组合阶段**就定下来，不能等 LaunchedEffect。
     // 目标页可能在同一帧稍后才组合，等 effect 再写状态它会先看到 0。
     val window = remember(entry?.id) { tracker.begin(entry?.id, animatorScale) }
-    var settled by remember { mutableStateOf(true) }
+    var settled by remember(entry?.id, window.startedAt) { mutableStateOf(window.startedAt == 0L) }
     LaunchedEffect(entry?.id, window.startedAt) {
         if (window.startedAt == 0L) {
             settled = true
@@ -1133,7 +1194,7 @@ private class PageTransitionTracker {
             currentIsPop = false
             return PageTransitionWindow(0L, 0L)
         }
-        val baseMs = if (isPop) 220L else 340L
+        val baseMs = if (isPop) 260L else 340L
         currentIsPop = isPop
         startedAt = SystemClock.uptimeMillis()
         durationMs = (baseMs * scale).toLong().coerceIn(0L, 6_800L)
@@ -1238,6 +1299,7 @@ private class ChatViewModelHolder(
             hubGraph.session.api.getSessionContentMatches(sessionId, query).matches
         },
         messageWindows = hubGraph.messageWindows,
+        snapshotCache = hubGraph.chatSnapshotCache,
         sseEngine = hubGraph.sseEngine,
         syncTargets = hubGraph.syncTargets,
         scope = scope,

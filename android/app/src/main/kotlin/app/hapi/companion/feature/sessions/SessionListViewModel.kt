@@ -24,7 +24,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -402,9 +404,31 @@ class SessionListViewModel(
         }
     }
 
+    /**
+     * 独立于列表主状态的机器健康流（P0-3，2026-12-14）：CPU/内存每秒心跳只由
+     * `MachineHealthCard` 局部收集，不再触发整张 `SessionListScreen` 重组与全量排序。
+     */
+    val machineHealthById: StateFlow<Map<String, app.hapi.protocol.wire.MachineHealth>> =
+        machineStore.machines
+            .map { list ->
+                buildMap {
+                    list.forEach { m -> m.health?.let { put(m.id, it) } }
+                }
+            }
+            .distinctUntilChanged()
+            .stateIn(scope = scope, started = SharingStarted.Eagerly, initialValue = emptyMap())
+
+    private val healthPresentSentinel = app.hapi.protocol.wire.MachineHealth(collectedAt = 0L)
+
     val uiState: StateFlow<SessionListUiState> = combine(
         sessionStore.sessions,
-        machineStore.machines,
+        machineStore.machines
+            .map { list ->
+                list.map { m ->
+                    if (m.health != null) m.copy(health = healthPresentSentinel) else m
+                }
+            }
+            .distinctUntilChanged(),
         lastSeenStore.state,
         combine(
             combine(machineFilter, agentFilter, searchQuery, statusFilter, unreadOnly) { filter, agent, query, status, unread ->

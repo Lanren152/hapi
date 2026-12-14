@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +26,7 @@ import app.hapi.companion.ui.components.rememberHapiSheetState
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.spacing
+import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiTextButton
 
 /**
@@ -127,15 +126,12 @@ private fun PendingApprovalCard(
                         color = MaterialTheme.hapiSemantic.danger,
                     )
                 }
-                Button(
+                HapiPrimaryButton(
+                    text = stringResource(R.string.chat_perm_allow),
                     onClick = onAllow,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.hapi.progress,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Text(stringResource(R.string.chat_perm_allow))
-                }
+                    containerColor = MaterialTheme.hapi.progress,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
             }
         }
     }

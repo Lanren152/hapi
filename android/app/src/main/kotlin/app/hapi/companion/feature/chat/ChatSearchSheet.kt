@@ -57,12 +57,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.blocks.fileTypeStyle
 import app.hapi.companion.ui.components.A11yCacheRepair
+import app.hapi.companion.ui.components.HapiFullscreenOverlay
 import app.hapi.companion.ui.components.HapiSearchField
 import app.hapi.companion.ui.components.HapiSectionHeader
 import app.hapi.companion.ui.components.PillTabs
@@ -191,19 +190,18 @@ internal fun ChatSearchSheet(
             record.createdAt.takeIf { it > 0 }?.let { dayKeyOf(it) }
         }.size
     }
-    Dialog(
+    HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         A11yCacheRepair()
         // 走 App 的统一框架：Scaffold + CenterAlignedTopAppBar + TabRow，
-        // 与「会话文件」「设置」那些页长得一样（2026-10-18 曹大人：之前那版
-        // 顶着一排 FilterChip、没有标题栏，跟全 App 不是一个风格）。
-        // 面板保留 Dialog：模态焦点、返回键、输入法避让都靠它，拆成窗内浮层
-        // 会把 TalkBack 焦点漏到背后的聊天页（2026-11-06 评估）。只把底色换成
-        // 主题画布——Dialog 是独立窗口，不换的话从渐变页跳进一块纯色板。
-        Box(modifier = Modifier.fillMaxSize()) {
-            app.hapi.companion.ui.theme.HapiBackdrop()
+        // 与「会话文件」「设置」那些页长得一样。遵守底板唯一律，独立窗口直接
+        // 铺主题背景底色，不再私自挂载全屏动态 HapiBackdrop。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
             Scaffold(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
                 containerColor = Color.Transparent,

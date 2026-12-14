@@ -147,10 +147,12 @@ fun HapiOverlayHost(
                 .onGloballyPositioned { host.hostOrigin = it.positionInWindow() },
         ) {
             val visible = host.visibleEntry
+            val overlayActive = visible != null || host.menuEntry != null || host.dialogEntry != null
             Box(
                 Modifier
                     .fillMaxSize()
-                    .hazeSource(hazeState)
+                    // 仅在浮层/菜单/对话框在场时登记根层 Haze 采样源，避免常规滚动每帧做无用全屏采样。
+                    .then(if (overlayActive) Modifier.hazeSource(hazeState) else Modifier)
                     .graphicsLayer {
                         val p = host.progress.value
                         val scale = 1f - PageRecedeAmount * p

@@ -64,25 +64,37 @@ fun CacheDrawScope.softShadowTwoLayer(
     clipAbove: Boolean = false,
 ): DrawResult {
     val radius = cornerRadius.toPx()
-    val contact = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = fill.toArgb()
-        setShadowLayer(contactBlur.toPx(), 0f, contactOffsetY.toPx(), Color.Black.copy(alpha = contactAlpha).toArgb())
-    }
-    val ambient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = fill.toArgb()
-        setShadowLayer(ambientBlur.toPx(), 0f, ambientOffsetY.toPx(), Color.Black.copy(alpha = ambientAlpha).toArgb())
-    }
+    val contact = if (contactAlpha > 0f) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fill.toArgb()
+            setShadowLayer(contactBlur.toPx(), 0f, contactOffsetY.toPx(), Color.Black.copy(alpha = contactAlpha).toArgb())
+        }
+    } else null
+    val ambient = if (ambientAlpha > 0f) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fill.toArgb()
+            setShadowLayer(ambientBlur.toPx(), 0f, ambientOffsetY.toPx(), Color.Black.copy(alpha = ambientAlpha).toArgb())
+        }
+    } else null
     return onDrawBehind {
         if (clipAbove) clipRect(top = 0f) {
             drawIntoCanvas { canvas ->
                 // 先远后近：远影的填充会被近影盖住，只有散开的部分留在外面。
-                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
-                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+                if (ambient != null) {
+                    canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
+                }
+                if (contact != null) {
+                    canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+                }
             }
         } else {
             drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
-                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+                if (ambient != null) {
+                    canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, ambient)
+                }
+                if (contact != null) {
+                    canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, contact)
+                }
             }
         }
     }
