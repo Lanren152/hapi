@@ -25,6 +25,15 @@ describe('rich block instruction', () => {
         expect(prompt).toContain('shown to the user as plain text, never as a card');
     });
 
+    it('routes bare URLs and files to link/file cards', () => {
+        const prompt = withRichBlockInstruction('base');
+        expect(prompt).toContain('A bare URL in prose is a missed card');
+        expect(prompt).toContain('link: {"v":1,"type":"link"');
+        expect(prompt).toContain('file: {"v":1,"type":"file"');
+        expect(prompt).toContain('local file -> send_file');
+        expect(prompt).toContain('Never leave a bare URL or absolute path as the only content when a card can carry it.');
+    });
+
     it('keeps the openui section out when rich blocks are switched off', () => {
         expect(withRichBlockInstruction('base', { HAPI_RICH_BLOCKS: '0' })).toBe('base');
     });
