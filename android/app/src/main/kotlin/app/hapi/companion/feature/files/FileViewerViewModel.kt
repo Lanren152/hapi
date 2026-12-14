@@ -49,7 +49,7 @@ sealed interface FileContentUiState {
         /** Lowercased extension, fed to the `CodeBlock` highlighter. */
         val language: String?,
         val isMarkdown: Boolean,
-        /** HTML artifacts get the sandboxed preview by default. */
+        /** HTML artifacts open in the full WebView preview by default. */
         val isHtml: Boolean = false,
     ) : FileContentUiState
 
