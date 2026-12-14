@@ -6,6 +6,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -180,13 +181,22 @@ internal fun ChatStatusLine(
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, capsuleShape),
             )
         }
+    val transitionRunning =
+        !app.hapi.companion.ui.components.LocalPageTransitionSettled.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .animateContentSize(
                 // V2 §P1.6：和状态胶囊同一套尺寸弹簧（SpringSmooth / IntSize）。
-                animationSpec = Motion.Springs.smooth<IntSize>(),
+                // 转场期间直接落位（2026-12-14 二稿）：进场时上下文进度接入会触发
+                // 一次宽度动画，胶囊在半秒里被拉宽、文字被裁着挤出去，录屏里就是
+                // 一条白雾带。位移中不需要这笔动画，落位后照常弹簧。
+                animationSpec = if (transitionRunning) {
+                    snap<IntSize>()
+                } else {
+                    Motion.Springs.smooth<IntSize>()
+                },
             )
             .padding(
                 vertical = if (canTapStatus) 0.dp else 3.dp,

@@ -197,14 +197,10 @@ internal fun ChatScreen(
     // 首帧让位（2026-11-05）：从首页点进来，聊天页的第一次合成正好撞上横推
     // 动画，两边抢主线程，滑动就掉帧。转场没结束时先画一个轻量占位。
     val navSettled = enterSettled
-    // 骨架只服务「第一次进场」：进聊天时先画骨架，别和横推抢主线程。
-    // 返回时聊天页同样处于「未 settled」，但正文早就在屏上了——旧逻辑在这里
-    // 会把正文换回骨架，首帧正文蒸发，只剩三个空壳滑出（2026-12-14 录屏）。
-    var firstSettleDone by remember { mutableStateOf(navSettled) }
-    LaunchedEffect(navSettled) {
-        if (navSettled) firstSettleDone = true
-    }
-    val showSkeleton = !navSettled && !firstSettleDone
+    // 正文在进场第一帧就挂（2026-12-14 二稿）：旧逻辑转场期间画骨架、settled 后
+    // 再换正文，页停稳后还要空等一次首帧布局——录屏里 200ms 白屏后整屏硬弹。
+    // 现在转录区跟着页面一起滑入；加载中由 ChatStateMode.Loading 的骨架承担，
+    // 数据到达时再走一次短淡入。玻璃在转场期已挂起，首帧合成成本比之前低。
     // 聊天记录面板（顶栏入口）：我的消息 / 日期 / 文件。
     var historyOpen by remember { mutableStateOf(false) }
     val historyIndexing by viewModel.historyIndexing.collectAsState()
@@ -796,10 +792,7 @@ internal fun ChatScreen(
                             ChatStateMode.Loading -> ChatSkeleton(Modifier.fillMaxSize())
                             ChatStateMode.Failed -> LoadFailed(onRetry = viewModel::retry)
                             ChatStateMode.Empty -> EmptyChat()
-                            ChatStateMode.Transcript -> if (showSkeleton) {
-                                // 转场还没结束：画与消息同形的骨架，别在这一帧合成整页消息。
-                                ChatSkeleton(Modifier.fillMaxSize())
-                            } else ChatTranscript(
+                            ChatStateMode.Transcript -> ChatTranscript(
                                 state = state, paging = historyPaging, jumpToken = jumpToken,
                                 jumpingLatest = jumpingLatest,
                                 onViewport = viewModel::readingViewportChanged,
@@ -823,8 +816,7 @@ internal fun ChatScreen(
                     }
                     // 压在内容上方绘制：完成时 100% 补满再淡出，不会被转录区盖住。
                     InlineLoading(
-                        loading = mode == ChatStateMode.Loading ||
-                            (mode == ChatStateMode.Transcript && showSkeleton),
+                        loading = mode == ChatStateMode.Loading,
                         label = stringResource(R.string.chat_loading_messages),
                         slowLabel = stringResource(R.string.chat_loading_messages_slow),
                         modifier = Modifier

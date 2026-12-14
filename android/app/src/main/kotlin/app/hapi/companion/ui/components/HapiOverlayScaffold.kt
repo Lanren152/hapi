@@ -150,25 +150,18 @@ fun HapiOverlayScaffold(
     val myEntryId = (owner as? NavBackStackEntry)?.id
     val currentEntryId = LocalCurrentNavEntryId.current
     val isCurrentPage = currentEntryId == null || myEntryId == null || myEntryId == currentEntryId
-    val transitionStartedAt = LocalPageTransitionStartedAt.current
-    val transitionDurationMs = LocalPageTransitionDurationMs.current
-    val lateArrival = transitionStartedAt > 0L &&
-        transitionDurationMs > 0L &&
-        SystemClock.uptimeMillis() - transitionStartedAt > transitionDurationMs / 2L
-    val isPop = LocalPageTransitionIsPop.current
-    // 旧页永远不铺遮罩：它马上会被销毁，铺上去只会让整页在退场时变暗。
-    // 返回也不铺：返回动画只有 200ms，目标页经常在动画结束后才组合出来，
-    // 遮罩只会变成旧页上的一层彩色洗白（2026-11-28 曹大人报）。
-    val transitionSettled = when {
-        !isCurrentPage -> true
-        isPop -> true
-        lateArrival -> true
-        else -> LocalPageTransitionSettled.current
-    }
-    // 转场板（V2 §P1.4）：转场期间整页铺同一帧背景，落位当帧直接撤掉。
-    // 旧版在 settle 之后再淡 120ms，等于页停稳后整页又亮一下（用户实测是「闪」）；
-    // 现在由转场状态本身驱动，进出都在同一条时间线上，页停 = 板撤。
-    val veilAlpha = if (transitionSettled) 0f else 1f
+    // 转场板（V2 §P1.4，2026-12-14 二稿）：只认「转场是否真的在跑」这一个信号。
+    //
+    // 旧版还挂了两个例外：返回不铺、晚到的页不铺。它们的出发点是不想让遮罩
+    // 盖在旧页上「洗白」，但结果是当前页在自己的组合帧里常常同时命中例外，
+    // 转场全程透明——两页文字直接叠在一起（录屏：聊天页里透出会话列表，
+    // 返回时列表标题压在聊天正文上）。
+    //
+    // 现在：旧页（非当前页）不铺，当前页全程铺满不透明底，落位当帧撤掉。
+    // 返回时目标列表页就是「当前页」，它的底板正好盖住滑出的聊天页；
+    // 晚组合进来的页面，第一帧就带底板，也不会闪出透明的一帧。
+    val transitionRunning = !LocalPageTransitionSettled.current
+    val veilAlpha = if (isCurrentPage && transitionRunning) 1f else 0f
 
     val pageHaze = rememberHazeState()
 
@@ -213,26 +206,32 @@ fun HapiOverlayScaffold(
                 // 这里在顶栏那一带画 16dp 模糊，往下渐隐。滚动文字从标题下
                 // 穿过时是化开的，不带一层能读出来的重影；遮罩仍压在上面管
                 // 对比度。页面没登记采样源时这一层是透明的，等于没画。
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(total)
-                        .hazeEffect(
-                            state = pageHaze,
-                            style = HazeStyle(
-                                backgroundColor = Color.Transparent,
-                                tints = emptyList(),
-                                blurRadius = 16.dp,
-                                noiseFactor = 0f,
-                                fallbackTint = HazeTint(Color.Transparent),
-                            ),
-                        ) {
-                            progressive = HazeProgressive.verticalGradient(
-                                startIntensity = 1f,
-                                endIntensity = 0f,
-                            )
-                        },
-                )
+                //
+                // 转场期间不铺（2026-12-14 二稿）：这一层不在 hapiLiquidGlass
+                // 的挂起范围里，位移中仍在按旧坐标采样顶栏那 260px——录屏里
+                // 「CPU 39%」和首行标题被水平切碎，就是它。落位当帧恢复。
+                if (!transitionRunning) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(total)
+                            .hazeEffect(
+                                state = pageHaze,
+                                style = HazeStyle(
+                                    backgroundColor = Color.Transparent,
+                                    tints = emptyList(),
+                                    blurRadius = 16.dp,
+                                    noiseFactor = 0f,
+                                    fallbackTint = HazeTint(Color.Transparent),
+                                ),
+                            ) {
+                                progressive = HazeProgressive.verticalGradient(
+                                    startIntensity = 1f,
+                                    endIntensity = 0f,
+                                )
+                            },
+                    )
+                }
                 // 遮罩浓度全页统一 0.85 / 0.85 / 0.72 / 0.40（2026-12-13 曹大人）。
                 // 标准只有一条：滚到标题底下的正文透出来也能看清，标题不被吃掉。
                 // 0.72 的实区压住标题带，页面底光从顶栏透上来约三成，暗带是一条
