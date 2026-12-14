@@ -96,6 +96,10 @@ import { useRunAnnouncement } from '@/components/AssistantChat/useRunAnnouncemen
 import { CursorMigrationBanner } from '@/components/CursorMigrationBanner'
 import { TeamPanel } from '@/components/TeamPanel'
 import { SessionStatusPanel } from '@/components/SessionStatusPanel'
+import { PendingApprovalsDialog } from '@/components/AssistantChat/PendingApprovalsDialog'
+import { RunStatusDialog } from '@/components/AssistantChat/RunStatusDialog'
+import { pendingApprovalsFromAgentState } from '@/lib/pendingApprovals'
+import { useMediaPrefetch } from '@/hooks/useMediaPrefetch'
 import { buildSessionStatusData } from '@/chat/sessionStatus'
 import { usePlatform } from '@/hooks/usePlatform'
 import { getToolCardDisplayPresentation, useToolCardDisplayMode } from '@/hooks/useToolCardDisplayMode'
@@ -756,6 +760,29 @@ function SessionChatInner(props: SessionChatProps) {
         attachments: [],
     })
     const [outlineOpen, setOutlineOpen] = useState(props.initialOutlineOpen ?? false)
+    const [approvalsOpen, setApprovalsOpen] = useState(false)
+    const [runStatusOpen, setRunStatusOpen] = useState(false)
+    const pendingApprovals = useMemo(
+        () => pendingApprovalsFromAgentState(props.session.agentState),
+        [props.session.agentState]
+    )
+    useEffect(() => {
+        if (pendingApprovals.length === 0) {
+            setApprovalsOpen(false)
+        }
+    }, [pendingApprovals.length])
+    useEffect(() => {
+        setApprovalsOpen(false)
+        setRunStatusOpen(false)
+    }, [props.session.id])
+    const handleAllowApproval = useCallback(async (requestId: string) => {
+        await props.api.approvePermission(props.session.id, requestId)
+        props.onRefresh()
+    }, [props.api, props.session.id, props.onRefresh])
+    const handleDenyApproval = useCallback(async (requestId: string) => {
+        await props.api.denyPermission(props.session.id, requestId)
+        props.onRefresh()
+    }, [props.api, props.session.id, props.onRefresh])
     const [terminalVisible, setTerminalVisible] = useState(false)
     useEffect(() => {
         if (!props.initialOutlineOpen) {
@@ -1579,6 +1606,7 @@ function SessionChatInner(props: SessionChatProps) {
         () => reconcileChatBlocks(reduced.blocks, blocksByIdRef.current),
         [reduced.blocks]
     )
+    useMediaPrefetch(props.api, props.session.id, reconciled.blocks)
     const sessionStatus = useMemo(
         () => buildSessionStatusData({
             goal: reduced.latestGoal,
@@ -1876,6 +1904,15 @@ function SessionChatInner(props: SessionChatProps) {
         setOutlineOpen((open) => !open)
     }, [])
 
+    const handleJumpToSearchMatch = useCallback((messageId: string, query: string) => {
+        navigate({
+            to: '/sessions/$sessionId',
+            params: { sessionId: props.session.id },
+            search: (prev) => ({ ...prev, messageId, messageQuery: query }),
+            ...PRESERVE_SESSION_SIDEBAR_SCROLL,
+        })
+    }, [navigate, props.session.id])
+
     const handleViewTerminal = useCallback(() => {
         navigate({
             to: '/sessions/$sessionId/terminal',
@@ -2103,6 +2140,19 @@ function SessionChatInner(props: SessionChatProps) {
 
             {sessionStatus ? <SessionStatusPanel data={sessionStatus} /> : null}
 
+            <PendingApprovalsDialog
+                isOpen={approvalsOpen}
+                onClose={() => setApprovalsOpen(false)}
+                requests={pendingApprovals}
+                onAllow={handleAllowApproval}
+                onDeny={handleDenyApproval}
+            />
+            <RunStatusDialog
+                isOpen={runStatusOpen}
+                onClose={() => setRunStatusOpen(false)}
+                data={sessionStatus}
+            />
+
             <div className="flex flex-col min-h-0 flex-1">
             {props.session.teamState && (
                 <TeamPanel teamState={props.session.teamState} />
@@ -2182,6 +2232,8 @@ function SessionChatInner(props: SessionChatProps) {
                         outlineOpen={outlineOpen}
                         outlineItems={outlineItems}
                         outlineFiles={outlineFiles}
+                        outlineSearchBlocks={reconciled.blocks}
+                        onJumpToSearchMatch={handleJumpToSearchMatch}
                         onOutlineOpenChange={setOutlineOpen}
                         initialTargetMessageId={props.initialTargetMessageId}
                         initialTargetMessageQuery={props.initialTargetMessageQuery}
@@ -2459,6 +2511,9 @@ function SessionChatInner(props: SessionChatProps) {
                         onClearSendError={handleClearSendError}
                         onSuppressSendErrorRestore={props.onSuppressSendErrorRestore}
                         pendingSendIntentRef={pendingSendIntentRef}
+                        runStatusAvailable={sessionStatus !== null}
+                        onOpenApprovals={() => setApprovalsOpen(true)}
+                        onOpenRunStatus={() => setRunStatusOpen(true)}
                         />
                     </div>
                     </div>

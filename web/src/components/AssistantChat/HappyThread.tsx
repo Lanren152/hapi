@@ -5,9 +5,11 @@ import type { ComponentProps } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import type { HappyRuntimeExtras } from '@/lib/assistant-runtime'
-import type { Session, SessionContentMatch, SessionMetadataSummary } from '@/types/api'
+import type { Session, SessionContentMatch, SessionContentMatchesResponse, SessionMetadataSummary } from '@/types/api'
+import type { ChatBlock } from '@/chat/types'
 import type { ConversationOutlineItem } from '@/chat/outline'
 import {
+    buildConversationSearchHits,
     buildOutlineMonthCells,
     findConversationMessageAnchor,
     findConversationMessageTextRange,
@@ -575,6 +577,11 @@ function outlineFileBadgeColor(ext: string | undefined): string {
 export function ConversationOutlinePanel(props: {
     items: readonly ConversationOutlineItem[]
     files?: readonly ConversationOutlineItem[]
+    /** Loaded chat blocks for full-text search (aligned with Android ChatSearchSheet). */
+    searchBlocks?: readonly ChatBlock[]
+    /** Server-side whole-session search when the loaded window misses older turns. */
+    remoteSearch?: (query: string, signal: AbortSignal) => Promise<SessionContentMatchesResponse>
+    onRemoteSelect?: (match: SessionContentMatch, query: string) => void
     hasMoreMessages: boolean
     isLoadingMoreMessages: boolean
     onLoadMore: () => void
@@ -587,6 +594,51 @@ export function ConversationOutlinePanel(props: {
     const [tab, setTab] = useState<OutlineTab>('messages')
     const [searchQuery, setSearchQuery] = useState('')
     const normalizedSearchQuery = searchQuery.trim()
+    const fullTextHits = useMemo(
+        () => props.searchBlocks ? buildConversationSearchHits(props.searchBlocks, normalizedSearchQuery) : null,
+        [props.searchBlocks, normalizedSearchQuery]
+    )
+    const fullTextSearchActive = fullTextHits !== null && normalizedSearchQuery.length > 0
+    const [remoteHits, setRemoteHits] = useState<SessionContentMatch[]>([])
+    const [remoteBusy, setRemoteBusy] = useState(false)
+    const [remoteFailed, setRemoteFailed] = useState(false)
+    const remoteSearch = props.remoteSearch
+
+    useEffect(() => {
+        setRemoteHits([])
+        setRemoteBusy(false)
+        setRemoteFailed(false)
+        if (!remoteSearch || normalizedSearchQuery.length < 2) return
+        const controller = new AbortController()
+        let cancelled = false
+        const timer = window.setTimeout(() => {
+            setRemoteBusy(true)
+            void remoteSearch(normalizedSearchQuery, controller.signal)
+                .then((response) => {
+                    if (!cancelled) setRemoteHits(response.matches)
+                })
+                .catch(() => {
+                    if (!cancelled) setRemoteFailed(true)
+                })
+                .finally(() => {
+                    if (!cancelled) setRemoteBusy(false)
+                })
+        }, 350)
+        return () => {
+            cancelled = true
+            window.clearTimeout(timer)
+            controller.abort()
+        }
+    }, [normalizedSearchQuery, remoteSearch])
+
+    const remoteOnlyHits = useMemo(() => {
+        if (!fullTextHits || fullTextHits.length === 0) return remoteHits
+        return remoteHits.filter((match) => !fullTextHits.some((hit) => (
+            hit.targetMessageId === match.messageId
+            || hit.targetMessageId.endsWith(`:${match.messageId}`)
+            || hit.targetMessageId.includes(`:${match.messageId}:`)
+        )))
+    }, [fullTextHits, remoteHits])
     const filteredItems = useMemo(() => {
         if (normalizedSearchQuery.length === 0) {
             return props.items
@@ -742,12 +794,15 @@ export function ConversationOutlinePanel(props: {
                 </div>
                 {searchActive ? (
                     <div className="mt-1.5 text-right text-xs text-[var(--app-hint)]" aria-live="polite">
-                        {t('session.outline.searchResults', {
-                            matched: searchMatched,
-                            total: searchTotal
-                        })}
+                        {fullTextSearchActive
+                            ? t('session.outline.localResults', { n: fullTextHits.length })
+                            : t('session.outline.searchResults', {
+                                matched: searchMatched,
+                                total: searchTotal
+                            })}
                     </div>
                 ) : null}
+                {fullTextSearchActive ? null : (
                 <div role="tablist" aria-label={t('session.outline.title')} className="mt-2 flex gap-1">
                     {tabs.map((entry) => (
                         <button
@@ -766,10 +821,89 @@ export function ConversationOutlinePanel(props: {
                         </button>
                     ))}
                 </div>
+                )}
             </div>
 
             <div className="app-scroll-y min-h-0 flex-1 p-2">
-                {tab === 'messages' ? (
+                {fullTextSearchActive ? (
+                    fullTextHits.length === 0 && remoteOnlyHits.length === 0 && !remoteBusy ? (
+                        <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
+                            {remoteFailed ? t('session.outline.remoteFailed') : t('session.outline.noResults')}
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {fullTextHits.length > 0 ? (
+                                <div className="space-y-1">
+                                    {fullTextHits.map((hit) => {
+                                        const createdAt = new Date(hit.createdAt)
+                                        return (
+                                            <button
+                                                key={hit.id}
+                                                type="button"
+                                                onClick={() => props.onSelect({
+                                                    id: hit.id,
+                                                    targetMessageId: hit.targetMessageId,
+                                                    kind: hit.isUser ? 'user' : 'agent',
+                                                    label: hit.excerpt,
+                                                    createdAt: hit.createdAt
+                                                })}
+                                                className="block w-full min-w-0 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                                            >
+                                                <span className="flex min-w-0 items-center gap-2 text-[11px] font-medium text-[var(--app-hint)]">
+                                                    <span>{t(hit.isUser ? 'session.outline.roleUser' : 'session.outline.roleAgent')}</span>
+                                                    <time dateTime={createdAt.toISOString()} title={formatMessageTimestampTitle(createdAt)}>
+                                                        {formatOutlineTimestamp(createdAt, locale)}
+                                                    </time>
+                                                </span>
+                                                <span className="mt-0.5 line-clamp-3 text-sm leading-snug text-[var(--app-fg)]">
+                                                    {hit.excerpt}
+                                                </span>
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                            ) : null}
+                            {remoteBusy ? (
+                                <div className="flex items-center gap-2 px-2 py-2 text-xs text-[var(--app-hint)]">
+                                    <Spinner size="sm" label={null} />
+                                    {t('session.outline.remoteSearching')}
+                                </div>
+                            ) : null}
+                            {remoteOnlyHits.length > 0 ? (
+                                <div>
+                                    <div className="px-2 pb-1 text-[11px] font-semibold text-[var(--app-hint)]">
+                                        {t('session.outline.remoteResults', { n: remoteOnlyHits.length })}
+                                    </div>
+                                    <div className="space-y-1">
+                                        {remoteOnlyHits.map((match) => {
+                                            const createdAt = new Date(match.createdAt)
+                                            return (
+                                                <button
+                                                    key={match.messageId}
+                                                    type="button"
+                                                    onClick={() => props.onRemoteSelect?.(match, normalizedSearchQuery)}
+                                                    className="block w-full min-w-0 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                                                >
+                                                    <span className="flex min-w-0 items-center gap-2 text-[11px] font-medium text-[var(--app-hint)]">
+                                                        <span>{t(match.role === 'user' ? 'session.outline.roleUser' : 'session.outline.roleAgent')}</span>
+                                                        {match.createdAt > 0 ? (
+                                                            <time dateTime={createdAt.toISOString()} title={formatMessageTimestampTitle(createdAt)}>
+                                                                {formatOutlineTimestamp(createdAt, locale)}
+                                                            </time>
+                                                        ) : null}
+                                                    </span>
+                                                    <span className="mt-0.5 line-clamp-3 text-sm leading-snug text-[var(--app-fg)]">
+                                                        {match.snippet}
+                                                    </span>
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                </div>
+                            ) : null}
+                        </div>
+                    )
+                ) : tab === 'messages' ? (
                     props.items.length === 0 ? (
                         <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
                             {t('session.outline.empty')}
@@ -965,8 +1099,11 @@ export function HappyThread(props: {
     outlineOpen: boolean
     outlineItems: readonly ConversationOutlineItem[]
     outlineFiles?: readonly ConversationOutlineItem[]
+    outlineSearchBlocks?: readonly ChatBlock[]
     onOutlineOpenChange: (open: boolean) => void
     onOutlineItemClick?: (item: ConversationOutlineItem) => void
+    /** Navigate to a server-side search hit (loads its context window). */
+    onJumpToSearchMatch?: (messageId: string, query: string) => void
     initialTargetMessageId?: string
     initialTargetMessageQuery?: string
     searchRequestId?: number
@@ -984,6 +1121,19 @@ export function HappyThread(props: {
         (imageId: string) => props.api.getGeneratedImageBlob(props.sessionId, imageId),
         [props.api, props.sessionId]
     )
+    const remoteSearchSessionContent = useCallback(
+        (query: string, signal: AbortSignal) => props.api.searchSessionContentMatches(
+            props.sessionId,
+            query,
+            500,
+            signal
+        ),
+        [props.api, props.sessionId]
+    )
+    const handleRemoteSearchSelect = useCallback((match: SessionContentMatch, query: string) => {
+        props.onJumpToSearchMatch?.(match.messageId, query)
+        props.onOutlineOpenChange(false)
+    }, [props.onJumpToSearchMatch, props.onOutlineOpenChange])
     const shareTitle = shareTurn ? getSessionTitle(props.session) : ''
     const shareRelativeTimeTick = useMinuteTick(headerMetadata.lastActive && shareDialogOpen)
     const shareMetadataItems = useMemo(() => {
@@ -2910,6 +3060,9 @@ export function HappyThread(props: {
                         <ConversationOutlinePanel
                             items={props.outlineItems}
                             files={props.outlineFiles ?? []}
+                            searchBlocks={props.outlineSearchBlocks}
+                            remoteSearch={remoteSearchSessionContent}
+                            onRemoteSelect={handleRemoteSearchSelect}
                             hasMoreMessages={props.hasMoreMessages}
                             isLoadingMoreMessages={props.isLoadingMoreMessages}
                             onLoadMore={() => {

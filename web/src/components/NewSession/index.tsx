@@ -85,6 +85,7 @@ import { resolvePermissionModeForFlavor } from '@hapi/protocol/peerSpawnDefaults
 import { SessionTypeSelector } from './SessionTypeSelector'
 import { PermissionField } from './PermissionField'
 import { usesNativePermissionSelect, usesSharedPermissionModeState, LEGACY_YOLO_BRIDGE_AGENTS } from '@/lib/codexFamilyPermissionAgents'
+import { loadNewSessionDefaults, newSessionDefaultsToPreferred } from '@/lib/newSessionDefaults'
 import { CodexSessionSyncDialog } from '@/components/CodexSessionSyncDialog'
 import { PiSessionImportDialog } from '@/components/PiSessionImportDialog'
 import { OpencodeSessionImportDialog } from '@/components/OpencodeSessionImportDialog'
@@ -353,9 +354,8 @@ export function NewSession(props: {
             hubPeerSpawnDefaults.permissionMode,
             targetAgent
         )
-        const savedLaunch = machineId
-            ? loadPreferredLaunchSettings(machineId, targetAgent)
-            : null
+        const savedLaunch = newSessionDefaultsToPreferred(loadNewSessionDefaults(targetAgent))
+            ?? (machineId ? loadPreferredLaunchSettings(machineId, targetAgent) : null)
         if (!editedPermissionRef.current && !savedLaunch?.permissionMode) {
             if (
                 legacyYoloBridge?.agent === targetAgent
@@ -1095,13 +1095,18 @@ export function NewSession(props: {
             return
         }
 
-        const savedLaunch = loadPreferredLaunchSettings(machineId, agent)
+        const explicitDefault = loadNewSessionDefaults(agent)
+        const savedLaunch = newSessionDefaultsToPreferred(explicitDefault)
+            ?? loadPreferredLaunchSettings(machineId, agent)
         const preferred = resolvePreferredLaunchSettings(
             agent,
             savedLaunch,
             legacyYoloBridge?.agent === agent ? legacyYoloBridge.enabled : null,
             hubPermissionModeRef.current
         )
+        if (explicitDefault && !usesNativeSelect && agent !== 'grok' && !editedPermissionRef.current) {
+            setYoloMode(explicitDefault.yolo)
+        }
 
         const hubModel = hubModelsRef.current?.[agent]?.trim()
         // Explicit saved `auto` is native Default — do not replace with hub model.

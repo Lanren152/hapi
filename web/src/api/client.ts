@@ -77,6 +77,7 @@ import type {
     UploadFileResponse
 } from '@hapi/protocol/apiTypes'
 import { fetchThroughAuthProxy } from '@/api/authProxy'
+import { createJsonBase64BodyStream } from '@/lib/streamingBase64'
 import { FOLLOW_SESSION_REDIRECTS_HEADER } from '@hapi/protocol'
 import type { SessionReadState, SessionReadStateRequest, AgentFlavor, MessageDeliveryMode } from '@hapi/protocol'
 import type { CancelMessageResponse, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
@@ -224,6 +225,14 @@ export class ApiError extends Error {
         this.status = status
         this.code = code
         this.body = body
+    }
+}
+
+/** Thrown when this browser cannot send a streaming request body; callers fall back to a buffered upload. */
+export class StreamingUploadUnsupportedError extends Error {
+    constructor() {
+        super('Streaming upload is not supported in this browser')
+        this.name = 'StreamingUploadUnsupportedError'
     }
 }
 
@@ -646,6 +655,69 @@ export class ApiClient {
         return await res.blob()
     }
 
+    /**
+     * Same as getGeneratedImageBlob but streams the response body so callers
+     * can show download progress (and reuse the bytes for the local media cache).
+     */
+    async getGeneratedImageBlobWithProgress(
+        sessionId: string,
+        imageId: string,
+        options?: {
+            onProgress?: (loaded: number, total: number | null) => void
+            signal?: AbortSignal
+        },
+        attempt: number = 0,
+        overrideToken?: string | null
+    ): Promise<Blob> {
+        const headers = new Headers()
+        const liveToken = this.getToken ? this.getToken() : null
+        const authToken = overrideToken !== undefined
+            ? (overrideToken ?? (liveToken ?? this.token))
+            : (liveToken ?? this.token)
+        if (authToken) {
+            headers.set('authorization', `Bearer ${authToken}`)
+        }
+        const url = this.buildUrl(`/api/sessions/${encodeURIComponent(sessionId)}/generated-images/${encodeURIComponent(imageId)}`)
+        let res = await fetchThroughAuthProxy(url, { headers, signal: options?.signal })
+        if (res.status === 304) {
+            res = await fetchThroughAuthProxy(url, { headers, cache: 'force-cache', signal: options?.signal })
+        }
+        if (res.status === 401 && attempt === 0 && this.onUnauthorized) {
+            const refreshed = await this.onUnauthorized()
+            if (refreshed) {
+                this.token = refreshed
+                return await this.getGeneratedImageBlobWithProgress(sessionId, imageId, options, attempt + 1, refreshed)
+            }
+        }
+        if (!res.ok) {
+            throw new ApiError(`HTTP ${res.status}`, res.status, undefined, await res.text().catch(() => undefined))
+        }
+        const contentLength = res.headers.get('content-length')
+        const total = contentLength !== null && Number.isFinite(Number(contentLength)) ? Number(contentLength) : null
+        if (!res.body) {
+            const blob = await res.blob()
+            options?.onProgress?.(blob.size, total ?? blob.size)
+            return blob
+        }
+        const reader = res.body.getReader()
+        const chunks: BlobPart[] = []
+        let loaded = 0
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value) {
+                const copy = new Uint8Array(value.byteLength)
+                copy.set(value)
+                chunks.push(copy.buffer)
+                loaded += value.byteLength
+                options?.onProgress?.(loaded, total)
+            }
+        }
+        const blob = new Blob(chunks, { type: res.headers.get('content-type') ?? 'application/octet-stream' })
+        options?.onProgress?.(blob.size, total ?? blob.size)
+        return blob
+    }
+
     async readSessionFile(sessionId: string, path: string, maxBytes?: number): Promise<FileReadResponse> {
         const params = new URLSearchParams()
         params.set('path', path)
@@ -670,6 +742,95 @@ export class ApiClient {
             method: 'POST',
             body: JSON.stringify({ filename, content, mimeType })
         })
+    }
+
+    /**
+     * Streams a large upload as JSON `{filename, mimeType, content:<base64>}` using a
+     * ReadableStream request body, reporting byte progress as chunks are consumed.
+     * Throws StreamingUploadUnsupportedError when the environment cannot stream bodies.
+     */
+    async uploadFileStreaming(
+        sessionId: string,
+        filename: string,
+        file: Blob,
+        mimeType: string,
+        options?: {
+            onProgress?: (loaded: number, total: number) => void
+            signal?: AbortSignal
+        },
+        attempt: number = 0,
+        overrideToken?: string | null
+    ): Promise<UploadFileResponse> {
+        if (typeof ReadableStream === 'undefined' || typeof Blob.prototype.stream !== 'function') {
+            throw new StreamingUploadUnsupportedError()
+        }
+        const path = `/api/sessions/${encodeURIComponent(sessionId)}/upload`
+        const prefix = `{"filename":${JSON.stringify(filename)},"mimeType":${JSON.stringify(mimeType)},"content":"`
+        const suffix = '"}'
+        const headers = new Headers()
+        const liveToken = this.getToken ? this.getToken() : null
+        const authToken = overrideToken !== undefined
+            ? (overrideToken ?? (liveToken ?? this.token))
+            : (liveToken ?? this.token)
+        if (authToken) {
+            headers.set('authorization', `Bearer ${authToken}`)
+        }
+        headers.set(FOLLOW_SESSION_REDIRECTS_HEADER, '1')
+        headers.set('content-type', 'application/json')
+
+        let sawProgress = false
+        const body = createJsonBase64BodyStream(file, prefix, suffix, {
+            signal: options?.signal,
+            onProgress: (loaded, total) => {
+                sawProgress = true
+                options?.onProgress?.(loaded, total)
+            }
+        })
+
+        let res: Response
+        try {
+            res = await fetchThroughAuthProxy(this.buildUrl(path), {
+                method: 'POST',
+                headers,
+                body,
+                signal: options?.signal,
+                duplex: 'half'
+            } as RequestInit & { duplex: 'half' })
+        } catch (error) {
+            if (error instanceof TypeError && !sawProgress) {
+                throw new StreamingUploadUnsupportedError()
+            }
+            throw error
+        }
+
+        if (res.status === 401) {
+            try {
+                void body.cancel()
+            } catch {
+                // Stream is locked by fetch; nothing else to release.
+            }
+            if (attempt === 0 && this.onUnauthorized) {
+                const refreshed = await this.onUnauthorized()
+                if (refreshed) {
+                    this.token = refreshed
+                    return await this.uploadFileStreaming(sessionId, filename, file, mimeType, options, attempt + 1, refreshed)
+                }
+            }
+            throw new Error('Session expired. Please sign in again.')
+        }
+
+        if (!res.ok) {
+            const bodyText = await res.text().catch(() => '')
+            const code = parseErrorCode(bodyText)
+            throw new ApiError(
+                `HTTP ${res.status} ${res.statusText}: ${bodyText}`,
+                res.status,
+                code,
+                bodyText || undefined
+            )
+        }
+
+        return await res.json() as UploadFileResponse
     }
 
     async deleteUploadFile(sessionId: string, path: string): Promise<DeleteUploadResponse> {

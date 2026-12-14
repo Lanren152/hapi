@@ -220,9 +220,17 @@ export function StatusBar(props: {
     copilotAgentMode?: import('@hapi/protocol').CopilotAgentMode
     agentFlavor?: string | null
     voiceStatus?: ConversationStatus
+    /** True when the session has a goal / task list / subagent / background command to show. */
+    runStatusAvailable?: boolean
+    onOpenApprovals?: () => void
+    onOpenRunStatus?: () => void
 }) {
     const { t, locale } = useTranslation()
     const { preferences: headerMetadata } = useSessionHeaderMetadata()
+    const pendingCount = Object.keys(props.agentState?.requests ?? {}).length
+    const canOpenPending = pendingCount > 0 && Boolean(props.onOpenApprovals)
+    const canOpenRunStatus = Boolean(props.runStatusAvailable) && Boolean(props.onOpenRunStatus)
+    const canTapStatus = canOpenPending || canOpenRunStatus
     const connectionStatus = useMemo(
         () => getConnectionStatus(props.active, props.thinking, props.agentState, props.voiceStatus, props.backgroundTaskCount ?? 0, t, locale),
         [props.active, props.thinking, props.agentState, props.voiceStatus, props.backgroundTaskCount, t, locale]
@@ -300,12 +308,38 @@ export function StatusBar(props: {
         <div className="flex min-w-0 items-baseline justify-between gap-2 px-2 pb-1">
             <div className="flex min-w-0 items-baseline gap-2">
                 <div className="relative top-px sm:top-0.5 flex shrink-0 items-center gap-1.5">
-                    <span
-                        className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`}
-                    />
-                    <span className={`whitespace-nowrap text-xs ${connectionStatus.color}`}>
-                        {connectionStatus.text}
-                    </span>
+                    {canTapStatus ? (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                if (canOpenPending) props.onOpenApprovals?.()
+                                else props.onOpenRunStatus?.()
+                            }}
+                            aria-label={canOpenPending
+                                ? t('session.pending.openA11y', { n: pendingCount })
+                                : t('session.status.openA11y')}
+                            className="flex min-w-0 items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-1 focus-visible:ring-[var(--app-link)]"
+                        >
+                            <span
+                                className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`}
+                            />
+                            <span className={`whitespace-nowrap text-xs ${connectionStatus.color}`}>
+                                {connectionStatus.text}
+                            </span>
+                            <span className="whitespace-nowrap text-xs text-[var(--app-link)]">
+                                {canOpenPending ? t('session.pending.open') : t('session.status.open')}
+                            </span>
+                        </button>
+                    ) : (
+                        <>
+                            <span
+                                className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`}
+                            />
+                            <span className={`whitespace-nowrap text-xs ${connectionStatus.color}`}>
+                                {connectionStatus.text}
+                            </span>
+                        </>
+                    )}
                 </div>
                 {contextUsageLabel ? (
                     <Popover.Root>

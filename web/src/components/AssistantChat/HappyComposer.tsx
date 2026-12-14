@@ -414,6 +414,10 @@ export function HappyComposer(props: {
     attachmentOrderRef?: MutableRefObject<string[]>
     /** Chip hover / aria-label resolver (SessionChat → useSessions). */
     resolveSessionMentionTooltip?: (id: string, title: string) => SessionMentionResolveResult
+    /** Run status dialog entry (status bar). */
+    runStatusAvailable?: boolean
+    onOpenApprovals?: () => void
+    onOpenRunStatus?: () => void
 }) {
     const { t } = useTranslation()
     const {
@@ -472,6 +476,9 @@ export function HappyComposer(props: {
         pendingSendIntentRef,
         attachmentOrderRef: externalAttachmentOrderRef,
         resolveSessionMentionTooltip,
+        runStatusAvailable,
+        onOpenApprovals,
+        onOpenRunStatus,
     } = props
 
     // Use ?? so missing values fall back to default (destructuring defaults only handle undefined)
@@ -2292,6 +2299,9 @@ export function HappyComposer(props: {
                         copilotAgentMode={copilotAgentMode}
                         agentFlavor={agentFlavor}
                         voiceStatus={effectiveVoiceStatus}
+                        runStatusAvailable={runStatusAvailable}
+                        onOpenApprovals={onOpenApprovals}
+                        onOpenRunStatus={onOpenRunStatus}
                     />
 
                     {dictationActive && dictation.partialTranscript ? (

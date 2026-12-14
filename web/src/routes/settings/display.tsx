@@ -12,6 +12,7 @@ import { useThemeColors, type ThemeColorKeyId } from '@/hooks/useThemeColors'
 import { useSessionHeaderMetadata, type SessionHeaderMetadataKey } from '@/hooks/useSessionHeaderMetadata'
 import { useAppBadgePreference } from '@/hooks/useAppBadgePreference'
 import { useOpenExternalLinksInNewTab } from '@/hooks/useOpenExternalLinksInNewTab'
+import { useAmbientMotion } from '@/hooks/useAmbientMotion'
 import { SettingsChoiceGroup, SettingsFieldLabel, SettingsPageContent, SettingsRow, SettingsSection, SettingsSwitch } from '@/components/settings/SettingsPrimitives'
 
 function MinusIcon() {
@@ -143,6 +144,7 @@ export default function SettingsDisplayPage() {
     const { appBadgeEnabled, setAppBadgeEnabled } = useAppBadgePreference()
     const { openExternalLinksInNewTab, setOpenExternalLinksInNewTab } = useOpenExternalLinksInNewTab()
     const { preferences: sessionHeaderMetadata, setPreference: setSessionHeaderMetadata } = useSessionHeaderMetadata()
+    const { ambientMotion, setAmbientMotion } = useAmbientMotion()
     const sessionHeaderOptions: ReadonlyArray<{ key: SessionHeaderMetadataKey; labelKey: string }> = [
         { key: 'showLabels', labelKey: 'settings.display.sessionHeader.showLabels' },
         { key: 'agent', labelKey: 'settings.display.sessionHeader.agent' },
@@ -169,6 +171,12 @@ export default function SettingsDisplayPage() {
                 />
                 <ColorThemePicker />
                 <ThemeColorControls />
+                <SettingsSwitch
+                    label={t('settings.display.ambientMotion')}
+                    description={t('settings.display.ambientMotion.desc')}
+                    checked={ambientMotion}
+                    onChange={setAmbientMotion}
+                />
             </SettingsSection>
 
             <SettingsSection title={t('settings.display.typography')}>

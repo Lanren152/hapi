@@ -18,6 +18,7 @@ import { ImagePreview } from '@/components/ImagePreview'
 import { FileIcon } from '@/components/FileIcon'
 import { useTranslation } from '@/lib/use-translation'
 import { inlineMediaLabelKey, isInlineAudioMimeType, isInlineImageMimeType, isInlineVideoMimeType } from '@/lib/generatedInlineMedia'
+import { loadGeneratedMediaCached } from '@/lib/mediaDownload'
 
 function isToolCallBlock(value: unknown): value is ToolCallBlock {
     if (!isObject(value)) return false
@@ -71,6 +72,7 @@ export function GeneratedImageCard(props: { block: GeneratedImageBlock }) {
     const [fileSize, setFileSize] = useState<number | undefined>(undefined)
     const [error, setError] = useState<string | null>(null)
     const [imageStyle, setImageStyle] = useState<CSSProperties | undefined>(undefined)
+    const [progress, setProgress] = useState<number | null>(null)
     const [loadMedia, setLoadMedia] = useState(false)
     const objectUrlRef = useRef<string | null>(null)
     const isVideo = isInlineVideoMimeType(props.block.mimeType)
@@ -106,10 +108,21 @@ export function GeneratedImageCard(props: { block: GeneratedImageBlock }) {
         setFileSize(undefined)
         setImageStyle(undefined)
         setError(null)
+        setProgress(null)
 
-        void ctx.api.getGeneratedImageBlob(ctx.sessionId, props.block.imageId)
+        void loadGeneratedMediaCached(ctx.api, ctx.sessionId, props.block.imageId, {
+            fileName: props.block.fileName,
+            mimeType: props.block.mimeType ?? undefined,
+            onProgress: (loaded, total) => {
+                if (disposed) return
+                if (total && total > 0) {
+                    setProgress(Math.min(100, Math.round((loaded / total) * 100)))
+                }
+            }
+        })
             .then((blob) => {
                 if (disposed) return
+                setProgress(null)
                 const nextObjectUrl = URL.createObjectURL(blob)
                 if (objectUrlRef.current) {
                     URL.revokeObjectURL(objectUrlRef.current)
@@ -130,6 +143,7 @@ export function GeneratedImageCard(props: { block: GeneratedImageBlock }) {
             })
             .catch((err: unknown) => {
                 if (disposed) return
+                setProgress(null)
                 setError(err instanceof Error ? err.message : 'Failed to load inline media')
             })
 
@@ -201,6 +215,16 @@ export function GeneratedImageCard(props: { block: GeneratedImageBlock }) {
                 >
                     {isVideo ? 'Load video' : isAudio ? 'Load audio' : 'Prepare download'}
                 </button>
+            ) : progress !== null ? (
+                <div className="flex h-48 w-72 max-w-full flex-col items-center justify-center gap-2 rounded-xl bg-[var(--app-subtle-bg)] px-4 text-xs text-[var(--app-hint)]">
+                    <span>{t('media.displayed.downloading', { percent: progress })}</span>
+                    <span className="h-1.5 w-40 max-w-full overflow-hidden rounded-full bg-[var(--app-border)]" aria-hidden="true">
+                        <span
+                            className="block h-full rounded-full bg-[var(--app-link)] transition-[width] duration-150"
+                            style={{ width: `${progress}%` }}
+                        />
+                    </span>
+                </div>
             ) : (
                 <div className="h-48 w-72 max-w-full animate-pulse rounded-xl bg-[var(--app-subtle-bg)]" />
             )}

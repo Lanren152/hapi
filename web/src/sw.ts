@@ -10,6 +10,8 @@ import {
 } from './lib/shareTransfer'
 import { shareTargetPathname } from './lib/sharePath'
 import { cacheOkResponsesOnly } from './lib/swCachePolicy'
+import { applyNotificationPrivacy, isPushTypeAllowed } from './lib/notificationPrefs'
+import { readNotificationPrefsFromIdb } from './lib/notificationPrefsIdb'
 
 const sharePath = shareTargetPathname()
 
@@ -119,22 +121,27 @@ self.addEventListener('push', (event) => {
         return
     }
 
-    const title = payload.title || 'HAPI'
-    const body = payload.body ?? ''
-    const icon = payload.icon ?? '/pwa-192x192.png'
-    const badge = payload.badge ?? '/pwa-64x64.png'
-    const data = payload.data
-    const tag = payload.tag
+    event.waitUntil((async () => {
+        const prefs = await readNotificationPrefsFromIdb()
+        if (!isPushTypeAllowed(payload.data?.type, prefs)) {
+            return
+        }
+        const gated = applyNotificationPrivacy(payload, prefs, self.navigator.language)
+        const title = gated.title || 'HAPI'
+        const body = gated.body ?? ''
+        const icon = payload.icon ?? '/pwa-192x192.png'
+        const badge = payload.badge ?? '/pwa-64x64.png'
+        const data = payload.data
+        const tag = payload.tag
 
-    event.waitUntil(
-        self.registration.showNotification(title, {
+        await self.registration.showNotification(title, {
             body,
             icon,
             badge,
             data,
             tag
         })
-    )
+    })())
 })
 
 self.addEventListener('notificationclick', (event) => {

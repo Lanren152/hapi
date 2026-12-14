@@ -3,6 +3,7 @@ import type { AgentEvent, ChatBlock } from '@/chat/types'
 import {
     buildConversationFiles,
     buildConversationOutline,
+    buildConversationSearchHits,
     buildOutlineMonthCells,
     findConversationMessageAnchor,
     findConversationMessageTextRange,
@@ -268,5 +269,46 @@ describe('outline calendar helpers', () => {
 
     it('formats day keys in local time', () => {
         expect(outlineDayKey(new Date(2026, 0, 5, 23, 59).getTime())).toBe('2026-01-05')
+    })
+})
+
+describe('conversation search hits', () => {
+    it('finds user and agent prose case-insensitively with an excerpt', () => {
+        const blocks: ChatBlock[] = [
+            userBlock('u1', 'Please fix the Cache bug', 1000),
+            {
+                kind: 'agent-text',
+                id: 'a1:0',
+                localId: null,
+                createdAt: 2000,
+                text: 'Checking the cache layer now.'
+            }
+        ]
+        expect(buildConversationSearchHits(blocks, 'CACHE')).toEqual([
+            {
+                id: 'search:user-text:u1',
+                targetMessageId: 'user-text:u1',
+                isUser: true,
+                excerpt: 'Please fix the Cache bug',
+                createdAt: 1000
+            },
+            {
+                id: 'search:agent-text:a1:0',
+                targetMessageId: 'agent-text:a1:0',
+                isUser: false,
+                excerpt: 'Checking the cache layer now.',
+                createdAt: 2000
+            }
+        ])
+    })
+
+    it('trims long text around the match and skips empty queries', () => {
+        const long = `${'a'.repeat(100)} needle ${'b'.repeat(100)}`
+        const hits = buildConversationSearchHits([userBlock('u1', long, 1000)], 'needle')
+        const excerpt = hits[0]?.excerpt ?? ''
+        expect(excerpt.startsWith('…aaaa')).toBe(true)
+        expect(excerpt.endsWith('bbb…')).toBe(true)
+        expect(excerpt).toContain(' needle ')
+        expect(buildConversationSearchHits([userBlock('u1', long, 1000)], '   ')).toEqual([])
     })
 })

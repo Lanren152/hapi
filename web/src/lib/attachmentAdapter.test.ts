@@ -316,3 +316,81 @@ describe('attachmentAdapter image previews', () => {
         expect(uploadFile).not.toHaveBeenCalled()
     })
 })
+
+describe('attachmentAdapter streaming uploads', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals()
+    })
+
+    it('streams large files with byte progress', async () => {
+        const file = new File([new Uint8Array(1024 * 1024 + 128)], 'big.bin', { type: 'application/octet-stream' })
+        const uploadFile = vi.fn()
+        const uploadFileStreaming = vi.fn(async (
+            _sessionId: string,
+            _name: string,
+            _file: Blob,
+            _mime: string,
+            options?: { onProgress?: (loaded: number, total: number) => void }
+        ) => {
+            options?.onProgress?.(1024 * 512, file.size)
+            options?.onProgress?.(file.size, file.size)
+            return { success: true, path: '/uploads/big.bin' }
+        })
+        const { createAttachmentAdapter } = await import('./attachmentAdapter')
+        const adapter = createAttachmentAdapter({ uploadFile, uploadFileStreaming } as never, 'session-1')
+        const emitted: Record<string, unknown>[] = []
+        for await (const attachment of adapter.add({ file }) as AsyncIterable<Record<string, unknown>>) {
+            emitted.push(attachment)
+        }
+
+        expect(uploadFileStreaming).toHaveBeenCalledWith(
+            'session-1',
+            'big.bin',
+            file,
+            'application/octet-stream',
+            expect.objectContaining({ onProgress: expect.any(Function), signal: expect.anything() })
+        )
+        expect(uploadFile).not.toHaveBeenCalled()
+        const running = emitted.filter((attachment) => (attachment.status as { type?: string })?.type === 'running')
+        expect(running.some((attachment) => {
+            const progress = (attachment.status as { progress?: number }).progress ?? 0
+            return progress > 0 && progress < 100
+        })).toBe(true)
+        expect(emitted.at(-1)).toMatchObject({
+            status: { type: 'requires-action', reason: 'composer-send' },
+            path: '/uploads/big.bin',
+        })
+    })
+
+    it('falls back to buffered upload when streaming is unsupported', async () => {
+        const file = new File([new Uint8Array(1024 * 1024 + 5)], 'big.bin', { type: 'application/octet-stream' })
+        class FileReaderMock {
+            result: string | ArrayBuffer | null = null
+            onload: FileReader['onload'] = null
+            onerror: FileReader['onerror'] = null
+
+            readAsDataURL(): void {
+                this.result = 'data:application/octet-stream;base64,aGk='
+                this.onload?.call(this as unknown as FileReader, {} as ProgressEvent<FileReader>)
+            }
+        }
+        vi.stubGlobal('FileReader', FileReaderMock)
+        const { StreamingUploadUnsupportedError } = await import('@/api/client')
+        const uploadFile = vi.fn().mockResolvedValue({ success: true, path: '/uploads/fallback.bin' })
+        const uploadFileStreaming = vi.fn().mockRejectedValue(new StreamingUploadUnsupportedError())
+        const { createAttachmentAdapter } = await import('./attachmentAdapter')
+        const adapter = createAttachmentAdapter({ uploadFile, uploadFileStreaming } as never, 'session-1')
+        const emitted: Record<string, unknown>[] = []
+        for await (const attachment of adapter.add({ file }) as AsyncIterable<Record<string, unknown>>) {
+            emitted.push(attachment)
+        }
+
+        expect(uploadFileStreaming).toHaveBeenCalledTimes(1)
+        expect(uploadFile).toHaveBeenCalledWith('session-1', 'big.bin', 'aGk=', 'application/octet-stream')
+        expect(emitted.at(-1)).toMatchObject({
+            status: { type: 'requires-action', reason: 'composer-send' },
+            path: '/uploads/fallback.bin',
+        })
+    })
+})
+

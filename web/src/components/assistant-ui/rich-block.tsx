@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ImagePreview } from '@/components/ImagePreview'
 import { useTranslation } from '@/lib/use-translation'
 import { downloadBase64File } from '@/lib/file-download'
+import { loadFileUrlBlob, triggerBlobDownload } from '@/lib/mediaDownload'
 import { tableCsvText } from '@/lib/rich-block'
 import { formatFileSize } from '@/lib/file-metadata'
 import { cn } from '@/lib/utils'
@@ -598,9 +599,34 @@ function LinkBlock({ block }: { block: Extract<RichBlock, { type: 'link' }> }) {
 /** Native download card: the hub capability URL downloads directly. */
 function FileBlock({ block }: { block: Extract<RichBlock, { type: 'file' }> }) {
     const { t } = useTranslation()
+    const [downloading, setDownloading] = useState(false)
+    const [progress, setProgress] = useState<number | null>(null)
+    const [error, setError] = useState<string | null>(null)
     const size = formatFileSize(block.size)
     const meta = [size, block.description].filter((value): value is string => Boolean(value)).join(' · ')
     const badge = (block.fileName.split('.').pop() ?? '').slice(0, 4).toUpperCase() || 'FILE'
+    const handleDownload = (event: React.MouseEvent<HTMLAnchorElement>) => {
+        event.preventDefault()
+        if (downloading) return
+        setError(null)
+        setDownloading(true)
+        setProgress(null)
+        void loadFileUrlBlob(block.url, block.fileName, {
+            onProgress: (loaded, total) => {
+                if (total && total > 0) {
+                    setProgress(Math.min(100, Math.round((loaded / total) * 100)))
+                }
+            }
+        })
+            .then((blob) => triggerBlobDownload(blob, block.fileName))
+            .catch((err: unknown) => {
+                setError(err instanceof Error ? err.message : t('richBlock.file.downloadFailed'))
+            })
+            .finally(() => {
+                setDownloading(false)
+                setProgress(null)
+            })
+    }
     return (
         <section
             data-hapi-rich-block="file"
@@ -616,15 +642,26 @@ function FileBlock({ block }: { block: Extract<RichBlock, { type: 'file' }> }) {
                 <div className="mt-0.5 truncate text-[11px] text-[var(--app-hint)]">
                     {meta || t('richBlock.file.label')}
                 </div>
+                {error ? (
+                    <div role="alert" className="mt-0.5 truncate text-[11px] text-red-600">
+                        {t('richBlock.file.downloadFailed')}: {error}
+                    </div>
+                ) : null}
             </div>
             <a
                 href={block.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 download={block.fileName}
+                aria-busy={downloading || undefined}
+                onClick={handleDownload}
                 className="shrink-0 rounded-lg border border-[var(--app-border)] px-3 py-1.5 text-xs font-medium text-[var(--app-fg)] no-underline hover:border-[var(--app-link)]"
             >
-                {t('richBlock.artifact.download')}
+                {downloading
+                    ? progress !== null
+                        ? t('media.displayed.downloading', { percent: progress })
+                        : t('misc.loading')
+                    : t('richBlock.artifact.download')}
             </a>
         </section>
     )

@@ -14,8 +14,11 @@ import { useSessions } from '@/hooks/queries/useSessions'
 import { useReconnectingState } from '@/hooks/useReconnectingState'
 import { useSyncingState } from '@/hooks/useSyncingState'
 import { usePushNotifications } from '@/hooks/usePushNotifications'
+import { loadNotificationPrefs } from '@/lib/notificationPrefs'
+import { writeNotificationPrefsToIdb } from '@/lib/notificationPrefsIdb'
 import { useViewportHeight } from '@/hooks/useViewportHeight'
 import { useVisibilityReporter } from '@/hooks/useVisibilityReporter'
+import { useAmbientMotion } from '@/hooks/useAmbientMotion'
 import { queryKeys } from '@/lib/query-keys'
 import { refreshAllAgyCatalogs } from '@/lib/agyCatalogAnnouncement'
 import { AppContextProvider } from '@/lib/app-context'
@@ -255,6 +258,10 @@ function AppInner() {
         hasError: Boolean(appBadgeSessionsError),
     })
     const { isSupported: isPushSupported, permission: pushPermission, requestPermission, subscribe } = usePushNotifications(api)
+    useAmbientMotion()
+    useEffect(() => {
+        void writeNotificationPrefsToIdb(loadNotificationPrefs())
+    }, [])
 
     useEffect(() => {
         if (baseUrlRef.current === baseUrl) {

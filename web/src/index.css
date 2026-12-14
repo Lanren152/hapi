@@ -867,6 +867,13 @@ html[data-theme="oled"] .shiki span:not([data-line-number]) {
   animation: bounce-in 0.3s ease-out;
 }
 
+/* 背景动态关闭：停掉装饰性动效，保留加载转圈这类功能反馈。 */
+html[data-ambient-motion="off"] .animate-pulse,
+html[data-ambient-motion="off"] .rainbow-letter,
+html[data-ambient-motion="off"] .hapi-ambient-motion {
+  animation: none !important;
+}
+
 /* ReactQueryDevtools button - move to middle-right to avoid blocking UI */
 .tsqd-open-btn-container {
   bottom: 50% !important;

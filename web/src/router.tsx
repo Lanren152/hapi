@@ -73,6 +73,9 @@ import SettingsHubPage from '@/routes/settings'
 import SettingsGeneralPage from '@/routes/settings/general'
 import SettingsDisplayPage from '@/routes/settings/display'
 import SettingsChatPage from '@/routes/settings/chat'
+import SettingsNewSessionPage from '@/routes/settings/new-session'
+import SettingsNotificationsPage from '@/routes/settings/notifications'
+import SettingsFilesPage from '@/routes/settings/files'
 import SettingsVoicePage from '@/routes/settings/voice'
 import SettingsVoiceVoicesPage from '@/routes/settings/voice-voices'
 import SettingsVoiceAdvancedPage from '@/routes/settings/voice-advanced'
@@ -1450,12 +1453,29 @@ const settingsChatRoute = createRoute({
     component: SettingsChatPage,
 })
 
+const settingsNewSessionRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: 'new-session',
+    component: SettingsNewSessionPage,
+})
+
+const settingsNotificationsRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: 'notifications',
+    component: SettingsNotificationsPage,
+})
+
+const settingsFilesRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: 'files',
+    component: SettingsFilesPage,
+})
+
 const settingsVoiceRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'voice',
     component: SettingsVoicePage,
 })
-
 const settingsVoiceVoicesRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'voice/voices',
@@ -1523,6 +1543,9 @@ export const routeTree = rootRoute.addChildren([
         settingsGeneralRoute,
         settingsDisplayRoute,
         settingsChatRoute,
+        settingsNewSessionRoute,
+        settingsNotificationsRoute,
+        settingsFilesRoute,
         settingsVoiceRoute,
         settingsVoiceVoicesRoute,
         settingsVoiceAdvancedRoute,

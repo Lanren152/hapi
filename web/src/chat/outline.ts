@@ -1,13 +1,22 @@
-import type { ChatBlock, UserTextBlock } from '@/chat/types'
+import type { AgentTextBlock, ChatBlock, UserTextBlock } from '@/chat/types'
 
 export type ConversationOutlineItem = {
     id: string
     targetMessageId: string
-    kind: 'user' | 'file'
+    kind: 'user' | 'file' | 'agent'
     label: string
     createdAt: number
     /** 仅文件项：用于类型角标（扩展名派生的短标签）。 */
     fileExt?: string
+}
+
+/** One full-text hit inside the loaded conversation (user or agent prose). */
+export type ConversationSearchHit = {
+    id: string
+    targetMessageId: string
+    isUser: boolean
+    excerpt: string
+    createdAt: number
 }
 
 const MAX_OUTLINE_LABEL_LENGTH = 96
@@ -54,6 +63,56 @@ export function buildConversationOutline(blocks: readonly ChatBlock[]): Conversa
 
 export function getConversationMessageAnchorId(messageId: string): string {
     return `hapi-message-${messageId}`
+}
+
+const SEARCH_EXCERPT_BEFORE = 36
+const SEARCH_EXCERPT_AFTER = 60
+
+function excerptAround(text: string, index: number, length: number): string {
+    const start = Math.max(0, index - SEARCH_EXCERPT_BEFORE)
+    const end = Math.min(text.length, index + length + SEARCH_EXCERPT_AFTER)
+    const slice = text.slice(start, end).replace(/\s+/g, ' ').trim()
+    return `${start > 0 ? '…' : ''}${slice}${end < text.length ? '…' : ''}`
+}
+
+/**
+ * Find case-insensitive keyword hits across loaded user and agent prose.
+ * Mirrors Android `searchChatBlocks` (excerpt around the first match) while
+ * using the same thread message ids as `assignThreadMessageIds` so a hit
+ * lands on the rendered transcript row.
+ */
+export function buildConversationSearchHits(
+    blocks: readonly ChatBlock[],
+    query: string,
+    limit = 200
+): ConversationSearchHit[] {
+    const needle = query.trim()
+    if (!needle) return []
+    const needleLower = needle.toLocaleLowerCase()
+    const seen = new Map<string, number>()
+    const hits: ConversationSearchHit[] = []
+
+    for (const block of blocks) {
+        if (block.kind !== 'user-text' && block.kind !== 'agent-text') continue
+        const base = `${block.kind}:${block.id}`
+        const occurrence = seen.get(base) ?? 0
+        seen.set(base, occurrence + 1)
+        const textBlock: UserTextBlock | AgentTextBlock = block
+        const text = textBlock.text
+        if (!text) continue
+        const index = text.toLocaleLowerCase().indexOf(needleLower)
+        if (index < 0) continue
+        hits.push({
+            id: `search:${base}${occurrence > 0 ? `~${occurrence}` : ''}`,
+            targetMessageId: occurrence === 0 ? base : `${base}~${occurrence}`,
+            isUser: block.kind === 'user-text',
+            excerpt: excerptAround(text, index, needle.length),
+            createdAt: block.createdAt
+        })
+        if (hits.length >= limit) break
+    }
+
+    return hits
 }
 
 /** 文件名 → 角标用的短扩展名（取最后一个点之后的字母/数字，最多 4 位）。 */

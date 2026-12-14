@@ -1,6 +1,7 @@
 import type { AttachmentAdapter, PendingAttachment, CompleteAttachment, Attachment } from '@assistant-ui/react'
 import { DEFAULT_MAX_UPLOAD_BYTES } from '@hapi/protocol'
-import type { ApiClient } from '@/api/client'
+import type { UploadFileResponse } from '@hapi/protocol/apiTypes'
+import { StreamingUploadUnsupportedError, type ApiClient } from '@/api/client'
 import type { AttachmentMetadata } from '@/types/api'
 import { isImageMimeType } from '@/lib/fileAttachments'
 import { randomId } from '@/lib/randomId'
@@ -10,6 +11,8 @@ import type { AttachmentDraftHandoff } from '@/lib/composer-draft-transfer'
 /** Composer / share upload ceiling — keep deep-link fetch in sync. */
 export const MAX_UPLOAD_BYTES = DEFAULT_MAX_UPLOAD_BYTES
 const MAX_PREVIEW_BYTES = 5 * 1024 * 1024
+/** Files above this size stream their base64 body to the hub with byte progress. */
+export const STREAMING_UPLOAD_THRESHOLD_BYTES = 1024 * 1024
 
 type PendingUploadAttachment = PendingAttachment & {
     path?: string
@@ -124,25 +127,103 @@ export function createAttachmentAdapter(
                     return
                 }
 
-                const content = previewUrl
-                    ? base64FromDataUrl(previewUrl)
-                    : await fileToBase64(file)
+                let result: UploadFileResponse | null = null
+                const canStream = file.size >= STREAMING_UPLOAD_THRESHOLD_BYTES
+                    && typeof api.uploadFileStreaming === 'function'
 
-                if (cancelledAttachmentIds.has(id)) {
-                    return
+                if (canStream) {
+                    const controller = new AbortController()
+                    const pendingProgress: number[] = []
+                    let notify: (() => void) | null = null
+                    let finished = false
+                    let taskError: unknown = null
+                    let uploadResult: UploadFileResponse | null = null
+                    const pushProgress = (loaded: number, total: number) => {
+                        if (cancelledAttachmentIds.has(id)) return
+                        const pct = total > 0 ? Math.max(1, Math.min(99, Math.round((loaded / total) * 100))) : 99
+                        if (pendingProgress.length > 0 && pendingProgress[pendingProgress.length - 1] === pct) return
+                        pendingProgress.push(pct)
+                        const wake = notify
+                        notify = null
+                        wake?.()
+                    }
+                    const uploadPromise = api.uploadFileStreaming(uploadSessionId, file.name, file, contentType, {
+                        onProgress: pushProgress,
+                        signal: controller.signal
+                    }).then((response) => {
+                        uploadResult = response
+                    }, (error: unknown) => {
+                        taskError = error
+                    }).finally(() => {
+                        finished = true
+                        const wake = notify
+                        notify = null
+                        wake?.()
+                    })
+
+                    while (!finished || pendingProgress.length > 0) {
+                        if (cancelledAttachmentIds.has(id)) {
+                            controller.abort()
+                            await uploadPromise
+                            const cancelledResult = uploadResult as UploadFileResponse | null
+                            if (cancelledResult?.success && cancelledResult.path) {
+                                await deleteUpload(cancelledResult.path, uploadSessionId)
+                            }
+                            return
+                        }
+                        const progress = pendingProgress.shift()
+                        if (progress !== undefined) {
+                            yield {
+                                id,
+                                type: 'file',
+                                name: file.name,
+                                contentType,
+                                file,
+                                status: { type: 'running', reason: 'uploading', progress },
+                                previewUrl
+                            } as PendingUploadAttachment
+                            continue
+                        }
+                        if (pendingProgress.length > 0 || finished) {
+                            continue
+                        }
+                        await new Promise<void>((resolve) => {
+                            notify = resolve
+                        })
+                    }
+
+                    if (taskError && !(taskError instanceof StreamingUploadUnsupportedError)) {
+                        throw taskError
+                    }
+                    result = uploadResult as UploadFileResponse | null
                 }
 
-                yield {
-                    id,
-                    type: 'file',
-                    name: file.name,
-                    contentType,
-                    file,
-                    status: { type: 'running', reason: 'uploading', progress: 50 },
-                    previewUrl
-                } as PendingUploadAttachment
+                if (!result) {
+                    if (cancelledAttachmentIds.has(id)) {
+                        return
+                    }
 
-                const result = await api.uploadFile(uploadSessionId, file.name, content, contentType)
+                    const content = previewUrl
+                        ? base64FromDataUrl(previewUrl)
+                        : await fileToBase64(file)
+
+                    if (cancelledAttachmentIds.has(id)) {
+                        return
+                    }
+
+                    yield {
+                        id,
+                        type: 'file',
+                        name: file.name,
+                        contentType,
+                        file,
+                        status: { type: 'running', reason: 'uploading', progress: 50 },
+                        previewUrl
+                    } as PendingUploadAttachment
+
+                    result = await api.uploadFile(uploadSessionId, file.name, content, contentType)
+                }
+
                 if (cancelledAttachmentIds.has(id)) {
                     if (result.success && result.path) {
                         await deleteUpload(result.path, uploadSessionId)
