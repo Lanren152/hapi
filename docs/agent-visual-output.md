@@ -75,6 +75,8 @@ agent 调工具
 `HAPI_SHARED_FILES_DIR`、发 7 天令牌，然后把一张 `file` 卡片（hapi-block）直接发进会话。链接指向 hub
 自身的 `/api/shared-files/<token>/<name>`，手机走 Tailscale 直连，Range 流式读取。
 
+远程直链文件（例如 GitHub release 的 APK/ZIP/PDF）没有本地路径，用 `render_block` 的 `file` 卡（`url`/`fileName`/`size`）；网页用 `link` 卡。不要裸贴 URL。
+
 兜底（send_file 不可用时）：
 
 ```bash
@@ -98,7 +100,7 @@ node "D:/rain/dev/file-share/share.js" "<绝对路径>"
 ```
 
 - `v` 必须是 `1`；schema 是 `strict()`，多一个字段整块拒绝。
-- 单块最大 16 KiB；行 ≤ 50；列 ≤ 8；图表点 ≤ 12；图表系列 ≤ 4。
+- 单块最大 32 KiB；行 ≤ 50；列 ≤ 8；图表点 ≤ 12；图表系列 ≤ 4。
 
 ### 2.2 优先用工具，不要手写 JSON
 
@@ -125,9 +127,13 @@ node "D:/rain/dev/file-share/share.js" "<绝对路径>"
 | 下一步动作 | `actions` |
 | 来源、引用 | `citations` / `source` / `footnotes` |
 | 二维码 | `qr` |
+| 网页 / 文章 / 仓库主页 | `link` |
+| 直链下载文件（APK/ZIP/PDF/图片） | `file` |
 | 若干张图 | `gallery` |
 | 长附录 | `details` |
 | 产物文件 | `artifact` |
+
+裸 URL 不进正文。网页用 `link`，直链文件用 `file`，本地文件用 `send_file`；链接或文件是回复主角时必须出卡。
 
 ### 2.4 不该进块的东西
 
@@ -223,7 +229,7 @@ root = Panel([cmp, note], "Agent 对比")
 - **字节进消息体**：把 base64 塞进消息会让 transcript 和历史拉取暴涨，客户端也会卡。
 - **id 复用**：`generated-image` 的 id 必须唯一；复用会被 ETag 缓存成旧图。
 - **块里放代码**：渲染器不执行内容，但用户读起来会误以为是可复制代码。
-- **块过大**：16 KiB 上限，超了整块降级。大表格改用 `details` 或拆多块。
+- **块过大**：32 KiB 上限，超了整块降级。大表格改用 `details` 或拆多块。
 - **路径写相对路径**：`display_*` 只认绝对路径；`artifact` 认会话工作区相对路径。
 - **工具名硬编码**：Claude 是 `mcp__hapi__display_image`，Codex 是 `functions.hapi__display_image`，
   其它后端可能是裸名。提示词里只说“display_image 这个工具”，让后端自己映射。
