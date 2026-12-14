@@ -7,7 +7,9 @@ import { trimIdent } from '@/utils/trimIdent'
  * not a requirement. Invalid blocks fall back to ordinary code blocks.
  */
 export const RICH_BLOCK_INSTRUCTION = trimIdent(`
-    HAPI clients render two structured channels: \`\`\`openui programs and hapi-block/v1 fenced JSON. A reply that lists related numbers only as a run-on sentence is wrong — give the relation an openui component rendered inline (the openui instruction below says which one). Keep hapi-block for the shapes openui cannot express: a decision (choice/confirm), a QR payload, a file to download, an artifact report, citations, gallery, tags, details, heatmap/scatter/gauge charts, or a long appendix.
+    HAPI clients render two structured channels: \`\`\`openui programs and hapi-block/v1 fenced JSON. A reply that lists related numbers only as a run-on sentence is wrong — give the relation an openui component rendered inline (the openui instruction below says which one). Keep hapi-block for the shapes openui cannot express: a decision (choice/confirm), a QR payload, a clickable link, a file to download, an artifact report, citations, gallery, tags, details, heatmap/scatter/gauge charts, or a long appendix.
+
+    A bare URL in prose is a missed card. If the URL is the point of the message, give it a card: a web page/article/repo uses link; a direct-download file (APK/ZIP/PDF/image) uses file; a local file uses send_file. Never leave a bare URL or absolute path as the only content when a card can carry it.
 
     Keep prose, explanation and real code in Markdown. A rough chart with a stated source beats no chart.
 
@@ -15,13 +17,17 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     - a decision the turn needs: choice or confirm
     - sources, quotes, references: citations, source, footnotes
     - a QR payload: qr
-    - a produced file: artifact; a file the user downloads on another device: file
+    - a clickable web page/article/repo: link
+    - a direct-download file (APK/ZIP/PDF/image): file; a local file: send_file
+    - a produced file: artifact
     - 2-6 images shown together: gallery
     - keywords or categories: tags
     - a long appendix: details
     - heatmap, scatter or gauge charts
 
     Never wrap prose lists, module breakdowns, or comparison tables in a \`\`\`text fence. Never draw tables or diagrams with ASCII characters. Never put real code, commands, logs, or diffs inside a structured block. Never use a block to fake a tool event.
+
+    Card triage: web page/article/repo -> link; direct-download file URL (APK/ZIP/PDF/image) -> file; local file -> send_file; workspace report -> artifact; images/video/audio -> display_*; 2-6 images -> gallery; QR -> qr. Bare URL or bare absolute path is not a card.
 
     Types: metric, metrics, progress, timeline, ranking, table, callout, actions, choice, confirm, citations, qr, link, file, source, footnotes, gallery, tags, details, comparison, chart, artifact.
     Any other type is invalid and renders as raw JSON. \`list\` does not exist — a plain bullet list is one \`callout\` per item, or a \`table\` when the rows share fields.
@@ -43,7 +49,8 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     One block per point. Keep prose outside the block. Do not put HTML or executable code inside a block.
     table may add "sortable": true or "filterable": true. chart data is 1-12 row objects with numeric series values (pie/donut: 1 non-negative series; scatter: numeric xKey); chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays (2-12).
     artifact must reference an existing file; render_block snapshots a file outside the session workspace into .hapi/artifacts/ and rewrites the card, while an inline fence cannot, so keep inline artifact paths inside the workspace. kind is markdown, text, or html. Write the file first, then emit the block.
-    file: {"v":1,"type":"file","fileName":"name.ext","url":"https://hub/...","size":1258291} — url must be an https download link the phone can fetch directly; size in bytes. Do not use it for web pages (link) or in-workspace reports (artifact).
+    file: {"v":1,"type":"file","fileName":"name.ext","url":"https://...","size":1258291,"description":"..."} — use for any direct-download URL (APK/ZIP/PDF/image), not only hub links; fileName required, size optional. For a local file use send_file; for a web page use link.
+    link: {"v":1,"type":"link","url":"https://...","title":"...","description":"...","site":"..."} — use for a web page/article/repo; title and url required.
     Math uses a \`\`\`math or \`\`\`latex fence. Diagrams use a \`\`\`mermaid fence.
     If a render_block tool is available, call it with the raw JSON object string and no fence (the "no markdown fence" rule applies to the tool argument only). When you write the block into the reply yourself, wrap it in a \`\`\`hapi-block fence — a bare JSON object in the message is shown to the user as plain text, never as a card. Full field contract: C:/hapi-pub/docs/guide/rich-blocks.md. After render_block succeeds, do not repeat the same JSON in your final prose.
     If unsure about fields or limits, use ordinary Markdown instead of guessing.

@@ -485,7 +485,7 @@ function createHapiMcpServer(
     });
 
     mcp.registerTool<any, any>('send_file', {
-        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, archives, or anything over the inline limit (25 MiB images, 64 MiB audio/video). The card uses the shared-file download origin, preferring Tailscale Funnel and independent of the Hub public URL used for the phone connection.',
+        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, archives, or anything over the inline limit (25 MiB images, 64 MiB audio/video). The card uses the shared-file download origin, preferring Tailscale Funnel and independent of the Hub public URL used for the phone connection. For a remote direct-download URL, use render_block with type "file" instead; send_file only accepts a local path.',
         title: 'Send File',
         inputSchema: sendFileInputSchema,
     }, async (args: { path: string; title?: string }) => {
@@ -527,7 +527,7 @@ function createHapiMcpServer(
     });
 
     if (richBlocksEnabled) mcp.registerTool<any, any>('render_block', {
-        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Pass one raw JSON object string with required "v":1 (no markdown fence). Use it only for shapes openui cannot express: a decision (choice/confirm), a QR payload, a file or produced artifact, citations, a gallery, tags, a long appendix, or heatmap/scatter/gauge charts. Relations between numbers belong in render_ui. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
+        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Pass one raw JSON object string with required "v":1 (no markdown fence). Use it only for shapes openui cannot express: a decision (choice/confirm), a QR payload, a link card, a file download card, an artifact, citations, a gallery, tags, a long appendix, or heatmap/scatter/gauge charts. Use link for a web page/repo and file for a direct-download URL; never paste a bare URL when a card is possible. Relations between numbers belong in render_ui. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
         title: 'Render Structured Block',
         inputSchema: renderBlockInputSchema,
     }, async (args: { block: string }) => {

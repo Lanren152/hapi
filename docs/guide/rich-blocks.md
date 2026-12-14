@@ -9,6 +9,21 @@ cards, charts, tables and controls instead of code blocks.
 > shape for the agent. Keep this card contract for decisions, files, artifacts
 > and the chart types openui does not carry.
 
+## Card triage
+
+| Content | Use |
+|---|---|
+| Web page / article / repo | `link` |
+| Direct-download file (APK/ZIP/PDF/image) | `file` |
+| Local file | `send_file` (emits a `file` block) |
+| Report inside the session workspace | `artifact` |
+| Image / video / audio | `display_image` / `display_video` / `display_media` |
+| 2–6 images together | `gallery` |
+| QR payload | `qr` |
+
+A bare URL or absolute path is not a card. When the link or file is the point of
+the reply, give it a card; do not repeat the URL in prose.
+
 ## Block types
 
 | Type | Use |
