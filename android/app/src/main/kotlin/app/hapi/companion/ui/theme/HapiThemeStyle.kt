@@ -186,16 +186,6 @@ fun hapiMenuSurfaceColor(): Color {
     return base.copy(alpha = if (dark) 0.58f else 0.72f)
 }
 
-/** 菜单沿口：上亮下暗的受光细边。 */
-@Composable
-fun hapiMenuBorder(): BorderStroke {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return BorderStroke(
-        0.8.dp,
-        if (dark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.10f),
-    )
-}
-
 /** 常驻小浮片（归档胶囊等）：实一点，靠沿口高光立住，不跟页面内容打架。 */
 @Composable
 fun hapiFloatingChipColor(): Color {

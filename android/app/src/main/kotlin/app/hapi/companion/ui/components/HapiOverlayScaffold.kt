@@ -376,7 +376,3 @@ fun hapiOverlayTopBarColors(): TopAppBarColors =
         containerColor = Color.Transparent,
         scrolledContainerColor = Color.Transparent,
     )
-
-/** 渐变遮罩用到的纯色，调试/预览用。 */
-internal fun veilSolid(color: Color): Brush =
-    Brush.linearGradient(listOf(color, color), start = Offset.Zero, end = Offset.Zero)

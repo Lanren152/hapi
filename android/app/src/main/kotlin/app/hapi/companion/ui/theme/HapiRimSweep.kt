@@ -107,7 +107,3 @@ private fun DrawScope.drawRimSweep(
         style = Stroke(width = strokePx, cap = StrokeCap.Round),
     )
 }
-
-/** 供测试/预览用：给定进度，返回扫光当前应该出现的透明度。 */
-internal fun rimSweepAlpha(progress: Float): Float =
-    sin(PI * progress.coerceIn(0f, 1f)).toFloat().coerceIn(0f, 1f)

@@ -457,15 +457,6 @@ private fun TranscriptItem.toActionTarget(
 }
 
 /**
- * 回合片 → 操作菜单载荷：顺带取出**这一片**的纯文本。缓存没命中就没有引用项
- * （解析落地后行会重建，那时长按就正常了）；工具卡/图片这类非正文片同样没有。
- */
-internal data class TranscriptRowItem(val block: VisibleChatBlock) {
-    val id: String get() = block.stableId
-    val contentKind: String get() = block.contentKind
-}
-
-/**
  * 聊天页给输入条玻璃用的采样源（2026-12-13）：转录区登记自己，
  * 输入条在底下取同一份画面做模糊——字从玻璃后面过时是化开的。
  */

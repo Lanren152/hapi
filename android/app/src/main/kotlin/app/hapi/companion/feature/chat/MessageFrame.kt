@@ -328,6 +328,3 @@ internal fun rememberMessageTimestamp(epochMs: Long): String {
         cachedTimestampFormat(locale, skeleton.skeleton).format(Date(epochMs))
     }
 }
-
-internal fun absoluteTimeLabel(atMs: Long): String =
-    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(atMs))

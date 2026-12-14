@@ -112,8 +112,7 @@ workflows that are awkward or missing in a browser:
   option cards Antigravity already produced.
 - **A real Android design system** — Material 3, light/dark/system themes,
   shared spacing and motion tokens, and a documented component map in
-  [`android/DESIGN.md`](android/DESIGN.md) and
-  [`android/DEV-GUIDE.md`](android/DEV-GUIDE.md).
+  [`android/HAPI_UI_CONSTITUTION.md`](android/HAPI_UI_CONSTITUTION.md).
 
 Known web/Android gaps are listed under
 [`docs/guide/native-apps.md`](docs/guide/native-apps.md#known-web-gaps).
