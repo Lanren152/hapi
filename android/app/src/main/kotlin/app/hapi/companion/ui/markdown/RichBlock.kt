@@ -1199,6 +1199,7 @@ private fun JsonObject.optionalChartTone(key: String): RichBlockChartTone {
 }
 
 
+// Keep in sync with shared/src/richBlock.ts ARTIFACT_BINARY_EXTENSIONS.
 private val BINARY_ARTIFACT_EXTENSIONS = setOf(
     // images
     "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "heic", "heif",

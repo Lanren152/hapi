@@ -473,11 +473,12 @@ const artifactSchema = z.object({
     ...base,
     type: z.literal('artifact'),
     title: z.string().trim().min(1).max(RICH_BLOCK_MAX_TEXT),
-    kind: RichBlockArtifactKindSchema,
+    kind: RichBlockArtifactKindSchema.describe('Text report kind: markdown, text or html.'),
     summary: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
     path: z.string().trim().min(1).max(RICH_BLOCK_MAX_PATH)
         .refine((value) => !value.includes('\0'), 'path contains a NUL byte')
         .refine((value) => !artifactPathLooksBinary(value), ARTIFACT_BINARY_HINT)
+        .describe('Existing markdown/text/html report path; images, media and binaries are rejected.')
 }).strict()
 
 export const RichBlockSchema = z.discriminatedUnion('type', [
