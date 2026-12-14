@@ -378,9 +378,7 @@ fun FileViewerScreen(
             } else if (state.mode == ViewerMode.FILE && htmlContent != null && state.htmlPreview) {
                 HtmlArtifactView(
                     html = htmlContent.text,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = MaterialTheme.spacing.md),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 Column(

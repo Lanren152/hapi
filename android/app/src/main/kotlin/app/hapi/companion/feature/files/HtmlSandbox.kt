@@ -27,7 +27,9 @@ import androidx.compose.ui.viewinterop.AndroidView
  * content access; everything else is left to the document itself.
  */
 
-private val FULL_DOCUMENT = Regex("""(?is)^\s*(<!doctype[^>]*>\s*)?(<html\b|<head\b|<body\b)""")
+private val FULL_DOCUMENT = Regex(
+    "(?is)^\\uFEFF?\\s*(<!--.*?-->\\s*)*(<!doctype[^>]*>\\s*)?(<html\\b|<head\\b|<body\\b)",
+)
 
 /** Full documents pass through untouched; fragments get a mobile viewport. */
 internal fun renderableHtmlDocument(html: String): String {
