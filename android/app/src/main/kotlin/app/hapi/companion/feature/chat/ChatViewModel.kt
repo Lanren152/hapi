@@ -3223,11 +3223,21 @@ class ChatViewModel(
         return summary?.let(SessionListViewModel::sessionTitle)
     }
 
+    /**
+     * 进聊天页第一帧的连接状态（2026-12-14）：从列表点进来的会话，缓存里已经
+     * 有 active。旧实现硬写 false，于是底部状态胶囊先亮「离线」灰点，等详情
+     * 回来再跳「在线」——转场那半秒里连变四次（录屏 00:00.33–00:00.80）。
+     */
+    private fun cachedActive(): Boolean =
+        sessionStore.currentDetail(sessionId)?.active
+            ?: sessionStore.sessions.value.firstOrNull { it.id == sessionId }?.active
+            ?: false
+
     private fun initialState() = ChatUiState(
         sessionId = sessionId,
         header = ChatHeaderUi(
             title = cachedTitle() ?: sessionId.take(8),
-            subtitle = null, active = false, thinking = false,
+            subtitle = null, active = cachedActive(), thinking = false,
         ),
         flavor = null,
         basePath = null,

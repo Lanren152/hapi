@@ -197,6 +197,14 @@ internal fun ChatScreen(
     // 首帧让位（2026-11-05）：从首页点进来，聊天页的第一次合成正好撞上横推
     // 动画，两边抢主线程，滑动就掉帧。转场没结束时先画一个轻量占位。
     val navSettled = enterSettled
+    // 骨架只服务「第一次进场」：进聊天时先画骨架，别和横推抢主线程。
+    // 返回时聊天页同样处于「未 settled」，但正文早就在屏上了——旧逻辑在这里
+    // 会把正文换回骨架，首帧正文蒸发，只剩三个空壳滑出（2026-12-14 录屏）。
+    var firstSettleDone by remember { mutableStateOf(navSettled) }
+    LaunchedEffect(navSettled) {
+        if (navSettled) firstSettleDone = true
+    }
+    val showSkeleton = !navSettled && !firstSettleDone
     // 聊天记录面板（顶栏入口）：我的消息 / 日期 / 文件。
     var historyOpen by remember { mutableStateOf(false) }
     val historyIndexing by viewModel.historyIndexing.collectAsState()
@@ -788,7 +796,7 @@ internal fun ChatScreen(
                             ChatStateMode.Loading -> ChatSkeleton(Modifier.fillMaxSize())
                             ChatStateMode.Failed -> LoadFailed(onRetry = viewModel::retry)
                             ChatStateMode.Empty -> EmptyChat()
-                            ChatStateMode.Transcript -> if (!navSettled) {
+                            ChatStateMode.Transcript -> if (showSkeleton) {
                                 // 转场还没结束：画与消息同形的骨架，别在这一帧合成整页消息。
                                 ChatSkeleton(Modifier.fillMaxSize())
                             } else ChatTranscript(
@@ -816,7 +824,7 @@ internal fun ChatScreen(
                     // 压在内容上方绘制：完成时 100% 补满再淡出，不会被转录区盖住。
                     InlineLoading(
                         loading = mode == ChatStateMode.Loading ||
-                            (mode == ChatStateMode.Transcript && !navSettled),
+                            (mode == ChatStateMode.Transcript && showSkeleton),
                         label = stringResource(R.string.chat_loading_messages),
                         slowLabel = stringResource(R.string.chat_loading_messages_slow),
                         modifier = Modifier

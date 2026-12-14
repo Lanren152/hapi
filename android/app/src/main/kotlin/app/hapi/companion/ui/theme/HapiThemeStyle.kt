@@ -562,8 +562,17 @@ fun Modifier.hapiLiquidGlass(
     val material = hapiGlassMaterial()
     val refraction = remember { GlassRefraction() }
     val light = LocalHapiLight.current
+    // 页面转场期间挂起「采样类」特效（2026-12-14 录屏定位）：
+    // 两页同时在屏，Haze 每帧重采、AGSL 按位移后的坐标采样，旧页文字会被
+    // 横向拉花；同时两页各建一套采样层，首帧直接掉帧。
+    // 转场运行中只保留罩色和跟光沿口，落位当帧恢复模糊/折射——位移期间
+    // 人眼看不出模糊细节，这条降级几乎无损。
+    val transitionRunning =
+        !app.hapi.companion.ui.components.LocalPageTransitionSettled.current
+    val effectiveHaze = if (transitionRunning) null else hazeState
+    val effectiveRefract = refract && !transitionRunning
     val refractLayer = when {
-        refract && Build.VERSION.SDK_INT >= 33 -> Modifier.graphicsLayer {
+        effectiveRefract && Build.VERSION.SDK_INT >= 33 -> Modifier.graphicsLayer {
             renderEffect = refraction.effect(
                 widthPx = size.width,
                 heightPx = size.height,
@@ -576,7 +585,7 @@ fun Modifier.hapiLiquidGlass(
         }
         // API 31–32：没有 RuntimeShader，折射层跳过；模糊照旧，补一层饱和度，
         // 让背后的颜色还活着，不至于被半透明底色压成一块灰。
-        refract -> GlassRefraction.api31Vibrancy()
+        effectiveRefract -> GlassRefraction.api31Vibrancy()
         else -> Modifier
     }
     // 探针只在 API 33+ 有意义：低版本没有 RuntimeShader，打开只会把玻璃变透明。
@@ -594,7 +603,7 @@ fun Modifier.hapiLiquidGlass(
             GlassProbe.record(
                 GlassProbe.Record(
                     name = probeName,
-                    hazeAttached = hazeState != null,
+                    hazeAttached = effectiveHaze != null,
                     fillAlpha = (fillOverride ?: material.fill).alpha,
                     widthDp = (coordinates.size.width / density.density).toInt(),
                     heightDp = (coordinates.size.height / density.density).toInt(),
@@ -612,7 +621,7 @@ fun Modifier.hapiLiquidGlass(
     // 深色压到 62%（顶栏 55%→34%），浅色留 78%（白玻璃压在白页上，
     // 再淡文字就散了）。这一档是 1009 装机后按「看得出背后」定的。
     val darkFill = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val fill = if (refract) {
+    val fill = if (effectiveRefract) {
         val scale = fillScale ?: if (darkFill) 0.62f else 0.78f
         baseFill.copy(alpha = (baseFill.alpha * scale * revealFraction).coerceIn(0f, 1f))
     } else {
@@ -623,11 +632,11 @@ fun Modifier.hapiLiquidGlass(
     // 有采样源就把「背后」交给 Haze：模糊 + 罩色一次画完。
     // 底罩永远先画一层：Haze 万一拿不到采样源（API 33+ 根层着色器冲突），
     // 胶囊仍是一块有颜色的玻璃，不会退化成透明塑料片。
-    val backdrop = if (hazeState != null) {
+    val backdrop = if (effectiveHaze != null) {
         Modifier
             .background(backdropFill, shape)
             .hazeEffect(
-                state = hazeState,
+                state = effectiveHaze,
                 style = HazeStyle(
                     // 探针模式下底色也必须是全透明：compositeOver 会把「透明」算成
                     // 一整块不透明的页面色，位移就看不出来了。
