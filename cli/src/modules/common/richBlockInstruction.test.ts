@@ -40,6 +40,13 @@ describe('rich block instruction', () => {
         expect(prompt).toContain('relative local assets are not available on the phone');
     });
 
+    it('keeps artifact cards text-only', () => {
+        const prompt = withRichBlockInstruction('base');
+        expect(prompt).toContain('artifact is ONLY for markdown/text/html reports');
+        expect(prompt).toContain('Never use artifact for images, video, audio, PDF, APK or archives');
+        expect(prompt).toContain('a produced markdown/text/html report: artifact');
+    });
+
     it('keeps the openui section out when rich blocks are switched off', () => {
         expect(withRichBlockInstruction('base', { HAPI_RICH_BLOCKS: '0' })).toBe('base');
     });

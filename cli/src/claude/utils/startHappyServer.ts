@@ -7,6 +7,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createServer, type IncomingMessage } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { AddressInfo } from "node:net";
+import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
 import { z } from "zod";
 import { PeerDeliveryModeSchema, type PeerDeliveryMode } from '@/modules/pingPeer/deliveryMode';
 import { logger } from "@/ui/logger";
@@ -27,7 +29,8 @@ import { sharedFileOrigin, stageSharedFileOnHub } from "@/modules/common/sharedF
 import { DISPLAY_IMAGE_PROMPT_CURSOR, DISPLAY_MEDIA_PROMPT_CURSOR, DISPLAY_VIDEO_PROMPT_CURSOR } from "@/modules/common/displayImagePrompt";
 import { resolveSkill } from "@/modules/common/skills";
 import { snapshotArtifactPath } from "@/modules/common/artifactSnapshot";
-import { PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, parseRichBlock, toSessionSummaryMetadata } from '@hapi/protocol'
+import { checkArtifactContent, type ArtifactContentCheck } from "@/modules/common/artifactGuard";
+import { ARTIFACT_BINARY_HINT, PEER_HANDOFF_SUMMARY_LIMIT, SESSION_NAME_MAX_LENGTH, parseRichBlock, toSessionSummaryMetadata } from '@hapi/protocol'
 import { auditConclusionCard, renderOpenUi } from '@hapi/protocol/openui'
 import { isPeerToolsDisabled } from "@/modules/common/peerTools";
 import {
@@ -527,7 +530,7 @@ function createHapiMcpServer(
     });
 
     if (richBlocksEnabled) mcp.registerTool<any, any>('render_block', {
-        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Pass one raw JSON object string with required "v":1 (no markdown fence). Use it only for shapes openui cannot express: a decision (choice/confirm), a QR payload, a link card, a file download card, an artifact, citations, a gallery, tags, a long appendix, or heatmap/scatter/gauge charts. Use link for a web page/repo and file for a direct-download URL; never paste a bare URL when a card is possible. Relations between numbers belong in render_ui. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
+        description: 'Render one validated hapi-block/v1 structured block to the human user in the current HAPI chat. Pass one raw JSON object string with required "v":1 (no markdown fence). Use it only for shapes openui cannot express: a decision (choice/confirm), a QR payload, a link card, a file download card, an artifact, citations, a gallery, tags, a long appendix, or heatmap/scatter/gauge charts. An artifact is only for markdown/text/html reports; images use display_image/gallery, media use display_video/display_media, downloads use file, and local files use send_file. Use link for a web page/repo and file for a direct-download URL; never paste a bare URL when a card is possible. Relations between numbers belong in render_ui. Do not use it for prose, explanation, or real code. Invalid blocks are rejected.',
         title: 'Render Structured Block',
         inputSchema: renderBlockInputSchema,
     }, async (args: { block: string }) => {
@@ -544,15 +547,40 @@ function createHapiMcpServer(
         if (parsed.block.type === 'artifact') {
             // ReadFile only serves the session working directory. Snapshot an
             // outside file here so the card cannot render and then fail on tap.
-            const snapshot = await snapshotArtifactPath(
-                parsed.block.path,
-                workingDirectory ?? process.cwd()
-            );
+            const cwd = workingDirectory ?? process.cwd();
+            const originalPath = parsed.block.path;
+            const snapshot = await snapshotArtifactPath(originalPath, cwd);
             if (!snapshot.ok) {
                 return {
                     content: [{
                         type: 'text' as const,
                         text: `Rejected hapi-block: ${snapshot.error}`,
+                    }],
+                    isError: true,
+                };
+            }
+            const inspectPath = resolve(cwd, snapshot.path);
+            let content: ArtifactContentCheck;
+            try {
+                content = await checkArtifactContent(inspectPath);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                return {
+                    content: [{
+                        type: 'text' as const,
+                        text: `Rejected hapi-block: could not inspect artifact: ${message}`,
+                    }],
+                    isError: true,
+                };
+            }
+            if (!content.ok) {
+                if (snapshot.copied) {
+                    await rm(inspectPath, { force: true }).catch(() => {});
+                }
+                return {
+                    content: [{
+                        type: 'text' as const,
+                        text: `Rejected hapi-block: "${content.fileName}" looks like ${content.reason}. ${ARTIFACT_BINARY_HINT}.`,
                     }],
                     isError: true,
                 };

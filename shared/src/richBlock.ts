@@ -28,6 +28,39 @@ export const RICH_BLOCK_MAX_FOOTNOTES = 8
 export const RICH_BLOCK_MAX_CHOICE_OPTIONS = 6
 
 export const RichBlockArtifactKindSchema = z.enum(['markdown', 'text', 'html'])
+
+/**
+ * Artifact cards are text reports. A binary file labeled `kind: "text"` used
+ * to pass the schema and render as a document card; reject obvious binary
+ * extensions here so hand-written fences and the web client fail closed too.
+ * Content sniffing in the CLI tool catches binaries with a misleading name.
+ */
+const ARTIFACT_BINARY_EXTENSIONS = new Set([
+    // images
+    'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'heic', 'heif',
+    'tif', 'tiff', 'svg',
+    // documents, archives, packages
+    'pdf', 'zip', 'apk', 'aab', '7z', 'rar', 'tar', 'gz', 'tgz', 'bz2', 'xz',
+    'jar', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp',
+    'epub', 'mobi', 'azw3',
+    // audio and video
+    'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'flv', 'wmv', 'mpg', 'mpeg',
+    'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wma',
+    // executables and disk images
+    'exe', 'dll', 'so', 'dylib', 'bin', 'iso', 'dmg', 'pkg', 'deb', 'rpm', 'msi'
+])
+
+export function artifactPathLooksBinary(value: string): boolean {
+    const name = value.replace(/\\/g, '/').split('/').pop() ?? ''
+    const dot = name.lastIndexOf('.')
+    if (dot < 0 || dot === name.length - 1) return false
+    return ARTIFACT_BINARY_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())
+}
+
+export const ARTIFACT_BINARY_HINT =
+    'artifact is only for markdown/text/html reports; use display_image or gallery for images, ' +
+    'display_video/display_media for media, file for download URLs, and send_file for local files'
+
 export const RichBlockChartTypeSchema = z.enum([
     'bar', 'line', 'pie', 'donut', 'area', 'stackedBar', 'scatter', 'heatmap', 'gauge'
 ])
@@ -444,6 +477,7 @@ const artifactSchema = z.object({
     summary: z.string().trim().max(RICH_BLOCK_MAX_TEXT).optional(),
     path: z.string().trim().min(1).max(RICH_BLOCK_MAX_PATH)
         .refine((value) => !value.includes('\0'), 'path contains a NUL byte')
+        .refine((value) => !artifactPathLooksBinary(value), ARTIFACT_BINARY_HINT)
 }).strict()
 
 export const RichBlockSchema = z.discriminatedUnion('type', [

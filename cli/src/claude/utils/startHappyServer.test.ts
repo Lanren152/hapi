@@ -687,4 +687,39 @@ describe('startHappyServer artifact snapshot', () => {
         expect(result.content?.[0]?.text).toContain('not found')
         expect(sendAgentMessage).not.toHaveBeenCalled()
     })
+
+    it('rejects a binary artifact extension before snapshotting', async () => {
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+        await writeFile(join(workingDirectory, 'shot.png'), png)
+        const mcp = await connect()
+
+        const result = await mcp.callTool({
+            name: 'render_block',
+            arguments: {
+                block: JSON.stringify({ v: 1, type: 'artifact', title: 'Shot', kind: 'text', path: 'shot.png' })
+            }
+        }) as ToolResult
+
+        expect(result.isError).toBe(true)
+        expect(result.content?.[0]?.text).toContain('artifact is only for markdown/text/html reports')
+        expect(sendAgentMessage).not.toHaveBeenCalled()
+    })
+
+    it('rejects a binary file renamed to .txt before sending the card', async () => {
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+        await writeFile(join(workingDirectory, 'shot.txt'), png)
+        const mcp = await connect()
+
+        const result = await mcp.callTool({
+            name: 'render_block',
+            arguments: {
+                block: JSON.stringify({ v: 1, type: 'artifact', title: 'Shot', kind: 'text', path: 'shot.txt' })
+            }
+        }) as ToolResult
+
+        expect(result.isError).toBe(true)
+        expect(result.content?.[0]?.text).toContain('looks like a PNG image')
+        expect(result.content?.[0]?.text).toContain('display_image')
+        expect(sendAgentMessage).not.toHaveBeenCalled()
+    })
 })

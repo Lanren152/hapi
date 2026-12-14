@@ -94,6 +94,25 @@ describe('parseRichBlock', () => {
         expect(parseRichBlock(read('invalid-artifact-kind.json')).ok).toBe(false)
     })
 
+    it('rejects binary artifact paths even when labeled text', () => {
+        for (const path of ['shot.png', 'report.pdf', 'build.apk', 'clip.mp4', 'icon.svg', 'book.epub']) {
+            const parsed = parseRichBlock(JSON.stringify({
+                v: 1, type: 'artifact', title: 'x', kind: 'text', path
+            }))
+            expect(parsed.ok, path).toBe(false)
+            if (!parsed.ok) expect(parsed.error).toContain('artifact is only for markdown/text/html reports')
+        }
+    })
+
+    it('accepts text report artifact paths', () => {
+        for (const path of ['reports/review.md', 'notes.txt', 'report.html']) {
+            const parsed = parseRichBlock(JSON.stringify({
+                v: 1, type: 'artifact', title: 'x', kind: 'text', path
+            }))
+            expect(parsed.ok, path).toBe(true)
+        }
+    })
+
     it('rejects non-numeric chart values', () => {
         expect(parseRichBlock(read('invalid-chart-value.json')).ok).toBe(false)
     })

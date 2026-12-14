@@ -308,6 +308,18 @@ class RichBlockTest {
     }
 
     @Test
+    fun `rejects binary artifact paths`() {
+        val png = """{"v":1,"type":"artifact","title":"x","kind":"text","path":"reports/shot.png"}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(png))
+
+        val pdf = """{"v":1,"type":"artifact","title":"x","kind":"text","path":"reports/review.pdf"}"""
+        assertIs<RichBlockParseResult.Failure>(parseRichBlock(pdf))
+
+        val markdown = """{"v":1,"type":"artifact","title":"x","kind":"markdown","path":"reports/review.md"}"""
+        assertIs<RichBlockParseResult.Success>(parseRichBlock(markdown))
+    }
+
+    @Test
     fun `rejects oversized text and invalid table cells`() {
         val oversized = """{"v":1,"type":"callout","tone":"info","body":"${"x".repeat(501)}"}"""
         assertIs<RichBlockParseResult.Failure>(parseRichBlock(oversized))

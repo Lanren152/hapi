@@ -19,7 +19,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     - a QR payload: qr
     - a clickable web page/article/repo: link
     - a direct-download file (APK/ZIP/PDF/image): file; a local file: send_file
-    - a produced file: artifact
+    - a produced markdown/text/html report: artifact
     - 2-6 images shown together: gallery
     - keywords or categories: tags
     - a long appendix: details
@@ -48,7 +48,7 @@ export const RICH_BLOCK_INSTRUCTION = trimIdent(`
     Limits: whole block <=32 KB; general text <=500 chars (short IDs/keys/action labels <=80, tags <=40, unit <=20; details.body/qr.text <=2000); table <=50 rows and <=8 columns. Split long tables into several blocks. The JSON must parse: escape inner double quotes, use no trailing commas and no comments.
     One block per point. Keep prose outside the block. Do not put HTML or executable code inside a block.
     table may add "sortable": true or "filterable": true. chart data is 1-12 row objects with numeric series values (pie/donut: 1 non-negative series; scatter: numeric xKey); chartType is bar, line, pie, donut, area, stackedBar, scatter, heatmap, or gauge. metrics items may include "spark" numeric arrays (2-12).
-    artifact must reference an existing file; render_block snapshots a file outside the session workspace into .hapi/artifacts/ and rewrites the card, while an inline fence cannot, so keep inline artifact paths inside the workspace. kind is markdown, text, or html. HTML artifacts render as a full WebView page: JavaScript, network assets, iframes and external styles work, so use absolute URLs or inline data; relative local assets are not available on the phone. Write the file first, then emit the block.
+    artifact is ONLY for markdown/text/html reports. Never use artifact for images, video, audio, PDF, APK or archives; images use display_image or gallery, media use display_video/display_media, download URLs use file, and local files use send_file. It must reference an existing file; render_block snapshots a file outside the session workspace into .hapi/artifacts/ and rewrites the card, while an inline fence cannot, so keep inline artifact paths inside the workspace. kind is markdown, text, or html. HTML artifacts render as a full WebView page: JavaScript, network assets, iframes and external styles work, so use absolute URLs or inline data; relative local assets are not available on the phone. Write the file first, then emit the block.
     file: {"v":1,"type":"file","fileName":"name.ext","url":"https://...","size":1258291,"description":"..."} — use for any direct-download URL (APK/ZIP/PDF/image), not only hub links; fileName required, size optional. For a local file use send_file; for a web page use link.
     link: {"v":1,"type":"link","url":"https://...","title":"...","description":"...","site":"..."} — use for a web page/article/repo; title and url required.
     Math uses a \`\`\`math or \`\`\`latex fence. Diagrams use a \`\`\`mermaid fence.

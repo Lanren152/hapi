@@ -1199,6 +1199,28 @@ private fun JsonObject.optionalChartTone(key: String): RichBlockChartTone {
 }
 
 
+private val BINARY_ARTIFACT_EXTENSIONS = setOf(
+    // images
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "heic", "heif",
+    "tif", "tiff", "svg",
+    // documents, archives, packages
+    "pdf", "zip", "apk", "aab", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz",
+    "jar", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+    "epub", "mobi", "azw3",
+    // audio and video
+    "mp4", "m4v", "mov", "webm", "mkv", "avi", "flv", "wmv", "mpg", "mpeg",
+    "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma",
+    // executables and disk images
+    "exe", "dll", "so", "dylib", "bin", "iso", "dmg", "pkg", "deb", "rpm", "msi",
+)
+
+private fun hasBinaryArtifactExtension(path: String): Boolean {
+    val name = path.replace('\\', '/').substringAfterLast('/')
+    val dot = name.lastIndexOf('.')
+    if (dot < 0 || dot == name.length - 1) return false
+    return name.substring(dot + 1).lowercase() in BINARY_ARTIFACT_EXTENSIONS
+}
+
 private fun parseArtifact(root: JsonObject): RichBlock.Artifact {
     root.rejectUnknown(setOf("v", "type", "title", "kind", "summary", "path"))
     val kind = when (root.requiredString("kind", max = RICH_BLOCK_MAX_ID)) {
@@ -1209,6 +1231,9 @@ private fun parseArtifact(root: JsonObject): RichBlock.Artifact {
     }
     val path = root.requiredString("path", max = RICH_BLOCK_MAX_PATH)
     if (path.contains('\u0000')) fail("path contains a NUL byte")
+    if (hasBinaryArtifactExtension(path)) {
+        fail("artifact is only for markdown/text/html reports; use display_image/gallery for images, file or send_file for downloads")
+    }
     return RichBlock.Artifact(
         title = root.requiredString("title", max = RICH_BLOCK_MAX_TEXT),
         kind = kind,

@@ -164,6 +164,7 @@ Claude、Codex、grok、opencode 都接了这一步。**新 flavor 只要在 sys
 ```
 
 - `kind`：`markdown` / `text` / `html`。
+- artifact 只收文本报告：图片、视频、音频、PDF、APK、压缩包一律拒绝；图片走 `display_image`/`gallery`，媒体走 `display_video`/`display_media`，下载走 `file`，本地文件走 `send_file`。`render_block` 会校验扩展名并嗅探文件头，PNG 改后缀也拦得住。
 - HTML 在应用内按浏览器方式渲染：JavaScript、网络资源、iframe、表单、外部样式都生效；只关掉本机文件访问和 JavaScript 桥。相对路径资源拿不到（手机只收到这一个文件），要么内联，要么用绝对 URL。模型输出的 HTML 属于可执行内容，只打开可信报告。
 - 先写文件，再发块；块本身不携带内容。
 - 需要让用户直接拿到文件本体（APK、压缩包、大图）时，走第 1 节的 `display_media` 或分享链接。
