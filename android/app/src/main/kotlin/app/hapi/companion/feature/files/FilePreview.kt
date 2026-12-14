@@ -55,6 +55,7 @@ enum class FilePreviewKind { Text, Markdown, Code, Html, Pdf, Image, Unsupported
 
 private const val DEFAULT_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024
 private const val CODE_PREVIEW_BYTES = 512 * 1024
+private const val HTML_PREVIEW_BYTES = 16 * 1024 * 1024
 private const val MAX_IMAGE_EDGE = 2048
 
 private val IMAGE_EXTENSIONS = setOf(
@@ -250,7 +251,11 @@ fun FilePreviewDialog(
 
 @Composable
 private fun TextualPreview(file: File, kind: FilePreviewKind) {
-    val maxBytes = if (kind == FilePreviewKind.Code) CODE_PREVIEW_BYTES else DEFAULT_TEXT_PREVIEW_BYTES
+    val maxBytes = when (kind) {
+        FilePreviewKind.Code -> CODE_PREVIEW_BYTES
+        FilePreviewKind.Html -> HTML_PREVIEW_BYTES
+        else -> DEFAULT_TEXT_PREVIEW_BYTES
+    }
     val preview by produceState<TextPreview?>(null, file, kind) {
         value = withContext(Dispatchers.IO) {
             runCatching { readTextPreview(file, maxBytes) }.getOrElse {
