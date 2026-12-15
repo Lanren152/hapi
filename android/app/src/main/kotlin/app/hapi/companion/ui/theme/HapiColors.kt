@@ -66,6 +66,23 @@ data class HapiExtendedColors(
      * 玻璃家族给近黑/奶白的深色半透值，浮层文字对比不靠背景模糊。
      */
     val glassSurface: Color? = null,
+    /** 数据可视化专用分类色板与待定状态占位色（2026-12-15 收口出业务层硬编码）。 */
+    val chartSeries: List<Color> = emptyList(),
+    val statusPendingPlaceholder: Color = Color(0x55888888),
+)
+
+private val ChartSeriesLight = listOf(
+    Color(0xFF8C3B2E),
+    Color(0xFF4F7DAE),
+    Color(0xFFA8843F),
+    Color(0xFF7D7D7D),
+)
+
+private val ChartSeriesDark = listOf(
+    Color(0xFFF0A090),
+    Color(0xFFA8C6E8),
+    Color(0xFFE0C27A),
+    Color(0xFFC0C0C0),
 )
 
 /** Mirrors `:root` (light) tokens in web/src/index.css. */
@@ -100,6 +117,7 @@ val HapiLightExtendedColors = HapiExtendedColors(
     agentBubble = Color(0xFFFFFFFF),
     onAgentBubble = Color(0xFF1C1C1E),
     agentBubbleInner = Color(0xFFF2F2F2),
+    chartSeries = ChartSeriesLight,
 )
 
 /** Mirrors `[data-theme="dark"]` tokens in web/src/index.css. */
@@ -133,6 +151,7 @@ val HapiDarkExtendedColors = HapiExtendedColors(
     agentBubble = Color(0xFF16191C),
     onAgentBubble = Color(0xFFE9ECEE),
     agentBubbleInner = Color(0xFF1E2327),
+    chartSeries = ChartSeriesDark,
 )
 
 val LocalHapiExtendedColors = staticCompositionLocalOf { HapiLightExtendedColors }

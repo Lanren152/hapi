@@ -28,8 +28,10 @@ import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
+import app.hapi.companion.ui.components.HapiSnackbarHost
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.hapiPageHazeSource
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.animation.Crossfade
@@ -40,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.feature.shared.InlineLoading
+import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiCardLift
@@ -62,6 +66,7 @@ import app.hapi.companion.ui.theme.radii
 import app.hapi.protocol.wire.SqliteStorageUsageResponse
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
+import kotlinx.coroutines.launch
 
 /**
  * Owner-only sqlite storage dashboard (web
@@ -77,9 +82,12 @@ fun StorageScreen(
 ) {
     LaunchedEffect(viewModel) { viewModel.start() }
     val state by viewModel.state.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     HapiOverlayScaffold(
         floatingTopBar = true,
+        snackbarHost = { HapiSnackbarHost(snackbarHostState) },
         topBar = {
             HapiFloatingTopBar(
                 title = "",
@@ -119,7 +127,10 @@ fun StorageScreen(
             // 手机本地副本（2026-12-09）：和 hub 的 sqlite 占用放在同一页，逐项勾选清理；
             // 放在 sqlite 的加载/错误状态之外，非 owner 或 hub 出错时仍可清理本机。
             val context = androidx.compose.ui.platform.LocalContext.current
-            LocalStorageCard(cleanup = remember { LocalStorageCleanup(context) })
+            LocalStorageCard(
+                cleanup = remember { LocalStorageCleanup(context) },
+                onNotice = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
             // 加载 → 内容 / 出错之间淡换（2026-11-04）。按阶段 key，
             // 不按 state 对象：下拉刷新会换新对象，按对象 key 会闪。
             val phase = when (state) {
@@ -267,8 +278,7 @@ internal fun StorageUsageCard(usage: SqliteStorageUsageResponse, modifier: Modif
                 )
                 Text(
                     text = usage.path,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
+                    style = HapiTypography.monoLabel(),
                 )
             }
         }

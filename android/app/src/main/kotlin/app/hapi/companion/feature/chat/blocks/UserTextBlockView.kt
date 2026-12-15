@@ -1,8 +1,11 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,12 +64,18 @@ import app.hapi.companion.feature.chat.messagePreview
 import app.hapi.companion.feature.chat.rememberMessageTimestamp
 import app.hapi.companion.feature.chat.splitParagraphs
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.HapiStatusPill
+import app.hapi.companion.ui.components.HapiTone
+import app.hapi.companion.ui.components.HAPI_PRESS_SCALE_LARGE
+import app.hapi.companion.ui.components.hapiPressScale
 import app.hapi.companion.ui.theme.HapiTypography
+import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.hapiLightGlassCard
+import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.feature.chat.attachments.PreviewImage
 import app.hapi.companion.feature.chat.attachments.rememberPreviewImage
-import app.hapi.companion.ui.theme.HapiTheme
-import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.ChatAttachment
 import app.hapi.protocol.chat.UserTextBlock
 import androidx.compose.ui.semantics.Role
@@ -95,7 +104,7 @@ fun UserTextBlockView(
     // user，但**不是我说的话**。混进右侧气泡会让人以为自己发过，所以单独
     // 渲染成一条系统提示。
     if (block.meta.isOrchestratorNote()) {
-        OrchestratorNote(block.id, block.text)
+        OrchestratorNote(block.id, block.text, block.createdAt)
         return
     }
     // 同级窗口发来的消息（2026-12-01）：别混进“我说的话”的右侧气泡。
@@ -399,10 +408,9 @@ private fun kotlinx.serialization.json.JsonElement?.isOrchestratorNote(): Boolea
 }
 
 /**
- * 同级窗口消息卡（2026-12-01）。
+ * 同级窗口消息卡（2026-12-01；2026-12-15 统一轻玻璃卡面与按压反馈）。
  *
  * 左边是来源窗口标签，点标签回到发送方会话；正文仍按段落保留读屏焦点。
- * 卡片只画一层浅底，不再套右侧用户气泡，避免“像是我自己发的”。
  */
 @Composable
 private fun PeerMessageCard(
@@ -422,6 +430,9 @@ private fun PeerMessageCard(
     val textScale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
     val fullText = if (showFullTextEntry) preview.text else block.text
     val collapseLong = LocalChatDisplay.current.collapseLongUserMessages
+    val cardShape = RoundedCornerShape(MaterialTheme.radii.block)
+    val isGlass = MaterialTheme.hapi.glassSurface != null
+    val headerInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val headerSemantics = if (open == null) {
         Modifier
     } else {
@@ -440,13 +451,20 @@ private fun PeerMessageCard(
     }
 
     PlainSurface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (isGlass) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(MaterialTheme.radii.block),
-        border = app.hapi.companion.ui.theme.hapiCardBorder(),
+        shape = cardShape,
+        border = if (isGlass) null else app.hapi.companion.ui.theme.hapiCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 6.dp)
+            .then(
+                if (isGlass) {
+                    Modifier.hapiLightGlassCard(shape = cardShape)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Column {
             Row(
@@ -454,7 +472,17 @@ private fun PeerMessageCard(
                     .fillMaxWidth()
                     .then(
                         if (open != null) {
-                            Modifier.clickable(role = Role.Button) { open(peer.sessionId) }
+                            Modifier
+                                .clickable(
+                                    interactionSource = headerInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                ) { open(peer.sessionId) }
+                                .hapiPressScale(
+                                    interactionSource = headerInteraction,
+                                    pressedScale = HAPI_PRESS_SCALE_LARGE,
+                                    glowShape = cardShape,
+                                )
                         } else {
                             Modifier
                         },
@@ -523,133 +551,317 @@ private fun PeerMessageCard(
     }
 }
 
-/** 子会话通知：完成/结束可折叠，等待授权始终展开，未知格式保留原卡片。 */
+/**
+ * 子会话通知（2026-12-15）：
+ * - COMPLETE / ENDED：确定性结构化回执卡（子窗口名 + 状态胶囊 + 耗时 + 摘要 + 去子会话按钮，可展开原文）；
+ * - WAITING_APPROVAL：始终展开的受信任原生审批提示卡（含 tool/requestId 提示与原生「去子会话处理」按钮）；
+ * - UNKNOWN：保留整宽原文卡兜底。
+ */
 @Composable
-private fun OrchestratorNote(noteId: String, text: String) {
+private fun OrchestratorNote(noteId: String, text: String, createdAt: Long = 0L) {
     val notice = remember(text) { parseOrchestratorNotice(text) }
     if (notice.kind == OrchestratorNoticeKind.UNKNOWN ||
         notice.kind == OrchestratorNoticeKind.WAITING_APPROVAL
     ) {
-        OrchestratorFullNote(text)
+        OrchestratorFullNote(text = text, notice = notice, createdAt = createdAt)
         return
     }
-    var expanded by rememberSaveable(noteId) { mutableStateOf(false) }
+    var rawExpanded by rememberSaveable(noteId) { mutableStateOf(false) }
     val expandedLabel = stringResource(R.string.detail_section_expanded)
     val collapsedLabel = stringResource(R.string.detail_section_collapsed)
-    val shortSummary = notice.summaryPreview ?: notice.firstLine
     val openSettings = app.hapi.companion.di.LocalOrchestrationSettingsOpener.current
     val openSession = app.hapi.companion.di.LocalSessionLinkOpener.current
+    val nameResolver = app.hapi.companion.di.LocalSessionNameResolver.current
+    val childId = notice.childId
+    val resolvedName = childId?.let { nameResolver?.invoke(it) }?.takeIf { it.isNotBlank() }
+        ?: notice.childName
+        ?: childId
+        ?: ""
+    val statusText = when (notice.kind) {
+        OrchestratorNoticeKind.COMPLETE -> stringResource(R.string.chat_orchestrator_status_complete)
+        else -> stringResource(R.string.chat_orchestrator_status_ended)
+    }
+    val statusTone = when (notice.kind) {
+        OrchestratorNoticeKind.COMPLETE -> HapiTone.Success
+        else -> HapiTone.Neutral
+    }
+    val timestamp = rememberMessageTimestamp(createdAt)
+    val cardShape = RoundedCornerShape(MaterialTheme.radii.block)
+    val toggleShape = RoundedCornerShape(MaterialTheme.radii.small)
+    val isGlass = MaterialTheme.hapi.glassSurface != null
+    val headerInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val toggleInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val spoken = listOfNotNull(
+        resolvedName,
+        statusText,
+        notice.statusDetail,
+        notice.summaryBody ?: notice.summaryPreview,
+    ).joinToString(" · ")
 
     PlainSurface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (isGlass) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(MaterialTheme.radii.block),
-        border = app.hapi.companion.ui.theme.hapiCardBorder(),
+        shape = cardShape,
+        border = if (isGlass) null else app.hapi.companion.ui.theme.hapiCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .then(
+                if (isGlass) {
+                    Modifier.hapiLightGlassCard(shape = cardShape)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(Motion.Springs.smooth()),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .then(
+                        if (childId != null && openSession != null) {
+                            Modifier
+                                .clickable(
+                                    interactionSource = headerInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                ) { openSession(childId) }
+                                .hapiPressScale(
+                                    interactionSource = headerInteraction,
+                                    pressedScale = HAPI_PRESS_SCALE_LARGE,
+                                    glowShape = cardShape,
+                                )
+                        } else {
+                            Modifier
+                        },
+                    )
                     .clearAndSetSemantics {
-                        contentDescription = shortSummary
-                        role = Role.Button
-                        stateDescription = if (expanded) expandedLabel else collapsedLabel
-                        onClick {
-                            expanded = !expanded
-                            true
+                        contentDescription = spoken
+                        if (childId != null && openSession != null) {
+                            role = Role.Button
+                            onClick {
+                                openSession(childId)
+                                true
+                            }
                         }
                     }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = notice.firstLine,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!expanded) {
-                        notice.summaryPreview?.let { preview ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = resolvedName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        HapiStatusPill(
+                            text = statusText,
+                            tone = statusTone,
+                        )
+                        notice.statusDetail?.let { detail ->
                             Text(
-                                text = preview,
-                                style = MaterialTheme.typography.bodySmall,
+                                text = detail,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.hapi.hint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                    if (timestamp.isNotEmpty()) {
+                        Text(
+                            text = timestamp,
+                            style = HapiTypography.monoLabel(),
+                            color = MaterialTheme.hapi.hint,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
-                Icon(
-                    imageVector = if (expanded) {
-                        Icons.Filled.KeyboardArrowUp
-                    } else {
-                        Icons.Filled.KeyboardArrowDown
-                    },
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(toggleShape)
+                        .clickable(
+                            interactionSource = toggleInteraction,
+                            indication = null,
+                            role = Role.Button,
+                        ) { rawExpanded = !rawExpanded }
+                        .hapiPressScale(
+                            interactionSource = toggleInteraction,
+                            glowShape = toggleShape,
+                        )
+                        .clearAndSetSemantics {
+                            contentDescription = if (rawExpanded) expandedLabel else collapsedLabel
+                            role = Role.Button
+                            stateDescription = if (rawExpanded) expandedLabel else collapsedLabel
+                            onClick {
+                                rawExpanded = !rawExpanded
+                                true
+                            }
+                        },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (rawExpanded) {
+                            Icons.Filled.KeyboardArrowUp
+                        } else {
+                            Icons.Filled.KeyboardArrowDown
+                        },
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            (notice.summaryBody ?: notice.summaryPreview)?.let { summary ->
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (rawExpanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
                 )
             }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = Motion.bannerEnter,
-                exit = Motion.bannerExit,
-            ) {
-                OrchestratorNoticeBody(
-                    text = text,
-                    openSettings = openSettings,
-                    childId = notice.childId,
-                    onOpenChild = openSession,
-                )
+
+            if (childId != null && openSession != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    HapiTextButton(
+                        onClick = { openSession(childId) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.chat_orchestrator_open_child))
+                    }
+                    if (rawExpanded && openSettings != null) {
+                        HapiTextButton(
+                            onClick = openSettings,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.settings_orchestration_link))
+                        }
+                    }
+                }
+            }
+
+            if (rawExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.hapi.hint,
+                    )
+                    if ((childId == null || openSession == null) && openSettings != null) {
+                        HapiTextButton(
+                            onClick = openSettings,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.settings_orchestration_link))
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/** 等待授权 / 未知格式保持整宽浅卡与全文，不套折叠样式。 */
+/** 等待授权（受信任原生审批条）/ 未知格式保持整宽轻玻璃卡与全文，不套折叠样式。 */
 @Composable
-private fun OrchestratorFullNote(text: String) {
+private fun OrchestratorFullNote(
+    text: String,
+    notice: OrchestratorNotice = remember(text) { parseOrchestratorNotice(text) },
+    createdAt: Long = 0L,
+) {
     val label = stringResource(R.string.chat_orchestrator_note)
     val openSettings = app.hapi.companion.di.LocalOrchestrationSettingsOpener.current
     val openSession = app.hapi.companion.di.LocalSessionLinkOpener.current
-    val notice = remember(text) { parseOrchestratorNotice(text) }
+    val nameResolver = app.hapi.companion.di.LocalSessionNameResolver.current
+    val isWaiting = notice.kind == OrchestratorNoticeKind.WAITING_APPROVAL
+    val childId = notice.childId
+    val resolvedName = childId?.let { nameResolver?.invoke(it) }?.takeIf { it.isNotBlank() }
+        ?: notice.childName
+    val timestamp = rememberMessageTimestamp(createdAt)
+    val cardShape = RoundedCornerShape(MaterialTheme.radii.block)
+    val isGlass = MaterialTheme.hapi.glassSurface != null
+
     PlainSurface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (isGlass) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(MaterialTheme.radii.block),
-        border = app.hapi.companion.ui.theme.hapiCardBorder(),
+        shape = cardShape,
+        border = if (isGlass) null else app.hapi.companion.ui.theme.hapiCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 6.dp)
+            .then(
+                if (isGlass) {
+                    Modifier.hapiLightGlassCard(shape = cardShape, focused = isWaiting)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Info,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isWaiting) MaterialTheme.hapiSemantic.attention else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp),
                 )
-                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = resolvedName ?: label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (isWaiting) {
+                    HapiStatusPill(
+                        text = notice.toolName ?: stringResource(R.string.chat_orchestrator_status_waiting),
+                        tone = HapiTone.Attention,
+                    )
+                }
+                if (timestamp.isNotEmpty()) {
+                    Text(
+                        text = timestamp,
+                        style = HapiTypography.monoLabel(),
+                        color = MaterialTheme.hapi.hint,
+                    )
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            OrchestratorNoticeBody(text = text, openSettings = openSettings)
+            Spacer(Modifier.height(6.dp))
+            OrchestratorNoticeBody(
+                text = text,
+                openSettings = openSettings,
+                childId = if (isWaiting) childId else null,
+                onOpenChild = if (isWaiting) openSession else null,
+            )
         }
     }
 }

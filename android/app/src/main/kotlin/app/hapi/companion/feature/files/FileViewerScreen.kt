@@ -76,6 +76,7 @@ import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.HapiTextButton
@@ -361,6 +362,7 @@ fun FileViewerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .hapiPageHazeSource()
                 .padding(top = padding.calculateTopPadding()),
         ) {
             PathRow(path = state.path)

@@ -229,15 +229,19 @@ private fun isProcessBlock(block: VisibleChatBlock): Boolean = when (block) {
 }
 
 /**
- * 一回合的过程区重排（2026-12-09，曹大人定稿）：
+ * 一回合的过程区重排（2026-12-09，曹大人定稿；2026-12-15 补图片提前归位）：
  *
- * 1. **分界**：回合里**最后一处**思考/工具/终端就是分界点；它之后的内容全部是正文，
- *    原样不动。没有过程块的回合原样返回（不加兜底）。
+ * 1. **分界**：回合里**最后一处**思考/工具/终端就是分界点；它之后的内容按正文处理。
+ *    没有过程块的回合原样返回（不加兜底）。
  * 2. **过程区**：分界点之前，碎嘴子（Agent 正文）与图片保持真实时间顺序；
  *    所有思考/工具/终端从各自位置抽出，收成**一行**折叠行，放在过程区最底部
  *    （正文之上）。
  * 3. **图片堆叠**：过程区里连续的图片叠成一张卡，照微信：当前这张居中，前后两张贴边露一条边。
  * 4. **碎嘴子**：过程区里的 Agent 正文打上 [TurnUnit.chatter]，渲染成次级文字色。
+ * 5. **分界点之后开头的图片**（2026-12-15）：display_image 工具调用刚发出、下一块
+ *    思考/工具还没到时，图片先到且排在分界点之后。它仍归上方视觉区（直接参与
+ *    照片堆叠），不再先落进折叠行下面、等分界点后移才跳上去。只提前接管分界点
+ *    之后**开头连续的图片**；被正文或不可折叠的工具卡隔开的图片留在原位，避免乱序。
  *
  * 旧版是「连续过程段各折各的」（foldProcessRuns，2026-10-10）；这版按
  * 「上过程、下正文」重新分层，过程区里不再每隔一段就冒出一行折叠。
@@ -260,6 +264,23 @@ private fun restructureTurn(turn: List<TurnUnit>, turnId: String): List<TurnUnit
             )
         }
     }
+    // 分界点之后开头连续的图片（mime image/*）直接并入过程区视觉序列，
+    // 立刻参与 mergeImageStacks；其余内容原样留在折叠行下方。
+    val body = mutableListOf<TurnUnit>()
+    var leadingImages = true
+    turn.subList(boundary + 1, turn.size).forEach { unit ->
+        val block = unit.block
+        val isImage = block is GeneratedImageBlock && block.mimeType.orEmpty().startsWith("image/")
+        if (leadingImages && isImage) {
+            surface += unit.copy(
+                chatter = false,
+                imageStack = null,
+            )
+        } else {
+            leadingImages = false
+            body += unit
+        }
+    }
     // run 不可能为空：boundary 那一格本身就是过程块。
     val id = "process:$turnId"
     val thinking = run.count { it.block is AgentReasoningBlock }
@@ -277,7 +298,7 @@ private fun restructureTurn(turn: List<TurnUnit>, turnId: String): List<TurnUnit
         foldRun = FoldRun(id, thinking, tools, terminal, run.toList()),
     )
 
-    return mergeImageStacks(surface) + fold + turn.subList(boundary + 1, turn.size)
+    return mergeImageStacks(surface) + fold + body
 }
 
 /**
@@ -542,13 +563,19 @@ internal fun ChatTranscript(
             thinking = state.header.thinking,
         )
     }
-    // 窗口偶尔会**瞬间清空**（尾部重置 / 重新同步），行列表跟着变空。
-    // LazyColumn 一空，滚动位置就归零；内容回来时视口停在最顶上 ——
-    // 这是补偿救不了的一类跳法（设备日志：`n` 没变而 `first=29 → 0`）。
-    // 空窗期间继续显示上一帧的行，等新内容到了再换。
+    // 窗口偶尔会**瞬间清空**或**尾部同步期短暂缩窗**（热进旧快照 → 异步同步重整窗口），
+    // LazyColumn 一空或突然缩窗，滚动位置就会归零或露出偏上的旧上下文。
+    // 空窗与尾部同步/重置缩窗期间继续持有上一帧的行，等新尾部完整落地再一次性切换。
     var stickyRows by remember(state.sessionId) { mutableStateOf(rawRows) }
-    if (rawRows.isNotEmpty()) stickyRows = rawRows
-    val rows = if (rawRows.isEmpty() && stickyRows.isNotEmpty() && state.hasMore) stickyRows else rawRows
+    val transientShrink = (state.isSyncingTail || state.requiresLatestReset) &&
+        stickyRows.isNotEmpty() &&
+        (rawRows.isEmpty() || rawRows.size < stickyRows.size)
+    if (rawRows.isNotEmpty() && !transientShrink) stickyRows = rawRows
+    val rows = if ((rawRows.isEmpty() && stickyRows.isNotEmpty() && state.hasMore) || transientShrink) {
+        stickyRows
+    } else {
+        rawRows
+    }
     // 「首帧跳位」修复（2026-10-09 用户实测）：LazyColumn 的初始布局在顶部
     // （上面还露着「加载更早的消息」），尾随校正随后才把视图拽到最新——用户
     // 看到的是一段文字先跳一下。落位前把转录区透明，落位即原样显示；本来
@@ -921,13 +948,21 @@ internal fun ChatTranscript(
     val lastTurnId = remember(rows) { rows.filterIsInstance<TurnPieceItem>().lastOrNull()?.turnId }
     // 「复制」这条退路只有一份：剪贴板塞得下就直接写，太大就退回系统分享
     // （与尾部复制按钮同一条路）。
+    val chatSnackbar = app.hapi.companion.feature.chat.blocks.LocalChatSnackbar.current
+    val showNotice: (String) -> Unit = { msg ->
+        if (chatSnackbar != null) {
+            scope.launch { chatSnackbar.showSnackbar(msg) }
+        } else {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
     val copyText: (String) -> Unit = { text ->
         scope.launch {
             if (copyOrExportText(context, text) == FullTextActionResult.Copied) {
-                Toast.makeText(context, context.getString(R.string.chat_copied), Toast.LENGTH_SHORT).show()
+                showNotice(context.getString(R.string.chat_copied))
             } else {
                 runCatching { exportFullText(context, text) }.onFailure {
-                    Toast.makeText(context, context.getString(R.string.chat_export_retry), Toast.LENGTH_SHORT).show()
+                    showNotice(context.getString(R.string.chat_export_retry))
                 }
             }
         }
@@ -1156,7 +1191,7 @@ internal fun ChatTranscript(
                             shape = jumpShape,
                             lensRadius = 24.dp,
                             lensEdge = 6.dp,
-                            blurRadius = 20.dp,
+                            blurRadius = 12.dp,
                             hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
                             refract = true,
                         )

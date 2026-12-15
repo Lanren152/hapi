@@ -85,38 +85,28 @@ fun HapiPrimaryButton(
     val container = if (enabled) containerColor else colors.onSurface.copy(alpha = 0.12f)
     val content = if (enabled) contentColor else colors.onSurface.copy(alpha = 0.38f)
     val isGlass = MaterialTheme.hapi.glassSurface != null
+    val lighting = if (enabled && isGlass) {
+        app.hapi.companion.ui.theme.rememberLitRim(
+            app.hapi.companion.ui.theme.hapiGlassMaterial(),
+            focused = false,
+        )
+    } else {
+        null
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
             .background(container, shape)
+            .then(lighting?.tracker ?: Modifier)
             .then(
-                if (enabled && isGlass) {
-                    // 玉质感主按钮：保留实心底色保证 4.5:1+ 对比度，仅叠极轻纵向受光与顶沿高光边。
+                if (lighting != null) {
+                    // 玉质感主按钮：保留实心底色保证 4.5:1+ 对比度，沿 24 小时主光源叠轻薄雾与受光沿口。
                     Modifier.drawWithContent {
-                        val r = cornerDp.toPx()
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = 0.12f),
-                                0.55f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.08f),
-                            ),
-                            cornerRadius = CornerRadius(r, r),
-                        )
+                        lighting.drawEdgeLight(this, sheenHeight = 18.dp.toPx(), alphaScale = 0.55f)
                         drawContent()
-                        val stroke = 0.75.dp.toPx()
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = 0.30f),
-                                0.5f to Color.White.copy(alpha = 0.06f),
-                                1f to Color.Transparent,
-                            ),
-                            topLeft = Offset(stroke / 2f, stroke / 2f),
-                            size = Size(size.width - stroke, size.height - stroke),
-                            cornerRadius = CornerRadius(r - stroke / 2f, r - stroke / 2f),
-                            style = Stroke(width = stroke),
-                        )
+                        lighting.drawRimBorder(this, shape, 0.75.dp.toPx())
                     }
                 } else {
                     Modifier

@@ -8,13 +8,20 @@ internal enum class OrchestratorNoticeKind {
     UNKNOWN,
 }
 
-/** 只用于 UI 折叠/读屏的解析结果；原始文本始终独立保留。 */
+/** 只用于 UI 折叠/读屏/结构化回执的解析结果；原始文本始终独立保留。 */
 internal data class OrchestratorNotice(
     val kind: OrchestratorNoticeKind,
     val childName: String?,
     val childId: String?,
     val firstLine: String,
     val summaryPreview: String?,
+    /** 完整摘要正文（用于结构化回执卡片展示）；无摘要时为 null。 */
+    val summaryBody: String? = null,
+    /** 退出原因或状态附加说明（如「用户结束」）；无括号尾注时为 null。 */
+    val statusDetail: String? = null,
+    /** 等待授权时的请求 ID（如 req-7）与工具名称。 */
+    val requestId: String? = null,
+    val toolName: String? = null,
     val actionable: Boolean,
 )
 
@@ -22,6 +29,9 @@ internal const val ORCHESTRATOR_SUMMARY_PREVIEW_CHARS = 80
 
 private val orchestratorHead = Regex("^「(.+?)」\\(([^)]+)\\)")
 private val whitespace = Regex("\\s+")
+private val statusDetailRegex = Regex("[（(]([^）)]+)[）)]")
+private val requestIdRegex = Regex("requestId\\s*[：:]\\s*([A-Za-z0-9_.:-]+)")
+private val waitingToolRegex = Regex("(?:等(?:待)?你决定|waiting for approval)[：:]\\s*([^。\\n]+)")
 
 /**
  * 解析 hub 的子会话通知；格式不认识或缺少「名字」(id) 时返回 UNKNOWN，
@@ -39,12 +49,34 @@ internal fun parseOrchestratorNotice(text: String): OrchestratorNotice {
     }
     val prefixEnd = header.indexOf(']') + 1
     if (prefixEnd <= 0) return unknown(firstLine)
-    val head = orchestratorHead.find(header.substring(prefixEnd).trim())
+    val afterPrefix = header.substring(prefixEnd).trim()
+    val head = orchestratorHead.find(afterPrefix)
         ?: return unknown(firstLine)
+    val tail = afterPrefix.substring(head.range.last + 1).trim()
+    val statusDetail = statusDetailRegex.find(tail)?.groupValues?.getOrNull(1)?.trim()
+        ?.takeIf { it.isNotEmpty() }
+    val toolName = if (kind == OrchestratorNoticeKind.WAITING_APPROVAL) {
+        waitingToolRegex.find(tail)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+    } else {
+        null
+    }
+    var requestId: String? = null
+    for (line in lines.drop(1)) {
+        val m = requestIdRegex.find(line)
+        if (m != null) {
+            requestId = m.groupValues[1]
+            break
+        }
+    }
     val summaryLine = lines.drop(1).firstOrNull { line ->
         line.trimStart().startsWith("摘要：") ||
             (kind == OrchestratorNoticeKind.WAITING_APPROVAL && line.trimStart().startsWith("requestId："))
     }
+    val summaryBody = lines.drop(1).firstOrNull { it.trimStart().startsWith("摘要：") }
+        ?.substringAfter('：', missingDelimiterValue = "")
+        ?.trim()
+        ?.let { raw -> whitespace.replace(raw, " ").trim() }
+        ?.takeIf { it.isNotEmpty() }
     val preview = summaryLine
         ?.substringAfter('：', missingDelimiterValue = "")
         ?.trim()
@@ -63,6 +95,10 @@ internal fun parseOrchestratorNotice(text: String): OrchestratorNotice {
         childId = head.groupValues[2],
         firstLine = firstLine,
         summaryPreview = preview,
+        summaryBody = summaryBody,
+        statusDetail = statusDetail,
+        requestId = requestId,
+        toolName = toolName,
         actionable = kind != OrchestratorNoticeKind.UNKNOWN,
     )
 }

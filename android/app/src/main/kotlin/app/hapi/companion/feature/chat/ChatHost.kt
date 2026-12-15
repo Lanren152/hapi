@@ -39,12 +39,13 @@ import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.ReadingColumn
-import android.provider.Settings
-import app.hapi.companion.ui.components.LocalPageTransitionSettled
-import app.hapi.companion.ui.theme.hapiTopBarColors
+import androidx.compose.animation.AnimatedVisibilityScope
+import app.hapi.companion.ui.components.HapiFloatingTopBar
+import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.LocalPageTransitionSettled
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.protocol.chat.*
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Session lifetime surrounds native navigation. The holder stops the pipe on exit,
@@ -206,26 +207,8 @@ internal fun ChatHost(
         LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = openFile),
     ) {
         Box(Modifier.fillMaxSize()) {
-            // 会话内部的详情/工具页也走横推；同样在转场期间铺不透明页底，
-            // 避免旧聊天内容从新页的透明画布里透出来。
-            var lastChatEntryId by remember { mutableStateOf<String?>(null) }
-            var chatSettled by remember { mutableStateOf(true) }
-            LaunchedEffect(entry?.id) {
-                val id = entry?.id
-                if (lastChatEntryId != null && id != lastChatEntryId) {
-                    chatSettled = false
-                    val scale = Settings.Global.getFloat(
-                        context.contentResolver,
-                        Settings.Global.ANIMATOR_DURATION_SCALE,
-                        1f,
-                    ).coerceIn(0f, 20f)
-                    delay((340L * scale).toLong().coerceIn(0L, 6_800L))
-                    chatSettled = true
-                }
-                lastChatEntryId = id
-            }
-            val outerSettled = LocalPageTransitionSettled.current
-            CompositionLocalProvider(LocalPageTransitionSettled provides (outerSettled && chatSettled)) {
+            // 会话内部的详情/工具页走与顶层一致的真实帧状态同步（2026-12-15）：
+            // 移除墙钟 delay(340L)，由各子路由的 AnimatedVisibilityScope.transition 直接驱动。
             NavHost(
                 navigation,
                 startDestination = "thread",
@@ -235,6 +218,7 @@ internal fun ChatHost(
                 popExitTransition = { hapiPopExit() },
             ) {
                 composable("thread") {
+                    WithChatSubrouteTransitionState {
                     ChatScreen(
                         viewModel, media, onBack, snackbarHostState = snackbar,
                         dictation = dictation, onOpenFiles = { pauseReading(); onOpenFiles() }, onOpenFile = openFile,
@@ -246,11 +230,13 @@ internal fun ChatHost(
                         onOpenSession = onOpenSession,
                         initialJumpMessageId = initialJumpMessageId,
                         routineHeader = routineHeader,
-                sessionTag = sessionTag,
+                        sessionTag = sessionTag,
                     )
+                    }
                 }
                 for (kind in listOf("group", "tool", "process", "message", "turn")) {
                     composable("$kind/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { destination ->
+                        WithChatSubrouteTransitionState {
                         val id = destination.arguments?.getString("id").orEmpty()
                         val revision by viewModel.inspection.revision.collectAsState()
                         val back = { navigation.popBackStack(); Unit }
@@ -277,14 +263,27 @@ internal fun ChatHost(
                                 else ToolReader(tool, kind == "process", state.basePath, openFile, back, close)
                             }
                         }
+                        }
                     }
                 }
-            }
             }
             if (entry?.destination?.route != "thread") {
                 HapiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
             }
         }
+    }
+}
+
+@Composable
+private fun AnimatedVisibilityScope.WithChatSubrouteTransitionState(
+    content: @Composable () -> Unit,
+) {
+    val outerSettled = LocalPageTransitionSettled.current
+    val ownSettled by remember(transition) {
+        derivedStateOf { transition.currentState == transition.targetState }
+    }
+    CompositionLocalProvider(LocalPageTransitionSettled provides (outerSettled && ownSettled)) {
+        content()
     }
 }
 
@@ -296,12 +295,16 @@ private fun InspectionScaffold(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    Scaffold(
+    HapiOverlayScaffold(
+        floatingTopBar = true,
         topBar = {
-            CenterAlignedTopAppBar(
-        colors = hapiTopBarColors(),
-                title = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_arrow_back_stroke), stringResource(R.string.chat_back)) } },
+            HapiFloatingTopBar(
+                title = title,
+                navigation = {
+                    IconButton(onClick = back) {
+                        Icon(painterResource(R.drawable.ic_arrow_back_stroke), stringResource(R.string.chat_back))
+                    }
+                },
                 actions = {
                     actions()
                     IconButton(onClick = close, modifier = Modifier.testTag("inspection-close")) {
@@ -309,8 +312,15 @@ private fun InspectionScaffold(
                     }
                 },
             )
-        }, bottomBar = bottomBar, content = content,
-    )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                content(padding)
+            }
+            bottomBar()
+        }
+    }
 }
 
 @Composable
@@ -351,20 +361,24 @@ internal fun ToolGroupBrowser(
             }
         },
     ) { padding ->
-        ReadingColumn(Modifier.padding(padding).fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                InspectionNotice(inspected.stale, group.needsOlderHistory)
-                LazyColumn(
-                    state = list,
-                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("inspection-tools"),
-                ) {
-                    items(tools, key = { it.id }, contentType = { "tool-summary" }) { block ->
-                        val presentation = remember(block.tool.name, block.tool.input, block.tool.description, basePath, resources) {
-                            toolSummaryPresentation(block.tool, basePath, resources)
-                        }
-                        Box(Modifier.testTag("inspection-tool-${block.id}")) {
-                            ToolSummaryRow(presentation, block.tool.state, onClick = { select(block.id) })
-                        }
+        ReadingColumn(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hapiPageHazeSource()
+                    .testTag("inspection-tools"),
+            ) {
+                if (inspected.stale || group.needsOlderHistory) {
+                    item("notice") { InspectionNotice(inspected.stale, group.needsOlderHistory) }
+                }
+                items(tools, key = { it.id }, contentType = { "tool-summary" }) { block ->
+                    val presentation = remember(block.tool.name, block.tool.input, block.tool.description, basePath, resources) {
+                        toolSummaryPresentation(block.tool, basePath, resources)
+                    }
+                    Box(Modifier.testTag("inspection-tool-${block.id}")) {
+                        ToolSummaryRow(presentation, block.tool.state, onClick = { select(block.id) })
                     }
                 }
             }
@@ -393,9 +407,14 @@ internal fun MessageReader(text: String, stale: Boolean, back: () -> Unit, close
             }
         },
     ) { padding ->
-        ReadingColumn(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
+        ReadingColumn(
+            Modifier
+                .fillMaxSize()
+                .hapiPageHazeSource()
+                .verticalScroll(scroll),
+        ) {
             Column(
-                modifier = Modifier.padding(vertical = 16.dp),
+                modifier = Modifier.padding(top = padding.calculateTopPadding() + 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 InspectionNotice(stale)
@@ -422,8 +441,15 @@ private fun ToolReader(
     // 进程视图的子项来自侧链消息，重复投递会产生重复 id —— LazyColumn key 必须唯一。
     val children = remember(block.children) { block.children.distinctById { it.id } }
     InspectionScaffold(stringResource(if (process) R.string.chat_agent_process else R.string.chat_tool_details), back, close) { padding ->
-        ReadingColumn(Modifier.padding(padding)) {
-            LazyColumn(Modifier.fillMaxSize().testTag("inspection-detail"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ReadingColumn(Modifier.fillMaxSize()) {
+            LazyColumn(
+                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hapiPageHazeSource()
+                    .testTag("inspection-detail"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 item("notice") { InspectionNotice(inspected.stale) }
                 item("body") {
                     Column {

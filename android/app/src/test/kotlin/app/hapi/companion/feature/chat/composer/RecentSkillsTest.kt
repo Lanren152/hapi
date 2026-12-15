@@ -1,8 +1,8 @@
 package app.hapi.companion.feature.chat.composer
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import app.hapi.companion.createTestPreferencesDataStore
 import app.hapi.protocol.wire.SkillSummary
 import java.io.File
 import java.io.IOException
@@ -25,7 +25,7 @@ class RecentSkillsTest {
 
     @Test fun `normalized history survives reopening and is isolated by hub and namespace`() = runTest {
         val file = File(tmp.root, "skills.preferences_pb")
-        fun store(scope: CoroutineScope) = PreferenceDataStoreFactory.create(scope = scope) { file }
+        fun store(scope: CoroutineScope) = createTestPreferencesDataStore(scope = scope) { file }
         val first = SupervisorJob()
         try {
             val history = DataStoreRecentSkills(store(CoroutineScope(Dispatchers.IO + first)), "https://a.test", flowOf("owner"))
@@ -50,7 +50,7 @@ class RecentSkillsTest {
     @Test fun `unknown session namespace leaves history disabled until the chat has an identity`() = runTest {
         val job = SupervisorJob()
         try {
-            val data = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) {
+            val data = createTestPreferencesDataStore(scope = CoroutineScope(Dispatchers.IO + job)) {
                 File(tmp.root, "session-identity.preferences_pb")
             }
             val hub = "https://hub.test"
@@ -79,7 +79,7 @@ class RecentSkillsTest {
     @Test fun `history remembers only the last 200 distinct skills`() = runTest {
         val job = SupervisorJob()
         try {
-            val data = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) {
+            val data = createTestPreferencesDataStore(scope = CoroutineScope(Dispatchers.IO + job)) {
                 File(tmp.root, "bounded.preferences_pb")
             }
             val history = DataStoreRecentSkills(data, "https://hub.test", flowOf("default"))

@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -72,6 +74,7 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.HapiTextButton
@@ -127,9 +130,8 @@ fun NewSessionScreen(
     ) { padding ->
         NewSessionContent(
             state = state,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
+            topInset = padding.calculateTopPadding(),
+            modifier = Modifier.fillMaxSize(),
             onMachineSelected = viewModel::setMachine,
             onDirectoryChange = viewModel::setDirectory,
             onSuggestionPicked = viewModel::pickSuggestion,
@@ -169,6 +171,7 @@ fun NewSessionScreen(
 internal fun NewSessionContent(
     state: NewSessionUiState,
     modifier: Modifier = Modifier,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
     onMachineSelected: (String) -> Unit,
     onDirectoryChange: (String) -> Unit,
     onSuggestionPicked: (String) -> Unit,
@@ -197,8 +200,10 @@ internal fun NewSessionContent(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .hapiPageHazeSource()
                 .verticalScroll(rememberScrollState()),
         ) {
+        Spacer(Modifier.height(topInset))
         FormBlock(title = stringResource(R.string.new_session_group_place)) {
             MachineSection(state, onMachineSelected)
             FormDivider()
@@ -448,7 +453,7 @@ private fun DirectorySection(
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 state.recentPaths.forEach { path ->
-                    AssistChip(
+                    app.hapi.companion.ui.components.HapiAssistChip(
                         onClick = { onRecentPathPicked(path) },
                         enabled = !state.isSpawning,
                         label = {
@@ -547,7 +552,7 @@ private fun AgentSection(
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm)) {
             state.agents.forEach { agent ->
-                FilterChip(
+                app.hapi.companion.ui.components.HapiFilterChip(
                     selected = state.form.agent == agent.value,
                     onClick = { onAgentSelected(agent.value) },
                     enabled = !state.isSpawning && !state.agentAvailabilityLoading && state.agentAvailabilityError == null,

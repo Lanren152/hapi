@@ -130,9 +130,7 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(
-                animationSpec = app.hapi.companion.ui.theme.Motion.spec(
-                    app.hapi.companion.ui.theme.Motion.Short,
-                ),
+                animationSpec = app.hapi.companion.ui.theme.Motion.Springs.smooth(),
             ),
     ) {
         Row(

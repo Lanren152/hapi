@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.List
 import androidx.core.content.FileProvider
 import app.hapi.companion.ui.theme.radii
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.R
 import app.hapi.companion.feature.files.DownloadedMediaStore
 import app.hapi.companion.feature.files.formatFileSize
@@ -86,6 +87,7 @@ internal fun DownloadedFilesPage(
     store: DownloadedMediaStore?,
     modifier: Modifier = Modifier,
     sharedStore: app.hapi.companion.feature.files.SharedFileStore? = null,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val context = LocalContext.current
 
@@ -125,12 +127,17 @@ internal fun DownloadedFilesPage(
             icon = androidx.compose.material.icons.Icons.Filled.List,
             title = stringResource(R.string.settings_local_media_title),
             message = stringResource(R.string.settings_local_media_empty),
-            modifier = modifier,
+            modifier = modifier.padding(top = topInset),
         )
         return
     }
 
-    LazyColumn(modifier = modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .hapiPageHazeSource(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = topInset, bottom = 16.dp),
+    ) {
         if (pending.isNotEmpty()) {
             item(key = "pending-header") {
                 Text(

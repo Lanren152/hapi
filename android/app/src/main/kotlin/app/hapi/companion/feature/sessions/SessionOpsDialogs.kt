@@ -224,7 +224,7 @@ private fun LocalDeleteRecordsRow(
             .padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(
+        app.hapi.companion.ui.components.HapiCheckbox(
             checked = checked,
             onCheckedChange = onCheckedChange,
             modifier = Modifier.testTag("delete-local-records"),

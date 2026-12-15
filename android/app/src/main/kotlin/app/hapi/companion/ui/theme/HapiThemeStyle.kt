@@ -1,6 +1,9 @@
 package app.hapi.companion.ui.theme
 
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -247,6 +250,32 @@ fun Modifier.hapiMenuGlassSurface(reveal: Float = 1f): Modifier {
 }
 
 /**
+ * 会话行与递话卡轻玻璃面（2026-12-15）：复用 [rememberLitRim] 随 24 小时天光转动的
+ * 受光边薄雾、背光边内阴影、0.5dp 受光沿口与细微颗粒，不接 Haze 与 AGSL，
+ * 避免多行列表滚动时产生离屏采样开销。
+ */
+@Composable
+fun Modifier.hapiLightGlassCard(
+    shape: Shape,
+    fill: Color = hapiGlassMaterial().fill,
+    focused: Boolean = false,
+): Modifier {
+    if (MaterialTheme.hapi.glassSurface == null) return this
+    val material = hapiGlassMaterial()
+    val lighting = rememberLitRim(material, focused = focused)
+    return this
+        .clip(shape)
+        .background(fill, shape)
+        .then(lighting.tracker)
+        .drawWithContent {
+            lighting.drawEdgeLight(this, sheenHeight = 16.dp.toPx())
+            drawRect(brush = hapiGrainBrush(), alpha = material.grainAlpha)
+            drawContent()
+            lighting.drawRimBorder(this, shape, 0.5.dp.toPx())
+        }
+}
+
+/**
  * 给外置玻璃面补一圈跟光的沿口（2026-12-14）。
  *
  * 下拉菜单这类面画在独立 Popup 里，用的是 PixelCopy 快照 + RenderNode 模糊
@@ -295,7 +324,7 @@ val LocalHapiHazeState = staticCompositionLocalOf<HazeState?> { null }
  *
  * 调用方负责 clip 到形状；这里只绘制，不改测量、不注册语义。
  */
-private fun DrawScope.drawGlassEdgeLight(
+internal fun DrawScope.drawGlassEdgeLight(
     material: HapiMaterial,
     sheenHeight: Float,
     sheen: GlassSheen?,
@@ -347,7 +376,7 @@ private fun HapiMaterial.rimBrush(): Brush = Brush.verticalGradient(
 )
 
 /** 迎光边薄雾的受光参数：方向、颜色、已经算好的 alpha。 */
-private class GlassSheen(
+internal class GlassSheen(
     /** 从玻璃中心指向光源的单位向量。 */
     val ux: Float,
     val uy: Float,
@@ -358,7 +387,7 @@ private class GlassSheen(
 )
 
 /** 非 State 坐标容器：滚动时 onGloballyPositioned 只更新字段，不触发重组。 */
-private class RimBoundsHolder {
+internal class RimBoundsHolder {
     var center: Offset = Offset.Unspecified
     var half: Offset = Offset.Zero
 }
@@ -367,7 +396,7 @@ private class RimBoundsHolder {
  * 一段玻璃的整套光照：把受光方向、沿口渐变和薄雾计算全部延迟到绘制阶段，
  * 避免聊天页气泡/文件卡在滚动中因为屏幕坐标变化每帧重组（P0-1，2026-12-14）。
  */
-private class GlassLighting(
+internal class GlassLighting(
     private val material: HapiMaterial,
     private val light: HapiDayLight,
     private val dark: Boolean,
@@ -394,12 +423,12 @@ private class GlassLighting(
         return lerp(Color.White, light.color, if (dark) 0.30f else 0.38f).copy(alpha = litAlpha)
     }
 
-    fun drawEdgeLight(scope: DrawScope, sheenHeight: Float) {
+    fun drawEdgeLight(scope: DrawScope, sheenHeight: Float, alphaScale: Float = 1f) {
         val dir = resolveDirection()
         val sheen = if (dir != null) {
             val sheenAlpha = (
                 material.sheenAlpha * (0.30f + 0.80f * light.intensity) *
-                    if (focused) 1.35f else 1f
+                    (if (focused) 1.35f else 1f) * alphaScale
                 ).coerceIn(0f, 0.92f) * reveal
             GlassSheen(ux = dir.first, uy = dir.second, color = litColor(), alpha = sheenAlpha)
         } else {
@@ -436,7 +465,7 @@ private class GlassLighting(
  * 会跟着天光转的沿口（2026-12-13；2026-12-14 下沉至绘制阶段，零滚动重组）。
  */
 @Composable
-private fun rememberLitRim(
+internal fun rememberLitRim(
     material: HapiMaterial,
     focused: Boolean,
     reveal: Float = 1f,
@@ -587,19 +616,28 @@ fun Modifier.hapiLiquidGlass(
     // 页面转场期间挂起「采样类」特效（2026-12-14 录屏定位）：
     // 两页同时在屏，Haze 每帧重采、AGSL 按位移后的坐标采样，旧页文字会被
     // 横向拉花；同时两页各建一套采样层，首帧直接掉帧。
-    // 转场运行中只保留罩色和跟光沿口，落位当帧恢复模糊/折射——位移期间
-    // 人眼看不出模糊细节，这条降级几乎无损。
+    // 转场运行中挂起采样类特效；落位后用 160ms 平滑推进模糊半径与折射透镜，
+    // 消除停稳瞬间「咔哒」开启模糊的视觉跳变（同时严格保持罩色亮度恒定）。
     val transitionRunning =
         !app.hapi.companion.ui.components.LocalPageTransitionSettled.current
-    val effectiveHaze = if (transitionRunning) null else hazeState
-    val effectiveRefract = refract && !transitionRunning
+    val glassActiveProgress by animateFloatAsState(
+        targetValue = if (transitionRunning) 0f else 1f,
+        animationSpec = if (transitionRunning) {
+            snap()
+        } else {
+            tween(durationMillis = Motion.Quick, easing = Motion.Effects)
+        },
+        label = "glass-settle-reveal",
+    )
+    val effectiveHaze = if (!transitionRunning && glassActiveProgress > 0.02f) hazeState else null
+    val effectiveRefract = refract && !transitionRunning && glassActiveProgress > 0.02f
     val refractLayer = when {
         effectiveRefract && Build.VERSION.SDK_INT >= 33 -> Modifier.graphicsLayer {
             renderEffect = refraction.effect(
                 widthPx = size.width,
                 heightPx = size.height,
                 radiusPx = lensRadius.toPx() * revealFraction,
-                bandPx = lensEdge.toPx() * revealFraction,
+                bandPx = lensEdge.toPx() * revealFraction * glassActiveProgress,
                 density = this,
                 lightX = light.x,
                 lightY = light.y,
@@ -670,7 +708,7 @@ fun Modifier.hapiLiquidGlass(
                     tints = if (probeOn) emptyList() else listOf(HazeTint(fill)),
                     // 常驻胶囊模糊半径收敛至 12dp 上限：视觉磨砂度接近 20dp，
                     // 显著减少 Skia 高斯降采样 RenderTarget 数量与 GPU 带宽占用。
-                    blurRadius = blurRadius.coerceAtMost(12.dp) * revealFraction,
+                    blurRadius = blurRadius.coerceAtMost(12.dp) * revealFraction * glassActiveProgress,
                     noiseFactor = 0f,
                     fallbackTint = HazeTint(fill),
                 ),

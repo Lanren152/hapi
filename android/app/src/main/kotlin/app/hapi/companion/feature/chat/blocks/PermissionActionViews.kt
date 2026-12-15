@@ -448,9 +448,9 @@ private fun AskQuestionSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (question.multiSelect) {
-                        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+                        app.hapi.companion.ui.components.HapiCheckbox(checked = checked, onCheckedChange = null, enabled = enabled)
                     } else {
-                        RadioButton(selected = checked, onClick = null, enabled = enabled)
+                        app.hapi.companion.ui.components.HapiRadioButton(selected = checked, onClick = null, enabled = enabled)
                     }
                     Column(modifier = Modifier.padding(start = 6.dp)) {
                         Text(text = option.label, style = MaterialTheme.typography.bodyMedium)
@@ -555,9 +555,9 @@ private fun RequestUserInputFooter(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (question.multiple) {
-                                Checkbox(checked = checked, onCheckedChange = null, enabled = !resolving)
+                                app.hapi.companion.ui.components.HapiCheckbox(checked = checked, onCheckedChange = null, enabled = !resolving)
                             } else {
-                                RadioButton(selected = checked, onClick = null, enabled = !resolving)
+                                app.hapi.companion.ui.components.HapiRadioButton(selected = checked, onClick = null, enabled = !resolving)
                             }
                             Column(modifier = Modifier.padding(start = 6.dp)) {
                                 Text(

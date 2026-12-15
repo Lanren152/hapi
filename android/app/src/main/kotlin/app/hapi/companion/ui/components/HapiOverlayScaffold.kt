@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -168,29 +169,50 @@ fun HapiOverlayScaffold(
     val isCurrentPage = currentEntryId == null || myEntryId == null || myEntryId == currentEntryId
     val transitionRunning = !LocalPageTransitionSettled.current
     val isPop = LocalPageTransitionIsPop.current
-    // 推入时由新页（isCurrentPage）铺底板盖住旧页；返回时由位于 z-index 上层的
-    // 退场页（!isCurrentPage）铺底板盖住下层目标页，避免透明退出压在列表文字上撞字。
-    val showVeil = transitionRunning && if (isPop) !isCurrentPage else isCurrentPage
-    val veilAlpha = if (showVeil) 1f else 0f
-    // 前后景深（2026-12-14）：下层退让页叠加 0%↔14% 黑色压暗，上层滑入/滑出页
-    // 左边缘补一条 16dp 软影 + 0.5dp 极微弱分界线，彻底摆脱「两块纸板平推」感。
-    val isUnderlay = transitionRunning && !showVeil
+    // 推入时由新页（isCurrentPage）铺 1f 全不透明底板盖住旧页，并在动画停稳后额外驻留
+    // 80ms 直至 NavHost 彻底销毁底层旧页，杜绝透字残影；
+    // 返回时只要 !isCurrentPage && isPop 即立刻锁死 popExiting（不依赖异步 transitionRunning），
+    // 且 showVeil 为真时直接短路输出 1f，绕过 animateFloatAsState 的首帧异步延迟。
+    var popExiting by remember { mutableStateOf(false) }
+    if (isCurrentPage) {
+        popExiting = false
+    } else if (isPop) {
+        popExiting = true
+    }
+    val isPushEntering = transitionRunning && !isPop && isCurrentPage
+    var pushVeilHeld by remember { mutableStateOf(isPushEntering) }
+    if (isPushEntering) {
+        pushVeilHeld = true
+    }
+    LaunchedEffect(isPushEntering) {
+        if (!isPushEntering && pushVeilHeld) {
+            kotlinx.coroutines.delay(80L)
+            pushVeilHeld = false
+        }
+    }
+    val showVeil = popExiting || isPushEntering || pushVeilHeld
+    val animatedVeilAlpha by animateFloatAsState(
+        targetValue = if (showVeil) 1f else 0f,
+        animationSpec = if (showVeil) {
+            snap()
+        } else {
+            tween(durationMillis = Motion.Micro, easing = Motion.Effects)
+        },
+        label = "page-veil-alpha",
+    )
+    val veilAlpha = if (showVeil) 1f else animatedVeilAlpha
+    // 前后景深：仅在推入（!isPop）时给下层退让页叠加 0f -> 0.10f 平滑压暗；
+    // 返回（isPop）时下层目标页直接保持正常亮度归位，彻底消除 LaunchedEffect 首帧
+    // 0f -> 0.14f -> 0f 延迟跳变导致的返回闪烁。
+    val isPushUnderlay = transitionRunning && !isPop && !isCurrentPage
     val underlayScrim = remember { Animatable(0f) }
-    LaunchedEffect(isUnderlay, isPop) {
-        if (isUnderlay) {
-            if (isPop) {
-                underlayScrim.snapTo(0.14f)
-                underlayScrim.animateTo(
-                    0f,
-                    tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
-                )
-            } else {
-                underlayScrim.snapTo(0f)
-                underlayScrim.animateTo(
-                    0.14f,
-                    tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
-                )
-            }
+    LaunchedEffect(isPushUnderlay) {
+        if (isPushUnderlay) {
+            underlayScrim.snapTo(0f)
+            underlayScrim.animateTo(
+                0.10f,
+                tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
+            )
         } else {
             underlayScrim.snapTo(0f)
         }

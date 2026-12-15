@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.protocol.wire.ModelError
 
 internal data class ModelErrorUi(
@@ -39,9 +39,10 @@ internal val ModelError.titleRes: Int
 internal fun ModelErrorBanner(ui: ModelErrorUi, onResolve: (eventId: String, bridge: Boolean) -> Unit) {
     val error = ui.error
     val colors = MaterialTheme.colorScheme
-    Surface(
+    PlainSurface(
         modifier = Modifier.fillMaxWidth(),
         color = if (error.recovered) colors.surfaceContainerHigh else colors.errorContainer,
+        contentColor = if (error.recovered) colors.onSurface else colors.onErrorContainer,
     ) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
             Text(

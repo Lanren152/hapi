@@ -94,7 +94,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -184,6 +183,7 @@ import app.hapi.companion.ui.components.HapiModalBottomSheet
 import app.hapi.companion.ui.components.HapiMonthDayPicker
 import app.hapi.companion.ui.components.HapiNewFab
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiPrimaryButton
 import app.hapi.companion.ui.components.HapiSearchField
 import app.hapi.companion.ui.components.HapiSecondaryButton
@@ -984,6 +984,7 @@ fun ScheduleScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .hapiPageHazeSource()
                 .background(schedulePageSurface())
                 .padding(top = padding.calculateTopPadding()),
         ) {
@@ -1309,6 +1310,7 @@ fun ScheduleScreen(
                 startButlerAction(ButlerIntent.FOLLOWUP, schedule, null)
             },
             onOpenOutput = { viewModel.openOutputBrowser(schedule) },
+            onShowMessage = { msg -> uiScope.launch { snackbarHostState.showSnackbar(msg) } },
             onDiagnose = {
                 startButlerAction(
                     ButlerIntent.DIAGNOSE,
@@ -3390,7 +3392,7 @@ internal fun ScheduleRow(
                         modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Checkbox(
+                        app.hapi.companion.ui.components.HapiCheckbox(
                             checked = selected,
                             onCheckedChange = null,
                             modifier = Modifier.clearAndSetSemantics {},
@@ -3912,7 +3914,7 @@ private fun ScheduleIgnoreSheet(
                         .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = disableOnPc, onCheckedChange = { disableOnPc = it })
+                    app.hapi.companion.ui.components.HapiCheckbox(checked = disableOnPc, onCheckedChange = { disableOnPc = it })
                     Text(
                         stringResource(R.string.schedule_ignore_disable_checkbox),
                         style = MaterialTheme.typography.bodyMedium,
@@ -3942,10 +3944,8 @@ private fun BatchActionBar(
     onAction: (ScheduleBatchAction) -> Unit,
 ) {
     val barLabel = stringResource(R.string.schedule_batch_bar)
-    Surface(
+    app.hapi.companion.ui.components.PlainSurface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (batch.running) {
@@ -4051,7 +4051,7 @@ private fun BatchIgnoreSheet(
                         .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = disableOnPc, onCheckedChange = { disableOnPc = it })
+                    app.hapi.companion.ui.components.HapiCheckbox(checked = disableOnPc, onCheckedChange = { disableOnPc = it })
                     Text(
                         stringResource(R.string.schedule_batch_ignore_disable),
                         style = MaterialTheme.typography.bodyMedium,
@@ -4122,7 +4122,7 @@ private fun StaleReviewSheet(
                             .heightIn(min = 56.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(
+                        app.hapi.companion.ui.components.HapiCheckbox(
                             checked = checked,
                             onCheckedChange = null,
                             modifier = Modifier.clearAndSetSemantics {},
@@ -4839,6 +4839,7 @@ private fun ScheduleDetailSheet(
     onSetNotifyMode: (String) -> Unit,
     onRetime: () -> Unit,
     onFollowUp: () -> Unit,
+    onShowMessage: (String) -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
     val sheetState = rememberHapiSheetState(skipPartiallyExpanded = true)
@@ -5048,11 +5049,7 @@ private fun ScheduleDetailSheet(
                     onRetry = onRunNow,
                     onCopyOutput = {
                         clipboard.setText(AnnotatedString(schedule.outputPath.orEmpty()))
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.schedule_result_copied),
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        onShowMessage(context.getString(R.string.schedule_result_copied))
                     },
                 )
 
@@ -5114,7 +5111,7 @@ private fun ScheduleDetailSheet(
                     NOTIFY_MODES.chunked(2).forEach { rowModes ->
                         Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md)) {
                             rowModes.forEach { option ->
-                                FilterChip(
+                                app.hapi.companion.ui.components.HapiFilterChip(
                                     selected = schedule.notifyModeOrDefault() == option,
                                     onClick = { onSetNotifyMode(option) },
                                     label = { Text(notifyModeLabel(option)) },
@@ -5987,7 +5984,7 @@ private fun ScheduleFileTriggerCard(
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
                 ) {
                     FileTrigger.EVENT_VALUES.forEach { event ->
-                        FilterChip(
+                        app.hapi.companion.ui.components.HapiFilterChip(
                             selected = event in events,
                             onClick = {
                                 events = if (event in events) events - event else events + event
@@ -6285,7 +6282,7 @@ private fun ScheduleEventTriggerCard(
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
                 ) {
                     EventTrigger.LEVEL_VALUES.forEach { value ->
-                        FilterChip(
+                        app.hapi.companion.ui.components.HapiFilterChip(
                             selected = level == value,
                             onClick = { level = if (level == value) null else value },
                             label = { Text(eventTriggerLevelLabel(value)) },
@@ -7201,7 +7198,7 @@ private fun ScheduleFormSheet(
                             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
                         ) {
                             ScheduleTemplate.entries.forEach { template ->
-                                FilterChip(
+                                app.hapi.companion.ui.components.HapiFilterChip(
                                     selected = false,
                                     onClick = {
                                         prompt = templatePrompts[template].orEmpty()

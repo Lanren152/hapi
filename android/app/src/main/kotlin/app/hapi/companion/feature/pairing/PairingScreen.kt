@@ -12,12 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.radii
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,7 +48,7 @@ fun PairingScreen(
     onDismissPrefill: () -> Unit,
     onDismissError: () -> Unit,
 ) {
-    PlainSurface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+    PlainSurface(color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -134,14 +135,13 @@ internal fun PairingStatus(
             }
         }
         is PairingUiState.Error -> {
-            Card(
+            PlainSurface(
                 modifier = modifier
                     .fillMaxWidth()
                     .padding(bottom = 16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                shape = RoundedCornerShape(MaterialTheme.radii.block),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(text = pairingErrorText(state.error), style = MaterialTheme.typography.bodyMedium)
@@ -157,12 +157,11 @@ internal fun PairingStatus(
 
 @Composable
 private fun NoticeCard(text: String, onDismiss: () -> Unit) {
-    Card(
+    PlainSurface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        ),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        shape = RoundedCornerShape(MaterialTheme.radii.block),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = text, style = MaterialTheme.typography.bodyMedium)
@@ -181,7 +180,13 @@ private fun PrefillConfirmCard(
     onSwitch: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    PlainSurface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(MaterialTheme.radii.card),
+        border = hapiCardBorder(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = stringResource(R.string.pairing_confirm_title),

@@ -315,8 +315,7 @@ private fun TextualPreview(file: File, kind: FilePreviewKind) {
                 SelectionContainer {
                     Text(
                         text = result.text,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
+                        style = app.hapi.companion.ui.theme.HapiTypography.mono(),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -370,7 +369,7 @@ private fun PreviewHint(text: String) {
     ) {
         Text(
             text = text,
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.hapi.hint,
             textAlign = TextAlign.Center,
         )

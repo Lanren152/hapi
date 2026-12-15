@@ -183,25 +183,11 @@ fun RichBlockMarkdown(
     }
 }
 
-// 数据可视化专用分类色板：按明度阶梯排序，第一条最深，后续依次变浅。
-// 不放主题 token，因为细线需要固定的灰度差；显式 tone 仍走语义色。
-private val ChartPaletteLight = listOf(
-    Color(0xFF8C3B2E),
-    Color(0xFF4F7DAE),
-    Color(0xFFA8843F),
-    Color(0xFF7D7D7D),
-)
-private val ChartPaletteDark = listOf(
-    Color(0xFFF0A090),
-    Color(0xFFA8C6E8),
-    Color(0xFFE0C27A),
-    Color(0xFFC0C0C0),
-)
-
 /** 图表系列色，按索引取；分组条、图例这些不走 Chart 的组件靠它对齐颜色。 */
 @Composable
 internal fun richSeriesColor(index: Int): Color {
-    val palette = if (MaterialTheme.hapi.isDark) ChartPaletteDark else ChartPaletteLight
+    val palette = MaterialTheme.hapi.chartSeries
+    if (palette.isEmpty()) return MaterialTheme.colorScheme.primary
     return palette[index % palette.size]
 }
 
@@ -358,7 +344,7 @@ internal fun RichTable(block: RichBlock.Table, showChrome: Boolean = true) {
             ) {
                 block.columns.forEach { column ->
                     val selected = sortKey == column.key
-                    FilterChip(
+                    app.hapi.companion.ui.components.HapiFilterChip(
                         selected = selected,
                         onClick = {
                             if (selected) {
@@ -588,8 +574,6 @@ internal fun RichChart(block: RichBlock.Chart, showChrome: Boolean = true) {
     val primary = MaterialTheme.hapi.link
     val danger = MaterialTheme.hapiSemantic.danger
     val neutral = MaterialTheme.hapi.hint
-    // 多系列用明度阶梯区分：第一条最深，后续依次变浅；深色主题反向。
-    val palette = if (MaterialTheme.hapi.isDark) ChartPaletteDark else ChartPaletteLight
     // 用 | 拼接保存隐藏系列，rememberSaveable 对 Set 不保证可序列化。
     var hiddenRaw by rememberSaveable(block.title) { mutableStateOf("") }
     // 点一下柱子或折线看具体数值（2026-12-08）：只读数，不动数据；-1 表示没选。
@@ -602,11 +586,12 @@ internal fun RichChart(block: RichBlock.Chart, showChrome: Boolean = true) {
         when (series.tone) {
             RichBlockChartTone.DANGER -> danger
             RichBlockChartTone.NEUTRAL -> neutral
-            else -> palette[index % palette.size]
+            else -> richSeriesColor(index)
         }
     }
     val gridColor = MaterialTheme.hapi.divider
     val compact = block.compact
+    val palette = MaterialTheme.hapi.chartSeries.ifEmpty { listOf(MaterialTheme.colorScheme.primary) }
     val sliceColors = palette + palette.map { it.copy(alpha = 0.55f) }
     val visibleValues = block.data.flatMap { point ->
         visibleSeries.mapNotNull { series -> point.values[series.key] }

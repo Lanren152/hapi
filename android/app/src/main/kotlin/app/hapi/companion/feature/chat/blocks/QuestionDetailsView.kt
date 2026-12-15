@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -91,8 +89,8 @@ private fun QuestionAnswerCard(
         Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
             if (showControl) {
                 // Semantics belong to the card. Null callbacks keep indicators read-only.
-                if (multiple) Checkbox(checked = isSelected, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {})
-                else RadioButton(selected = isSelected, onClick = null, modifier = Modifier.clearAndSetSemantics {})
+                if (multiple) app.hapi.companion.ui.components.HapiCheckbox(checked = isSelected, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {})
+                else app.hapi.companion.ui.components.HapiRadioButton(selected = isSelected, onClick = null, modifier = Modifier.clearAndSetSemantics {})
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.hapi.hint) }

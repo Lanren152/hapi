@@ -468,23 +468,28 @@ private fun openUiSessionId(url: String): String? {
 private fun CardActionMenu(actions: OpenUiCardActions) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = LocalChatSnackbar.current
     var open by remember { mutableStateOf(false) }
     val copyState = rememberFullTextCopy(actions.copyText, revertAfterMs = 1500)
 
+    fun notifyUser(msg: String) {
+        if (snackbar != null) {
+            scope.launch { snackbar.showSnackbar(msg) }
+        } else {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     suspend fun save(fileName: String, bytes: ByteArray?) {
         if (bytes == null) {
-            Toast.makeText(context, "导出失败", Toast.LENGTH_SHORT).show()
+            notifyUser("导出失败")
             return
         }
         val ok = saveToDownloads(context, fileName, "image/png") { out ->
             out.write(bytes)
             true
         }
-        Toast.makeText(
-            context,
-            if (ok) "已保存到下载目录" else "保存失败",
-            Toast.LENGTH_SHORT,
-        ).show()
+        notifyUser(if (ok) "已保存到下载目录" else "保存失败")
     }
 
     val menuAnchor = rememberHapiMenuAnchor()
@@ -1209,7 +1214,7 @@ private fun statusColor(status: OpenUiStatus): Color = when (status) {
     OpenUiStatus.DONE -> richToneColor(RichBlockTone.SUCCESS)
     OpenUiStatus.ACTIVE -> MaterialTheme.colorScheme.primary
     OpenUiStatus.ERROR -> richToneColor(RichBlockTone.DANGER)
-    OpenUiStatus.PENDING -> Color(0x55888888)
+    OpenUiStatus.PENDING -> MaterialTheme.hapi.statusPendingPlaceholder
 }
 
 /** 版式名：给「版式」菜单显示。 */

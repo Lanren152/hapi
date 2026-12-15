@@ -270,7 +270,8 @@ fun SettingsScreen(
                 DownloadedFilesPage(
                     store = mediaStore,
                     sharedStore = sharedFileStore,
-                    modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                    topInset = padding.calculateTopPadding(),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
             Column(

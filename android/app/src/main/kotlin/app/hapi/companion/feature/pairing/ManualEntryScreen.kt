@@ -46,7 +46,7 @@ fun ManualEntryScreen(
     var accessToken by rememberSaveable { mutableStateOf("") }
     val validating = state is PairingUiState.Validating
 
-    PlainSurface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+    PlainSurface(color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

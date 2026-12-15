@@ -535,7 +535,7 @@ private fun ComposerAttachmentChip(
 ) {
     val failed = attachment.status == ComposerAttachmentStatus.Failed
     val removeAttachmentLabel = stringResource(R.string.chat_attachment_remove)
-    Surface(
+    app.hapi.companion.ui.components.PlainSurface(
         color = if (failed) {
             MaterialTheme.colorScheme.errorContainer
         } else {
@@ -547,8 +547,7 @@ private fun ComposerAttachmentChip(
             MaterialTheme.colorScheme.onSurface
         },
         shape = RoundedCornerShape(MaterialTheme.radii.small),
-        onClick = { if (failed) onRetry() },
-        enabled = failed,
+        modifier = if (failed) Modifier.clickable(onClick = onRetry) else Modifier,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

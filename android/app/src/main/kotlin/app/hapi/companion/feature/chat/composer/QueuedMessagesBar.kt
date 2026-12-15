@@ -123,7 +123,7 @@ fun QueuedMessagesBar(
                 lensRadius = MaterialTheme.radii.card,
                 lensEdge = 8.dp,
                 hazeState = LocalHapiPageHazeState.current,
-                blurRadius = 20.dp,
+                blurRadius = 12.dp,
                 refract = true,
             )
             Column {

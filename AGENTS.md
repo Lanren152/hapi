@@ -23,6 +23,7 @@ Start with the task's files; read only relevant sections of these references, no
 | Web routes, components, data fetching | [web/README.md](web/README.md); for optional feature discovery, [FUE](web/README.md#first-user-experience-fue) |
 | Shared wire types and validation | `shared/src/types.ts`, `schemas.ts`, `socket.ts`, `modes.ts` |
 | Native API contract, chat conformance | [client contract](docs/api/client-contract/index.md), [iOS](ios/README.md), [Android](android/README.md) |
+| Android UI, motion, glass, controls | [android/HAPI_UI_CONSTITUTION.md](android/HAPI_UI_CONSTITUTION.md) (mandatory before editing Android UI; enforced by `UiArchitectureTest`) |
 | Encrypted native push relay | [relay/README.md](relay/README.md) |
 | User docs / marketing site | `docs/` (VitePress) / `website/` |
 
@@ -48,7 +49,7 @@ Choose checks by the change's impact, not by the number of workflow steps:
 | Documentation only | Check edited content, local links, and diff; no code test suite. |
 | Package-local code | Relevant tests and the package's typecheck where available; add regression coverage when needed. |
 | Shared contracts, dependencies, broad cross-package behavior | `bun typecheck && bun run test`, plus affected integration/conformance checks. |
-| Native code | Relevant checks from the iOS/Android README using available toolchains. |
+| Native code | Relevant checks from the iOS/Android README using available toolchains; for Android UI changes, also run `gradlew :app:testDebugUnitTest --tests *UiArchitectureTest*` against `android/HAPI_UI_CONSTITUTION.md`. |
 
 - Root scripts: `bun run test:<package>` for `cli`, `hub`, `web`, `shared`, `relay`; `bun run typecheck:<package>` for `cli`, `hub`, `web`, `relay`. Shared types are checked through consumers. CLI/web tests use Vitest; hub/shared/relay use Bun test. Use file filters for focused runs.
 - Within existing permissions, run and retry relevant local checks without asking at each step. Fix failures caused by the task; report unrelated failures. If tools or permissions are unavailable, complete other work and state what remains unverified; do not bootstrap native toolchains or wait on CI unless the task requires it.

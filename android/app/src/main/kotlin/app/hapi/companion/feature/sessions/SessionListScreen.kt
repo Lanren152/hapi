@@ -74,7 +74,6 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -328,8 +327,7 @@ fun SessionListScreen(
     val searchScope by viewModel.searchScope.collectAsState()
     val contentSearch by viewModel.contentSearch.collectAsState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val chatDisplay = LocalAppGraph.current.chatDisplayPrefs.settings
-        .collectAsState(initial = ChatDisplaySettings())
+    val chatDisplay = app.hapi.companion.di.LocalChatDisplay.current
     // 系统分享进来的内容：非空时列表顶上给一条横幅。
     // 注意：CompositionLocal.current 是 @Composable 的，不能直接在回调 lambda 里读。
     val appGraph = LocalAppGraph.current
@@ -475,8 +473,13 @@ fun SessionListScreen(
         )
     }
     // 归档入口的计数按全量算：搜索或日期筛选不该让「已归档 · N」变少。
-    val archivedCountNow = state.archivedTotalCount
-    val archivedShown = archivedCountNow > 0 && (archivedOnly || chatDisplay.value.hideArchived)
+    // 返回首页触发列表重连/刷新时，若曾确认有归档会话，刷新未落定前不因过渡空快照归零。
+    var stickyArchivedCount by rememberSaveable { mutableStateOf(0) }
+    if (state.archivedTotalCount > 0 || (state.hasLoaded && !state.isRefreshing)) {
+        stickyArchivedCount = state.archivedTotalCount
+    }
+    val archivedCountNow = if (state.archivedTotalCount > 0) state.archivedTotalCount else stickyArchivedCount
+    val archivedShown = archivedCountNow > 0 && (archivedOnly || chatDisplay.hideArchived)
     val contentMode = searchScope == SessionSearchScope.Content
     val contentSearchActive = contentMode && searchQuery.trim().length >= 2
     val searchActive = searchQuery.isNotBlank() && !contentMode
@@ -484,7 +487,7 @@ fun SessionListScreen(
     // 必须和横幅一样让开顶栏，不然会整块压到遮罩底下。
     val machineHealthShown = !state.hasMachineFilters && state.machineFilters.singleOrNull()?.health != null
     // 搜索条展开时它自己就是列表上方的第一块内容，同样要把顶栏高度让出来。
-    val hasHeader = sessionListHasStaticHeader(state, searchOpen, chatDisplay.value.hideArchived)
+    val hasHeader = sessionListHasStaticHeader(state, searchOpen, chatDisplay.hideArchived)
     // 「收纳已归档」：hub 照样返回 archived 会话，这里按开关收起来。
     // [archivedOnly] 压过开关——它就是「把藏起来的翻出来看」那个视图。
     // 搜索时归档会话也要能搜到（2026-11-05）：未归档在上、已归档在下，
@@ -493,7 +496,7 @@ fun SessionListScreen(
     val baseRows = if (splitArchived) {
         state.rows
     } else {
-        visibleSessionRows(state.rows, archivedOnly, chatDisplay.value.hideArchived)
+        visibleSessionRows(state.rows, archivedOnly, chatDisplay.hideArchived)
     }
     val rows = if (splitArchived) baseRows.filterNot { it.isArchived() } else baseRows
     val archivedRows = if (splitArchived) baseRows.filter { it.isArchived() } else emptyList()
@@ -943,7 +946,7 @@ fun SessionListScreen(
                             ArchivedGroupedRows(
                                 rows = rowsVisible,
                                 sessionTags = sessionTags,
-                                showSessionPath = chatDisplay.value.showSessionPath,
+                                showSessionPath = chatDisplay.showSessionPath,
                                 pressedRowId = pressMenu?.rowId,
                                 expandedGroups = expandedArchiveGroups,
                                 onToggleGroup = { parentId ->
@@ -971,10 +974,10 @@ fun SessionListScreen(
                         SessionRows(
                             rows = rowsVisible,
                             sessionTags = sessionTags,
-                            showSessionPath = chatDisplay.value.showSessionPath,
+                            showSessionPath = chatDisplay.showSessionPath,
                             pressedRowId = pressMenu?.rowId,
                             // 按创建时间排序时时间分组会自相矛盾（分组按 updatedAt），改成平铺。
-                            timeGroups = chatDisplay.value.sessionTimeGroups &&
+                            timeGroups = chatDisplay.sessionTimeGroups &&
                                 state.order.sort == SessionListSort.LastMessage,
                             onOpen = { sessionId ->
                                 viewModel.onSessionOpened(sessionId)
@@ -1050,39 +1053,11 @@ fun SessionListScreen(
                                 onClick = { setArchivedOnly(true) },
                             )
                         }
-                        FloatingActionButton(
+                        app.hapi.companion.ui.components.HapiNewFab(
+                            contentDescription = stringResource(R.string.new_session_fab),
                             onClick = openNewSession,
-                            shape = ballShape,
-                            // 实心主色球（2026-12-13）：全屏只留这一个实心主色元素，
-                            // 「新建」成为页面上唯一的主色锚点。深色用主色的亮档。
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
-                                defaultElevation = 12.dp,
-                                pressedElevation = 6.dp,
-                            ),
-                            modifier = Modifier
-                                .hapiActionGlow(MaterialTheme.colorScheme.primary, ballShape)
-                                .then(
-                                    if (MaterialTheme.hapi.signature != null) {
-                                        // 曜夜（明暗两版）给球加一圈金边；其他主题没有签名色。
-                                        val signature = MaterialTheme.hapi.signature
-                                        Modifier.border(
-                                            0.5.dp,
-                                            signature?.copy(alpha = 0.45f)
-                                                ?: MaterialTheme.colorScheme.outlineVariant,
-                                            ballShape,
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                        ) {
-                            Icon(
-                                Icons.Default.Add,
-                                contentDescription = stringResource(R.string.new_session_fab),
-                            )
-                        }
+                            accent = true,
+                        )
                     }
                 }
             }
@@ -1845,7 +1820,7 @@ private fun ArchivedCleanupSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(7, 14, 30, 0).forEach { days ->
-                    FilterChip(
+                    app.hapi.companion.ui.components.HapiFilterChip(
                         selected = inactiveDays == days,
                         onClick = { inactiveDays = days },
                         label = {
@@ -1864,7 +1839,7 @@ private fun ArchivedCleanupSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(
+                app.hapi.companion.ui.components.HapiCheckbox(
                     checked = allSelected,
                     onCheckedChange = { checked ->
                         selected = if (checked) {
@@ -1913,14 +1888,14 @@ private fun ArchivedCleanupSheet(
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(
+                            app.hapi.companion.ui.components.HapiCheckbox(
                                 checked = checked,
                                 onCheckedChange = null,
                             )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(start = 4.dp),
+                                    .padding(start = 10.dp),
                             ) {
                                 Text(
                                     text = row.title,
@@ -2593,9 +2568,14 @@ internal fun SessionRow(
     // 只留组与组之间的 4/6dp。纸张家族不进这条分支，布局原样。
     val rowCarded = carded && MaterialTheme.hapi.glassSurface != null
     val rowDark = MaterialTheme.hapi.isDark
-    // 卡片换成液态玻璃（2026-12-13 曹大人）：填充走 glassSurface，背景的光
-    // 从卡里透出来；沿口、顶沿薄雾、底沿内阴影、颗粒全按玻璃材质画。
+    // 卡片换成液态玻璃（2026-12-13 曹大人；2026-12-15 统一接 rememberLitRim 随天光转动）：
+    // 填充走 glassSurface，沿口、受光薄雾、背光内阴影与颗粒全按 24 小时主光源绘制，不接 Haze/AGSL。
     val rowGlass = hapiGlassMaterial()
+    val rowLighting = if (rowCarded) {
+        app.hapi.companion.ui.theme.rememberLitRim(rowGlass, focused = pressed)
+    } else {
+        null
+    }
     val cardShape = RoundedCornerShape(
         topStart = if (cardedTop) MaterialTheme.radii.card else 0.dp,
         topEnd = if (cardedTop) MaterialTheme.radii.card else 0.dp,
@@ -2609,7 +2589,7 @@ internal fun SessionRow(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (rowCarded) {
+                if (rowCarded && rowLighting != null) {
                     Modifier
                         .padding(horizontal = 12.dp)
                         .padding(
@@ -2617,8 +2597,7 @@ internal fun SessionRow(
                             bottom = if (cardedBottom) 6.dp else 0.dp,
                         )
                         // 整组只由末行投影：浅色下卡片浮在底光上；向上的模糊会
-                        // 盖到上一行，所以裁掉上沿之外的部分。深色不投影，组内
-                        // 的顶沿受光由首行自己画。
+                        // 盖到上一行，所以裁掉上沿之外的部分。深色不投影。
                         .then(
                             if (cardedBottom) {
                                 Modifier.hapiCardLift(
@@ -2633,53 +2612,21 @@ internal fun SessionRow(
                         )
                         .clip(cardShape)
                         .background(rowGlass.fill)
-                        // 行之间的分隔线和外沿仍用中性细线：玻璃沿口只画在
-                        // 组的首末行上，每一行都描白沿口会变成一排亮横线。
-                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                        .then(rowLighting.tracker)
                         .drawWithContent {
-                            // 首行：顶沿薄雾，只占顶部一条窄带，中间不压。
-                            if (cardedTop && rowGlass.sheenAlpha > 0f) {
-                                val sheenHeight = 18.dp.toPx()
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = rowGlass.sheenAlpha * 0.6f),
-                                            Color.Transparent,
-                                        ),
-                                        startY = 0f,
-                                        endY = sheenHeight,
-                                    ),
-                                    size = Size(size.width, sheenHeight),
-                                )
-                            }
-                            // 首行还画 1px 白线（深色才画）：玻璃顶沿要有那道边。
-                            if (cardedTop && rowDark) {
-                                val hairline = 1.dp.toPx()
-                                drawLine(
-                                    color = Color.White.copy(alpha = 0.26f),
-                                    start = Offset(0f, hairline / 2f),
-                                    end = Offset(size.width, hairline / 2f),
-                                    strokeWidth = hairline,
-                                )
-                            }
-                            // 末行：底沿内阴影，玻璃才有厚度，不是一张贴纸。
-                            if (cardedBottom && rowGlass.innerShadeAlpha > 0f) {
-                                val shade = 2.dp.toPx()
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color.Black.copy(alpha = rowGlass.innerShadeAlpha),
-                                        ),
-                                        startY = size.height - shade,
-                                        endY = size.height,
-                                    ),
-                                    topLeft = Offset(0f, size.height - shade),
-                                    size = Size(size.width, shade),
-                                )
+                            if (cardedTop) {
+                                rowLighting.drawEdgeLight(this, sheenHeight = 16.dp.toPx(), alphaScale = 0.65f)
                             }
                             drawRect(brush = hapiGrainBrush(), alpha = rowGlass.grainAlpha)
                             drawContent()
+                            if (cardedTop || cardedBottom) {
+                                rowLighting.drawRimBorder(this, cardShape, 0.5.dp.toPx())
+                            } else {
+                                val edge = rowGlass.rimMiddle.copy(alpha = rowGlass.rimMiddle.alpha * 0.65f)
+                                val w = 0.5.dp.toPx()
+                                drawLine(edge, Offset(w / 2f, 0f), Offset(w / 2f, size.height), w)
+                                drawLine(edge, Offset(size.width - w / 2f, 0f), Offset(size.width - w / 2f, size.height), w)
+                            }
                         }
                 } else {
                     Modifier
@@ -2740,7 +2687,7 @@ internal fun SessionRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selectionMode) {
-                Checkbox(
+                app.hapi.companion.ui.components.HapiCheckbox(
                     checked = selected,
                     onCheckedChange = null,
                     modifier = Modifier.padding(start = MaterialTheme.spacing.md),
@@ -3052,8 +2999,7 @@ private fun SessionTagPill(label: String) {
         Text(
             text = label,
             color = textColor,
-            fontSize = 10.sp,
-            lineHeight = 12.sp,
+            style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
         )
     }
@@ -4060,7 +4006,7 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .heightIn(min = 48.dp)
             // 「已归档 · 28 个」↔「返回全部会话」文案变长时宽度平滑过渡。
-            .animateContentSize(Motion.spec(Motion.Quick))
+            .animateContentSize(Motion.Springs.smooth())
             .then(
                 if (glass == null) {
                     Modifier
@@ -4095,7 +4041,7 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
                 lensRadius = 24.dp,
                 lensEdge = 7.dp,
                 hazeState = haze,
-                blurRadius = 20.dp,
+                blurRadius = 12.dp,
                 refract = true,
             )
         }
@@ -4173,7 +4119,7 @@ private fun MachineHealthCard(
                         shape = stripShape,
                         lensRadius = 16.dp,
                         lensEdge = 7.dp,
-                        blurRadius = 20.dp,
+                        blurRadius = 12.dp,
                     )
                 } else {
                     Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, stripShape)

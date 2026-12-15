@@ -417,7 +417,7 @@ private fun CompactQuotaCard(quota: ProviderQuota) {
                 LocalDensity.current.fontScale < 1.3f
             Column(
                 modifier = Modifier
-                    .animateContentSize()
+                    .animateContentSize(app.hapi.companion.ui.theme.Motion.Springs.smooth())
                     .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
             ) {

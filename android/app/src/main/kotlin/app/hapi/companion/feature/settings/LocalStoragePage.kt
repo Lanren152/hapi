@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -182,7 +180,11 @@ private enum class LocalCategory(val labelRes: Int) {
  * 再说一遍将要删什么。清理后卡片自己刷新，SQLite 卡不受影响。
  */
 @Composable
-internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier = Modifier) {
+internal fun LocalStorageCard(
+    cleanup: LocalStorageCleanup,
+    modifier: Modifier = Modifier,
+    onNotice: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshKey by remember { mutableStateOf(0) }
@@ -257,11 +259,12 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
                     .getOrDefault(0 to 0L)
                 freed += bytes
             }
-            Toast.makeText(
-                context,
-                context.getString(R.string.settings_local_storage_cleared_size, formatFileSize(freed) ?: "0 B"),
-                Toast.LENGTH_SHORT,
-            ).show()
+            val msg = context.getString(R.string.settings_local_storage_cleared_size, formatFileSize(freed) ?: "0 B")
+            if (onNotice != null) {
+                onNotice(msg)
+            } else {
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
             selectedFiles = null
             selectedCategories = LocalCategory.entries.toSet()
             refreshKey += 1
@@ -360,14 +363,14 @@ internal fun LocalStorageCard(cleanup: LocalStorageCleanup, modifier: Modifier =
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
                 ) {
-                    FilterChip(
+                    app.hapi.companion.ui.components.HapiFilterChip(
                         selected = typeFilter == null,
                         onClick = { typeFilter = null },
                         label = { Text(stringResource(R.string.settings_local_storage_filter_all)) },
                     )
                     presentTypes.forEach { category ->
                         val count = files.count { categoryOf(it.name) == category }
-                        FilterChip(
+                        app.hapi.companion.ui.components.HapiFilterChip(
                             selected = typeFilter == category,
                             onClick = {
                                 typeFilter = if (typeFilter == category) null else category
@@ -494,7 +497,7 @@ private fun LocalCategoryRow(
             .height(48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        app.hapi.companion.ui.components.HapiCheckbox(checked = checked, onCheckedChange = null)
         Spacer(Modifier.width(MaterialTheme.spacing.md))
         Column(Modifier.weight(1f)) {
             Text(text = label, style = MaterialTheme.typography.bodyLarge)
@@ -526,7 +529,7 @@ private fun FileRow(
             .height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        app.hapi.companion.ui.components.HapiCheckbox(checked = checked, onCheckedChange = null)
         Spacer(Modifier.width(MaterialTheme.spacing.md))
         Text(
             text = name,

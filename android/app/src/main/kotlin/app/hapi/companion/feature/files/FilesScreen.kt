@@ -83,6 +83,7 @@ import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.HapiSearchField
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
@@ -215,6 +216,7 @@ fun FilesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .hapiPageHazeSource()
                 .padding(top = padding.calculateTopPadding()),
         ) {
             ConnectionBanner(notice = connectionNotice)
@@ -609,7 +611,7 @@ private fun BrowseTab(
                     .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked = state.showHidden, onCheckedChange = onToggleHidden)
+                app.hapi.companion.ui.components.HapiCheckbox(checked = state.showHidden, onCheckedChange = onToggleHidden)
                 Text(stringResource(R.string.files_show_hidden), fontSize = 13.sp, color = colors.hint)
             }
             DirectorySortMenuButton(sort, onSetSort)

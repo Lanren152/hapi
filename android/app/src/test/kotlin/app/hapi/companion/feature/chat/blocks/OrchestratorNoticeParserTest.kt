@@ -21,6 +21,8 @@ class OrchestratorNoticeParserTest {
         assertEquals("child-1", notice.childId)
         assertEquals("[子会话完成] 「林逸」(child-1) 完成了一轮工作。", notice.firstLine)
         assertEquals("已经完成任务 A，并生成了报告。", notice.summaryPreview)
+        assertEquals("已经完成任务 A，并生成了报告。", notice.summaryBody)
+        assertNull(notice.statusDetail)
         assertTrue(notice.actionable)
     }
 
@@ -35,6 +37,8 @@ class OrchestratorNoticeParserTest {
         assertEquals(OrchestratorNoticeKind.WAITING_APPROVAL, notice.kind)
         assertEquals("林逸", notice.childName)
         assertEquals("req-7。请在子会话里批准/拒绝，或把决定告诉用户。", notice.summaryPreview)
+        assertEquals("req-7", notice.requestId)
+        assertEquals("Bash", notice.toolName)
         assertTrue(notice.actionable)
     }
 
@@ -45,6 +49,7 @@ class OrchestratorNoticeParserTest {
         assertEquals(OrchestratorNoticeKind.ENDED, notice.kind)
         assertEquals("child-1", notice.childId)
         assertNull(notice.summaryPreview)
+        assertEquals("用户结束", notice.statusDetail)
         assertTrue(notice.actionable)
     }
 

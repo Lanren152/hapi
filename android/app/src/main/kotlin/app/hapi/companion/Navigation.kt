@@ -1100,13 +1100,10 @@ private fun AnimatedVisibilityScope.WithNavTransitionState(
     content: @Composable () -> Unit,
 ) {
     val outerSettled = LocalPageTransitionSettled.current
-    val ownSettled by androidx.compose.runtime.produceState(
-        initialValue = transition.currentState == transition.targetState,
-        transition,
-    ) {
-        value = transition.currentState == transition.targetState
-        snapshotFlow { transition.currentState == transition.targetState }
-            .collect { value = it }
+    val ownSettled by remember(transition) {
+        androidx.compose.runtime.derivedStateOf {
+            transition.currentState == transition.targetState
+        }
     }
     CompositionLocalProvider(
         LocalHostNavEntryId provides entryId,
@@ -1139,10 +1136,13 @@ private fun PageTransitionProvider(
     }
     // 关键：开始时刻在**组合阶段**就定下来，不能等 LaunchedEffect。
     // 目标页可能在同一帧稍后才组合，等 effect 再写状态它会先看到 0。
+    // 返回（isPop）时外层 settled 直接保持 true，把转场状态交给 WithNavTransitionState
+    // 的真实帧动画驱动，避免侧滑返回释放后主页玻璃被额外挂起 240ms。
     val window = remember(entry?.id) { tracker.begin(entry?.id, animatorScale) }
-    var settled by remember(entry?.id, window.startedAt) { mutableStateOf(window.startedAt == 0L) }
-    LaunchedEffect(entry?.id, window.startedAt) {
-        if (window.startedAt == 0L) {
+    val activePush = window.startedAt != 0L && !window.isPop
+    var settled by remember(entry?.id, window.startedAt) { mutableStateOf(!activePush) }
+    LaunchedEffect(entry?.id, window.startedAt, window.isPop) {
+        if (!activePush) {
             settled = true
             return@LaunchedEffect
         }
@@ -1194,7 +1194,11 @@ private class PageTransitionTracker {
             currentIsPop = false
             return PageTransitionWindow(0L, 0L)
         }
-        val baseMs = if (isPop) 260L else 340L
+        val baseMs = if (isPop) {
+            app.hapi.companion.ui.theme.Motion.Standard.toLong()
+        } else {
+            app.hapi.companion.ui.theme.Motion.Page.toLong()
+        }
         currentIsPop = isPop
         startedAt = SystemClock.uptimeMillis()
         durationMs = (baseMs * scale).toLong().coerceIn(0L, 6_800L)

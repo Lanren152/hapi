@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +66,7 @@ fun RemoteDirectoryBrowserSheet(
             if (state.roots.size > 1) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.roots.forEach { root ->
-                        FilterChip(
+                        app.hapi.companion.ui.components.HapiFilterChip(
                             selected = RemoteDirectoryPath.isWithinRoot(state.path, root),
                             onClick = { onNavigate(root) },
                             label = { Text(root, maxLines = 1, overflow = TextOverflow.Ellipsis) },

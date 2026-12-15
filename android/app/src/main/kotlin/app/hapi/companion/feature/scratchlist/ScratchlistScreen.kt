@@ -33,17 +33,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import app.hapi.companion.ui.components.HapiModalBottomSheet
+import app.hapi.companion.ui.components.HapiNewFab
 import app.hapi.companion.ui.components.HapiPrimaryButton
+import app.hapi.companion.ui.components.PlainSurface
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.OutlinedTextField
@@ -91,6 +91,7 @@ import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.radii
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.companion.ui.components.HapiAlertDialog
@@ -217,32 +218,35 @@ fun ScratchlistScreen(
         },
         snackbarHost = { HapiSnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { viewModel.openEditor(null) }) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.scratchlist_new_note))
-            }
+            HapiNewFab(
+                contentDescription = stringResource(R.string.scratchlist_new_note),
+                onClick = { viewModel.openEditor(null) },
+            )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
-        ) {
-            if (state.uploadsInFlight.isNotEmpty()) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.hapi.progress,
-                )
-            }
+        val topInset = padding.calculateTopPadding()
+        Box(modifier = Modifier.fillMaxSize()) {
             when {
                 state.isLoading -> Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(top = topInset),
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
-                state.loadFailed -> LoadFailed(onRetry = viewModel::retry)
-                state.entries.isEmpty() -> EmptyScratchlist()
+                state.loadFailed -> Box(Modifier.fillMaxSize().padding(top = topInset)) {
+                    LoadFailed(onRetry = viewModel::retry)
+                }
+                state.entries.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = topInset)) {
+                    EmptyScratchlist()
+                }
                 else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hapiPageHazeSource(),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = topInset + 10.dp,
+                        bottom = 10.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.lg),
                 ) {
                     itemsIndexed(state.entries, key = { _, entry -> entry.entryId }) { index, entry ->
@@ -291,6 +295,15 @@ fun ScratchlistScreen(
                         )
                     }
                 }
+            }
+            if (state.uploadsInFlight.isNotEmpty()) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topInset)
+                        .fillMaxWidth(),
+                    color = MaterialTheme.hapi.progress,
+                )
             }
         }
     }
@@ -360,14 +373,12 @@ private fun ScratchlistEntryCard(
 ) {
     // 卡片材质跟全 App 一套（2026-11-06）：radii.card + 0.5dp 细线，不用阴影抬升。
     val shape = RoundedCornerShape(MaterialTheme.radii.card)
-    Surface(
+    PlainSurface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
         border = hapiCardBorder(),
         modifier = modifier
             .fillMaxWidth()
-            // 先裁圆角再挂点击，长按水波纹才不会露出方角。
-            .clip(shape)
             .combinedClickable(onClick = onOpen, onLongClick = onOpenActions)
             // 合并正文让整行一次读完；自定义操作挂在行节点上，
             // 行内的「⋯」和「复制到输入框」仍是独立的可聚焦按钮。
@@ -588,11 +599,12 @@ private fun AttachmentThumb(
                     .clickable { onOpen() },
             )
         } else {
-            Surface(
+            PlainSurface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(MaterialTheme.radii.small),
-                modifier = Modifier.size(thumbSize),
-                onClick = onOpen,
+                modifier = Modifier
+                    .size(thumbSize)
+                    .clickable(onClick = onOpen),
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(MaterialTheme.spacing.xs)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -613,18 +625,18 @@ private fun AttachmentThumb(
             }
         }
         if (onRemove != null) {
-            Surface(
+            PlainSurface(
                 color = MaterialTheme.colorScheme.inverseSurface,
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 shape = CircleShape,
-                onClick = onRemove,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(MaterialTheme.spacing.xxs)
-                    .size(20.dp),
+                    .size(20.dp)
+                    .clickable(onClick = onRemove),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(text = "✕", fontSize = 11.sp)
+                    Text(text = "✕", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -690,7 +702,7 @@ private fun ScratchlistEditorSheet(
                     )
                 }
                 if (editor.isUploading) {
-                    Surface(
+                    PlainSurface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(MaterialTheme.radii.small),
                         modifier = Modifier.size(72.dp),
@@ -700,15 +712,16 @@ private fun ScratchlistEditorSheet(
                         }
                     }
                 } else {
-                    Surface(
+                    PlainSurface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(MaterialTheme.radii.small),
-                        onClick = {
-                            pickImage.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier.size(72.dp),
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clickable {
+                                pickImage.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.scratchlist_add_photo))
@@ -823,7 +836,7 @@ private val previewEntry = ScratchlistEntry(
 @Composable
 private fun ScratchlistEntryCardPreview() {
     HapiTheme {
-        Surface {
+        PlainSurface(color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier = Modifier.padding(MaterialTheme.spacing.xl),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.lg),
@@ -855,7 +868,7 @@ private fun ScratchlistEntryCardPreview() {
 @Composable
 private fun EmptyScratchlistPreview() {
     HapiTheme {
-        Surface { EmptyScratchlist() }
+        PlainSurface(color = MaterialTheme.colorScheme.background) { EmptyScratchlist() }
     }
 }
 

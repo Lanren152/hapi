@@ -600,11 +600,12 @@ internal fun VideoBlockView(
                     val ok = runCatching {
                         saveMediaToDownloads(context, media, block, mime, localFile) { _, _ -> }
                     }.getOrDefault(false)
-                    android.widget.Toast.makeText(
-                        context,
-                        if (ok) savedText else failedText,
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
+                    val msg = if (ok) savedText else failedText
+                    if (snackbar != null) {
+                        snackbar.showSnackbar(msg)
+                    } else {
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onShare = {
@@ -613,7 +614,11 @@ internal fun VideoBlockView(
                         shareMedia(context, media, block, mime, localFile) { _, _ -> }
                     }.getOrDefault(false)
                     if (!ok) {
-                        android.widget.Toast.makeText(context, failedText, android.widget.Toast.LENGTH_SHORT).show()
+                        if (snackbar != null) {
+                            snackbar.showSnackbar(failedText)
+                        } else {
+                            android.widget.Toast.makeText(context, failedText, android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             },
@@ -1142,9 +1147,14 @@ internal fun FileBlockView(
         )
     }
 
+    val snackbar = LocalChatSnackbar.current
     message?.let { text ->
         LaunchedEffect(text) {
-            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+            if (snackbar != null) {
+                snackbar.showSnackbar(text)
+            } else {
+                android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+            }
             message = null
         }
     }

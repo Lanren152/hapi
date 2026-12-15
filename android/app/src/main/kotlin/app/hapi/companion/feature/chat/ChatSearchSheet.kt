@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -23,14 +23,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import app.hapi.companion.ui.components.HapiFloatingTopBar
+import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -194,23 +195,20 @@ internal fun ChatSearchSheet(
         onDismissRequest = onDismiss,
     ) {
         A11yCacheRepair()
-        // 走 App 的统一框架：Scaffold + CenterAlignedTopAppBar + TabRow，
-        // 与「会话文件」「设置」那些页长得一样。遵守底板唯一律，独立窗口直接
-        // 铺主题背景底色，不再私自挂载全屏动态 HapiBackdrop。
+        // 走 App 的统一框架：HapiOverlayScaffold(floatingTopBar = true) + HapiFloatingTopBar，
+        // 遵守底板唯一律，独立窗口直接铺主题背景底色，不再私自挂载全屏动态 HapiBackdrop。
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize().systemBarsPadding(),
-                containerColor = Color.Transparent,
-                // 系统栏由外层吃掉，Scaffold 不要再补一遍。
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            HapiOverlayScaffold(
+                modifier = Modifier.fillMaxSize(),
+                floatingTopBar = true,
                 topBar = {
-                    CenterAlignedTopAppBar(
-            colors = hapiTopBarColors(),
-                        navigationIcon = {
+                    HapiFloatingTopBar(
+                        title = stringResource(R.string.chat_history_find),
+                        navigation = {
                             IconButton(onClick = onDismiss) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_arrow_back_stroke),
@@ -218,16 +216,15 @@ internal fun ChatSearchSheet(
                                 )
                             }
                         },
-                        title = {
-                            Text(stringResource(R.string.chat_history_find))
-                        },
                     )
                 },
             ) { padding ->
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding),
+                        .hapiPageHazeSource()
+                        .padding(top = padding.calculateTopPadding())
+                        .navigationBarsPadding(),
                 ) {
                     HapiSearchField(
                         value = query,

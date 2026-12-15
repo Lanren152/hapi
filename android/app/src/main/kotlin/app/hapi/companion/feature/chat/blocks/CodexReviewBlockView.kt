@@ -67,9 +67,7 @@ fun CodexReviewBlockView(block: CodexReviewBlock, modifier: Modifier = Modifier)
         // 与工具卡同一容器语言：低对比底 + 标准边框。
         border = hapiCardBorder(),
         modifier = modifier.fillMaxWidth().animateContentSize(
-            animationSpec = app.hapi.companion.ui.theme.Motion.spec(
-                app.hapi.companion.ui.theme.Motion.Short,
-            ),
+            animationSpec = app.hapi.companion.ui.theme.Motion.Springs.smooth(),
         ),
     ) {
         Column {
@@ -199,7 +197,7 @@ private fun FindingRow(finding: CodexReviewFinding) {
             formatLocation(finding)?.let { location ->
                 Text(
                     text = location,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                    style = app.hapi.companion.ui.theme.HapiTypography.monoLabel(),
                     color = colors.hint,
                     modifier = Modifier.padding(top = MaterialTheme.spacing.xs),
                 )

@@ -2,7 +2,7 @@
 
 package app.hapi.companion.feature.settings
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import app.hapi.companion.createTestPreferencesDataStore
 import app.hapi.protocol.wire.HubHealthResponse
 import java.io.File
 import java.util.Base64
@@ -66,7 +66,7 @@ class SettingsViewModelTest {
     ) = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         try {
-            val dataStore = PreferenceDataStoreFactory.create(scope = scope) {
+            val dataStore = createTestPreferencesDataStore(scope = scope) {
                 File(tmp.root, "settings-vm-${System.nanoTime()}.preferences_pb")
             }
             val viewModel = SettingsViewModel(

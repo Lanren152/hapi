@@ -37,12 +37,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -121,6 +117,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
@@ -628,68 +625,60 @@ internal fun ChatScreen(
 
     val pageTransitionRunning = !app.hapi.companion.ui.components.LocalPageTransitionSettled.current
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        // 透明：整页只有主题那一层画布，Scaffold 不再铺自己的底色。
-        // 否则底色会把渐变和光晕盖掉，顶部和底部就成了两块实心板。
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        // V2.1：内容铺到系统栏后面，底部留白由那一簇浮层自己量。
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = {
-            HapiSnackbarHost(
-                snackbarHostState,
-                modifier = Modifier.padding(bottom = bottomClusterHeight),
+    val latestSessionNames by androidx.compose.runtime.rememberUpdatedState(sessionNames)
+    val sessionNameResolver = remember { { id: String -> latestSessionNames[id] } }
+    val richBlockRenderer = remember(interactions) {
+        @Composable { block: app.hapi.companion.ui.markdown.RichBlock, _: String ->
+            RichBlockView(
+                block = block,
+                onAction = interactions.submitAction,
+                onOpenArtifact = interactions.openArtifact,
+                onDownloadArtifact = interactions.downloadArtifact,
+                onShareArtifact = interactions.shareArtifact,
             )
-        },
-    ) { _ ->
-        val latestSessionNames by androidx.compose.runtime.rememberUpdatedState(sessionNames)
-        val sessionNameResolver = remember { { id: String -> latestSessionNames[id] } }
-        val richBlockRenderer = remember(interactions) {
-            @Composable { block: app.hapi.companion.ui.markdown.RichBlock, _: String ->
-                RichBlockView(
-                    block = block,
-                    onAction = interactions.submitAction,
-                    onOpenArtifact = interactions.openArtifact,
-                    onDownloadArtifact = interactions.downloadArtifact,
-                    onShareArtifact = interactions.shareArtifact,
-                )
-            }
         }
-        val openUiRenderer = remember(interactions) {
-            @Composable { source: String ->
-                OpenUiBlockView(
-                    source = source,
-                    onAction = interactions.submitAction,
-                )
-            }
-        }
-        CompositionLocalProvider(
-            LocalMarkdownRenderCache provides viewModel.markdownCache,
-            LocalChatMedia provides media,
-            LocalChatHubUrl provides viewModel.hubUrl,
-            LocalMarkdownLinkHandler provides rememberChatLinkHandler(
-                onOpenFile = onOpenFile,
-                onOpenSession = onOpenSession,
-            ),
-            LocalChatInteractions provides interactions,
-            LocalRichBlockRenderer provides richBlockRenderer,
-            LocalOpenUiRenderer provides openUiRenderer,
-            app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,
-            app.hapi.companion.di.LocalSessionLinkOpener provides onOpenSession,
-            app.hapi.companion.di.LocalSessionNameResolver provides sessionNameResolver,
-        ) {
-            // Repair follows every content revision, including streaming updates that
-            // keep the block count and history page unchanged.
-            A11yCacheRepair(
-                listOf(state.blocks.size, state.historyVersion, state.messagesVersion, state.tailRevision),
+    }
+    val openUiRenderer = remember(interactions) {
+        @Composable { source: String ->
+            OpenUiBlockView(
+                source = source,
+                onAction = interactions.submitAction,
             )
-            // 顶栏浮层（2026-11-04）：消息铺满，滚动时从顶栏背后穿过去。
-            HapiOverlayScaffold(
-                // V2.1（2026-12-13 曹大人）：整页一直铺到屏幕底，底部不再被
-                // 通栏底板截断——消息滚到输入条背后，从状态胶囊与输入条的缝里穿过。
-                modifier = Modifier.fillMaxSize(),
-                // 遮罩用聊天画布色；跟随主题时画布是透明的，交给主题背景。
-                topBar = {
+        }
+    }
+    CompositionLocalProvider(
+        LocalMarkdownRenderCache provides viewModel.markdownCache,
+        LocalChatMedia provides media,
+        LocalChatHubUrl provides viewModel.hubUrl,
+        LocalMarkdownLinkHandler provides rememberChatLinkHandler(
+            onOpenFile = onOpenFile,
+            onOpenSession = onOpenSession,
+        ),
+        LocalChatInteractions provides interactions,
+        LocalRichBlockRenderer provides richBlockRenderer,
+        LocalOpenUiRenderer provides openUiRenderer,
+        app.hapi.companion.di.LocalOrchestrationSettingsOpener provides onOpenOrchestrationSettings,
+        app.hapi.companion.di.LocalSessionLinkOpener provides onOpenSession,
+        app.hapi.companion.di.LocalSessionNameResolver provides sessionNameResolver,
+    ) {
+        // Repair follows every content revision, including streaming updates that
+        // keep the block count and history page unchanged.
+        A11yCacheRepair(
+            listOf(state.blocks.size, state.historyVersion, state.messagesVersion, state.tailRevision),
+        )
+        // 顶栏浮层（2026-11-04）：消息铺满，滚动时从顶栏背后穿过去。
+        HapiOverlayScaffold(
+            // V2.1（2026-12-13 曹大人）：整页一直铺到屏幕底，底部不再被
+            // 通栏底板截断——消息滚到输入条背后，从状态胶囊与输入条的缝里穿过。
+            modifier = modifier.fillMaxSize(),
+            snackbarHost = {
+                HapiSnackbarHost(
+                    snackbarHostState,
+                    modifier = Modifier.padding(bottom = bottomClusterHeight),
+                )
+            },
+            // 遮罩用聊天画布色；跟随主题时画布是透明的，交给主题背景。
+            topBar = {
                     HapiFloatingTopBar(
                         title = "",
                         navigation = {
@@ -848,7 +837,6 @@ internal fun ChatScreen(
             }
             }
             }
-        }
     }
 
     if (attachmentSheetOpen) {
@@ -1137,24 +1125,52 @@ private fun SessionOverflowMenu(
  */
 @Composable
 private fun InactiveSessionBar(onReopen: () -> Unit) {
-    // 不要整条实心带（2026-11-05）：它也压在画布上，多一层色就多一道边。
-    // 只用一行文字 + 动作，让底色透上来。
-    PlainSurface(
-        color = androidx.compose.ui.graphics.Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
+    // V2.1 液态玻璃胶囊（2026-12-15）：与下方 ChatStatusLine、ChatComposer 统一悬浮玻璃语言。
+    val glass = MaterialTheme.hapi.glassSurface != null
+    val capsuleShape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = MaterialTheme.spacing.xxl,
+                vertical = MaterialTheme.spacing.xs,
+            ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (glass) {
+            HapiGlassBackdrop(
+                shape = capsuleShape,
+                lensRadius = 24.dp,
+                lensEdge = 6.dp,
+                hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                blurRadius = 12.dp,
+                probeName = "归档恢复胶囊",
+                refract = true,
+            )
+        } else {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, capsuleShape),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = stringResource(R.string.chat_inactive_bar),
                 style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.xs, bottom = MaterialTheme.spacing.xs),
+                modifier = Modifier.weight(1f),
             )
-            HapiTextButton(onClick = onReopen) { Text(stringResource(R.string.sessions_action_reopen)) }
+            HapiTextButton(onClick = onReopen) {
+                Text(stringResource(R.string.sessions_action_reopen))
+            }
         }
     }
 }

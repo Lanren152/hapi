@@ -18,11 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.theme.radii
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -143,7 +143,7 @@ fun QrScanScreen(
 
     // 不再一进页面就抢占相机：用户先选「扫描」或「从相册选择」。
 
-    PlainSurface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+    PlainSurface(color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -162,14 +162,13 @@ fun QrScanScreen(
             PairingStatus(state = state, onDismissError = onDismissError)
 
             if (notPairingQr) {
-                Card(
+                PlainSurface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = RoundedCornerShape(MaterialTheme.radii.block),
                 ) {
                     Text(
                         text = stringResource(R.string.pairing_scan_not_pairing_qr),
@@ -179,14 +178,13 @@ fun QrScanScreen(
                 }
             }
             if (imageNoQr) {
-                Card(
+                PlainSurface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = RoundedCornerShape(MaterialTheme.radii.block),
                 ) {
                     Text(
                         text = stringResource(R.string.pairing_image_no_qr),

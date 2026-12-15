@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -37,6 +38,7 @@ import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.theme.ReadingColumn
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.components.HapiOverlayScaffold
+import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.HapiFloatingTopBar
 import app.hapi.companion.ui.components.hapiOverlayTopBarColors
 import app.hapi.protocol.chat.AgentReasoningBlock
@@ -103,9 +105,16 @@ internal fun AgentReplyDetailsScreen(
             )
         },
     ) { padding ->
-        ReadingColumn(Modifier.padding(padding).fillMaxWidth()) {
+        ReadingColumn(Modifier.fillMaxSize()) {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().testTag("agent-reply-details"),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    top = padding.calculateTopPadding(),
+                    bottom = 16.dp,
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hapiPageHazeSource()
+                    .testTag("agent-reply-details"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item("counts") {

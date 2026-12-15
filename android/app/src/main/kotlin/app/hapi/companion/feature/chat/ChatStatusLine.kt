@@ -239,7 +239,7 @@ internal fun ChatStatusLine(
                 shape = capsuleShape,
                 lensRadius = 24.dp,
                 lensEdge = 6.dp,
-                blurRadius = 20.dp,
+                blurRadius = 12.dp,
                 hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
                 probeName = "底部状态胶囊",
                 refract = true,
@@ -271,7 +271,9 @@ internal fun ChatStatusLine(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                // 右端 6dp：用量按钮自带 6dp 触控内边距，12dp 外距会让文字右缘
+                // 离胶囊边 18dp，收 6dp 后和左侧圆点同为 12dp。
+                .padding(start = 12.dp, end = 6.dp)
                 // 2026-12-14：锁死胶囊内容最小高度。右侧上下文百分比首次挂载时
                 // 会把 Row 撑高半行，垂直方向抖一下；下限钉在 32dp 后接入不再改高度。
                 .heightIn(min = 32.dp)
@@ -294,7 +296,8 @@ internal fun ChatStatusLine(
         ) {
             Row(
                 modifier = Modifier
-                    .weight(1f, fill = false)
+                    // 填满中间空位，把右侧用量按钮顶到胶囊右端（左右两端锚定）。
+                    .weight(1f)
                     .then(
                         if (canTapStatus) {
                             Modifier

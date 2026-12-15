@@ -63,11 +63,18 @@ fun HapiNewFab(
     /** 传入后改成扩展胶囊；文字仍使用内容色，强调色只留给真正的动作。 */
     label: String? = null,
     icon: ImageVector = Icons.Default.Add,
+    /** 首页主色实心球变体（全屏唯一主色锚点），替代原生 M3 FloatingActionButton。 */
+    accent: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     // 与 SessionListScreen 首页 FAB 同一判定：不是看 isDark，而是看画布本身。
     val darkCanvas = colors.background.luminance() < 0.5f
-    val container = if (darkCanvas) colors.surfaceContainerHigh else colors.surfaceContainerLowest
+    val container = when {
+        accent -> colors.primary
+        darkCanvas -> colors.surfaceContainerHigh
+        else -> colors.surfaceContainerLowest
+    }
+    val contentTint = if (accent) colors.onPrimary else colors.onSurface
     val shape: Shape = if (label == null) CircleShape else RoundedCornerShape(percent = 50)
     val spoken = contentDescription
     val click = onClick
@@ -86,7 +93,13 @@ fun HapiNewFab(
             .shadow(elevation, shape, clip = false)
             .background(container, shape)
             .then(
-                if (darkCanvas || MaterialTheme.hapi.signature != null) {
+                if (accent && MaterialTheme.hapi.signature != null) {
+                    Modifier.border(
+                        0.5.dp,
+                        MaterialTheme.hapi.signature!!.copy(alpha = 0.45f),
+                        shape,
+                    )
+                } else if (!accent && (darkCanvas || MaterialTheme.hapi.signature != null)) {
                     Modifier.border(
                         0.5.dp,
                         MaterialTheme.hapi.signature?.copy(alpha = 0.45f)
@@ -124,11 +137,11 @@ fun HapiNewFab(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.onSurface,
+            tint = contentTint,
             modifier = Modifier.size(24.dp),
         )
         if (label != null) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = contentTint)
         }
     }
 }
