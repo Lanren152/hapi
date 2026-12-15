@@ -238,7 +238,7 @@ export async function runHappyMcpStdioBridge(argv: string[]): Promise<void> {
 
     const sendFileInputSchema: z.ZodTypeAny = z.object({
       path: z.string().describe('Local filesystem path of the file to send to the user'),
-      title: z.string().trim().min(1).max(255).optional().describe('Optional display title or filename'),
+      title: z.string().trim().min(1).max(255).optional().describe('Optional Chinese display filename (project name + version + extension, e.g. 知音-2.6.7.apk); must end with the same extension as the source file with nothing after it; never append notes'),
     });
 
     if (toolNames.has('send_file')) {

@@ -9,6 +9,11 @@ const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 export const StageSharedFileRequestSchema = z.object({
     path: z.string().trim().min(1).max(4096),
+    /**
+     * Optional display filename (Chinese project name + version + extension,
+     * e.g. `知音-2.6.7.apk`). Must end with the source file's extension with
+     * nothing after it; notes like size or build flags belong in the message.
+     */
     fileName: z.string().trim().max(255).optional()
 }).strict()
 
@@ -22,13 +27,30 @@ export type StagedSharedFile = {
     expiresAt: number
 }
 
-function safeFileName(raw: string | undefined, fallback: string): string {
-    const candidate = (raw ?? '').trim() || fallback
-    const name = path.basename(candidate)
+function safeFileName(fallback: string): string {
+    const name = path.basename(fallback)
     if (!name || name === '.' || name === '..' || name.includes('\0')) {
         throw new Error('Invalid file name')
     }
     return name.slice(0, 255)
+}
+
+/**
+ * Accept a Chinese display filename (e.g. `知音-2.6.7.apk`) only when it ends
+ * with the source file's extension and has nothing after the extension. This
+ * blocks cards like `app.apk（无内置音频，23.3 MB）` while still letting pinyin
+ * build artifacts present their Chinese project name.
+ */
+function resolveDisplayFileName(raw: string | undefined, sourceName: string): string {
+    const source = safeFileName(sourceName)
+    const title = (raw ?? '').trim()
+    if (!title) return source
+    const name = safeFileName(title)
+    const sourceExt = path.extname(source)
+    if (sourceExt && !name.toLowerCase().endsWith(sourceExt.toLowerCase())) {
+        throw new Error(`fileName must end with the source extension (${sourceExt}) and have nothing after it`)
+    }
+    return name
 }
 
 function timestampSuffix(): string {
@@ -57,7 +79,7 @@ export async function stageSharedFile(
     }
 
     await mkdir(root, { recursive: true })
-    const baseName = safeFileName(request.fileName, path.basename(source))
+    const baseName = resolveDisplayFileName(request.fileName, path.basename(source))
     let name = baseName
     let dest = path.join(root, name)
     const existing = await stat(dest).catch(() => null)

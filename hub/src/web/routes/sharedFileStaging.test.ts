@@ -72,4 +72,27 @@ describe('stageSharedFile', () => {
         await writeFile(empty, '')
         await expect(stageSharedFile({ path: empty }, root)).rejects.toThrow(/empty/i)
     })
+
+    it('accepts a Chinese display fileName that ends with the source extension', async () => {
+        const source = join(sourceDir, 'zhiyin-2.6.7.apk')
+        await writeFile(source, 'apk')
+
+        const staged = await stageSharedFile({
+            path: source,
+            fileName: '知音-2.6.7.apk'
+        }, root)
+
+        expect(staged.name).toBe('知音-2.6.7.apk')
+        expect(staged.urlPath).toMatch(/%E7%9F%A5%E9%9F%B3-2\.6\.7\.apk$/)
+    })
+
+    it('rejects a display fileName with text after the extension', async () => {
+        const source = join(sourceDir, 'zhiyin-2.6.7.apk')
+        await writeFile(source, 'apk')
+
+        await expect(stageSharedFile({
+            path: source,
+            fileName: 'zhiyin-2.6.7.apk（无内置音频，23.3 MB）'
+        }, root)).rejects.toThrow(/end with the source extension \(\.apk\)/i)
+    })
 })

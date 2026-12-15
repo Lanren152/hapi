@@ -216,7 +216,7 @@ function createHapiMcpServer(
 
     const sendFileInputSchema: z.ZodTypeAny = z.object({
         path: z.string().describe('Absolute local filesystem path of the file to send to the user'),
-        title: z.string().trim().min(1).max(255).optional().describe('Optional display filename; defaults to the source file name'),
+        title: z.string().trim().min(1).max(255).optional().describe('Optional Chinese display filename: project name + version + extension, e.g. 知音-2.6.7.apk. It must end with the same extension as the source file and have nothing after the extension — never append size, build flags or notes (put those in the message body). Defaults to the source basename.'),
     });
 
     const renderBlockInputSchema: z.ZodTypeAny = z.object({
@@ -488,7 +488,7 @@ function createHapiMcpServer(
     });
 
     mcp.registerTool<any, any>('send_file', {
-        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, archives, or anything over the inline limit (25 MiB images, 64 MiB audio/video). The card uses the shared-file download origin, preferring Tailscale Funnel and independent of the Hub public URL used for the phone connection. For a remote direct-download URL, use render_block with type "file" instead; send_file only accepts a local path.',
+        description: 'Send a local file to the user\'s phone as a native download card (save/share in-app, no browser hop). Works at any size; the hub streams it from disk with Range support, so use this instead of display_media for APKs, archives, or anything over the inline limit (25 MiB images, 64 MiB audio/video). The card filename should be the Chinese project name + version (e.g. 知音-2.6.7.apk) and must end at the file extension with nothing after it; never append size, build flags, or notes — put all explanation in the message body. The card uses the shared-file download origin, preferring Tailscale Funnel and independent of the Hub public URL used for the phone connection. For a remote direct-download URL, use render_block with type "file" instead; send_file only accepts a local path.',
         title: 'Send File',
         inputSchema: sendFileInputSchema,
     }, async (args: { path: string; title?: string }) => {
@@ -497,7 +497,6 @@ function createHapiMcpServer(
         try {
             const staged = await stageSharedFileOnHub(args.path, args.title);
             const url = sharedFileOrigin() + staged.urlPath;
-            const title = args.title?.trim() || staged.name;
             const size = formatFileSize(staged.size);
             const message = richBlocksEnabled
                 ? '```hapi-block\n' + JSON.stringify({
@@ -505,10 +504,9 @@ function createHapiMcpServer(
                     type: 'file',
                     url,
                     fileName: staged.name,
-                    size: staged.size,
-                    ...(title !== staged.name ? { title } : {})
+                    size: staged.size
                 }) + '\n```'
-                : `[${title}（${size}）](${url})`;
+                : `[${staged.name}](${url})`;
 
             client.sendAgentMessage({ type: 'message', id: randomUUID(), message });
 
