@@ -128,8 +128,8 @@
     <string name="settings_palette_study_description">Warm paper and a desk lamp</string>
     <string name="settings_palette_sky">Sky</string>
     <string name="settings_palette_sky_description">Cool daylight</string>
-    <string name="settings_palette_obsidian">Obsidian</string>
-    <string name="settings_palette_obsidian_description">Candle-gold black with an ivory light theme</string>
+    <string name="settings_palette_obsidian">Plain</string>
+    <string name="settings_palette_obsidian_description">Ultra-minimal neutral slate with zero grain</string>
     <string name="settings_theme_summary">%1$s · %2$s</string>
     <string name="settings_theme_system">Follow system</string>
     <string name="settings_theme_light">Light</string>
@@ -141,10 +141,10 @@
     <string name="settings_atmosphere_graphite">Glaze atmosphere</string>
     <string name="settings_atmosphere_study">Study atmosphere</string>
     <string name="settings_atmosphere_sky">Sky atmosphere</string>
-    <string name="settings_atmosphere_obsidian">Obsidian atmosphere</string>
+    <string name="settings_atmosphere_obsidian">Plain atmosphere</string>
     <string name="settings_ambient_motion_study_desc">Sunlight arcs across the desk and warm lamplight breathes</string>
     <string name="settings_ambient_motion_sky_desc">Drifting clouds and cool water reflections sway gently</string>
-    <string name="settings_ambient_motion_obsidian_desc">Dim veil and candle embers breathe softly</string>
+    <string name="settings_ambient_motion_obsidian_desc">Clean neutral canvas with no ambient glow</string>
     <string name="settings_sky_stars">Starfield</string>
     <string name="settings_sky_stars_desc">Upper-sky star cluster with gentle twinkle</string>
     <string name="settings_sky_dipper">Big Dipper</string>

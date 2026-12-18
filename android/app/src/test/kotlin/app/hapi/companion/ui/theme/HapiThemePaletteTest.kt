@@ -28,71 +28,25 @@ class HapiThemePaletteTest {
     }
 
     @Test
-    fun `obsidian light scheme is an ivory counterpart of the black one`() {
-        val expected = LightColorScheme.copy(
-            primary = Color(0xFF8A6B2E),
-            onPrimary = Color(0xFFFFFFFF),
-            primaryContainer = Color(0x248A6B2E),
-            onPrimaryContainer = Color(0xFF33270C),
-            background = Color(0xFFF2F0EA),
-            onBackground = Color(0xFF1A1813),
-            surface = Color(0xFFF2F0EA),
-            onSurface = Color(0xFF1A1813),
-            surfaceVariant = Color(0xFFEAE6DB),
-            onSurfaceVariant = Color(0xFF5F5A4E),
-            surfaceContainerLowest = Color(0xFFFFFFFF),
-            surfaceContainerLow = Color(0xFFFBF9F4),
-            surfaceContainer = Color(0xFFF6F3EB),
-            surfaceContainerHigh = Color(0xFFEFEBE1),
-            surfaceContainerHighest = Color(0xFFE7E2D5),
-            surfaceBright = Color(0xFFFFFFFF),
-            surfaceDim = Color(0xFFDDD6C7),
-            outline = Color(0xFFC9C1AF),
-            outlineVariant = Color(0xFFE2DCCE),
-            secondary = Color(0xFF6B6355),
-            onSecondary = Color(0xFFFFFFFF),
-            secondaryContainer = Color(0xFFE9E2D2),
-            onSecondaryContainer = Color(0xFF24211A),
-            inverseSurface = Color(0xFF2A2720),
-            inverseOnSurface = Color(0xFFF6F2E8),
-        )
+    fun `obsidian light scheme is Gemini-inspired ultra-minimal neutral slate`() {
         val tokens = hapiThemeTokens(HapiPalette.OBSIDIAN, dark = false)
         assertFalse(tokens.dark)
-        assertSchemeEquals(expected, tokens.scheme)
+        assertEquals(Color(0xFFF8F9FA), tokens.scheme.background)
+        assertEquals(Color(0xFFFFFFFF), tokens.scheme.surfaceContainerLow)
+        assertEquals(Color(0xFF4A62B8), tokens.scheme.primary)
+        assertEquals(Color(0xFFFFFFFF), tokens.scheme.onPrimary)
+        assertEquals(Color(0xFF1B1C1F), tokens.scheme.onBackground)
     }
 
     @Test
-    fun `obsidian dark scheme stays black with candle gold`() {
-        val expected = DarkColorScheme.copy(
-            primary = Color(0xFFD4B26A),
-            onPrimary = Color(0xFF241A05),
-            primaryContainer = Color(0x29D4B26A),
-            onPrimaryContainer = Color(0xFFF3E2C4),
-            background = Color(0xFF060608),
-            onBackground = Color(0xFFECE6D9),
-            surface = Color(0xFF060608),
-            onSurface = Color(0xFFECE6D9),
-            surfaceVariant = Color(0xFF19191E),
-            onSurfaceVariant = Color(0xFFA29C8E),
-            surfaceContainerLowest = Color(0xFF000000),
-            surfaceContainerLow = Color(0xFF121216),
-            surfaceContainer = Color(0xFF16161A),
-            surfaceContainerHigh = Color(0xFF1B1B20),
-            surfaceContainerHighest = Color(0xFF222228),
-            surfaceBright = Color(0xFF222228),
-            surfaceDim = Color(0xFF000000),
-            outline = Color(0xFF3A362D),
-            outlineVariant = Color(0xFF232320),
-            secondary = Color(0xFFB5AF9F),
-            onSecondary = Color(0xFF121212),
-            secondaryContainer = Color(0xFF1B1B1E),
-            onSecondaryContainer = Color(0xFFECE6D9),
-            inverseSurface = Color(0xFFECE6D9),
-            inverseOnSurface = Color(0xFF1A1A1A),
-        )
+    fun `obsidian dark scheme is calm deep carbon slate`() {
         val tokens = hapiThemeTokens(HapiPalette.OBSIDIAN, dark = true)
         assertTrue(tokens.dark)
-        assertSchemeEquals(expected, tokens.scheme)
+        assertEquals(Color(0xFF131314), tokens.scheme.background)
+        assertEquals(Color(0xFF1E1F20), tokens.scheme.surfaceContainerLow)
+        assertEquals(Color(0xFF9AB0FF), tokens.scheme.primary)
+        assertEquals(Color(0xFF141D3D), tokens.scheme.onPrimary)
+        assertEquals(Color(0xFFE8EAED), tokens.scheme.onBackground)
     }
 
     @Test
@@ -102,54 +56,59 @@ class HapiThemePaletteTest {
 
         assertEquals(LightSemantic, light.semantic)
         assertEquals(DarkSemantic, dark.semantic)
-        assertEquals(Color(0xFF8C6F32), light.extended.signature)
-        assertEquals(Color(0xFFC9A96E), dark.extended.signature)
-        assertEquals(Color(0xADE9DFC7), light.extended.userBubble)
-        assertEquals(Color(0xFF332B18), light.extended.onUserBubble)
+        assertEquals(Color(0xFF4A62B8), light.extended.signature)
+        assertEquals(Color(0xFF9AB0FF), dark.extended.signature)
+        assertEquals(Color(0xD9E4E9F6), light.extended.userBubble)
+        assertEquals(Color(0xFF1B243D), light.extended.onUserBubble)
         assertEquals(Color(0xFFFFFFFF), light.extended.agentBubble)
-        assertEquals(Color(0xFF1A1813), light.extended.onAgentBubble)
-        assertEquals(Color(0x992C2415), dark.extended.userBubble)
-        assertEquals(Color(0xFFF3E5C4), dark.extended.onUserBubble)
-        assertEquals(Color(0xFF08080A), dark.extended.agentBubble)
-        assertEquals(Color(0xFFECE6D9), dark.extended.onAgentBubble)
+        assertEquals(Color(0xFF1B1C1F), light.extended.onAgentBubble)
+        assertEquals(Color(0xB3262A36), dark.extended.userBubble)
+        assertEquals(Color(0xFFE5EAFA), dark.extended.onUserBubble)
+        assertEquals(Color(0xFF1E1F20), dark.extended.agentBubble)
+        assertEquals(Color(0xFFE8EAED), dark.extended.onAgentBubble)
     }
 
     @Test
-    fun `obsidian light backdrop is static ivory with a gold floor light`() {
+    fun `obsidian backdrop has zero grain and zero ambient lights in both modes`() {
         val light = hapiThemeTokens(HapiPalette.OBSIDIAN, dark = false).backdrop
-        assertEquals(Color(0xFFF2F0EA), light.top)
-        assertEquals(Color(0xFFEAE4D7), light.bottom)
-        assertEquals(0.03f, light.grainAlpha)
-        assertEquals(3, light.lights.size)
-        assertEquals(Color(0x1AFFFFFF), light.lights[0].color)
-        assertEquals(Color(0x16C9A96E), light.lights[1].color)
-        assertTrue(light.lights.all { it.motion is HapiLightMotion.Still })
+        val dark = hapiThemeTokens(HapiPalette.OBSIDIAN, dark = true).backdrop
+        assertEquals(Color(0xFFF8F9FA), light.top)
+        assertEquals(Color(0xFFF4F6F9), light.bottom)
+        assertEquals(0f, light.grainAlpha, 0.0001f)
+        assertEquals(0f, light.candleAlpha, 0.0001f)
+        assertTrue(light.lights.isEmpty())
+
+        assertEquals(Color(0xFF131314), dark.top)
+        assertEquals(Color(0xFF131314), dark.bottom)
+        assertEquals(0f, dark.grainAlpha, 0.0001f)
+        assertEquals(0f, dark.candleAlpha, 0.0001f)
+        assertTrue(dark.lights.isEmpty())
     }
 
     @Test
     fun `selector previews follow light and dark backgrounds`() {
-        assertEquals(Color(0xFFF4F2EC), HapiPalette.OBSIDIAN.previewBackground(dark = false))
-        assertEquals(Color(0xFF050505), HapiPalette.OBSIDIAN.previewBackground(dark = true))
-        assertEquals(Color(0xFF8C6F32), HapiPalette.OBSIDIAN.signatureColor(dark = false))
-        assertEquals(Color(0xFFC9A96E), HapiPalette.OBSIDIAN.signatureColor(dark = true))
+        assertEquals(Color(0xFFF8F9FA), HapiPalette.OBSIDIAN.previewBackground(dark = false))
+        assertEquals(Color(0xFF131314), HapiPalette.OBSIDIAN.previewBackground(dark = true))
+        assertEquals(Color(0xFF4A62B8), HapiPalette.OBSIDIAN.signatureColor(dark = false))
+        assertEquals(Color(0xFF9AB0FF), HapiPalette.OBSIDIAN.signatureColor(dark = true))
         assertEquals(Color(0xFFF8F7F4), HapiPalette.GRAPHITE.previewBackground(dark = false))
         assertEquals(Color(0xFF0A1211), HapiPalette.GRAPHITE.previewBackground(dark = true))
     }
 
     @Test
-    fun `existing palette anchors remain unchanged`() {
+    fun `existing palette anchors remain distinct and calibrated`() {
         assertEquals(Color(0xFFF5F4F0), hapiThemeTokens(HapiPalette.GRAPHITE, false).scheme.background)
         assertEquals(Color(0xFF0A1211), hapiThemeTokens(HapiPalette.GRAPHITE, true).scheme.background)
-        assertEquals(Color(0xFFF4E8D4), hapiThemeTokens(HapiPalette.STUDY, false).scheme.background)
-        assertEquals(Color(0xFF1A130C), hapiThemeTokens(HapiPalette.STUDY, true).scheme.background)
-        assertEquals(Color(0xFFDCEBF7), hapiThemeTokens(HapiPalette.SKY, false).scheme.background)
-        assertEquals(Color(0xFF0D1926), hapiThemeTokens(HapiPalette.SKY, true).scheme.background)
+        assertEquals(Color(0xFFF5EDE0), hapiThemeTokens(HapiPalette.STUDY, false).scheme.background)
+        assertEquals(Color(0xFF19140F), hapiThemeTokens(HapiPalette.STUDY, true).scheme.background)
+        assertEquals(Color(0xFFEBF3FA), hapiThemeTokens(HapiPalette.SKY, false).scheme.background)
+        assertEquals(Color(0xFF0F1A24), hapiThemeTokens(HapiPalette.SKY, true).scheme.background)
 
         assertEquals(Color(0xADDFEAE4), hapiThemeTokens(HapiPalette.GRAPHITE, false).extended.userBubble)
         assertEquals(Color(0x991E3A30), hapiThemeTokens(HapiPalette.GRAPHITE, true).extended.userBubble)
-        assertEquals(Color(0xADEAD7B4), hapiThemeTokens(HapiPalette.STUDY, false).extended.userBubble)
-        assertEquals(Color(0x9945351F), hapiThemeTokens(HapiPalette.STUDY, true).extended.userBubble)
-        assertEquals(Color(0xADC7E0F4), hapiThemeTokens(HapiPalette.SKY, false).extended.userBubble)
+        assertEquals(Color(0xADEADAC0), hapiThemeTokens(HapiPalette.STUDY, false).extended.userBubble)
+        assertEquals(Color(0x99423320), hapiThemeTokens(HapiPalette.STUDY, true).extended.userBubble)
+        assertEquals(Color(0xADCDE3F6), hapiThemeTokens(HapiPalette.SKY, false).extended.userBubble)
         assertEquals(Color(0x991F3A50), hapiThemeTokens(HapiPalette.SKY, true).extended.userBubble)
     }
 

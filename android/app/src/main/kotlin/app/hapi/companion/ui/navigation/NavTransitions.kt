@@ -4,8 +4,15 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.navigation.NavBackStackEntry
 import app.hapi.companion.ui.theme.Motion
 
@@ -56,3 +63,59 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.hapiPopExit(): Ex
         targetOffsetX = { it },
         animationSpec = tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
     )
+
+/**
+ * V4.5 顶中共享原点容器展开/收起（仅用于 `thread ↔ turns`）：
+ * 以顶栏居中吉祥物（x=50%, y=8%）为缩放原点，纯 GPU 合成缩放 + 微位移 + 淡入淡出。
+ */
+private val TOP_CENTER_MASCOT_ORIGIN = TransformOrigin(0.5f, 0.08f)
+
+internal fun hapiTopCenterOriginEnter(reducedMotion: Boolean): EnterTransition =
+    if (reducedMotion) {
+        fadeIn(tween(durationMillis = Motion.Micro, easing = Motion.Effects))
+    } else {
+        scaleIn(
+            initialScale = 0.86f,
+            transformOrigin = TOP_CENTER_MASCOT_ORIGIN,
+            animationSpec = tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
+        ) + slideInVertically(
+            initialOffsetY = { -(it * 0.04f).toInt() },
+            animationSpec = tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
+        ) + fadeIn(tween(durationMillis = Motion.Quick, easing = Motion.Effects))
+    }
+
+internal fun hapiTopCenterOriginPopExit(reducedMotion: Boolean): ExitTransition =
+    if (reducedMotion) {
+        fadeOut(tween(durationMillis = Motion.Micro, easing = Motion.Effects))
+    } else {
+        scaleOut(
+            targetScale = 0.86f,
+            transformOrigin = TOP_CENTER_MASCOT_ORIGIN,
+            animationSpec = tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
+        ) + slideOutVertically(
+            targetOffsetY = { -(it * 0.04f).toInt() },
+            animationSpec = tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
+        ) + fadeOut(tween(durationMillis = Motion.Short, easing = Motion.Effects))
+    }
+
+internal fun hapiTopCenterOriginBackgroundExit(reducedMotion: Boolean): ExitTransition =
+    if (reducedMotion) {
+        fadeOut(tween(durationMillis = Motion.Micro, easing = Motion.Effects))
+    } else {
+        scaleOut(
+            targetScale = 0.96f,
+            transformOrigin = TOP_CENTER_MASCOT_ORIGIN,
+            animationSpec = tween(durationMillis = Motion.Page, easing = Motion.PageEasing),
+        ) + fadeOut(tween(durationMillis = Motion.Quick, easing = Motion.Effects))
+    }
+
+internal fun hapiTopCenterOriginBackgroundPopEnter(reducedMotion: Boolean): EnterTransition =
+    if (reducedMotion) {
+        fadeIn(tween(durationMillis = Motion.Micro, easing = Motion.Effects))
+    } else {
+        scaleIn(
+            initialScale = 0.96f,
+            transformOrigin = TOP_CENTER_MASCOT_ORIGIN,
+            animationSpec = tween(durationMillis = Motion.Standard, easing = Motion.PageEasing),
+        ) + fadeIn(tween(durationMillis = Motion.Standard, easing = Motion.Effects))
+    }

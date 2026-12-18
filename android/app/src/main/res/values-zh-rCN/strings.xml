@@ -135,8 +135,8 @@
     <string name="settings_palette_study_description">暖纸和台灯</string>
     <string name="settings_palette_sky">晴空</string>
     <string name="settings_palette_sky_description">清冷的日光</string>
-    <string name="settings_palette_obsidian">曜夜</string>
-    <string name="settings_palette_obsidian_description">烛金黑，附象牙浅色</string>
+    <string name="settings_palette_obsidian">素笺</string>
+    <string name="settings_palette_obsidian_description">极简中性净色，零颗粒零干扰</string>
     <string name="settings_theme_summary">%1$s · %2$s</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
@@ -148,10 +148,10 @@
     <string name="settings_atmosphere_graphite">琉璃气氛</string>
     <string name="settings_atmosphere_study">书斋气氛</string>
     <string name="settings_atmosphere_sky">晴空气氛</string>
-    <string name="settings_atmosphere_obsidian">曜夜气氛</string>
+    <string name="settings_atmosphere_obsidian">素笺气氛</string>
     <string name="settings_ambient_motion_study_desc">日光沿弧线缓慢移动，台灯保留暖光呼吸</string>
     <string name="settings_ambient_motion_sky_desc">流云缓缓横移，水面冷光做镜像随动</string>
-    <string name="settings_ambient_motion_obsidian_desc">顶幕暗光与烛火余烬轻柔呼吸</string>
+    <string name="settings_ambient_motion_obsidian_desc">纯净中性画布，无额外背景光影</string>
     <string name="settings_sky_stars">星野点缀</string>
     <string name="settings_sky_stars_desc">上半屏集中星野与明暗呼吸</string>
     <string name="settings_sky_dipper">北斗七星</string>

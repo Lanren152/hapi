@@ -800,6 +800,11 @@ class ChatViewModel(
         )
     }.stateIn(scope, SharingStarted.Eagerly, ComposerUiState(text = "", isSending = false, canSteer = false))
 
+    /** V4.5：从折叠输入胶囊展开完整输入条时，主动拉起输入焦点与软键盘。 */
+    fun requestComposerFocus() {
+        composerFocusRequest.update { it + 1 }
+    }
+
     /**
      * 自动选线路的「此刻不能切」信号（2026-12-10）：生成中或发送中。
      *

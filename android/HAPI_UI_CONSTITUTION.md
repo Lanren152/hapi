@@ -10,6 +10,7 @@
 ### 1. 页面骨架与安全区
 - 所有顶层页与会话内详情子页（含 `ChatHost` 工具详情）统一使用 `HapiOverlayScaffold(floatingTopBar = true)` + `HapiFloatingTopBar`。
 - 滚动容器必须穿透悬浮顶栏（列表通过 `contentPadding` 让出顶栏高度，禁止外层 `Modifier.padding` 硬切）；每个页面有且仅有唯一一个 `.hapiPageHazeSource()`。
+- 悬浮顶栏遮罩按实际 `barHeight + 28.dp` 动态铺纯垂直渐变（深色顶边 0.92 → 胶囊带 0.72 → 羽化至 0，零全宽离屏模糊以稳住 120Hz 帧率）；聊天页底栏镜像铺底部羽化渐变，顶部吉祥物背后叠加无边框径向柔光防正文透字。
 - 配对流程页（`PairingScreen`、`QrScanScreen`、`ManualEntryScreen`）根容器保持 `Color.Transparent`，透出根层天光画布。
 
 ### 2. 材质与光影分层（4 档隔离）
@@ -24,6 +25,7 @@
 
 ### 4. 动效语言与转场（4 类角色 + 3 条光学铁律）
 - **跨页层级（Push / Pop）**：顶层 `NavHost` + `NavTransitions.kt`（`Motion.PageEasing`，300ms 进 / 240ms 退，下层退让 22% 并压暗 10%，上层由 `HapiOverlayScaffold` 统一铺同源底板与左缘 16dp 柔影）。底板上板须首帧同步零延迟（`showVeil` 为真直接短路输出 `1f`，退场页按 `!isCurrentPage && isPop` 立即锁死至销毁）；推入结束后底板额外驻留 `80ms` 确保底层旧页销毁，随后以 `90ms`（`Motion.Micro`）平滑淡出，玻璃模糊与折射落位后以 `160ms`（`Motion.Quick`）渐入；返回（Pop）阶段外层不再施加墙钟窗口挂起首页玻璃，转场状态通过 `derivedStateOf` 同步绑定 `AnimatedVisibilityScope.transition` 真实帧状态，严禁使用 `produceState` 异步延迟或墙钟 `delay(340L)`。
+- **顶中共享原点展开/收起（`thread ↔ turns` 容器展开）**：聊天页点击顶部居中吉祥物进入二级过程总览页（`turns`）时，允许在 `NavTransitions.kt` 中使用以顶栏居中吉祥物为变换原点（`TransformOrigin(0.5f, 0.08f)`）的 GPU 合成等比缩放 + 轻位移 + 淡入展开动画（进场 `Motion.Page` 300ms / 收起 `Motion.Standard` 240ms，遵循 `LocalAmbientMotion` 与系统减弱动效），并配合二级页 64dp 吉祥物舞台的平滑放大落位；二级至三级及工具详情下钻（`turns → turn/{turnId} → tool/{id}`）仍保持标准横推转场。
 - **同页切换（In-Page Switch）**：设置一二级切换、Tab 切换统一走 `HapiTabContent` 或 `Crossfade`（轻位移交叉淡化，严禁铺纯色或 `HapiBackdrop()` 底板）。
 - **原位浮层（Overlay）**：全部收进 `HapiOverlayHost`（`HapiModalBottomSheet` / `HapiAlertDialog` / `HapiDropdownMenu`）与 `HapiFullscreenOverlay`（入场 0.92–0.94 缩放至 1.0，退场 150ms 收尾）。
 - **控件微交互（Micro）**：按压统一 0.97 缩放 + 8% 覆膜（`hapiPressScale`），开关/滑块/FAB 走 `Motion.Springs.snappy()`，容器尺寸渐变统一使用 `Motion.Springs.smooth()`。

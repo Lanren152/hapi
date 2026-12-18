@@ -373,21 +373,22 @@ fun HapiOverlayScaffold(
             }
         }
 
-        if (floatingTopBar && statusBarHeight > 0.dp) {
-            // 悬浮胶囊顶栏：状态栏区域只铺低浓度长羽化渐变（2026-12-14 四稿）。
-            // 实测全宽 HazeProgressive 多 Pass 渐进模糊会额外产生大量离屏 RenderTarget，
-            // 拖慢 120Hz 帧率并导致设置页通栏卡片滚过顶边时产生白闪拉扯；改用纯渐变羽化，
-            // 零离屏开销且保持顶部天光通透、无「黑脑门」硬切边。
+        if (floatingTopBar && barHeightPx > 0) {
+            // V4.5 悬浮顶栏动态渐变遮罩：随顶栏实测高度（barHeight + 28dp）自适应延伸，
+            // 覆盖状态栏与居中吉祥物/胶囊区后自然羽化到透明；保持纯垂直渐变（零全宽模糊），
+            // 兼顾 120Hz 帧率与防正文透字重影。
             val debugTint = app.hapi.companion.ui.theme.GlassProbe.maskDebug
             val maskColor = if (debugTint) Color.Magenta else background
             val isDark = background.luminance() < 0.5f
-            val maskTotal = statusBarHeight + 36.dp
+            val maskTotal = barHeight + 28.dp
             val statusStop = (statusBarHeight.value / maskTotal.value).coerceIn(0f, 1f)
-            val midStop = ((statusBarHeight.value + 18.dp.value) / maskTotal.value)
-                .coerceIn(statusStop, 1f)
-            val topAlpha = if (debugTint) 0.96f else if (isDark) 0.74f else 0.78f
-            val statusAlpha = if (debugTint) 0.96f else if (isDark) 0.50f else 0.56f
-            val midAlpha = if (debugTint) 0.96f else if (isDark) 0.18f else 0.20f
+            val barStop = (barHeight.value / maskTotal.value).coerceIn(statusStop, 1f)
+            val featherMidStop = ((barHeight.value + 14.dp.value) / maskTotal.value)
+                .coerceIn(barStop, 1f)
+            val topAlpha = if (debugTint) 0.96f else if (isDark) 0.92f else 0.94f
+            val statusAlpha = if (debugTint) 0.96f else if (isDark) 0.84f else 0.86f
+            val barAlpha = if (debugTint) 0.96f else if (isDark) 0.72f else 0.72f
+            val midAlpha = if (debugTint) 0.96f else if (isDark) 0.30f else 0.32f
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -396,7 +397,8 @@ fun HapiOverlayScaffold(
                         Brush.verticalGradient(
                             0f to maskColor.copy(alpha = topAlpha),
                             statusStop to maskColor.copy(alpha = statusAlpha),
-                            midStop to maskColor.copy(alpha = midAlpha),
+                            barStop to maskColor.copy(alpha = barAlpha),
+                            featherMidStop to maskColor.copy(alpha = midAlpha),
                             1f to Color.Transparent,
                         ),
                     ),

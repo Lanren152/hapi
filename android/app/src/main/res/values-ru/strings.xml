@@ -128,8 +128,8 @@
     <string name="settings_palette_study_description">Тёплая бумага и настольная лампа</string>
     <string name="settings_palette_sky">Небо</string>
     <string name="settings_palette_sky_description">Прохладный дневной свет</string>
-    <string name="settings_palette_obsidian">Обсидиан</string>
-    <string name="settings_palette_obsidian_description">Чёрный с золотом свечей, есть и светлый день</string>
+    <string name="settings_palette_obsidian">Чистый лист</string>
+    <string name="settings_palette_obsidian_description">Минималистичный нейтральный фон без зерна</string>
     <string name="settings_theme_summary">%1$s · %2$s</string>
     <string name="settings_theme_system">Как в системе</string>
     <string name="settings_theme_light">Светлая</string>
@@ -141,10 +141,10 @@
     <string name="settings_atmosphere_graphite">Атмосфера глазури</string>
     <string name="settings_atmosphere_study">Атмосфера кабинета</string>
     <string name="settings_atmosphere_sky">Атмосфера неба</string>
-    <string name="settings_atmosphere_obsidian">Атмосфера обсидиана</string>
+    <string name="settings_atmosphere_obsidian">Атмосфера чистого листа</string>
     <string name="settings_ambient_motion_study_desc">Солнечный свет движется по дуге, а лампа мягко дышит</string>
     <string name="settings_ambient_motion_sky_desc">Облака медленно плывут, а отражения мягко колышутся</string>
-    <string name="settings_ambient_motion_obsidian_desc">Тёмная завеса и отблески свечи мягко дышат</string>
+    <string name="settings_ambient_motion_obsidian_desc">Чистый нейтральный холст без фонового свечения</string>
     <string name="settings_sky_stars">Звёздное поле</string>
     <string name="settings_sky_stars_desc">Скопление звёзд в верхней части неба</string>
     <string name="settings_sky_dipper">Большая Медведица</string>

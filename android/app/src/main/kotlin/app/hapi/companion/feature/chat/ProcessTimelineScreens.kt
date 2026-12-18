@@ -1,5 +1,7 @@
 package app.hapi.companion.feature.chat
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,11 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +56,8 @@ import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.hapiPressScale
 import app.hapi.companion.ui.theme.HapiTypography
+import app.hapi.companion.ui.theme.LocalAmbientMotion
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.ReadingColumn
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiCardColor
@@ -119,6 +126,15 @@ internal fun SessionProcessOverviewScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "stage") {
+                    val ambientMotion = LocalAmbientMotion.current && ValueAnimator.areAnimatorsEnabled()
+                    val mascotScale = remember { Animatable(if (ambientMotion) 0.56f else 1f) }
+                    LaunchedEffect(ambientMotion) {
+                        if (ambientMotion) {
+                            mascotScale.animateTo(1f, Motion.Springs.smooth())
+                        } else {
+                            mascotScale.snapTo(1f)
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -130,6 +146,11 @@ internal fun SessionProcessOverviewScreen(
                             state = state.mascot.mascotState,
                             size = 64.dp,
                             online = null,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = mascotScale.value
+                                scaleY = mascotScale.value
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                            },
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -557,6 +559,25 @@ internal fun ChatScreen(
     val contextLowWarning = contextRemainingPercent != null && contextRemainingPercent <= 20
 
     // V4：独立浮动 ChatStatusLine 已移除，底部一簇高度从 154dp 降到 104dp。
+    // V4.5：上滑阅读历史时平滑折叠为居中短输入胶囊 + 同行圆形 `↓` 按钮。
+    var showJumpToLatest by remember { mutableStateOf(false) }
+    var composerExpandedOverride by remember { mutableStateOf(false) }
+    LaunchedEffect(showJumpToLatest) {
+        if (!showJumpToLatest) composerExpandedOverride = false
+    }
+    val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime
+        .getBottom(LocalDensity.current) > 0
+    val collapseComposer = showJumpToLatest &&
+        !composerExpandedOverride &&
+        composerState.text.isBlank() &&
+        attachmentItems.isEmpty() &&
+        !imeOpen &&
+        dictationState is DictationState.Idle &&
+        queuedRows.isEmpty() &&
+        state.header.active &&
+        !state.isInitialLoading &&
+        !state.loadFailed
+
     val navBarBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
@@ -589,51 +610,72 @@ internal fun ChatScreen(
                     onReschedule = viewModel::rescheduleQueuedMessage,
                     onRescheduleBlocked = viewModel::notifyScheduledRescheduleBlocked,
                 )
-                ChatComposer(
-                    state = composerState,
-                    hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
-                    onTextChange = viewModel::setComposerInput,
-                    onSend = {
-                        if (chatDisplay.sendChime) {
-                            app.hapi.companion.ui.components.CompletionChime.playSend()
-                        }
-                        viewModel.sendMessage()
+                androidx.compose.animation.AnimatedContent(
+                    targetState = collapseComposer,
+                    transitionSpec = {
+                        fadeIn(tween(Motion.Quick, easing = Motion.Effects)) togetherWith
+                            fadeOut(tween(Motion.Micro, easing = Motion.Effects))
                     },
-                    onSendSteer = {
-                        if (chatDisplay.sendChime) {
-                            app.hapi.companion.ui.components.CompletionChime.playSend()
-                        }
-                        viewModel.sendMessage(steer = true)
-                    },
-                    onAbort = viewModel::abortSession,
-                    attachments = attachmentItems,
-                    onAddAttachment = { attachmentSheetOpen = true },
-                    onAttachmentRetry = viewModel.attachments::retry,
-                    onAttachmentRemove = viewModel.attachments::remove,
-                    modelLabel = modelSummary,
-                    quotaBadge = quota?.first,
-                    quotaDescription = quota?.second,
-                    contextBadge = contextBadgeLabel,
-                    contextDescription = contextBadgeDescription,
-                    contextLowWarning = contextLowWarning,
-                    onOpenContextUsage = if (contextSize != null && contextSize > 0.0) {
-                        { contextStatusOpen = true }
+                    label = "chat-composer-collapse",
+                ) { collapsed ->
+                    if (collapsed) {
+                        app.hapi.companion.feature.chat.composer.CollapsedComposerRow(
+                            hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                            jumpingLatest = jumpingLatest,
+                            onExpand = {
+                                composerExpandedOverride = true
+                                viewModel.requestComposerFocus()
+                            },
+                            onJumpToLatest = viewModel::jumpToLatest,
+                        )
                     } else {
-                        null
-                    },
-                    onOpenModelConfig = { configSheetOpen = true },
-                    onExpandEditor = { expandEditorOpen = true },
-                    slashSuggestions = slashSuggestions,
-                    onSlashCommandSelected = viewModel::selectSlashCommand,
-                    skillSuggestions = skillSuggestions,
-                    onSkillSelected = viewModel::selectSkill,
-                    mentionSuggestions = mentionSuggestions,
-                    onSessionMentionSelected = viewModel::selectSessionMention,
-                    dictation = if (dictationAvailable) dictationState else null,
-                    onDictationToggle = onDictationToggle,
-                    onDictationCancel = { dictation?.cancel() },
-                    hardwareEnterSends = chatDisplay.hardwareEnterSends,
-                )
+                        ChatComposer(
+                            state = composerState,
+                            hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                            onTextChange = viewModel::setComposerInput,
+                            onSend = {
+                                if (chatDisplay.sendChime) {
+                                    app.hapi.companion.ui.components.CompletionChime.playSend()
+                                }
+                                viewModel.sendMessage()
+                            },
+                            onSendSteer = {
+                                if (chatDisplay.sendChime) {
+                                    app.hapi.companion.ui.components.CompletionChime.playSend()
+                                }
+                                viewModel.sendMessage(steer = true)
+                            },
+                            onAbort = viewModel::abortSession,
+                            attachments = attachmentItems,
+                            onAddAttachment = { attachmentSheetOpen = true },
+                            onAttachmentRetry = viewModel.attachments::retry,
+                            onAttachmentRemove = viewModel.attachments::remove,
+                            modelLabel = modelSummary,
+                            quotaBadge = quota?.first,
+                            quotaDescription = quota?.second,
+                            contextBadge = contextBadgeLabel,
+                            contextDescription = contextBadgeDescription,
+                            contextLowWarning = contextLowWarning,
+                            onOpenContextUsage = if (contextSize != null && contextSize > 0.0) {
+                                { contextStatusOpen = true }
+                            } else {
+                                null
+                            },
+                            onOpenModelConfig = { configSheetOpen = true },
+                            onExpandEditor = { expandEditorOpen = true },
+                            slashSuggestions = slashSuggestions,
+                            onSlashCommandSelected = viewModel::selectSlashCommand,
+                            skillSuggestions = skillSuggestions,
+                            onSkillSelected = viewModel::selectSkill,
+                            mentionSuggestions = mentionSuggestions,
+                            onSessionMentionSelected = viewModel::selectSessionMention,
+                            dictation = if (dictationAvailable) dictationState else null,
+                            onDictationToggle = onDictationToggle,
+                            onDictationCancel = { dictation?.cancel() },
+                            hardwareEnterSends = chatDisplay.hardwareEnterSends,
+                        )
+                    }
+                }
             }
         }
     }
@@ -820,6 +862,7 @@ internal fun ChatScreen(
                                 onNeedOlder = viewModel::loadOlder,
                                 jumpRequest = jumpRequest,
                                 onOpenTurnProcess = onOpenTurnProcess,
+                                onShowJumpChange = { showJumpToLatest = it },
                                 listState = transcriptList, readingState = readingState,
                                 topInset = if (routineHeader == null) inner.calculateTopPadding() else 0.dp,
                                 // 滚到最底时最后一行要能完整露出来：让出输入条一簇
@@ -844,6 +887,22 @@ internal fun ChatScreen(
                     }
                 }
             }
+            // V4.5 底部羽化遮罩：镜像顶栏渐变，让滚动正文在输入条下方柔和融隐，消除硬切边。
+            val isDarkChat = MaterialTheme.hapi.isDark
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(bottomClusterHeight + 28.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to androidx.compose.ui.graphics.Color.Transparent,
+                            0.28f to pageScrim.copy(alpha = if (isDarkChat) 0.42f else 0.48f),
+                            0.68f to pageScrim.copy(alpha = if (isDarkChat) 0.82f else 0.86f),
+                            1f to pageScrim.copy(alpha = if (isDarkChat) 0.94f else 0.96f),
+                        ),
+                    ),
+            )
             // 底部一簇浮在消息列表上方：各自有玻璃，之间留一条干净的缝，
             // 向上滚动时正文从缝里穿过（2026-12-13 曹大人）。实测高度回传给
             // 转录区当底部留白，滚到最底时最后一行完整露出。
@@ -1280,12 +1339,32 @@ private fun ChatMascotTopStage(
                 stateDescription = liveStatusSpoken
             },
     ) {
-        app.hapi.companion.ui.components.AgentMascot(
-            flavor = flavor,
-            state = mascot.mascotState,
-            size = 32.dp,
-            online = header.active,
-        )
+        val haloBg = MaterialTheme.colorScheme.background
+        val haloIsDark = MaterialTheme.hapi.isDark
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.drawBehind {
+                val radius = size.minDimension * 0.95f
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        0f to haloBg.copy(alpha = if (haloIsDark) 0.74f else 0.80f),
+                        0.55f to haloBg.copy(alpha = if (haloIsDark) 0.38f else 0.42f),
+                        1f to androidx.compose.ui.graphics.Color.Transparent,
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            },
+        ) {
+            app.hapi.companion.ui.components.AgentMascot(
+                flavor = flavor,
+                state = mascot.mascotState,
+                size = 32.dp,
+                online = header.active,
+            )
+        }
         app.hapi.companion.ui.components.HapiTopBarThinCapsule {
             androidx.compose.animation.AnimatedContent(
                 targetState = capsuleText,

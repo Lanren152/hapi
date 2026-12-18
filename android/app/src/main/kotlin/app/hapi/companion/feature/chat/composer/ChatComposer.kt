@@ -1557,3 +1557,128 @@ private fun androidx.compose.foundation.layout.BoxScope.ComposerScrollHint(
         )
     }
 }
+
+/**
+ * V4.5 上滑阅读历史时的折叠输入行：
+ * 居中短玻璃胶囊（「输入消息…」）与圆形回底按钮（`↓`）并排在同一水平行，
+ * 不再把回底胶囊悬浮在输入条上方遮挡聊天正文。点胶囊展开完整输入框，滚回底部自动还原。
+ */
+@Composable
+fun CollapsedComposerRow(
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    jumpingLatest: Boolean,
+    onExpand: () -> Unit,
+    onJumpToLatest: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = MaterialTheme.hapi.glassSurface != null
+    val cardFill = app.hapi.companion.ui.theme.hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+    val pillShape = RoundedCornerShape(percent = 50)
+    val pillInteraction = remember { MutableInteractionSource() }
+    val jumpInteraction = remember { MutableInteractionSource() }
+    val jumpLabel = stringResource(R.string.chat_back_to_latest)
+    val placeholder = stringResource(R.string.chat_composer_placeholder)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.xl, vertical = MaterialTheme.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlainSurface(
+            color = if (glass) Color.Transparent else cardFill,
+            shape = pillShape,
+            border = if (glass) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .widthIn(min = 188.dp, max = 248.dp)
+                .heightIn(min = 48.dp)
+                .clip(pillShape)
+                .clickable(
+                    interactionSource = pillInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onExpand,
+                )
+                .hapiPressScale(pillInteraction, glowShape = pillShape)
+                .testTag("chat-composer-collapsed"),
+            backdrop = if (glass) {
+                {
+                    HapiGlassBackdrop(
+                        shape = pillShape,
+                        lensRadius = 24.dp,
+                        lensEdge = 6.dp,
+                        hazeState = hazeState,
+                        blurRadius = 12.dp,
+                        probeName = "折叠输入胶囊",
+                        refract = true,
+                    )
+                }
+            } else {
+                null
+            },
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.hapi.hint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        PlainSurface(
+            color = if (glass) Color.Transparent else cardFill,
+            shape = CircleShape,
+            border = if (glass) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = !jumpingLatest,
+                    interactionSource = jumpInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onJumpToLatest,
+                )
+                .hapiPressScale(jumpInteraction, glowShape = CircleShape)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = jumpLabel
+                }
+                .testTag("chat-latest"),
+            backdrop = if (glass) {
+                {
+                    HapiGlassBackdrop(
+                        shape = CircleShape,
+                        lensRadius = 24.dp,
+                        lensEdge = 6.dp,
+                        hazeState = hazeState,
+                        blurRadius = 12.dp,
+                        probeName = "回到底部圆钮",
+                        refract = true,
+                    )
+                }
+            } else {
+                null
+            },
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (jumpingLatest) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_chevron_down_stroke),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat
 
+import android.animation.ValueAnimator
 import app.hapi.companion.ui.components.HapiSnackbarHost
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -31,6 +32,11 @@ import app.hapi.companion.ui.navigation.hapiEnter
 import app.hapi.companion.ui.navigation.hapiExit
 import app.hapi.companion.ui.navigation.hapiPopEnter
 import app.hapi.companion.ui.navigation.hapiPopExit
+import app.hapi.companion.ui.navigation.hapiTopCenterOriginBackgroundExit
+import app.hapi.companion.ui.navigation.hapiTopCenterOriginBackgroundPopEnter
+import app.hapi.companion.ui.navigation.hapiTopCenterOriginEnter
+import app.hapi.companion.ui.navigation.hapiTopCenterOriginPopExit
+import app.hapi.companion.ui.theme.LocalAmbientMotion
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.blocks.*
 import app.hapi.companion.feature.chat.composer.DictationController
@@ -196,6 +202,7 @@ internal fun ChatHost(
         Box(Modifier.fillMaxSize()) {
             // 会话内部的详情/工具页走与顶层一致的真实帧状态同步（2026-12-15）：
             // 移除墙钟 delay(340L)，由各子路由的 AnimatedVisibilityScope.transition 直接驱动。
+            val reducedMotion = !LocalAmbientMotion.current || !ValueAnimator.areAnimatorsEnabled()
             NavHost(
                 navigation,
                 startDestination = "thread",
@@ -204,7 +211,23 @@ internal fun ChatHost(
                 popEnterTransition = { hapiPopEnter() },
                 popExitTransition = { hapiPopExit() },
             ) {
-                composable("thread") {
+                composable(
+                    "thread",
+                    exitTransition = {
+                        if (targetState.destination.route == "turns") {
+                            hapiTopCenterOriginBackgroundExit(reducedMotion)
+                        } else {
+                            hapiExit()
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == "turns") {
+                            hapiTopCenterOriginBackgroundPopEnter(reducedMotion)
+                        } else {
+                            hapiPopEnter()
+                        }
+                    },
+                ) {
                     WithChatSubrouteTransitionState {
                     ChatScreen(
                         viewModel, media, onBack, snackbarHostState = snackbar,
@@ -231,7 +254,13 @@ internal fun ChatHost(
                     )
                     }
                 }
-                composable("turns") {
+                composable(
+                    "turns",
+                    enterTransition = { hapiTopCenterOriginEnter(reducedMotion) },
+                    exitTransition = { hapiExit() },
+                    popEnterTransition = { hapiPopEnter() },
+                    popExitTransition = { hapiTopCenterOriginPopExit(reducedMotion) },
+                ) {
                     WithChatSubrouteTransitionState {
                         SessionProcessOverviewScreen(
                             state = state,

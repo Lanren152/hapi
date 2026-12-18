@@ -411,6 +411,11 @@ internal fun ChatTranscript(
     jumpRequest: Pair<String, Long>? = null,
     /** V4：点击单轮尾部「过程 · N 步」或搜索命中被收起的过程块时，直达该轮三级详情。 */
     onOpenTurnProcess: (String) -> Unit = {},
+    /**
+     * V4.5：把「是否离开底部一屏以上（应显示回到底部）」同步给外层 `ChatScreen`，
+     * 由底栏渲染折叠输入胶囊 + 同行圆形 `↓` 按钮；传非空时转录区不再单独画悬浮回底胶囊。
+     */
+    onShowJumpChange: ((Boolean) -> Unit)? = null,
     /** 顶栏浮层高度：列表用它做 contentPadding，消息才能从顶栏背后穿过去。 */
     topInset: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f),
     /**
@@ -1106,8 +1111,11 @@ internal fun ChatTranscript(
         val (awayFromBottom, canScrollForward) = jumpGeometry
         val showJump = state.requiresLatestReset || jumpingLatest ||
             (!followsTail && canScrollForward && awayFromBottom)
+        LaunchedEffect(showJump, onShowJumpChange) {
+            onShowJumpChange?.invoke(showJump)
+        }
         AnimatedVisibility(
-            visible = showJump,
+            visible = showJump && onShowJumpChange == null,
             enter = fadeIn(tween(Motion.Quick)) + slideInVertically(tween(Motion.Quick)) { it / 3 },
             exit = fadeOut(tween(Motion.Micro)) + slideOutVertically(tween(Motion.Quick)) { it / 3 },
             modifier = Modifier.align(Alignment.BottomEnd).padding(
