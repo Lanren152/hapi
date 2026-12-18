@@ -101,9 +101,15 @@ import app.hapi.companion.ui.components.ChoiceOption
 import app.hapi.companion.ui.components.ChoiceRow
 import app.hapi.companion.ui.components.ChoiceSheet
 import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.components.HAPI_PRESS_SCALE_LARGE
+import app.hapi.companion.ui.components.hapiPressScale
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import app.hapi.companion.ui.components.HapiTabContent
 import app.hapi.companion.ui.theme.GlassProbe
@@ -146,7 +152,7 @@ private enum class SettingsPage(val titleRes: Int) {
     NewSessionDefaults(R.string.settings_new_session_defaults),
     Files(R.string.settings_section_files),
     Downloads(R.string.settings_local_media_title),
-    RouteHealth(R.string.settings_route_health),
+    RouteHealth(R.string.settings_network_routes),
     Language(R.string.settings_section_language),
     Notifications(R.string.settings_section_notifications),
     Insights(R.string.settings_section_insights),
@@ -295,8 +301,6 @@ fun SettingsScreen(
                         if (orchestrationMode == "inherit") R.string.settings_orchestration_inherit
                         else R.string.settings_orchestration_allow,
                     ),
-                    autoRouteEnabled = routeAutoEnabled,
-                    onAutoRouteChange = onRouteAutoChange,
                     routeHealth = routeHealth,
                     onOpen = { page = it },
                 )
@@ -304,15 +308,13 @@ fun SettingsScreen(
                 SettingsPage.RouteHealth -> RouteHealthPage(
                     health = routeHealth,
                     autoEnabled = routeAutoEnabled,
+                    onAutoRouteChange = onRouteAutoChange,
                     onCheck = onRouteCheck,
                 )
 
                 SettingsPage.Appearance -> {
+                    // 一、全局通用外观（所有配色家族共用）
                     SettingsSection(title = stringResource(R.string.settings_palette)) {
-                        // 配色家族（2026-12-09）：缩略图直接画一间小屋子（底色/卡片/
-                        // 用户气泡/签名色），不再用一句说明文字介绍颜色。
-                        // 2026-12-13：四行改四列并排——节省上半屏高度，背景流动、
-                        // 字号这些常用开关在首屏就能露出来。
                         SettingsBlock {
                             PaletteGrid(
                                 selected = theme.palette,
@@ -321,7 +323,6 @@ fun SettingsScreen(
                         }
                     }
                     SettingsSection(title = stringResource(R.string.settings_theme)) {
-                        // 主题直接铺成选择行（二级页面里再套一层没必要）。
                         ThemeMode.entries.forEach { mode ->
                             ChoiceRow(
                                 label = stringResource(themeModeLabelRes(mode)),
@@ -330,120 +331,57 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    SettingsBlock {
-                        // 背景流动（2026-11-11）：装在主题之后，管的是同一件事——屋子的气氛。
-                        HapiSwitchRow(
-                            label = stringResource(R.string.settings_ambient_motion),
-                            description = stringResource(R.string.settings_ambient_motion_description),
-                            checked = theme.ambientMotion,
-                            enabled = true,
-                            onCheckedChange = viewModel::setAmbientMotion,
-                        )
-                        SettingsDivider()
-                        // V2.1：夜间星光与烛光三档（琉璃深色季生效）。
-                        Text(
-                            text = stringResource(R.string.settings_night_glow),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(
-                                start = MaterialTheme.spacing.xxl,
-                                end = MaterialTheme.spacing.xxl,
-                                top = MaterialTheme.spacing.md,
-                                bottom = MaterialTheme.spacing.xs,
-                            ),
-                        )
-                        NightGlowMode.entries.forEach { glow ->
-                            ChoiceRow(
-                                label = stringResource(nightGlowLabelRes(glow)),
-                                selected = glow == theme.nightGlow,
-                                onClick = { viewModel.setNightGlow(glow) },
-                            )
-                        }
-                        SettingsDivider()
-                        if (isOwner && richBlocks != null) {
-                            HapiSwitchRow(
-                                label = stringResource(R.string.settings_rich_blocks),
-                                description = stringResource(R.string.settings_rich_blocks_description),
-                                checked = richBlocks == true,
-                                enabled = true,
-                                onCheckedChange = viewModel::setRichBlocks,
-                            )
-                            SettingsDivider()
-                        }
-                        TextScaleChoiceRow(
-                            selected = chatDisplay.textScale,
-                            onSelect = viewModel::setTextScale,
-                        )
-                        SettingsDivider()
-                        HapiSwitchRow(
-                            label = stringResource(R.string.settings_show_timestamps),
-                            description = stringResource(R.string.settings_show_timestamps_description),
-                            checked = chatDisplay.showTimestamps,
-                            enabled = true,
-                            onCheckedChange = viewModel::setShowTimestamps,
-                        )
-                        SettingsDivider()
-                        HapiSwitchRow(
-                            label = stringResource(R.string.settings_quiet_markdown_blocks),
-                            description = stringResource(R.string.settings_quiet_markdown_blocks_description),
-                            checked = chatDisplay.quietMarkdownBlocks,
-                            enabled = true,
-                            onCheckedChange = viewModel::setQuietMarkdownBlocks,
-                        )
-                    }
+                    // 聊天显示相关项（富表达输出/字号/时间/代码块）已迁到
+                    // 「聊天界面」页；这里只保留配色、主题与当前家族气氛。
+                    // 二、当前家族专属气氛（随所选配色家族动态切换，非琉璃家族自动隐藏星空与天光项）
+                    PaletteAtmosphereSection(
+                        theme = theme,
+                        viewModel = viewModel,
+                    )
                 }
 
-                // 「聊天与输入」按用途分三组（2026-12-09）：阅读与过程 → 显示 →
-                // 输入与提示音。原来声音、显示、输入挤在一页两段里，找一项要扫全屏。
+                // 「聊天界面」按用途分两组（2026-12-16）：显示 → 输入与提示音。
+                // 消息显示项从「外观」迁来；过程折叠与长消息折叠固定生效，不再提供开关。
                 SettingsPage.Actions -> Column {
-                    SettingsSection(title = stringResource(R.string.settings_group_reading_process)) {
-                    SettingsBlock {
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_fold_process),
-                        description = stringResource(R.string.settings_fold_process_description),
-                        checked = chatDisplay.foldProcess,
-                        enabled = true,
-                        onCheckedChange = viewModel::setFoldProcess,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_prose_only),
-                        description = stringResource(R.string.settings_prose_only_description),
-                        checked = chatDisplay.proseOnly,
-                        enabled = true,
-                        onCheckedChange = viewModel::setProseOnly,
-                    )
-                    SettingsDivider()
-                    AgentDetailChoiceRow(
-                        selected = chatDisplay.agentDetailLevel,
-                        onSelect = viewModel::setAgentDetailLevel,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_show_full_text_entry),
-                        description = stringResource(R.string.settings_show_full_text_entry_description),
-                        checked = chatDisplay.showFullTextEntry,
-                        enabled = true,
-                        onCheckedChange = viewModel::setShowFullTextEntry,
-                    )
-                    }
-                    }
                     SettingsSection(title = stringResource(R.string.settings_group_display)) {
                     SettingsBlock {
+                    if (isOwner && richBlocks != null) {
+                        HapiSwitchRow(
+                            label = stringResource(R.string.settings_rich_blocks),
+                            description = stringResource(R.string.settings_rich_blocks_description),
+                            checked = richBlocks == true,
+                            enabled = true,
+                            onCheckedChange = viewModel::setRichBlocks,
+                        )
+                        SettingsDivider()
+                    }
+                    TextScaleChoiceRow(
+                        selected = chatDisplay.textScale,
+                        onSelect = viewModel::setTextScale,
+                    )
+                    SettingsDivider()
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_show_timestamps),
+                        description = stringResource(R.string.settings_show_timestamps_description),
+                        checked = chatDisplay.showTimestamps,
+                        enabled = true,
+                        onCheckedChange = viewModel::setShowTimestamps,
+                    )
+                    SettingsDivider()
+                    HapiSwitchRow(
+                        label = stringResource(R.string.settings_quiet_markdown_blocks),
+                        description = stringResource(R.string.settings_quiet_markdown_blocks_description),
+                        checked = chatDisplay.quietMarkdownBlocks,
+                        enabled = true,
+                        onCheckedChange = viewModel::setQuietMarkdownBlocks,
+                    )
+                    SettingsDivider()
                     HapiSwitchRow(
                         label = stringResource(R.string.settings_table_preview),
                         description = stringResource(R.string.settings_table_preview_description),
                         checked = chatDisplay.tablePreview,
                         enabled = true,
                         onCheckedChange = viewModel::setTablePreview,
-                    )
-                    SettingsDivider()
-                    HapiSwitchRow(
-                        label = stringResource(R.string.settings_collapse_long_user_messages),
-                        description = stringResource(R.string.settings_collapse_long_user_messages_description),
-                        checked = chatDisplay.collapseLongUserMessages,
-                        enabled = true,
-                        onCheckedChange = viewModel::setCollapseLongUserMessages,
                     )
                     }
                     }
@@ -910,23 +848,11 @@ fun SettingsScreen(
                             onClick = if (hubInfo is HubInfoState.Failed) viewModel::retryHubInfo else null,
                         )
                         SettingsDivider()
-                        // 临时：滚动闪跳排查用的诊断日志（定位完删掉）。
-                        SettingsRow(
-                            label = stringResource(R.string.settings_export_diagnostics),
-                            description = stringResource(R.string.settings_export_diagnostics_desc),
-                            onClick = { shareDiagnostics(context) },
-                        )
-                        SettingsDivider()
                         app.hapi.companion.ui.components.PrivacyPolicyLink()
                     }
-                    // V2.1 §3.3 调试位：只在调试包露出，正式包连入口都没有。
+                    // 开发诊断统一收口（V3）：玻璃管线探针与滑动诊断日志仅在调试包露出。
                     if (BuildConfig.DEBUG) {
-                        DebugDayHourSection(
-                            current = theme.debugDayHour,
-                            onSet = viewModel::setDebugDayHour,
-                        )
-                        // 玻璃管线诊断（2026-12-14，P0）：调试包专用。
-                        GlassProbeSection()
+                        DevDiagnosticsSection(context = context)
                     }
                 }
             }
@@ -1036,10 +962,7 @@ private fun MainPage(
     orchestrationSupported: Boolean,
     /** 一级页右侧显示的当前权限档位。 */
     permissionLabel: String,
-    /** 自动选线路开关（2026-12-10）。 */
-    autoRouteEnabled: Boolean,
-    onAutoRouteChange: (Boolean) -> Unit,
-    /** 线路自检快照；自检入口行显示当前线路。 */
+    /** 线路自检快照；入口行显示当前线路。 */
     routeHealth: app.hapi.companion.di.RouteHealth?,
     onOpen: (SettingsPage) -> Unit,
 ) {
@@ -1091,18 +1014,10 @@ private fun MainPage(
         }
     }
     SettingsSection(title = stringResource(R.string.settings_group_general)) {
-        // 自动选线路（2026-12-10）：放在连通性这一组的最前面，管的是「走哪条路」。
-        HapiSwitchRow(
-            label = stringResource(R.string.settings_route_auto),
-            description = stringResource(R.string.settings_route_auto_description),
-            checked = autoRouteEnabled,
-            enabled = true,
-            onCheckedChange = onAutoRouteChange,
-        )
-        SettingsDivider()
-        // 自检入口（2026-12-10）：当前线路、各线延迟、上次切换一页看完，出问题截图即可。
+        // 网络与线路（2026-12-16）：自动选线路开关与线路自检合并进同一页，
+        // 主页面只留一个入口，右侧显示当前线路。
         SettingsRow(
-            label = stringResource(R.string.settings_route_health),
+            label = stringResource(R.string.settings_network_routes),
             value = routeHealth?.activeOrigin?.let(::routeDisplayOrigin).orEmpty(),
             onClick = { onOpen(SettingsPage.RouteHealth) },
             testTag = "settings-page-route-health",
@@ -1440,15 +1355,19 @@ private fun LocalMediaSection(
 private fun RouteHealthPage(
     health: app.hapi.companion.di.RouteHealth?,
     autoEnabled: Boolean,
+    onAutoRouteChange: (Boolean) -> Unit,
     onCheck: () -> Unit,
 ) {
     val timeFormat = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
-    SettingsSection(title = stringResource(R.string.route_health_section)) {
-        SettingsRow(
+    // 「网络与线路」页（2026-12-16）：自动选线路开关从一级页挪进来，和自检
+    // 快照放同一页；开关在第一位，下面才是当前线路/上次检测/结论。
+    SettingsSection(title = stringResource(R.string.settings_route_health)) {
+        HapiSwitchRow(
             label = stringResource(R.string.settings_route_auto),
-            value = stringResource(
-                if (autoEnabled) R.string.route_health_auto_on else R.string.route_health_auto_off,
-            ),
+            description = stringResource(R.string.settings_route_auto_description),
+            checked = autoEnabled,
+            enabled = true,
+            onCheckedChange = onAutoRouteChange,
         )
         SettingsDivider()
         SettingsRow(
@@ -1530,83 +1449,277 @@ private fun RouteHealthPage(
 private fun routeDisplayOrigin(origin: String): String = origin.substringAfter("://").trimEnd('/')
 
 /**
- * 玻璃管线诊断（2026-12-14，P0）。
- *
- * 一次装机要回答三件事：每块玻璃有没有拿到采样源、罩色有多重、状态栏实测多高；
- * 以及「外层 graphicsLayer 的 AGSL 能不能读到 Haze 输出」。
- * 只在调试包出现。
+ * 当前配色家族的专属气氛区（V3）：
+ * 仅在选中「琉璃」时展开夜空五通道独立开关与天光时刻控制；其他三套皮肤只保留各自的背景流动开关。
  */
 @Composable
-private fun GlassProbeSection() {
-    val mode = GlassProbe.mode
-    SettingsSection(title = "玻璃诊断") {
-        Column(
-            modifier = Modifier.padding(
-                horizontal = MaterialTheme.spacing.xxl,
-                vertical = MaterialTheme.spacing.md,
-            ),
-        ) {
-            Text(
-                // summary() 内部读的是快照状态，玻璃上报变化时这段自己刷新。
-                text = GlassProbe.summary(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun PaletteAtmosphereSection(
+    theme: ThemeSettings,
+    viewModel: SettingsViewModel,
+) {
+    val sectionTitleRes = when (theme.palette) {
+        HapiPalette.GRAPHITE -> R.string.settings_atmosphere_graphite
+        HapiPalette.STUDY -> R.string.settings_atmosphere_study
+        HapiPalette.SKY -> R.string.settings_atmosphere_sky
+        HapiPalette.OBSIDIAN -> R.string.settings_atmosphere_obsidian
+    }
+    val motionDescRes = when (theme.palette) {
+        HapiPalette.GRAPHITE -> R.string.settings_ambient_motion_description
+        HapiPalette.STUDY -> R.string.settings_ambient_motion_study_desc
+        HapiPalette.SKY -> R.string.settings_ambient_motion_sky_desc
+        HapiPalette.OBSIDIAN -> R.string.settings_ambient_motion_obsidian_desc
+    }
+    SettingsSection(title = stringResource(sectionTitleRes)) {
+        SettingsBlock {
+            HapiSwitchRow(
+                label = stringResource(R.string.settings_ambient_motion),
+                description = stringResource(motionDescRes),
+                checked = theme.ambientMotion,
+                enabled = true,
+                onCheckedChange = viewModel::setAmbientMotion,
             )
-        }
-        SettingsDivider()
-        listOf("关" to GlassProbe.MODE_OFF, "直通" to GlassProbe.MODE_PASSTHROUGH, "反转" to GlassProbe.MODE_SHIFT)
-            .forEach { (label, value) ->
-                ChoiceRow(
-                    label = "折射探针 · $label",
-                    selected = mode == value,
-                    onClick = { GlassProbe.selectMode(value) },
-                )
+            AnimatedVisibility(
+                visible = theme.palette == HapiPalette.GRAPHITE,
+                enter = Motion.bannerEnter,
+                exit = Motion.bannerExit,
+            ) {
+                Column {
+                    SettingsDivider()
+                    Text(
+                        text = stringResource(R.string.settings_night_glow),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(
+                            start = MaterialTheme.spacing.xxxl,
+                            end = MaterialTheme.spacing.xxxl,
+                            top = MaterialTheme.spacing.lg,
+                            bottom = MaterialTheme.spacing.xs,
+                        ),
+                    )
+                    NightGlowMode.entries.forEach { glow ->
+                        ChoiceRow(
+                            label = stringResource(nightGlowLabelRes(glow)),
+                            selected = glow == theme.nightGlow,
+                            onClick = { viewModel.setNightGlow(glow) },
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = theme.nightGlow != NightGlowMode.OFF,
+                        enter = Motion.bannerEnter,
+                        exit = Motion.bannerExit,
+                    ) {
+                        Column {
+                            SettingsDivider()
+                            HapiSwitchRow(
+                                label = stringResource(R.string.settings_sky_stars),
+                                description = stringResource(R.string.settings_sky_stars_desc),
+                                checked = theme.skyStarsEnabled,
+                                enabled = true,
+                                onCheckedChange = viewModel::setSkyStarsEnabled,
+                            )
+                            SettingsDivider()
+                            HapiSwitchRow(
+                                label = stringResource(R.string.settings_sky_dipper),
+                                description = stringResource(R.string.settings_sky_dipper_desc),
+                                checked = theme.skyDipperEnabled,
+                                enabled = true,
+                                onCheckedChange = viewModel::setSkyDipperEnabled,
+                            )
+                            SettingsDivider()
+                            HapiSwitchRow(
+                                label = stringResource(R.string.settings_sky_nebula),
+                                description = stringResource(R.string.settings_sky_nebula_desc),
+                                checked = theme.skyNebulaEnabled,
+                                enabled = true,
+                                onCheckedChange = viewModel::setSkyNebulaEnabled,
+                            )
+                            SettingsDivider()
+                            HapiSwitchRow(
+                                label = stringResource(R.string.settings_sky_meteor),
+                                description = stringResource(R.string.settings_sky_meteor_desc),
+                                checked = theme.skyMeteorEnabled,
+                                enabled = true,
+                                onCheckedChange = viewModel::setSkyMeteorEnabled,
+                            )
+                            SettingsDivider()
+                            HapiSwitchRow(
+                                label = stringResource(R.string.settings_sky_candle),
+                                description = stringResource(R.string.settings_sky_candle_desc),
+                                checked = theme.skyCandleEnabled,
+                                enabled = true,
+                                onCheckedChange = viewModel::setSkyCandleEnabled,
+                            )
+                        }
+                    }
+                    SettingsDivider()
+                    SkyTimeControl(
+                        current = theme.debugDayHour,
+                        onSet = viewModel::setDebugDayHour,
+                    )
+                }
             }
-        SettingsDivider()
-        ChoiceRow(
-            label = "顶栏遮罩染色",
-            selected = GlassProbe.maskDebug,
-            onClick = { GlassProbe.useMaskDebug(!GlassProbe.maskDebug) },
-        )
+        }
     }
 }
 
 /**
- * V2.1 §3.3 调试位：把「一天的时刻」定在 00:00–24:00 任一点，
- * 不用改系统时区就能看六段天光、星海与烛光的过渡。
- * 只在调试包出现；正式包不显示入口。
+ * 天光时刻控制（V3 正式版）：
+ * 5 颗紧凑胶囊（随时间 / 清晨 / 正午 / 黄昏 / 深夜）；选中某时段后展开无级滑块微调分钟。
  */
 @Composable
-private fun DebugDayHourSection(current: Float?, onSet: (Float?) -> Unit) {
-    var draft by remember(current) { mutableStateOf(current ?: 12f) }
-    val label = if (current == null) {
-        stringResource(R.string.settings_debug_time_following)
+private fun SkyTimeControl(current: Float?, onSet: (Float?) -> Unit) {
+    var draft by remember(current) { mutableStateOf(current ?: 22.5f) }
+    val statusText = if (current == null) {
+        stringResource(R.string.settings_sky_time_following)
     } else {
-        stringResource(R.string.settings_debug_time_fixed, formatDebugHour(draft))
+        stringResource(R.string.settings_sky_time_fixed, formatDebugHour(draft))
     }
-    SettingsSection(title = stringResource(R.string.settings_debug_time)) {
-        Column(
-            modifier = Modifier.padding(
-                horizontal = MaterialTheme.spacing.xxl,
-                vertical = MaterialTheme.spacing.md,
-            ),
+    val presets: List<Pair<Int, Float?>> = listOf(
+        R.string.settings_time_preset_auto to null,
+        R.string.settings_time_preset_morning to 7.5f,
+        R.string.settings_time_preset_noon to 12.5f,
+        R.string.settings_time_preset_dusk to 18.8f,
+        R.string.settings_time_preset_night to 22.5f,
+    )
+    Column(
+        modifier = Modifier.padding(
+            horizontal = MaterialTheme.spacing.xxxl,
+            vertical = MaterialTheme.spacing.lg,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                text = stringResource(R.string.settings_sky_time),
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
+            Text(
+                text = statusText,
+                style = app.hapi.companion.ui.theme.HapiTypography.monoLabel().let {
+                    with(app.hapi.companion.ui.theme.HapiTypography) { it.tabular() }
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = MaterialTheme.spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs),
+        ) {
+            presets.forEach { (titleRes, hour) ->
+                val active = if (hour == null) {
+                    current == null
+                } else {
+                    current != null && kotlin.math.abs(current - hour) < 0.3f
+                }
+                app.hapi.companion.ui.components.HapiFilterChip(
+                    selected = active,
+                    onClick = {
+                        if (hour != null) draft = hour
+                        onSet(hour)
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(titleRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = current != null,
+            enter = Motion.bannerEnter,
+            exit = Motion.bannerExit,
+        ) {
             HapiSlider(
                 value = draft,
                 onValueChange = { draft = it },
                 valueRange = 0f..24f,
-                // 连续滑动（V2.1）：拖到哪一刻就是哪一刻，落到分钟显示。
                 onValueChangeFinished = { onSet(draft) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = MaterialTheme.spacing.sm),
             )
-            HapiTextButton(onClick = { onSet(null) }, enabled = current != null) {
-                Text(stringResource(R.string.settings_debug_time_reset))
+        }
+    }
+}
+
+/**
+ * 开发诊断统一卡片（V3）：收口玻璃管线探针与滑动诊断日志，仅在调试包「关于」底部露出。
+ */
+@Composable
+private fun DevDiagnosticsSection(context: Context) {
+    val mode = GlassProbe.mode
+    val probeChoices = listOf(
+        R.string.settings_glass_probe_off to GlassProbe.MODE_OFF,
+        R.string.settings_glass_probe_passthrough to GlassProbe.MODE_PASSTHROUGH,
+        R.string.settings_glass_probe_invert to GlassProbe.MODE_SHIFT,
+    )
+    SettingsSection(title = stringResource(R.string.settings_dev_diagnostics)) {
+        SettingsBlock {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = MaterialTheme.spacing.xxxl,
+                    vertical = MaterialTheme.spacing.lg,
+                ),
+            ) {
+                Text(
+                    text = GlassProbe.summary(),
+                    style = app.hapi.companion.ui.theme.HapiTypography.monoSmall(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_glass_probe_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        top = MaterialTheme.spacing.lg,
+                        bottom = MaterialTheme.spacing.xs,
+                    ),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
+                ) {
+                    probeChoices.forEach { (titleRes, value) ->
+                        app.hapi.companion.ui.components.HapiFilterChip(
+                            selected = mode == value,
+                            onClick = { GlassProbe.selectMode(value) },
+                            label = {
+                                Text(
+                                    text = stringResource(titleRes),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
+            SettingsDivider()
+            HapiSwitchRow(
+                label = stringResource(R.string.settings_glass_mask_debug),
+                description = stringResource(R.string.settings_glass_mask_debug_desc),
+                checked = GlassProbe.maskDebug,
+                enabled = true,
+                onCheckedChange = { GlassProbe.useMaskDebug(it) },
+            )
+            SettingsDivider()
+            SettingsRow(
+                label = stringResource(R.string.settings_export_diagnostics),
+                description = stringResource(R.string.settings_export_diagnostics_desc),
+                onClick = { shareDiagnostics(context) },
+            )
         }
     }
 }
@@ -1670,10 +1783,23 @@ internal fun SettingsRow(
     testTag: String? = null,
 ) {
     val spoken = listOfNotNull(label, description, value).joinToString("，")
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .let {
+                if (onClick != null) {
+                    it
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = onClick,
+                        )
+                        .hapiPressScale(interaction, pressedScale = HAPI_PRESS_SCALE_LARGE)
+                } else {
+                    it
+                }
+            }
             .clearAndSetSemantics {
                 contentDescription = spoken
                 if (onClick != null) {
@@ -1745,29 +1871,6 @@ private fun TextScaleChoiceRow(selected: Float, onSelect: (Float) -> Unit) {
     }
 }
 
-@Composable
-private fun AgentDetailChoiceRow(selected: AgentDetailLevel, onSelect: (AgentDetailLevel) -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    SettingsRow(
-        label = stringResource(R.string.settings_agent_detail_level),
-        value = stringResource(agentDetailLevelLabelRes(selected)),
-        description = stringResource(R.string.settings_agent_detail_level_description),
-        onClick = { open = true },
-    )
-    if (open) {
-        ChoiceSheet(
-            title = stringResource(R.string.settings_agent_detail_level),
-            options = AgentDetailLevel.entries.map {
-                ChoiceOption(it.name, stringResource(agentDetailLevelLabelRes(it)))
-            },
-            selectedValue = selected.name,
-            onSelect = { value -> AgentDetailLevel.entries.firstOrNull { it.name == value }?.let(onSelect) },
-            onDismiss = { open = false },
-        )
-    }
-}
-
-
 // ------------------------------------------------------------------ labels --
 
 private val TEXT_SCALE_CHOICES = listOf(0.9f, 1f, 1.15f, 1.3f)
@@ -1783,13 +1886,6 @@ private fun languageLabel(language: AppLanguage): String = when (language) {
     AppLanguage.ENGLISH -> "English"
     AppLanguage.SIMPLIFIED_CHINESE -> "简体中文"
     AppLanguage.RUSSIAN -> "Русский"
-}
-
-private fun agentDetailLevelLabelRes(level: AgentDetailLevel): Int = when (level) {
-    AgentDetailLevel.SUMMARY -> R.string.settings_agent_detail_summary
-    AgentDetailLevel.REASONING -> R.string.settings_agent_detail_reasoning
-    AgentDetailLevel.TOOLS -> R.string.settings_agent_detail_tools
-    AgentDetailLevel.ALL -> R.string.settings_agent_detail_all
 }
 
 private fun themeModeLabelRes(mode: ThemeMode): Int = when (mode) {
@@ -1826,11 +1922,19 @@ private fun PaletteGrid(selected: HapiPalette, onSelect: (HapiPalette) -> Unit) 
     ) {
         HapiPalette.entries.forEach { palette ->
             val checked = palette == selected
+            val interaction = remember { MutableInteractionSource() }
+            val cellShape = RoundedCornerShape(MaterialTheme.radii.small)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(MaterialTheme.radii.small))
-                    .selectable(selected = checked, onClick = { onSelect(palette) })
+                    .clip(cellShape)
+                    .selectable(
+                        selected = checked,
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = { onSelect(palette) },
+                    )
+                    .hapiPressScale(interaction, glowShape = cellShape)
                     .padding(vertical = 6.dp, horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1868,18 +1972,23 @@ private fun PaletteThumb(
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val scheme = hapiThemeTokens(palette, dark).scheme
     val shape = RoundedCornerShape(10.dp)
+    val borderWidth by animateDpAsState(
+        targetValue = if (selected) 2.dp else 0.5.dp,
+        animationSpec = Motion.Springs.snappy(),
+        label = "palette-thumb-border-width",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = Motion.effects(Motion.Quick),
+        label = "palette-thumb-border-color",
+    )
     Box(
         modifier = modifier
             .height(44.dp)
             .clip(shape)
             .background(palette.previewBackground(dark))
             // 四格并排没有放勾的位置：选中态就是一圈 2dp 主色环。
-            .border(
-                if (selected) 2.dp else 0.5.dp,
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant,
-                shape,
-            )
+            .border(borderWidth, borderColor, shape)
             .clearAndSetSemantics { },
     ) {
         // 用户气泡（右上，家族签名色的浅层）

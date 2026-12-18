@@ -119,17 +119,19 @@ fun Modifier.hapiCardLift(
             }
         }
     }
+    val shadowScale = LocalHapiLight.current.shadowScale
     return drawWithCache {
         softShadowTwoLayer(
             fill = fill,
             cornerRadius = radius,
-            // 分组列表卡在浅色下合并为单层轻阴影，减少列表滚动时的双层模糊投影开销。
+            // 分组列表卡在浅色下合并为单层轻阴影，减少列表滚动时的双层模糊投影开销；
+            // V3：环境阴影长度随太阳高度角缩放（正午收紧 0.78x，早晚舒展 1.24x）。
             contactAlpha = if (grouped) 0f else 0.04f,
             ambientAlpha = if (grouped) 0.06f else 0.04f,
             contactBlur = 4.dp,
             contactOffsetY = 1.dp,
-            ambientBlur = if (grouped) 10.dp else 12.dp,
-            ambientOffsetY = if (grouped) 3.dp else 4.dp,
+            ambientBlur = (if (grouped) 10.dp else 12.dp) * shadowScale,
+            ambientOffsetY = (if (grouped) 3.dp else 4.dp) * shadowScale,
             clipAbove = grouped,
         )
     }
@@ -400,6 +402,7 @@ internal class GlassLighting(
     private val material: HapiMaterial,
     private val light: HapiDayLight,
     private val dark: Boolean,
+    private val nebulaTint: Color?,
     private val focused: Boolean,
     private val reveal: Float,
     private val screenWidth: Float,
@@ -420,7 +423,9 @@ internal class GlassLighting(
     private fun litColor(): Color {
         val boost = (0.72f + 0.55f * light.intensity) * if (focused) 1.5f else 1f
         val litAlpha = (material.rimTop.alpha * boost * reveal).coerceAtMost(1f)
-        return lerp(Color.White, light.color, if (dark) 0.30f else 0.38f).copy(alpha = litAlpha)
+        val base = lerp(Color.White, light.color, if (dark) 0.30f else 0.38f)
+        val tinted = if (nebulaTint != null) lerp(base, nebulaTint, 0.10f) else base
+        return tinted.copy(alpha = litAlpha)
     }
 
     fun drawEdgeLight(scope: DrawScope, sheenHeight: Float, alphaScale: Float = 1f) {
@@ -475,6 +480,26 @@ internal fun rememberLitRim(
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val palette = LocalHapiPalette.current
+    val dayHours = LocalDayHours.current
+    val skyLayers = LocalHapiSkyLayers.current
+    val nightGlow = LocalNightGlow.current
+    val nebulaTint = if (
+        dark &&
+        palette == HapiPalette.GRAPHITE &&
+        skyLayers.nebula &&
+        nightGlow != app.hapi.companion.feature.settings.NightGlowMode.OFF
+    ) {
+        val h = ((dayHours?.value ?: 22f) % 24f + 24f) % 24f
+        val vis = if (nightGlow == app.hapi.companion.feature.settings.NightGlowMode.DARK_ALWAYS) 1f else hapiStarVisibility(h)
+        if (vis > 0.1f) {
+            if (h >= 19.5f) Color(0xFF56B8A8) else Color(0xFF6B7CC4)
+        } else {
+            null
+        }
+    } else {
+        null
+    }
     val bounds = remember { RimBoundsHolder() }
     val tracker = remember(bounds) {
         Modifier.onGloballyPositioned { coordinates ->
@@ -492,6 +517,7 @@ internal fun rememberLitRim(
         material = material,
         light = light,
         dark = dark,
+        nebulaTint = nebulaTint,
         focused = focused,
         reveal = r,
         screenWidth = screenWidth,
@@ -642,6 +668,7 @@ fun Modifier.hapiLiquidGlass(
                 lightX = light.x,
                 lightY = light.y,
                 hasHaze = effectiveHaze != null,
+                strength = glassActiveProgress,
             )?.asComposeRenderEffect()
         }
         else -> Modifier
@@ -690,29 +717,31 @@ fun Modifier.hapiLiquidGlass(
     // 探针模式下罩色让位（见上）：否则外层拿到的永远是一块不透明的板。
     val backdropFill = if (probeOn) Color.Transparent else fill
     // 有采样源就把「背后」交给 Haze：模糊 + 罩色一次画完。
-    // 底罩永远先画一层：Haze 万一拿不到采样源（API 33+ 根层着色器冲突），
-    // 胶囊仍是一块有颜色的玻璃，不会退化成透明塑料片。
+    // 2026-12-15 修复透字与闪烁（三稿）：
+    // 1. HazeStyle.backgroundColor 必须是不透明的 colorScheme.background（探针模式除外），
+    //    传 Color.Transparent 会导致 Haze 输出带透明通道，66%~74% 的底层未模糊清晰文字直接透到前景。
+    // 2. 转场挂起态（hazeState != null 且 effectiveHaze == null）改用 fill.compositeOver(background)，
+    //    与开启 Haze 后的无字区合成公式（background + HazeTint(fill)）数学一致，
+    //    既保证 12dp 真毛玻璃彻底糊开背后文字，又消除开关 Haze 时的 8~15 灰度暴闪。
     val backdrop = if (effectiveHaze != null) {
-        Modifier
-            .background(backdropFill, shape)
-            .hazeEffect(
-                state = effectiveHaze,
-                style = HazeStyle(
-                    // 探针模式下底色也必须是全透明：compositeOver 会把「透明」算成
-                    // 一整块不透明的页面色，位移就看不出来了。
-                    backgroundColor = if (probeOn) {
-                        Color.Transparent
-                    } else {
-                        backdropFill.compositeOver(MaterialTheme.colorScheme.background)
-                    },
-                    tints = if (probeOn) emptyList() else listOf(HazeTint(fill)),
-                    // 常驻胶囊模糊半径收敛至 12dp 上限：视觉磨砂度接近 20dp，
-                    // 显著减少 Skia 高斯降采样 RenderTarget 数量与 GPU 带宽占用。
-                    blurRadius = blurRadius.coerceAtMost(12.dp) * revealFraction * glassActiveProgress,
-                    noiseFactor = 0f,
-                    fallbackTint = HazeTint(fill),
-                ),
-            )
+        val blurScale = 0.5f + 0.5f * glassActiveProgress
+        Modifier.hazeEffect(
+            state = effectiveHaze,
+            style = HazeStyle(
+                backgroundColor = if (probeOn) Color.Transparent else MaterialTheme.colorScheme.background,
+                tints = if (probeOn) emptyList() else listOf(HazeTint(fill)),
+                // 常驻胶囊模糊半径收敛至 12dp 上限：视觉磨砂度接近 20dp，
+                // 显著减少 Skia 高斯降采样 RenderTarget 数量与 GPU 带宽占用。
+                blurRadius = blurRadius.coerceAtMost(12.dp) * revealFraction * blurScale,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(fill),
+            ),
+        )
+    } else if (hazeState != null && !probeOn) {
+        Modifier.background(
+            backdropFill.compositeOver(MaterialTheme.colorScheme.background),
+            shape,
+        )
     } else {
         Modifier.background(backdropFill, shape)
     }

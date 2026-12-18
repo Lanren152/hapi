@@ -121,13 +121,12 @@ fun HomeScreen(
     // 顶栏浮层（2026-11-04）：列表铺满整屏，滚动时从顶栏背后穿过去。
     // 有静态头部（机器卡 / 筛选 chip / 横幅 / 搜索条）时列表不穿顶栏，
     // 遮罩用短羽化、内容从羽化后开始（2026-12-13 曹大人：机器块太淡）。
-    val chatDisplay = app.hapi.companion.di.LocalAppGraph.current.chatDisplayPrefs.settings
-        .collectAsState(initial = app.hapi.companion.feature.settings.ChatDisplaySettings())
+    val chatDisplay = app.hapi.companion.di.LocalChatDisplay.current
     HapiOverlayScaffold(
         staticHeader = app.hapi.companion.feature.sessions.sessionListHasStaticHeader(
             state,
             searchOpen,
-            chatDisplay.value.hideArchived,
+            chatDisplay.hideArchived,
         ),
         floatingTopBar = true,
         topBar = {

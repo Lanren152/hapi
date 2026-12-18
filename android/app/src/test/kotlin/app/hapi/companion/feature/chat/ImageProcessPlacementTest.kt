@@ -67,7 +67,7 @@ class ImageProcessPlacementTest {
     )
 
     private fun pieces(blocks: List<VisibleChatBlock>): List<TurnPieceItem> =
-        groupTranscriptItems(blocks, foldProcess = true).filterIsInstance<TurnPieceItem>()
+        groupTranscriptItems(blocks).filterIsInstance<TurnPieceItem>()
 
     private fun indexOfFold(items: List<TurnPieceItem>): Int =
         items.indexOfFirst { it.processFold != null }

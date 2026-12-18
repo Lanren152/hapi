@@ -6,8 +6,6 @@ import java.text.StringCharacterIterator
 import java.util.Locale
 
 internal data class TextBudget(val characters: Int, val lines: Int)
-internal val InlineMessageBudget = TextBudget(8_000, 120)
-internal val MessagePreviewBudget = TextBudget(2_000, 24)
 internal val MessagePageBudget = TextBudget(4_000, 80)
 internal val ToolPageBudget = TextBudget(20_000, 400)
 
@@ -40,11 +38,6 @@ internal fun readTextPage(source: String, start: Int = 0, budget: TextBudget = M
         characters++
     }
     return TextPage(source.substring(from, end), end)
-}
-
-internal fun messagePreview(source: String): TextPage {
-    val inline = readTextPage(source, budget = InlineMessageBudget)
-    return if (inline.end == source.length) inline else readTextPage(source, budget = MessagePreviewBudget)
 }
 
 /** 空行（可夹空白）分隔的自然段。 */

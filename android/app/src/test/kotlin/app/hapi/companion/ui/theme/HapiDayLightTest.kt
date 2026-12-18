@@ -2,6 +2,7 @@ package app.hapi.companion.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -133,16 +134,17 @@ class HapiDayLightTest {
 
     @Test
     fun `meteors cross the sky on their own schedule`() {
-        // 流星（2026-12-13 曹大人要；2026-12-14 V2 §P0.6 放宽节奏）：
-        // 30–45 秒一颗、首颗 6–10 秒，头尾都在屏内，透明度有界，时间轴回绕后一致。
+        // 流星（V3 独立层）：14–22 秒一颗、首颗 2.5–4.5 秒，头尾都在屏内，透明度有界，时间轴回绕后一致。
         assertNull(hapiMeteorAt(0f))
         assertNull(hapiMeteorAt(-3f))
         var seen = 0
+        var sampleT: Float? = null
         var t = 0f
         while (t < METEOR_LOOP_SECONDS) {
             val frame = hapiMeteorAt(t)
             if (frame != null) {
                 seen++
+                if (sampleT == null && frame.alpha > 0.2f) sampleT = t
                 assertTrue("alpha at $t", frame.alpha in 0f..1f)
                 assertTrue("head x at $t", frame.headX in -0.1f..1.1f)
                 assertTrue("head y at $t", frame.headY in -0.1f..1.1f)
@@ -151,8 +153,57 @@ class HapiDayLightTest {
             }
             t += 0.05f
         }
-        // 1800 秒 / 平均 37.5 秒 ≈ 48 颗，每颗约 1 秒（20 个采样点）→ 约 900–1100。
-        assertTrue("流星出现次数 $seen", seen in 600..1700)
-        assertEquals(hapiMeteorAt(10.5f), hapiMeteorAt(10.5f + METEOR_LOOP_SECONDS))
+        // 1800 秒 / 平均 18 秒 ≈ 100 颗，每颗约 1.07 秒（~21 个采样点）→ 约 1700–2600。
+        assertTrue("流星出现次数 $seen", seen in 1500..2800)
+        // 跨周期回绕按浮点容差比对：sampleT + 1800f 取模会带一点单精度尾数误差。
+        val probeT = requireNotNull(sampleT) { "expected at least one meteor sample" }
+        val first = hapiMeteorAt(probeT)
+        val wrapped = hapiMeteorAt(probeT + METEOR_LOOP_SECONDS)
+        assertNotNull(first)
+        assertNotNull(wrapped)
+        assertEquals(first!!.tailX, wrapped!!.tailX, 0.001f)
+        assertEquals(first.tailY, wrapped.tailY, 0.001f)
+        assertEquals(first.headX, wrapped.headX, 0.001f)
+        assertEquals(first.headY, wrapped.headY, 0.001f)
+        assertEquals(first.alpha, wrapped.alpha, 0.001f)
+    }
+
+    @Test
+    fun `big dipper keeps seven primary stars plus alcor and rotates over 24 hours`() {
+        val ninePm = bigDipperStarsAt(21f)
+        val threeAm = bigDipperStarsAt(27f)
+        assertEquals(8, ninePm.size)
+        assertEquals(7, ninePm.count { !it.isAlcor })
+        assertEquals(1, ninePm.count { it.isAlcor })
+        ninePm.forEach { star ->
+            assertTrue("dipper x in bounds: ${star.x}", star.x in 0.45f..0.98f)
+            assertTrue("dipper y in upper sky: ${star.y}", star.y in 0.05f..0.42f)
+        }
+        // 6 小时旋转 90° 后坐标发生明显周日视运动位移，且 24 小时后回到原位。
+        assertTrue(kotlin.math.abs(ninePm.first().x - threeAm.first().x) > 0.02f)
+        val nextDay = bigDipperStarsAt(45f)
+        assertEquals(ninePm.first().x, nextDay.first().x, 0.0001f)
+        assertEquals(ninePm.first().y, nextDay.first().y, 0.0001f)
+    }
+
+    @Test
+    fun `big dipper lines breathe on cycle peaks and stay subtle at rest`() {
+        assertEquals(0f, bigDipperLineAlpha(10f, 0f), 0.0001f)
+        val rest = bigDipperLineAlpha(12f, 0.78f)
+        val peak = bigDipperLineAlpha(1.6f, 0.78f)
+        val nextCyclePeak = bigDipperLineAlpha(37.6f, 0.78f)
+        assertTrue("rest alpha $rest should stay subtle", rest in 0.01f..0.04f)
+        assertTrue("peak alpha $peak should brighten above rest", peak > rest * 3f)
+        assertEquals(peak, nextCyclePeak, 0.001f)
+    }
+
+    @Test
+    fun `sun elevation shadow scale tightens at noon and lengthens at dawn and dusk`() {
+        val noon = hapiLightAt(12.5f)
+        val morning = hapiLightAt(7.5f)
+        val dusk = hapiLightAt(18.5f)
+        assertEquals(0.78f, noon.shadowScale, 0.01f)
+        assertTrue("morning shadow ${morning.shadowScale} > noon", morning.shadowScale > noon.shadowScale + 0.3f)
+        assertTrue("dusk shadow ${dusk.shadowScale} > noon", dusk.shadowScale > noon.shadowScale + 0.3f)
     }
 }

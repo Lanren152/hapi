@@ -8,7 +8,7 @@
 ## 一、 6 大统一维度规范
 
 ### 1. 页面骨架与安全区
-- 所有顶层页与会话内详情子页（含 `ChatHost` 工具详情、完整消息阅读器）统一使用 `HapiOverlayScaffold(floatingTopBar = true)` + `HapiFloatingTopBar`。
+- 所有顶层页与会话内详情子页（含 `ChatHost` 工具详情）统一使用 `HapiOverlayScaffold(floatingTopBar = true)` + `HapiFloatingTopBar`。
 - 滚动容器必须穿透悬浮顶栏（列表通过 `contentPadding` 让出顶栏高度，禁止外层 `Modifier.padding` 硬切）；每个页面有且仅有唯一一个 `.hapiPageHazeSource()`。
 - 配对流程页（`PairingScreen`、`QrScanScreen`、`ManualEntryScreen`）根容器保持 `Color.Transparent`，透出根层天光画布。
 
@@ -27,7 +27,7 @@
 - **同页切换（In-Page Switch）**：设置一二级切换、Tab 切换统一走 `HapiTabContent` 或 `Crossfade`（轻位移交叉淡化，严禁铺纯色或 `HapiBackdrop()` 底板）。
 - **原位浮层（Overlay）**：全部收进 `HapiOverlayHost`（`HapiModalBottomSheet` / `HapiAlertDialog` / `HapiDropdownMenu`）与 `HapiFullscreenOverlay`（入场 0.92–0.94 缩放至 1.0，退场 150ms 收尾）。
 - **控件微交互（Micro）**：按压统一 0.97 缩放 + 8% 覆膜（`hapiPressScale`），开关/滑块/FAB 走 `Motion.Springs.snappy()`，容器尺寸渐变统一使用 `Motion.Springs.smooth()`。
-- **三条光学铁律**：亮度恒定律（挂起折射不改罩色亮度）、底板唯一律（业务层零 `HapiBackdrop()`）、就绪放行律（聊天页等落底后再撤骨架）。
+- **三条光学铁律**：亮度恒定律（挂起折射不改罩色亮度，开启 Haze 时禁止底层重复叠 `background(fill)` 造成深色双层罩色跳变）、底板唯一律（业务层零 `HapiBackdrop()`）、就绪放行律（聊天页预估底栏初始高度防二次跳底，落底后走 180ms 微上浮 12dp + 淡入；仅超过 `250ms` 未落底才显骨架）。
 
 ### 5. 控件与反馈体系
 - 业务层禁用原生 M3 交互控件、选择控件与容器，统一映射如下：

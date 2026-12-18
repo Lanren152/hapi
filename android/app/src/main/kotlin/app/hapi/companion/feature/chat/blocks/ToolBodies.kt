@@ -80,18 +80,24 @@ internal fun ToolCallBody(tool: ChatToolCall, basePath: String?, modifier: Modif
             HapiTextButton(onClick = { sourceExpanded = !sourceExpanded }) {
                 Text(stringResource(R.string.files_viewer_source))
             }
-            if (sourceExpanded) {
-                tool.input?.let {
-                    SectionLabel(stringResource(R.string.settings_usage_input))
-                    GenericJsonInput(it)
-                }
-                tool.result?.let {
-                    SectionLabel(stringResource(R.string.chat_result))
-                    GenericJsonInput(it)
-                }
-                answers?.let {
-                    SectionLabel(stringResource(R.string.tool_question_answers))
-                    GenericJsonInput(it)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = sourceExpanded,
+                enter = app.hapi.companion.ui.theme.Motion.bannerEnter,
+                exit = app.hapi.companion.ui.theme.Motion.bannerExit,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tool.input?.let {
+                        SectionLabel(stringResource(R.string.settings_usage_input))
+                        GenericJsonInput(it)
+                    }
+                    tool.result?.let {
+                        SectionLabel(stringResource(R.string.chat_result))
+                        GenericJsonInput(it)
+                    }
+                    answers?.let {
+                        SectionLabel(stringResource(R.string.tool_question_answers))
+                        GenericJsonInput(it)
+                    }
                 }
             }
         }

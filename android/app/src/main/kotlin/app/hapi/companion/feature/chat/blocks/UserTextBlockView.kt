@@ -1,17 +1,22 @@
 package app.hapi.companion.feature.chat.blocks
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,10 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -53,14 +58,11 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.R
-import app.hapi.companion.di.LocalChatDisplay
 import app.hapi.companion.di.LocalMessageTextScale
 import app.hapi.companion.feature.chat.LocalChatInteractions
-import app.hapi.companion.feature.chat.LocalChatInspection
 import app.hapi.companion.feature.chat.MessageFrame
 import app.hapi.companion.feature.chat.PeerStamp
 import app.hapi.companion.feature.chat.parsePeerStamp
-import app.hapi.companion.feature.chat.messagePreview
 import app.hapi.companion.feature.chat.rememberMessageTimestamp
 import app.hapi.companion.feature.chat.splitParagraphs
 import app.hapi.companion.ui.components.PlainSurface
@@ -116,13 +118,9 @@ fun UserTextBlockView(
     // spawn_peer 的 Parent 头：从正文里摘出来单独渲染，正文只留 remit。
     val parentStamp = remember(block.text) { app.hapi.companion.feature.chat.parseParentStamp(block.text) }
     val displayText = remember(block.text) { app.hapi.companion.feature.chat.stripParentStamp(block.text) }
-    val preview = remember(displayText) { messagePreview(displayText) }
-    val inspection = LocalChatInspection.current
-    val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
     val interactions = LocalChatInteractions.current
     val textScale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
 
-    val fullText = if (showFullTextEntry) preview.text else displayText
     // V2 §P2.3：刚发出的消息 140ms 淡入 + 0.97→1。只给乐观行（localId != null）
     // 且第一次出现时播——滚动回来、重进会话都不重播（id 记账见文件末尾）。
     val freshSend = remember(block.id) {
@@ -167,23 +165,14 @@ fun UserTextBlockView(
                 attachments.forEach { AttachmentView(it) }
             }
         }
-        // 每段一个焦点：整条 [Text] 会把多段消息合成单一朗读单元，读屏只能
-        // 一次念完、没法逐段探索（这正是「有的对话摸不到」的来源——凡是谁发过
-        // 多段长消息的会话都会中招）。用户消息不走 markdown，按空行切段即可，
-        // 与 Agent 正文的段落规则一致。整条复制仍走尾部的复制按钮。
-        val collapseLong = LocalChatDisplay.current.collapseLongUserMessages
+        // 每段一个焦点：展开后按空行切段逐段渲染，保留读屏逐段探索契约；
+        // 超过 5 行的长消息默认收起（不设开关），点「展开更多」平滑撑开，尾部复制始终复制原文。
         if (displayText.isNotBlank()) {
             UserMessageBody(
-                paragraphs = splitParagraphs(fullText),
-                textScale = textScale,
-                collapse = collapseLong,
                 blockId = block.id,
+                paragraphs = splitParagraphs(displayText),
+                textScale = textScale,
             )
-        }
-        if (showFullTextEntry && preview.end < displayText.length) {
-            HapiTextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
-                Text(stringResource(R.string.chat_view_full_message))
-            }
         }
         if (block.status == "failed") {
             val retryLocalId = block.localId
@@ -208,72 +197,115 @@ fun UserTextBlockView(
     }
 }
 
+private const val USER_COLLAPSED_LINES = 5
+
 /**
- * 用户消息正文（2026-10-18）：超过 5 行先收起，给一个「展开更多」。
- *
- * 十几行的提示词在列表里占满屏，翻历史很累——微信那套「长文本折叠」的用法。
- * 判定靠 `onTextLayout.hasVisualOverflow`：软换行也算行数，不用去数 `\n`。
- *
- * 两套渲染：
- * - 展开 / 短消息：按空行切段，一段一个读屏焦点（a11y 契约）；
- * - 收起中的长消息：单条 [Text] + `maxLines = 5` + 省略号，才有软换行计数。
- *   收起态是「我还没读」的预览，展开后立刻回到逐段焦点。
+ * 用户消息正文：超过 5 行默认收起，提供「展开更多 / 收起」平滑伸缩；
+ * 展开态按空行切段，一段一个读屏焦点（a11y 契约）。
  */
 @Composable
 private fun UserMessageBody(
+    blockId: String,
     paragraphs: List<String>,
     textScale: Float,
-    collapse: Boolean,
-    blockId: String,
 ) {
     val bodyStyle = HapiTypography.body.copy(
         fontSize = HapiTypography.body.fontSize * textScale,
         lineHeight = HapiTypography.body.lineHeight * textScale,
     )
-    if (!collapse) {
-        Paragraphs(paragraphs, bodyStyle)
-        return
-    }
-
+    val collapsedText = remember(paragraphs) { paragraphs.joinToString("\n\n") }
     var expanded by rememberSaveable(blockId) { mutableStateOf(false) }
-    // 折叠态要先量一次才知道超没超 5 行；量完短消息就切回逐段渲染。
-    // **不能**把「没超」也留在单节点分支里——那样短消息永远回不到「一段一焦点」，
-    // 破坏 a11y 契约（ChatFocusGranularityTest 会红）。
-    var measured by remember(blockId) { mutableStateOf(false) }
-    var overflowed by remember(blockId) { mutableStateOf(false) }
+    var overflows by remember(blockId, collapsedText, textScale) { mutableStateOf(false) }
+    val showToggle = overflows || expanded
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = Motion.Springs.smooth<Float>(),
+        label = "user-msg-collapse-chevron",
+    )
+    val toggleInteraction = remember { MutableInteractionSource() }
+    val actionLabel = stringResource(
+        if (expanded) R.string.chat_user_collapse else R.string.chat_user_expand_more,
+    )
+    val stateLabel = stringResource(
+        if (expanded) R.string.detail_section_expanded else R.string.detail_section_collapsed,
+    )
 
-    if (expanded || (measured && !overflowed)) {
-        Paragraphs(paragraphs, bodyStyle)
-    } else {
-        Text(
-            text = paragraphs.joinToString("\n\n"),
-            style = bodyStyle,
-            maxLines = COLLAPSED_USER_LINES,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { result ->
-                measured = true
-                overflowed = result.hasVisualOverflow
-            },
-        )
-    }
-
-    if (expanded || overflowed) {
-        HapiTextButton(
-            onClick = { expanded = !expanded },
-            modifier = Modifier.heightIn(min = 48.dp).testTag("user-message-fold"),
-        ) {
+    Column(
+        modifier = Modifier.animateContentSize(Motion.Springs.smooth()),
+    ) {
+        if (expanded) {
+            Paragraphs(paragraphs, bodyStyle)
+        } else {
             Text(
-                stringResource(
-                    if (expanded) R.string.chat_user_collapse
-                    else R.string.chat_user_expand_more,
-                ),
+                text = collapsedText,
+                style = bodyStyle,
+                maxLines = USER_COLLAPSED_LINES,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layoutResult ->
+                    if (layoutResult.hasVisualOverflow && !overflows) {
+                        overflows = true
+                    }
+                },
             )
+        }
+        AnimatedVisibility(
+            visible = showToggle,
+            enter = fadeIn(tween(Motion.Quick)),
+            exit = fadeOut(tween(Motion.Micro)),
+        ) {
+            val tint = LocalContentColor.current.copy(alpha = 0.78f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(
+                        interactionSource = toggleInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = { expanded = !expanded },
+                    )
+                    .hapiPressScale(toggleInteraction, pressedScale = HAPI_PRESS_SCALE_LARGE)
+                    .clearAndSetSemantics {
+                        contentDescription = actionLabel
+                        stateDescription = stateLabel
+                        role = Role.Button
+                        onClick(label = actionLabel) {
+                            expanded = !expanded
+                            true
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                AnimatedContent(
+                    targetState = expanded,
+                    transitionSpec = {
+                        fadeIn(tween(Motion.Quick)) togetherWith fadeOut(tween(Motion.Micro))
+                    },
+                    label = "user-msg-toggle-label",
+                ) { isExpanded ->
+                    Text(
+                        text = stringResource(
+                            if (isExpanded) R.string.chat_user_collapse else R.string.chat_user_expand_more,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tint,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .size(16.dp)
+                        .rotate(chevronRotation),
+                )
+            }
         }
     }
 }
-
-/** 折叠时露出的行数。 */
-private const val COLLAPSED_USER_LINES = 5
 
 @Composable
 private fun Paragraphs(paragraphs: List<String>, style: androidx.compose.ui.text.TextStyle) {
@@ -424,12 +456,7 @@ private fun PeerMessageCard(
     val openLabel = stringResource(R.string.chat_peer_open)
     val fromLabel = stringResource(R.string.chat_peer_message_from, displayName)
     val timestamp = rememberMessageTimestamp(block.createdAt)
-    val preview = remember(block.text) { messagePreview(block.text) }
-    val inspection = LocalChatInspection.current
-    val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
     val textScale = LocalMessageTextScale.current.coerceIn(0.8f, 1.4f)
-    val fullText = if (showFullTextEntry) preview.text else block.text
-    val collapseLong = LocalChatDisplay.current.collapseLongUserMessages
     val cardShape = RoundedCornerShape(MaterialTheme.radii.block)
     val isGlass = MaterialTheme.hapi.glassSurface != null
     val headerInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -535,16 +562,10 @@ private fun PeerMessageCard(
                 }
                 if (block.text.isNotBlank()) {
                     UserMessageBody(
-                        paragraphs = splitParagraphs(fullText),
-                        textScale = textScale,
-                        collapse = collapseLong,
                         blockId = block.id,
+                        paragraphs = splitParagraphs(block.text),
+                        textScale = textScale,
                     )
-                }
-                if (showFullTextEntry && preview.end < block.text.length) {
-                    HapiTextButton(onClick = { inspection?.openMessage(block.id) }, enabled = inspection != null) {
-                        Text(stringResource(R.string.chat_view_full_message))
-                    }
                 }
             }
         }

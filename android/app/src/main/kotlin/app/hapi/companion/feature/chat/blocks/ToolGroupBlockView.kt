@@ -34,8 +34,14 @@ import app.hapi.protocol.chat.ToolGroupSummary
 /**
  * 群组行的展开状态 + 切换动作。由 `ChatTranscript` 提供（它还要按这个集合把子行
  * 拼进转录区）；预览/单测里没有提供者时，点组头回退到独立页面。
+ * [revealedThinking]/[toggleThinking] 管过程第二层的「查看思考」（按过程折叠行 id）。
  */
-internal class GroupExpansion(val expanded: Set<String>, val toggle: (String) -> Unit)
+internal class GroupExpansion(
+    val expanded: Set<String>,
+    val toggle: (String) -> Unit,
+    val revealedThinking: Set<String> = emptySet(),
+    val toggleThinking: (String) -> Unit = {},
+)
 
 internal val LocalGroupExpansion = androidx.compose.runtime.compositionLocalOf<GroupExpansion?> { null }
 

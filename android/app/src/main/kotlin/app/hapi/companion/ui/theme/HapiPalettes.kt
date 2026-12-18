@@ -59,8 +59,8 @@ fun hapiThemeTokens(palette: HapiPalette, dark: Boolean): HapiThemeTokens = when
 
 /** 设置页色块用：家族签名色（装饰层），深色版提亮、浅色版压暗。 */
 fun HapiPalette.signatureColor(dark: Boolean): Color = when (this) {
-    // 琉璃的签名色是墨玉绿：开关、选中、发送都落在这一支上。
-    HapiPalette.GRAPHITE -> if (dark) Color(0xFF7CC7A4) else Color(0xFF1E6B53)
+    // 琉璃的签名色是墨玉绿：开关、选中、发送都落在这一支上（深色版提纯亮丽度）。
+    HapiPalette.GRAPHITE -> if (dark) Color(0xFF82D6AE) else Color(0xFF1E6B53)
     HapiPalette.STUDY -> if (dark) Color(0xFFD9A45F) else Color(0xFFB07A3C)
     HapiPalette.SKY -> if (dark) Color(0xFF8CC0D8) else Color(0xFF2E6F8E)
     HapiPalette.OBSIDIAN -> if (dark) Color(0xFFC9A96E) else Color(0xFF8C6F32)
@@ -68,7 +68,7 @@ fun HapiPalette.signatureColor(dark: Boolean): Color = when (this) {
 
 /** 设置页色块用：家族底色。和 scheme.background 保持一致，别单独跑偏。 */
 fun HapiPalette.previewBackground(dark: Boolean): Color = when (this) {
-    HapiPalette.GRAPHITE -> if (dark) Color(0xFF0E1512) else Color(0xFFF8F7F4)
+    HapiPalette.GRAPHITE -> if (dark) Color(0xFF0A1211) else Color(0xFFF8F7F4)
     HapiPalette.STUDY -> if (dark) Color(0xFF1B140D) else Color(0xFFF5E9D6)
     HapiPalette.SKY -> if (dark) Color(0xFF0E1A27) else Color(0xFFD9EAF7)
     HapiPalette.OBSIDIAN -> if (dark) Color(0xFF050505) else Color(0xFFF4F2EC)
@@ -137,42 +137,41 @@ private val GlassLightScheme: ColorScheme = LightColorScheme.copy(
 )
 
 private val GlassDarkScheme: ColorScheme = DarkColorScheme.copy(
-    // 夜里是深青玉（2026-12-12 重定）：底 #0E1512 带明确的绿灰相，卡面升到
-    // #151D19 的实色，比底亮 3%。之前用 5% 白半透叠在近黑上，整屏读成一块黑，
-    // 层次全靠描边；现在每层都有色、有明度差（V-04），浮层才用半透墨绿灰。
-    primary = Color(0xFF7CC7A4),
+    // 夜里是清亮深墨玉（2026-12-15 提纯去闷）：底 #0A1211 去黄绿浑浊度、更沉净，
+    // 卡面升到 #14201E 拉开明度层级，主色 #82D6AE 提纯亮丽度，让星野与光斑更通透。
+    primary = Color(0xFF82D6AE),
     onPrimary = Color(0xFF062018),
-    primaryContainer = Color(0xFF173A2D),
-    onPrimaryContainer = Color(0xFFC9E9D9),
-    secondary = Color(0xFFA7B3AC),
-    onSecondary = Color(0xFF0B1210),
-    secondaryContainer = Color(0xFF1E2722),
-    onSecondaryContainer = Color(0xFFE2EAE5),
-    tertiary = Color(0xFFD9B57C),
+    primaryContainer = Color(0xFF163D31),
+    onPrimaryContainer = Color(0xFFD0F0E0),
+    secondary = Color(0xFFA7B5B0),
+    onSecondary = Color(0xFF0A1211),
+    secondaryContainer = Color(0xFF1C2826),
+    onSecondaryContainer = Color(0xFFE4ECE9),
+    tertiary = Color(0xFFE0BA80),
     onTertiary = Color(0xFF2A1D06),
-    tertiaryContainer = Color(0xFF332815),
-    onTertiaryContainer = Color(0xFFF3E2C4),
-    background = Color(0xFF0C1310),
-    onBackground = Color(0xFFE9EEE9),
-    surface = Color(0xFF0C1310),
-    onSurface = Color(0xFFE9EEE9),
-    surfaceVariant = Color(0xFF121A16),
-    onSurfaceVariant = Color(0xFFA4AFA8),
-    surfaceContainerLowest = Color(0xFF0A100D),
-    surfaceContainerLow = Color(0xFF151D19),
-    surfaceContainer = Color(0xFF19221D),
-    surfaceContainerHigh = Color(0xFF1E2822),
-    surfaceContainerHighest = Color(0xFF243029),
-    surfaceBright = Color(0xFF2C3830),
-    surfaceDim = Color(0xFF0A0F0C),
-    outline = Color(0xFF3C473F),
-    outlineVariant = Color(0xFF27312B),
-    error = Color(0xFFE08A8A),
+    tertiaryContainer = Color(0xFF342916),
+    onTertiaryContainer = Color(0xFFF5E4C6),
+    background = Color(0xFF0A1211),
+    onBackground = Color(0xFFECF1EF),
+    surface = Color(0xFF0A1211),
+    onSurface = Color(0xFFECF1EF),
+    surfaceVariant = Color(0xFF111B19),
+    onSurfaceVariant = Color(0xFFA6B2AE),
+    surfaceContainerLowest = Color(0xFF080E0D),
+    surfaceContainerLow = Color(0xFF14201E),
+    surfaceContainer = Color(0xFF182523),
+    surfaceContainerHigh = Color(0xFF1D2C29),
+    surfaceContainerHighest = Color(0xFF233430),
+    surfaceBright = Color(0xFF2B3D38),
+    surfaceDim = Color(0xFF080E0D),
+    outline = Color(0xFF3B4945),
+    outlineVariant = Color(0xFF25322F),
+    error = Color(0xFFE48E8E),
     onError = Color(0xFF3A0A0A),
-    errorContainer = Color(0xFF451518),
+    errorContainer = Color(0xFF471519),
     onErrorContainer = Color(0xFFFFDADA),
-    inverseSurface = Color(0xFFE9EEE9),
-    inverseOnSurface = Color(0xFF121A16),
+    inverseSurface = Color(0xFFECF1EF),
+    inverseOnSurface = Color(0xFF111B19),
     inversePrimary = Color(0xFF1E6B53),
     scrim = Color(0xFF000000),
 )
@@ -254,31 +253,21 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
             // 页顶必须等于 background：顶栏遮罩用 background，两者不同就会
             // 露出一块「压在玻璃上的黑板」。
             top = GlassDarkScheme.background,
-            bottom = Color(0xFF0B110E),
-            // 大面积渐变底压 1.5% 颗粒（2026-12-14，原 3%）：被窗光抬到中暗灰
-            // 的区域里，3% 颗粒会显成一层蒙灰的脏噪点。只为破色带，够细就行。
-            grainAlpha = 0.015f,
-            // 深色季节也认一天的天色（2026-12-13 曹大人：深色模式不只在夜里
-            // 开）。混得比浅色季轻：暗底上颜色本能就显眼，28% 读得出时段又
-            // 不会成一盏彩色灯。深色季走专用冷色表（2026-12-14，见
-            // hapiDaySkyTint），不再按彩度补亮度——0.3 的提亮会把彩色时段的
-            // 光斑糊成整屏脏雾。正午天色是白的，深色模式在中午仍是月光白。
+            bottom = Color(0xFF080F0E),
+            // 2026-12-15：颗粒降到 0.8%，暗部背景更细腻干净，衬托星野与星云。
+            grainAlpha = 0.008f,
             daySky = true,
             daySkyMix = 0.28f,
             daySkyBandMix = 0.25f,
             daySkyAlphaLift = 0f,
-            // 星光和流星（2026-12-13）：只在真实夜里出现，正午的深色模式
-            // 天上没有星星。30 颗实心亮核、大星带光晕，明灭在 0.35–1 之间
-            // 摆得看得见；每 7–16 秒一颗流星划过。
-            starAlpha = 0.5f,
+            // 2026-12-15：星野与北斗七星透明度抬升到 0.78，随 24 小时旋转的星云设为 0.14。
+            starAlpha = 0.78f,
+            nebulaAlpha = 0.14f,
             candleAlpha = 0.20f,
             lights = listOf(
-                // 顶部一盏月光白（2026-12-13 曹大人：绿色光晕不好看）。光只负责
-                // 明暗和走位，颜色交给卡片和按钮——玉色留在签名色和状态点上，
-                // 背景再铺一层绿就成绿雾了。半径收到 0.58（2026-12-14）：0.85
-                // 的巨斑几乎铺满上半屏，光韵糊成整片灰雾，收紧后只留边缘一团。
+                // 顶部月光白提纯（0x26→0x32）：干净清亮，正午月光感更通透。
                 HapiLight(
-                    Color(0x26DFEDE6), x = 0.5f, y = 0.0f, radius = 0.58f,
+                    Color(0x32E4F2EE), x = 0.5f, y = 0.0f, radius = 0.58f,
                     scaleX = 1.35f, scaleY = 0.55f,
                     motion = HapiLightMotion.Line(
                         0.22f, 0.02f, 0.78f, 0.0f, 60f,
@@ -286,7 +275,7 @@ private fun graphiteTokens(dark: Boolean): HapiThemeTokens = HapiThemeTokens(
                     ),
                     angleDegrees = -6f, angleAmpDegrees = 3f, anglePeriodSeconds = 64f,
                     scaleAmp = 0.05f, scalePeriodSeconds = 38f,
-                    colorAlt = Color(0xFFF4FAF6), colorPeriodSeconds = 56f,
+                    colorAlt = Color(0xFFF6FCFA), colorPeriodSeconds = 56f,
                 ),
                 // 左下一点黄铜地光：给月光一个暖侧，不做第二强调色；克制到
                 // 刚能觉出暖。2026-12-14 透明度减半（0x10→0x08）：暖灰地光与

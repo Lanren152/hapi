@@ -59,7 +59,7 @@ class ProcessFoldPermissionTest {
     )
 
     private fun pieces(blocks: List<VisibleChatBlock>): List<TurnPieceItem> =
-        groupTranscriptItems(blocks, foldProcess = true).filterIsInstance<TurnPieceItem>()
+        groupTranscriptItems(blocks).filterIsInstance<TurnPieceItem>()
 
     private fun foldOf(items: List<TurnPieceItem>): TurnPieceItem? =
         items.firstOrNull { it.processFold != null }
@@ -78,10 +78,13 @@ class ProcessFoldPermissionTest {
         assertNotNull("待批准的工具必须单独成行，不能被折进过程行", standalone)
         assertNull("独立那一行不该再挂折叠载荷", standalone!!.processFold)
 
-        val fold = foldOf(items)
-        assertNotNull("两段思考仍应收成一行折叠", fold)
-        assertEquals(2, fold!!.processFold!!.thinking)
-        assertEquals("待批准的工具不计入折叠行", 0, fold.processFold!!.tools)
+        val folds = items.filter { it.processFold != null }
+        assertEquals("待批准卡两侧的思考按时间各折一行", 2, folds.size)
+        assertTrue(folds.all { it.processFold!!.thinking == 1 })
+        assertTrue("待批准的工具不计入折叠行", folds.all { it.processFold!!.tools == 0 })
+        val pendingIndex = items.indexOfFirst { it.block === pending }
+        assertTrue(folds[0] === items[pendingIndex - 1])
+        assertTrue(folds[1] === items[pendingIndex + 1])
     }
 
     @Test

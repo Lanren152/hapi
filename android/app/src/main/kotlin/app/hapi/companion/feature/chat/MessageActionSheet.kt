@@ -106,12 +106,11 @@ internal fun MessageActionSheet(
 }
 
 /**
- * Agent 回合的菜单项（2026-10-11，2026-12-04 精简）：
- * 复制整条回复 / 查看回复详情 / 引用 [/ 从这里分叉]。
+ * Agent 回合的菜单项（2026-10-11，2026-12-15 精简）：
+ * 复制整条回复 / 引用 [/ 从这里分叉]。
  *
  * 长按正文现在直接进入文字选择（选择容器常驻），所以这里不再有「复制这一段」
  * 和「自由复制」——选中的内容用系统的复制动作。
- * 「查看回复详情」只在有摘要数据时出现（2026-11-23，从常驻按钮收进菜单）；
  * 「引用」优先引用长按那一片的正文，拿不到时退回整条回复。
  * [canForkHere] 由能力位 + 「是不是最后一段」共同决定。
  */
@@ -122,16 +121,11 @@ internal fun turnMessageActions(
     onCopyReply: () -> Unit,
     onQuote: (String) -> Unit,
     onFork: () -> Unit,
-    /** 非空 = 这一回合有回复摘要，菜单里给「查看回复详情」。 */
-    onViewDetails: (() -> Unit)? = null,
     /** 非空 = 这一回合能画成分享图，菜单里给「分享为图片」。 */
     onShareImage: (() -> Unit)? = null,
 ): List<MessageActionItem> = buildList {
     if (target.replyText.isNotBlank()) {
         add(MessageActionItem(stringResource(R.string.chat_action_copy_turn)) { onCopyReply() })
-    }
-    onViewDetails?.let { openDetails ->
-        add(MessageActionItem(stringResource(R.string.chat_agent_summary_view)) { openDetails() })
     }
     val quotable = target.paragraph?.takeIf { it.isNotBlank() } ?: target.replyText
     if (quotable.isNotBlank()) {

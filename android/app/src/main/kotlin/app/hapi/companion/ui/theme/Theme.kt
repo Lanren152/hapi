@@ -205,7 +205,9 @@ fun HapiTheme(
     /** V2.1：夜间星光与烛光的出现规则。 */
     nightGlow: app.hapi.companion.feature.settings.NightGlowMode =
         app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK,
-    /** V2.1 调试：固定一天中的时刻（0–24），null = 跟随系统时钟。 */
+    /** V3：夜空五通道独立开关。 */
+    skyLayers: SkyLayerPrefs = SkyLayerPrefs(),
+    /** V3：天光时刻覆盖（0–24），null = 跟随系统时钟。 */
     dayHourOverride: Float? = null,
     content: @Composable () -> Unit,
 ) {
@@ -220,6 +222,7 @@ fun HapiTheme(
     // 根层和转场遮罩共用一份时钟：遮罩画的是同一帧背景，淡出时不会闪色。
     val systemAnimationsEnabled = rememberSystemAnimationsEnabled().value
     val ambientClock = rememberAmbientClock(systemAnimationsEnabled)
+    val scrollParallax = remember { HapiScrollParallaxHolder() }
     // 一天的时刻与主光源（2026-12-13）：背景和玻璃沿口共用一份，
     // 调试滑块一拖，光斑位置、色温、沿口方向同一帧一起变。
     // 调试滑块必须从这里显式传进来：provider 在下面几行，函数里再读
@@ -235,8 +238,11 @@ fun HapiTheme(
         LocalHapiSpacing provides spacing,
         LocalHapiBackdrop provides backdrop,
         LocalHapiAmbientClock provides ambientClock,
+        LocalSystemAnimationsEnabled provides systemAnimationsEnabled,
         LocalAmbientMotion provides ambientMotion,
         LocalNightGlow provides nightGlow,
+        LocalHapiSkyLayers provides skyLayers,
+        LocalHapiScrollParallax provides scrollParallax,
         LocalDayHourOverride provides dayHourOverride,
         LocalDayHours provides dayHours,
         LocalHapiLight provides light,

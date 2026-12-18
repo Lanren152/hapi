@@ -43,8 +43,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.hapi.companion.ui.theme.Motion
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -120,11 +124,27 @@ val LocalPageTransitionIsPop = compositionLocalOf { false }
  */
 val LocalHapiPageHazeState = staticCompositionLocalOf<HazeState?> { null }
 
-/** 页面把自己的滚动容器登记成顶栏模糊的采样源；没有 Scaffold 时原样返回。 */
 @Composable
 fun Modifier.hapiPageHazeSource(): Modifier {
     val state = LocalHapiPageHazeState.current ?: return this
-    return hazeSource(state)
+    val parallax = app.hapi.companion.ui.theme.LocalHapiScrollParallax.current
+    val connection = remember(parallax) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (consumed.y != 0f) {
+                    parallax.onScrollDelta(consumed.y)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    return this
+        .nestedScroll(connection)
+        .hazeSource(state)
 }
 
 @Composable
@@ -231,12 +251,12 @@ fun HapiOverlayScaffold(
         modifier
             .fillMaxSize()
             .drawWithContent {
-                if (showVeil) {
+                if (veilAlpha > 0.001f) {
                     val shadowW = 16.dp.toPx()
                     drawRect(
                         brush = Brush.horizontalGradient(
                             0f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = if (isDarkBg) 0.24f else 0.12f),
+                            1f to Color.Black.copy(alpha = (if (isDarkBg) 0.24f else 0.12f) * veilAlpha),
                             startX = -shadowW,
                             endX = 0f,
                         ),
@@ -245,9 +265,10 @@ fun HapiOverlayScaffold(
                     )
                 }
                 drawContent()
-                if (showVeil) {
+                if (veilAlpha > 0.001f) {
                     drawRect(
-                        color = if (isDarkBg) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
+                        color = (if (isDarkBg) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
+                            .let { it.copy(alpha = it.alpha * veilAlpha) },
                         topLeft = Offset.Zero,
                         size = Size(0.5.dp.toPx(), size.height),
                     )
@@ -264,6 +285,7 @@ fun HapiOverlayScaffold(
             Box(
                 Modifier
                     .matchParentSize()
+                    .clipToBounds()
                     .alpha(veilAlpha),
             ) {
                 app.hapi.companion.ui.theme.HapiBackdrop()

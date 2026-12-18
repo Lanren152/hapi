@@ -32,7 +32,6 @@ import app.hapi.companion.ui.navigation.hapiExit
 import app.hapi.companion.ui.navigation.hapiPopEnter
 import app.hapi.companion.ui.navigation.hapiPopExit
 import app.hapi.companion.R
-import app.hapi.companion.ui.components.FullTextAction
 import app.hapi.companion.feature.chat.blocks.*
 import app.hapi.companion.feature.chat.composer.DictationController
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
@@ -84,21 +83,11 @@ internal fun ChatHost(
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
     val reading = rememberTranscriptReadingState(viewModel.sessionId)
-    val foldProcess = app.hapi.companion.di.LocalChatDisplay.current.foldProcess
+    // 首帧降载（2026-12-15）：不在 ChatHost 首帧同步跑一遍 groupTranscriptItems + markdownPieceCount，
+    // 避免与 ChatTranscript 同帧重复遍历全部块造成 167ms 掉帧。用 blocks.size 作为初始尾索引近似值，
+    // 精确滚底交给 ChatTranscript 的尾随校正协程完成。
     val initialRowCount = remember(viewModel.sessionId) {
-        val initial = viewModel.uiState.value
-        if (initial.blocks.isEmpty()) {
-            0
-        } else {
-            groupTranscriptItems(
-                blocks = initial.blocks,
-                markdownPieceCount = { text ->
-                    app.hapi.companion.ui.markdown.markdownPieceCount(text, viewModel.markdownCache)
-                },
-                foldProcess = foldProcess,
-                thinking = initial.header.thinking,
-            ).size
-        }
+        viewModel.uiState.value.blocks.size
     }
     val transcriptList = rememberLazyListState(
         initialFirstVisibleItemIndex = if (initialRowCount > 0 && reading.followsTail) initialRowCount else 0,
@@ -162,16 +151,6 @@ internal fun ChatHost(
                 viewModel.inspection.retainGroup(id)
                 navigation.navigate("group/${Uri.encode(id)}")
             }
-            override fun openMessage(id: String) {
-                pauseReading()
-                viewModel.inspection.retainMessage(id)
-                navigation.navigate("message/${Uri.encode(id)}")
-            }
-            override fun openTurn(id: String) {
-                pauseReading()
-                viewModel.inspection.retainTurn(id)
-                navigation.navigate("turn/${Uri.encode(id)}")
-            }
         }
     }
     DisposableEffect(viewModel) {
@@ -223,7 +202,6 @@ internal fun ChatHost(
                         viewModel, media, onBack, snackbarHostState = snackbar,
                         dictation = dictation, onOpenFiles = { pauseReading(); onOpenFiles() }, onOpenFile = openFile,
                         onOpenScratchlist = onOpenScratchlist?.let { open -> { pauseReading(); open() } },
-                        onOpenAgentSummary = actions::openTurn,
                         transcriptList = transcriptList, readingState = reading,
                         enterSettled = enterSettled,
                         onOpenOrchestrationSettings = onOpenOrchestrationSettings,
@@ -234,7 +212,7 @@ internal fun ChatHost(
                     )
                     }
                 }
-                for (kind in listOf("group", "tool", "process", "message", "turn")) {
+                for (kind in listOf("group", "tool", "process")) {
                     composable("$kind/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { destination ->
                         WithChatSubrouteTransitionState {
                         val id = destination.arguments?.getString("id").orEmpty()
@@ -246,16 +224,6 @@ internal fun ChatHost(
                                 val group = remember(id, revision) { viewModel.inspection.group(id) }
                                 if (group == null) MissingInspection(back, close)
                                 else ToolGroupBrowser(group, state.basePath, actions::openTool, back, close)
-                            }
-                            "message" -> {
-                                val message = remember(id, revision) { viewModel.inspection.message(id) }
-                                if (message == null) MissingInspection(back, close)
-                                else MessageReader(message.value.text, message.stale, back, close)
-                            }
-                            "turn" -> {
-                                val turn = remember(id, revision) { viewModel.inspection.turn(id) }
-                                if (turn == null) MissingInspection(back, close)
-                                else AgentReplyDetailsScreen(turn, actions::openTool, back)
                             }
                             else -> {
                                 val tool = remember(id, revision) { viewModel.inspection.tool(id) }
@@ -380,48 +348,6 @@ internal fun ToolGroupBrowser(
                     Box(Modifier.testTag("inspection-tool-${block.id}")) {
                         ToolSummaryRow(presentation, block.tool.state, onClick = { select(block.id) })
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MessageReader(text: String, stale: Boolean, back: () -> Unit, close: () -> Unit) {
-    var starts by rememberSaveable { mutableStateOf(listOf(0)) }
-    val start = starts.last().coerceAtMost(text.length)
-    val page = remember(text, start) { readTextPage(text, start) }
-    val scroll = rememberScrollState()
-    LaunchedEffect(start) { scroll.scrollTo(0) }
-    InspectionScaffold(stringResource(R.string.chat_full_message), back, close,
-        actions = { FullTextAction(text, compact = true) },
-        bottomBar = {
-            ReadingColumn(Modifier.navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    HapiTextButton(onClick = { starts = starts.dropLast(1) }, enabled = starts.size > 1,
-                        modifier = Modifier.weight(1f).testTag("reader-previous")) { Text(stringResource(R.string.chat_previous_part)) }
-                    HapiTextButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.chat_part_number, starts.size)) }
-                    HapiTextButton(onClick = { starts = starts + page.end }, enabled = page.end < text.length,
-                        modifier = Modifier.weight(1f).testTag("reader-next")) { Text(stringResource(R.string.chat_next_part)) }
-                }
-            }
-        },
-    ) { padding ->
-        ReadingColumn(
-            Modifier
-                .fillMaxSize()
-                .hapiPageHazeSource()
-                .verticalScroll(scroll),
-        ) {
-            Column(
-                modifier = Modifier.padding(top = padding.calculateTopPadding() + 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                InspectionNotice(stale)
-                // 每段一个焦点：整页塞进单个 [Text] 时读屏只能一次念完，
-                // 没法逐段探索（与聊天正文同一规则）。
-                splitParagraphs(page.text).forEach { paragraph ->
-                    Text(paragraph, style = HapiTypography.body, modifier = Modifier.testTag("reader-text"))
                 }
             }
         }

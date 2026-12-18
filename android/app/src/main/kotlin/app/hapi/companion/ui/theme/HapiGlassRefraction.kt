@@ -48,6 +48,7 @@ internal class GlassRefraction {
     private var kLightX = 0f
     private var kLightY = 0f
     private var kHasHaze = true
+    private var kStrength = -1f
 
     /**
      * 取这块玻璃的折射效果。参数没变就返回上一次的实例——每帧新建一个
@@ -63,16 +64,19 @@ internal class GlassRefraction {
         lightX: Float,
         lightY: Float,
         hasHaze: Boolean = true,
+        strength: Float = 1f,
     ): RenderEffect? {
         if (Build.VERSION.SDK_INT < 33) return null
         if (widthPx <= 1f || heightPx <= 1f) return null
+        val s = strength.coerceIn(0f, 1f)
+        if (s <= 0.01f) return null
         val rx = lightX - 0.5f
         val ry = lightY - 0.5f
         val len = kotlin.math.hypot(rx, ry).coerceAtLeast(0.0001f)
         val lx = rx / len
         val ly = ry / len
         if (widthPx == kW && heightPx == kH && radiusPx == kRadius && bandPx == kBand &&
-            lx == kLightX && ly == kLightY && hasHaze == kHasHaze
+            lx == kLightX && ly == kLightY && hasHaze == kHasHaze && s == kStrength
         ) {
             return cached
         }
@@ -84,10 +88,12 @@ internal class GlassRefraction {
                 return null
             }
         }
+        val vibrancyNow = 1f + (VIBRANCY - 1f) * s
         activeShader.setFloatUniform("size", widthPx, heightPx)
         activeShader.setFloatUniform("radius", radiusPx)
         activeShader.setFloatUniform("band", bandPx)
-        activeShader.setFloatUniform("vibrancy", VIBRANCY)
+        activeShader.setFloatUniform("vibrancy", vibrancyNow)
+        activeShader.setFloatUniform("specStrength", 0.20f * s)
         activeShader.setFloatUniform("toLight", lx, ly)
         val bend = runCatching { RenderEffect.createRuntimeShaderEffect(activeShader, "content") }
             .getOrNull() ?: run {
@@ -113,6 +119,7 @@ internal class GlassRefraction {
         kLightX = lx
         kLightY = ly
         kHasHaze = hasHaze
+        kStrength = s
         return effect
     }
 
@@ -142,6 +149,7 @@ uniform float2 size;
 uniform float radius;
 uniform float band;
 uniform float vibrancy;
+uniform float specStrength;
 uniform float2 toLight;
 
 float sdRoundBox(float2 p, float2 halfSize, float r) {
@@ -176,7 +184,7 @@ half4 main(float2 coord) {
         col.b = content.eval(clamp(uv + n * disp, lo, hi)).b;
         // 迎光面高光：法线指向光源的那一段最亮。
         float spec = pow(max(dot(n, normalize(toLight + float2(0.0001, 0.0001))), 0.0), 3.0);
-        col.rgb += half3(spec * 0.20 * falloff);
+        col.rgb += half3(spec * specStrength * falloff);
     } else {
         col = content.eval(coord);
     }

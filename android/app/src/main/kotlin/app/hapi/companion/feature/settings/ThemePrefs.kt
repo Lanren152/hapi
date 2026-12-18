@@ -52,10 +52,16 @@ data class ThemeSettings(
     /** 夜间星光与烛光（V2.1）。 */
     val nightGlow: NightGlowMode = NightGlowMode.NIGHT_DARK,
     /**
-     * 调试用的一天时刻覆盖（V2.1 §3.3）：0–24 的小时数，null = 跟随系统时钟。
-     * 只在调试包的外观页底部露出，正式包不显示入口。
+     * 天光时刻覆盖（0–24 的小时数，null = 跟随系统时钟）。
+     * V3 起正式迁入「外观 → 琉璃气氛」，支持随时间 / 四时段快捷预览 / 分钟滑块。
      */
     val debugDayHour: Float? = null,
+    /** V3 夜空五通道独立开关（琉璃深色夜幕生效，默认全开）。 */
+    val skyStarsEnabled: Boolean = true,
+    val skyDipperEnabled: Boolean = true,
+    val skyNebulaEnabled: Boolean = true,
+    val skyMeteorEnabled: Boolean = true,
+    val skyCandleEnabled: Boolean = true,
 )
 
 /**
@@ -75,6 +81,11 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
                 ambientMotion = prefs[AMBIENT_MOTION_KEY] ?: true,
                 nightGlow = NightGlowMode.fromStorageKey(prefs[NIGHT_GLOW_KEY]),
                 debugDayHour = prefs[DEBUG_DAY_HOUR_KEY]?.takeIf { it in 0f..24f },
+                skyStarsEnabled = prefs[SKY_STARS_KEY] ?: true,
+                skyDipperEnabled = prefs[SKY_DIPPER_KEY] ?: true,
+                skyNebulaEnabled = prefs[SKY_NEBULA_KEY] ?: true,
+                skyMeteorEnabled = prefs[SKY_METEOR_KEY] ?: true,
+                skyCandleEnabled = prefs[SKY_CANDLE_KEY] ?: true,
             )
         }
         .distinctUntilChanged()
@@ -98,11 +109,31 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[NIGHT_GLOW_KEY] = mode.storageKey }
     }
 
-    /** 调试时间覆盖：传 null 恢复跟随系统时钟。 */
+    /** 天光时刻覆盖：传 null 恢复跟随系统时钟。 */
     suspend fun setDebugDayHour(hour: Float?) {
         dataStore.edit { prefs ->
             if (hour == null) prefs.remove(DEBUG_DAY_HOUR_KEY) else prefs[DEBUG_DAY_HOUR_KEY] = hour
         }
+    }
+
+    suspend fun setSkyStarsEnabled(enabled: Boolean) {
+        dataStore.edit { it[SKY_STARS_KEY] = enabled }
+    }
+
+    suspend fun setSkyDipperEnabled(enabled: Boolean) {
+        dataStore.edit { it[SKY_DIPPER_KEY] = enabled }
+    }
+
+    suspend fun setSkyNebulaEnabled(enabled: Boolean) {
+        dataStore.edit { it[SKY_NEBULA_KEY] = enabled }
+    }
+
+    suspend fun setSkyMeteorEnabled(enabled: Boolean) {
+        dataStore.edit { it[SKY_METEOR_KEY] = enabled }
+    }
+
+    suspend fun setSkyCandleEnabled(enabled: Boolean) {
+        dataStore.edit { it[SKY_CANDLE_KEY] = enabled }
     }
 
     companion object {
@@ -112,5 +143,10 @@ class ThemePrefs(private val dataStore: DataStore<Preferences>) {
         val NIGHT_GLOW_KEY: Preferences.Key<String> = stringPreferencesKey("theme_night_glow")
         val DEBUG_DAY_HOUR_KEY: Preferences.Key<Float> =
             androidx.datastore.preferences.core.floatPreferencesKey("theme_debug_day_hour")
+        val SKY_STARS_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_sky_stars")
+        val SKY_DIPPER_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_sky_dipper")
+        val SKY_NEBULA_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_sky_nebula")
+        val SKY_METEOR_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_sky_meteor")
+        val SKY_CANDLE_KEY: Preferences.Key<Boolean> = booleanPreferencesKey("theme_sky_candle")
     }
 }

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -160,7 +162,6 @@ internal fun ChatScreen(
     onOpenFile: (path: String, line: Int?) -> Unit = { _, _ -> },
     /** null ⇒ no scratchlist top-bar entry (tests / previews). */
     onOpenScratchlist: (() -> Unit)? = null,
-    onOpenAgentSummary: (String) -> Unit = {},
     transcriptList: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     readingState: TranscriptReadingState = rememberTranscriptReadingState(viewModel.sessionId),
     /** 导航转场是否已结束；false 时先画占位，等转场结束再合成转录区。 */
@@ -531,10 +532,14 @@ internal fun ChatScreen(
     // 聊天页自己身上，返回首页时这层光跟着页面一起滑走，看着像一块发光的板
     // 在移动。背景统一交给主题那一层，只跟着整个窗口走，页面切换时只有内容
     // 在动。阅读模式保留的差异是排版：不套卡片、工具行变细。
-    // V2.1（2026-12-13 曹大人）：底部不再是一条通栏底板。状态胶囊、待发送条和
-    // 输入条各自是独立的悬浮玻璃，消息列表一直铺到屏幕底，滚动时文字从它们
-    // 之间的缝里穿过；这一簇的实测高度转交给转录区做底部留白。
-    var bottomClusterHeightPx by remember { mutableStateOf(0) }
+    // V2.1（2026-12-13 曹大人；2026-12-15 预估初始高度防二次跳底）：
+    // 底部一簇高度从 0 起步会让 LazyColumn 首帧按无底栏高度滚底，量出真实高度后再猛跳一截。
+    // 按实测「154dp（状态条 54dp + 输入条 100dp）+ 系统导航栏高度」预估，避免冷进用量到达后二次上跳。
+    val navBarBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
+        .asPaddingValues()
+        .calculateBottomPadding()
+    val initialBottomClusterPx = with(LocalDensity.current) { (154.dp + navBarBottom).roundToPx() }
+    var bottomClusterHeightPx by remember { mutableStateOf(initialBottomClusterPx) }
     val bottomClusterHeight = with(LocalDensity.current) { bottomClusterHeightPx.toDp() }
     val bottomCluster: @Composable () -> Unit = {
         app.hapi.companion.ui.theme.ReadingColumn {
@@ -760,24 +765,19 @@ internal fun ChatScreen(
                         state.blocks.isEmpty() && !state.hasMore -> ChatStateMode.Empty
                         else -> ChatStateMode.Transcript
                     }
-                    // 首帧加载完成时做短淡入：仅在页面转场已结束时播放 160ms 透明度过渡，
-                    // 避免冷进加载完单帧硬弹正文；转场运行中则直接落位不抢主线程。
+                    // 加载态切正文统一走轻量纯透明度过渡（150ms 淡入 / 90ms 淡出），
+                    // 彻底取消转场期间的 EnterTransition.None 单帧硬切。
                     androidx.compose.animation.AnimatedContent(
                         targetState = mode,
                         transitionSpec = {
                             if (initialState == ChatStateMode.Loading ||
                                 targetState == ChatStateMode.Loading
                             ) {
-                                if (!pageTransitionRunning) {
-                                    androidx.compose.animation.fadeIn(tween(Motion.Quick)) togetherWith
-                                        androidx.compose.animation.fadeOut(tween(Motion.Quick))
-                                } else {
-                                    androidx.compose.animation.EnterTransition.None togetherWith
-                                        androidx.compose.animation.ExitTransition.None
-                                }
+                                androidx.compose.animation.fadeIn(tween(Motion.Quick, easing = Motion.Effects)) togetherWith
+                                    androidx.compose.animation.fadeOut(tween(Motion.Micro, easing = Motion.Effects))
                             } else {
-                                androidx.compose.animation.fadeIn(tween(Motion.Standard)) togetherWith
-                                    androidx.compose.animation.fadeOut(tween(Motion.Standard))
+                                androidx.compose.animation.fadeIn(tween(Motion.Standard, easing = Motion.Effects)) togetherWith
+                                    androidx.compose.animation.fadeOut(tween(Motion.Standard, easing = Motion.Effects))
                             }
                         },
                         label = "chat-state",
@@ -793,7 +793,6 @@ internal fun ChatScreen(
                                 onLayout = viewModel::historyLaidOut,
                                 onRetryHistory = viewModel::loadOlder,
                                 onJumpToLatest = viewModel::jumpToLatest,
-                                onOpenAgentSummary = onOpenAgentSummary,
                                 onQuote = viewModel::quoteIntoComposer,
                                 onFork = viewModel::forkSession,
                                 // 还在跑或有排队消息时 hub 会拒绝分叉；确认框先说明。

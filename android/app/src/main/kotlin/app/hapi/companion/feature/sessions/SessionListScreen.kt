@@ -1004,71 +1004,82 @@ fun SessionListScreen(
             }
             }
         }
-        if (!selectionMode) {
-            if (archivedOnly) {
-                // V2.1（3.1）：归档视图只留一颗居中的「返回全部会话」玻璃胶囊，
-                // 新建球与归档入口都不出现——这是「翻旧账」，不是主界面。
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp),
+        AnimatedVisibility(
+            visible = !selectionMode && archivedOnly,
+            enter = fadeIn(Motion.effects(Motion.Quick)) +
+                slideInVertically(Motion.Springs.snappy()) { it / 2 },
+            exit = fadeOut(Motion.effects(Motion.Micro)) +
+                slideOutVertically(Motion.effects(Motion.Quick)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        ) {
+            // V2.1（3.1）：归档视图只留一颗居中的「返回全部会话」玻璃胶囊，
+            // 新建球与归档入口都不出现——这是「翻旧账」，不是主界面。
+            ArchivedPill(
+                count = archivedCountNow,
+                showing = true,
+                onClick = { setArchivedOnly(false) },
+            )
+        }
+        AnimatedVisibility(
+            visible = !selectionMode && !archivedOnly && onNewSession != null,
+            enter = fadeIn(Motion.effects(Motion.Quick)) +
+                slideInVertically(Motion.Springs.snappy()) { it / 2 },
+            exit = fadeOut(Motion.effects(Motion.Micro)) +
+                slideOutVertically(Motion.effects(Motion.Quick)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                // App 是 edge-to-edge（enableEdgeToEdge），这片内容会画到系统
+                // 导航栏下面；让整行先让出 navigationBars inset，FAB/胶囊的
+                // 可点区才不会被窗口底裁掉（2026-11-23 173 实测）。
+                .navigationBarsPadding()
+                .padding(end = 22.dp, bottom = 16.dp),
+        ) {
+            // 新建按钮一直是页面右下角的浮球。2026-10-09 用过白球 + 阴影，
+            // 2026-12-13 起改成实心主色球：全屏只留一个实心主色元素，
+            // 「新建」就是首页的主色锚点；深色下用主色亮档 + 一圈签名色细边。
+            // 离屏幕边 22dp、抬升 12dp，压到导航栏之上。
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl),
+            ) {
+                // 归档胶囊放在新会话按钮左侧（2026-11-11 曹大人）：同一行，
+                // 不再往上叠，少占一行高度；灰面继续把它压在主按钮之下。
+                AnimatedVisibility(
+                    visible = archivedShown,
+                    enter = fadeIn(Motion.effects(Motion.Quick)) +
+                        expandHorizontally(Motion.Springs.smooth<IntSize>(), expandFrom = Alignment.End),
+                    exit = fadeOut(Motion.effects(Motion.Quick)) +
+                        shrinkHorizontally(Motion.Springs.smooth<IntSize>(), shrinkTowards = Alignment.End),
                 ) {
                     ArchivedPill(
                         count = archivedCountNow,
-                        showing = true,
-                        onClick = { setArchivedOnly(false) },
+                        showing = false,
+                        onClick = { setArchivedOnly(true) },
                     )
                 }
-            } else {
-                onNewSession?.let { openNewSession ->
-                    // 新建按钮一直是页面右下角的浮球。2026-10-09 用过白球 + 阴影，
-                    // 2026-12-13 起改成实心主色球：全屏只留一个实心主色元素，
-                    // 「新建」就是首页的主色锚点；深色下用主色亮档 + 一圈签名色细边。
-                    // 离屏幕边 22dp、抬升 12dp，压到导航栏之上。
-                    val ballShape = androidx.compose.foundation.shape.CircleShape
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            // App 是 edge-to-edge（enableEdgeToEdge），这片内容会画到系统
-                            // 导航栏下面；让整行先让出 navigationBars inset，FAB/胶囊的
-                            // 可点区才不会被窗口底裁掉（2026-11-23 173 实测）。
-                            .navigationBarsPadding()
-                            .padding(end = 22.dp, bottom = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xl),
-                    ) {
-                        // 归档胶囊放在新会话按钮左侧（2026-11-11 曹大人）：同一行，
-                        // 不再往上叠，少占一行高度；灰面继续把它压在主按钮之下。
-                        AnimatedVisibility(
-                            visible = archivedShown,
-                            enter = fadeIn(Motion.effects(Motion.Quick)) +
-                                expandHorizontally(Motion.Springs.smooth<IntSize>(), expandFrom = Alignment.End),
-                            exit = fadeOut(Motion.effects(Motion.Quick)) +
-                                shrinkHorizontally(Motion.Springs.smooth<IntSize>(), shrinkTowards = Alignment.End),
-                        ) {
-                            ArchivedPill(
-                                count = archivedCountNow,
-                                showing = false,
-                                onClick = { setArchivedOnly(true) },
-                            )
-                        }
-                        app.hapi.companion.ui.components.HapiNewFab(
-                            contentDescription = stringResource(R.string.new_session_fab),
-                            onClick = openNewSession,
-                            accent = true,
-                        )
-                    }
-                }
+                app.hapi.companion.ui.components.HapiNewFab(
+                    contentDescription = stringResource(R.string.new_session_fab),
+                    onClick = { onNewSession?.invoke() },
+                    accent = true,
+                )
             }
         }
-        if (selectionMode) {
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = fadeIn(Motion.effects(Motion.Quick)) +
+                slideInVertically(Motion.Springs.smooth()) { it },
+            exit = fadeOut(Motion.effects(Motion.Micro)) +
+                slideOutVertically(Motion.effects(Motion.Quick)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             SelectionActionBar(
                 count = selectedIds.size,
                 onArchive = { onArchiveSelection(selectedIds.toList()) },
                 onDelete = { onDeleteSelection(selectedIds.toList()) },
                 onCancel = onExitSelection,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
         HapiSnackbarHost(
@@ -2111,10 +2122,21 @@ private fun ArchiveGroupHeader(
         stringResource(R.string.sessions_archived_group_count, entry.childCount),
         if (entry.expanded) expandedLabel else collapsedLabel,
     ).joinToString(sentenceSeparator(LocalConfiguration.current.locales[0].language))
+    val interaction = remember { MutableInteractionSource() }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (entry.expanded) 180f else 0f,
+        animationSpec = Motion.Springs.smooth<Float>(),
+        label = "archive-group-chevron",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onToggle,
+            )
+            .hapiPressScale(interaction, pressedScale = HAPI_PRESS_SCALE_LARGE)
             .heightIn(min = 48.dp)
             .clearAndSetSemantics {
                 contentDescription = spoken
@@ -2156,12 +2178,12 @@ private fun ArchiveGroupHeader(
             )
         }
         Icon(
-            painter = painterResource(
-                if (entry.expanded) R.drawable.ic_chevron_up_stroke else R.drawable.ic_chevron_down_stroke,
-            ),
+            painter = painterResource(R.drawable.ic_chevron_down_stroke),
             contentDescription = toggleLabel,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier
+                .size(20.dp)
+                .rotate(chevronRotation),
         )
     }
 }
@@ -2686,7 +2708,13 @@ internal fun SessionRow(
             modifier = Modifier.fillMaxWidth().padding(end = MaterialTheme.spacing.xxxl),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selectionMode) {
+            AnimatedVisibility(
+                visible = selectionMode,
+                enter = fadeIn(Motion.effects(Motion.Quick)) +
+                    expandHorizontally(Motion.Springs.smooth<IntSize>()),
+                exit = fadeOut(Motion.effects(Motion.Micro)) +
+                    shrinkHorizontally(Motion.Springs.smooth<IntSize>()),
+            ) {
                 app.hapi.companion.ui.components.HapiCheckbox(
                     checked = selected,
                     onCheckedChange = null,
@@ -4002,6 +4030,7 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
     val haze = LocalHapiPageHazeState.current
     val fill = glass?.compositeOver(MaterialTheme.colorScheme.background)
     val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val pillInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
@@ -4016,7 +4045,12 @@ internal fun ArchivedPill(count: Int, showing: Boolean, onClick: () -> Unit) {
                     Modifier
                 },
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = pillInteraction,
+                indication = null,
+                onClick = onClick,
+            )
+            .hapiPressScale(pillInteraction, glowShape = CircleShape)
             .clearAndSetSemantics {
                 contentDescription = spoken
                 role = Role.Button

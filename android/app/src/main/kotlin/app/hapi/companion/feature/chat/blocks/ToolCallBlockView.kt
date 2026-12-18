@@ -2,6 +2,7 @@ package app.hapi.companion.feature.chat.blocks
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -264,12 +267,34 @@ private fun SummaryStatus(state: String, expanded: Boolean?, markId: String?) {
                 ToolStatusIndicator(state)
             }
         }
-        // 展开箭头是装饰：整行已有 stateDescription 报状态，读屏不该多停一次「⌄/›」。
-        Text(
-            if (expanded == true) "⌄" else "›",
-            modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics {},
-            color = MaterialTheme.hapi.hint,
-        )
+        // 展开箭头是装饰：整行已有 stateDescription 报状态，读屏不该多停一次。
+        if (expanded != null) {
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                animationSpec = Motion.Springs.smooth<Float>(),
+                label = "tool-summary-chevron",
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .size(16.dp)
+                    .graphicsLayer { rotationZ = chevronRotation }
+                    .clearAndSetSemantics {},
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.hapi.hint,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .size(16.dp)
+                    .clearAndSetSemantics {},
+            )
+        }
     }
 }
 

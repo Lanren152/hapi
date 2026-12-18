@@ -18,36 +18,17 @@ class ChatInspectionStateTest {
     @Test fun `selected content follows live updates then retains a read only snapshot`() {
         val state = ChatInspectionState()
         val first = tool("read-1")
-        val message = UserTextBlock("prompt", null, 0, null, "  exact\r\ntext ", null, null, null, null)
-        state.update(listOf(first, message))
+        state.update(listOf(first))
         state.retainTool(first.id)
-        state.retainMessage(message.id)
         val updated = tool(first.id, "latest", "completed")
-        state.update(listOf(updated, message))
+        state.update(listOf(updated))
         assertSame(updated, state.tool(first.id)?.value)
         assertFalse(state.tool(first.id)!!.stale)
         state.update(emptyList())
         assertSame(updated, state.tool(first.id)?.value)
         assertTrue(state.tool(first.id)!!.stale)
-        assertEquals(message.text, state.message(message.id)?.value?.text)
-        assertTrue(state.message(message.id)!!.stale)
         state.clearSelections()
         assertNull(state.tool(first.id))
-        assertNull(state.message(message.id))
-    }
-
-    @Test fun `agent full text is retained for the message reader`() {
-        val state = ChatInspectionState()
-        val fullText = "# Full response\\n\\n" + "Long paragraph. ".repeat(700)
-        val agent = AgentTextBlock("agent-1", null, 42, null, text = fullText, meta = null)
-        state.update(listOf(agent))
-        state.retainMessage(agent.id)
-        state.update(emptyList())
-
-        val inspected = state.message(agent.id)
-        assertNotNull(inspected)
-        assertTrue(inspected.stale)
-        assertEquals(fullText, inspected.value.text)
     }
 
     @Test fun `missing group preserves membership while remaining tools keep updating`() {

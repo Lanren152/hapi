@@ -480,10 +480,16 @@ fun ChatComposer(
                         }
                         // 放大编辑只在长文时出现（2026-11-06）。单行时它和发送键抢位置，
                         // 360dp 屏上四个动作排下来会把发送键挤到屏外。
-                        if (onExpandEditor != null && (state.text.length > 80 || state.text.contains('\n'))) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = onExpandEditor != null && (state.text.length > 80 || state.text.contains('\n')),
+                            enter = fadeIn(tween(Motion.Quick)) +
+                                androidx.compose.animation.expandHorizontally(Motion.Springs.snappy()),
+                            exit = fadeOut(tween(Motion.Micro)) +
+                                androidx.compose.animation.shrinkHorizontally(tween(Motion.Quick)),
+                        ) {
                             ComposerActionButton(
                                 contentDescription = stringResource(R.string.chat_expand_editor),
-                                onClick = onExpandEditor,
+                                onClick = { onExpandEditor?.invoke() },
                             ) {
                                 Icon(
                                     ExpandGlyph,

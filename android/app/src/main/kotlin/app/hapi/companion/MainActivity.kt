@@ -141,6 +141,13 @@ class MainActivity : AppCompatActivity() {
                 palette = theme.palette,
                 ambientMotion = theme.ambientMotion,
                 nightGlow = theme.nightGlow,
+                skyLayers = app.hapi.companion.ui.theme.SkyLayerPrefs(
+                    stars = theme.skyStarsEnabled,
+                    dipper = theme.skyDipperEnabled,
+                    nebula = theme.skyNebulaEnabled,
+                    meteor = theme.skyMeteorEnabled,
+                    candle = theme.skyCandleEnabled,
+                ),
                 dayHourOverride = theme.debugDayHour,
             ) {
                 // 窗口底色跟着主题走：转场、系统栏、Compose 还没画上的那一两帧

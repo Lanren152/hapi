@@ -133,13 +133,13 @@ class HapiThemePaletteTest {
         assertEquals(Color(0xFF8C6F32), HapiPalette.OBSIDIAN.signatureColor(dark = false))
         assertEquals(Color(0xFFC9A96E), HapiPalette.OBSIDIAN.signatureColor(dark = true))
         assertEquals(Color(0xFFF8F7F4), HapiPalette.GRAPHITE.previewBackground(dark = false))
-        assertEquals(Color(0xFF0E1512), HapiPalette.GRAPHITE.previewBackground(dark = true))
+        assertEquals(Color(0xFF0A1211), HapiPalette.GRAPHITE.previewBackground(dark = true))
     }
 
     @Test
     fun `existing palette anchors remain unchanged`() {
         assertEquals(Color(0xFFF5F4F0), hapiThemeTokens(HapiPalette.GRAPHITE, false).scheme.background)
-        assertEquals(Color(0xFF0C1310), hapiThemeTokens(HapiPalette.GRAPHITE, true).scheme.background)
+        assertEquals(Color(0xFF0A1211), hapiThemeTokens(HapiPalette.GRAPHITE, true).scheme.background)
         assertEquals(Color(0xFFF4E8D4), hapiThemeTokens(HapiPalette.STUDY, false).scheme.background)
         assertEquals(Color(0xFF1A130C), hapiThemeTokens(HapiPalette.STUDY, true).scheme.background)
         assertEquals(Color(0xFFDCEBF7), hapiThemeTokens(HapiPalette.SKY, false).scheme.background)
@@ -181,11 +181,11 @@ class HapiThemePaletteTest {
     fun `graphite dark is a deep jade room with three flowing lights`() {
         val tokens = hapiThemeTokens(HapiPalette.GRAPHITE, dark = true)
         val backdrop = tokens.backdrop
-        assertEquals(Color(0xFF0C1310), backdrop.top)
-        assertEquals(Color(0xFF0B110E), backdrop.bottom)
-        assertEquals(0.015f, backdrop.grainAlpha)
+        assertEquals(Color(0xFF0A1211), backdrop.top)
+        assertEquals(Color(0xFF080F0E), backdrop.bottom)
+        assertEquals(0.008f, backdrop.grainAlpha)
         assertEquals(3, backdrop.lights.size)
-        assertEquals(Color(0x26DFEDE6), backdrop.lights[0].color)
+        assertEquals(Color(0x32E4F2EE), backdrop.lights[0].color)
         assertEquals(Color(0x08C9A46A), backdrop.lights[1].color)
         // 第三盏是斜穿整页的玉色光带：给静止的列表一点缓慢视效。
         assertEquals(Color(0x0BE9F2EC), backdrop.lights[2].color)
@@ -194,13 +194,14 @@ class HapiThemePaletteTest {
         assertEquals(0.28f, backdrop.daySkyMix, 0.001f)
         assertEquals(0.25f, backdrop.daySkyBandMix, 0.001f)
         assertEquals(0f, backdrop.daySkyAlphaLift, 0.001f)
-        // 星光和流星（2026-12-13）：只有深色季画，且只在真实夜里显形。
-        assertEquals(0.5f, backdrop.starAlpha, 0.001f)
+        // 星光、星云与北斗七星（2026-12-15）：只有深色季画，且只在真实夜里显形。
+        assertEquals(0.78f, backdrop.starAlpha, 0.001f)
+        assertEquals(0.14f, backdrop.nebulaAlpha, 0.001f)
         assertTrue(backdrop.lights.all { it.motion is HapiLightMotion.Line })
-        assertEquals(Color(0xFF7CC7A4), tokens.scheme.primary)
+        assertEquals(Color(0xFF82D6AE), tokens.scheme.primary)
         assertEquals(Color(0x991E3A30), tokens.extended.userBubble)
-        // 卡片是实色 #151D19，比底亮 3%：层次靠明度，不再靠 5% 白半透。
-        assertEquals(Color(0xFF151D19), tokens.scheme.surfaceContainerLow)
+        // 卡片是实色 #14201E，比底亮：层次靠明度，不再靠 5% 白半透。
+        assertEquals(Color(0xFF14201E), tokens.scheme.surfaceContainerLow)
     }
 
     @Test
@@ -221,9 +222,9 @@ class HapiThemePaletteTest {
     @Test
     fun `graphite selector swatches carry the jade signature`() {
         assertEquals(Color(0xFF1E6B53), HapiPalette.GRAPHITE.signatureColor(dark = false))
-        assertEquals(Color(0xFF7CC7A4), HapiPalette.GRAPHITE.signatureColor(dark = true))
+        assertEquals(Color(0xFF82D6AE), HapiPalette.GRAPHITE.signatureColor(dark = true))
         assertEquals(Color(0xFFF8F7F4), HapiPalette.GRAPHITE.previewBackground(dark = false))
-        assertEquals(Color(0xFF0E1512), HapiPalette.GRAPHITE.previewBackground(dark = true))
+        assertEquals(Color(0xFF0A1211), HapiPalette.GRAPHITE.previewBackground(dark = true))
     }
 
     private fun assertSchemeEquals(expected: ColorScheme, actual: ColorScheme) {

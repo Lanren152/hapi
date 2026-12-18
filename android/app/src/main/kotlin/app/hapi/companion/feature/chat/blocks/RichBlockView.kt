@@ -2254,15 +2254,21 @@ private fun RichDetails(block: RichBlock.Details) {
                 color = MaterialTheme.hapi.hint,
             )
         }
-        if (expanded) {
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = MaterialTheme.hapi.divider)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = block.body,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        androidx.compose.animation.AnimatedVisibility(
+            visible = expanded,
+            enter = app.hapi.companion.ui.theme.Motion.bannerEnter,
+            exit = app.hapi.companion.ui.theme.Motion.bannerExit,
+        ) {
+            Column {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.hapi.divider)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = block.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

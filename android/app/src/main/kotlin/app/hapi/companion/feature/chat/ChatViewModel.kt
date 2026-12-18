@@ -144,66 +144,6 @@ enum class PermissionRowOverride {
     AlreadyHandled,
 }
 
-data class AgentReplySummary(
-    val id: String,
-    val blockIds: List<String>,
-    val createdAt: Long,
-    val thinkingSegments: Int,
-    val toolBatches: Int,
-    val toolTotal: Int,
-    val toolBlocks: List<ToolCallBlock>,
-    val reasoningBlocks: List<AgentReasoningBlock>,
-    val copyText: String,
-)
-
-internal fun buildAgentReplySummaries(blocks: List<VisibleChatBlock>): Map<String, AgentReplySummary> {
-    val result = linkedMapOf<String, AgentReplySummary>()
-    var replyBlocks = mutableListOf<VisibleChatBlock>()
-    var previousWasTool = false
-    var toolBatches = 0
-
-    fun flush() {
-        if (replyBlocks.isEmpty()) return
-        val reasoning = replyBlocks.filterIsInstance<AgentReasoningBlock>()
-        val tools = linkedMapOf<String, ToolCallBlock>()
-        replyBlocks.forEach { block ->
-            when (block) {
-                is ToolCallBlock -> tools.putIfAbsent(block.tool.id, block)
-                is ToolGroupBlock -> block.tools.forEach { tools.putIfAbsent(it.tool.id, it) }
-                else -> Unit
-            }
-        }
-        val id = replyBlocks.first().stableId
-        result[id] = AgentReplySummary(
-            id = id,
-            blockIds = replyBlocks.map { it.stableId },
-            createdAt = replyBlocks.firstOrNull()?.let { (it as? ChatBlock)?.createdAt } ?: 0L,
-            thinkingSegments = reasoning.map { it.id }.distinct().size,
-            toolBatches = toolBatches,
-            toolTotal = tools.size,
-            toolBlocks = tools.values.toList(),
-            reasoningBlocks = reasoning,
-            copyText = replyBlocks.filterIsInstance<AgentTextBlock>().joinToString("\n\n") { it.text },
-        )
-        replyBlocks = mutableListOf()
-        previousWasTool = false
-        toolBatches = 0
-    }
-
-    blocks.forEach { block ->
-        if (block is UserTextBlock) {
-            flush()
-        } else {
-            val isTool = block is ToolCallBlock || block is ToolGroupBlock
-            if (isTool && !previousWasTool) toolBatches++
-            replyBlocks += block
-            previousWasTool = isTool
-        }
-    }
-    flush()
-    return result
-}
-
 /** What [ChatScreen] renders. */
 /** 一条待授权请求的精简投影：审批面板展示 + 直接允许/拒绝。 */
 data class PendingApprovalUi(
@@ -222,8 +162,6 @@ data class ChatUiState(
     /** Workspace root, for path display in tool cards. */
     val basePath: String?,
     val blocks: List<VisibleChatBlock>,
-    val agentSummaries: Map<String, AgentReplySummary> = emptyMap(),
-    val summaryByBlockId: Map<String, AgentReplySummary> = emptyMap(),
     /** Per-request optimistic permission state, keyed by request id. */
     val permissionOverrides: Map<String, PermissionRowOverride>,
     val hasMore: Boolean,
@@ -3363,12 +3301,6 @@ class ChatViewModel(
         prunePermissionOverrides(agentState, inputs.permissionOverrides)
 
         val isEmpty = visibleBlocks.isEmpty()
-        val summaries = buildAgentReplySummaries(visibleBlocks)
-        val summaryByBlockId = buildMap {
-            summaries.values.forEach { summary ->
-                summary.blockIds.forEach { blockId -> put(blockId, summary) }
-            }
-        }
         // syncGeneration 0 = no tail sync has even begun (the moment between
         // open and syncTail) — still "loading", never a flash of empty state.
         val syncSettled = !window.isSyncingTail && window.syncGeneration > 0
@@ -3381,8 +3313,6 @@ class ChatViewModel(
             flavor = inputs.detail?.metadata?.flavor ?: inputs.summary?.metadata?.flavor,
             basePath = inputs.detail?.metadata?.path ?: inputs.summary?.metadata?.path,
             blocks = transcriptProjection.project(visibleBlocks),
-            agentSummaries = summaries,
-            summaryByBlockId = summaryByBlockId,
             processSteps = visibleBlocks.filterIsInstance<ToolCallBlock>().filter(::opensToolProcess)
                 .associate { it.id to it.children.size },
             permissionOverrides = inputs.permissionOverrides,

@@ -113,41 +113,25 @@ fun ChatBlockCard(
     basePath: String?,
     modifier: Modifier = Modifier,
     processSteps: Int? = null,
-    agentSummary: AgentReplySummary? = null,
-    onOpenAgentSummary: (() -> Unit)? = null,
-    /**
-     * Rendered inside an agent's outer bubble (or a tool card): summaries sit
-     * flat on the parent surface instead of stacking another card on top.
-     */
+    /** Rendered inside an agent's outer bubble (or a tool card): no extra card chrome. */
     flat: Boolean = false,
     /** 尾部「⋯」（用户消息：引用 / 从这条分叉）。null = 不显示。 */
     onMore: (() -> Unit)? = null,
 ) {
-    val render: @Composable (Modifier) -> Unit = { contentModifier ->
-        when (block) {
-            is UserTextBlock -> UserTextBlockView(block, contentModifier, onMore = onMore)
-            is AgentTextBlock -> AgentTextBlockView(
-                block,
-                contentModifier,
-                chrome = if (flat) MessageChrome.INNER else MessageChrome.BUBBLE,
-                showActions = !flat && agentSummary == null,
-            )
-            is AgentReasoningBlock -> AgentReasoningBlockView(block, contentModifier)
-            is AgentEventBlock -> AgentEventBlockView(block, contentModifier)
-            is CliOutputBlock -> CliOutputBlockView(block, contentModifier)
-            is GeneratedImageBlock -> GeneratedImageBlockView(block, contentModifier)
-            is CodexReviewBlock -> CodexReviewBlockView(block, contentModifier)
-            is ToolCallBlock -> ToolCallBlockView(block, basePath, contentModifier, processSteps, flat)
-            is ToolGroupBlock -> ToolGroupBlockView(block, basePath, contentModifier, flat)
-        }
-    }
-    val showSummary = !flat && agentSummary != null && onOpenAgentSummary != null
-    if (showSummary) {
-        Column(modifier = modifier.fillMaxWidth()) {
-            render(Modifier)
-            AgentReplySummaryRow(agentSummary!!, onOpenAgentSummary!!)
-        }
-    } else {
-        render(modifier)
+    when (block) {
+        is UserTextBlock -> UserTextBlockView(block, modifier, onMore = onMore)
+        is AgentTextBlock -> AgentTextBlockView(
+            block,
+            modifier,
+            chrome = if (flat) MessageChrome.INNER else MessageChrome.BUBBLE,
+            showActions = !flat,
+        )
+        is AgentReasoningBlock -> AgentReasoningBlockView(block, modifier)
+        is AgentEventBlock -> AgentEventBlockView(block, modifier)
+        is CliOutputBlock -> CliOutputBlockView(block, modifier)
+        is GeneratedImageBlock -> GeneratedImageBlockView(block, modifier)
+        is CodexReviewBlock -> CodexReviewBlockView(block, modifier)
+        is ToolCallBlock -> ToolCallBlockView(block, basePath, modifier, processSteps, flat)
+        is ToolGroupBlock -> ToolGroupBlockView(block, basePath, modifier, flat)
     }
 }

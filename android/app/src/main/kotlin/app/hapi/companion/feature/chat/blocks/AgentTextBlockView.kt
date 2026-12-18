@@ -42,18 +42,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
-import app.hapi.companion.di.LocalChatDisplay
-import app.hapi.companion.feature.chat.LocalChatInspection
 import app.hapi.companion.feature.chat.LocalChatInteractions
 import app.hapi.companion.feature.chat.MessageChrome
 import app.hapi.companion.feature.chat.MessageFrame
-import app.hapi.companion.feature.chat.messagePreview
 import app.hapi.companion.ui.markdown.Markdown
 import app.hapi.companion.ui.markdown.richBlockCopyText
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.spacing
-import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.AgentTextBlock
 
@@ -69,11 +65,7 @@ fun AgentTextBlockView(
     chrome: MessageChrome = MessageChrome.BUBBLE,
     showActions: Boolean = true,
 ) {
-    val inspection = LocalChatInspection.current
     val interactions = LocalChatInteractions.current
-    val showFullTextEntry = LocalChatDisplay.current.showFullTextEntry
-    val preview = remember(block.text) { messagePreview(block.text) }
-    val fullText = if (showFullTextEntry) preview.text else block.text
     val copyText = remember(block.text) { richBlockCopyText(block.text) }
     MessageFrame(
         text = copyText,
@@ -85,21 +77,13 @@ fun AgentTextBlockView(
         probeId = block.id,
     ) {
         RichBlockMarkdown(
-            text = fullText,
+            text = block.text,
             onAction = interactions?.submitAction,
             onOpenArtifact = interactions?.openArtifact,
             onDownloadArtifact = interactions?.downloadArtifact,
             onShareArtifact = interactions?.shareArtifact,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (showFullTextEntry && preview.end < block.text.length) {
-            HapiTextButton(
-                onClick = { inspection?.openMessage(block.id) },
-                enabled = inspection != null,
-            ) {
-                Text(stringResource(R.string.chat_view_full_message))
-            }
-        }
     }
 }
 
@@ -161,31 +145,41 @@ fun AgentReasoningBlockView(block: AgentReasoningBlock, modifier: Modifier = Mod
             )
         }
         if (expanded) {
-            Row(
+            ReasoningBody(
+                block = block,
+                modifier = Modifier.padding(top = MaterialTheme.spacing.xs),
+            )
+        }
+    }
+}
+
+/**
+ * 思考正文：引用式竖线 + 弱化色 Markdown，永久展开（过程第二层的「查看思考」）。
+ * 与 Markdown blockquote 同一视觉语言，读作「背景材料」而不是另一条消息。
+ */
+@Composable
+internal fun ReasoningBody(block: AgentReasoningBlock, modifier: Modifier = Modifier) {
+    val hint = MaterialTheme.hapi.hint
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = MaterialTheme.spacing.md)
+                .width(2.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(1.dp))
+                .background(hint.copy(alpha = 0.30f)),
+        )
+        CompositionLocalProvider(LocalContentColor provides hint) {
+            Markdown(
+                text = block.text,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
-                    .padding(top = MaterialTheme.spacing.xs),
-            ) {
-                // 引用式竖线（与 Markdown blockquote 同一视觉语言），让展开的
-                // 思考内容一眼读作「背景材料」而不是另一条消息。
-                Box(
-                    modifier = Modifier
-                        .padding(start = MaterialTheme.spacing.md)
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(hint.copy(alpha = 0.30f)),
-                )
-                CompositionLocalProvider(LocalContentColor provides hint) {
-                    Markdown(
-                        text = block.text,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = MaterialTheme.spacing.md),
-                    )
-                }
-            }
+                    .weight(1f)
+                    .padding(start = MaterialTheme.spacing.md),
+            )
         }
     }
 }

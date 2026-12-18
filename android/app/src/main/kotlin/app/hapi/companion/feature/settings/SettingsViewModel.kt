@@ -229,6 +229,26 @@ class SettingsViewModel(
         scope.launch { themePrefs.setDebugDayHour(hour) }
     }
 
+    fun setSkyStarsEnabled(enabled: Boolean) {
+        scope.launch { themePrefs.setSkyStarsEnabled(enabled) }
+    }
+
+    fun setSkyDipperEnabled(enabled: Boolean) {
+        scope.launch { themePrefs.setSkyDipperEnabled(enabled) }
+    }
+
+    fun setSkyNebulaEnabled(enabled: Boolean) {
+        scope.launch { themePrefs.setSkyNebulaEnabled(enabled) }
+    }
+
+    fun setSkyMeteorEnabled(enabled: Boolean) {
+        scope.launch { themePrefs.setSkyMeteorEnabled(enabled) }
+    }
+
+    fun setSkyCandleEnabled(enabled: Boolean) {
+        scope.launch { themePrefs.setSkyCandleEnabled(enabled) }
+    }
+
     fun setHideArchived(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setHideArchived(enabled) }
     }
@@ -280,14 +300,6 @@ class SettingsViewModel(
         scope.launch { notificationPrefs.setScheduleDigest(enabled) }
     }
 
-    fun setShowFullTextEntry(enabled: Boolean) {
-        scope.launch { chatDisplayPrefs.setShowFullTextEntry(enabled) }
-    }
-
-    fun setAgentDetailLevel(level: AgentDetailLevel) {
-        scope.launch { chatDisplayPrefs.setAgentDetailLevel(level) }
-    }
-
     fun setQuietMarkdownBlocks(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setQuietMarkdownBlocks(enabled) }
     }
@@ -304,14 +316,6 @@ class SettingsViewModel(
         scope.launch { chatDisplayPrefs.setTablePreview(enabled) }
     }
 
-    fun setFoldProcess(enabled: Boolean) {
-        scope.launch { chatDisplayPrefs.setFoldProcess(enabled) }
-    }
-
-    fun setProseOnly(enabled: Boolean) {
-        scope.launch { chatDisplayPrefs.setProseOnly(enabled) }
-    }
-
     fun setCompletionChime(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setCompletionChime(enabled) }
     }
@@ -326,10 +330,6 @@ class SettingsViewModel(
 
     fun setAutoDownloadWifiOnly(enabled: Boolean) {
         scope.launch { chatDisplayPrefs.setAutoDownloadWifiOnly(enabled) }
-    }
-
-    fun setCollapseLongUserMessages(enabled: Boolean) {
-        scope.launch { chatDisplayPrefs.setCollapseLongUserMessages(enabled) }
     }
 
     fun setHardwareEnterSends(enabled: Boolean) {

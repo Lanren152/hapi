@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -306,6 +307,8 @@ data class HapiBackdropColors(
     val daySkyAlphaLift: Float = 0f,
     /** 星光的最大透明度（0 = 不画）。只有琉璃深色季开，且只在真实夜里出现。 */
     val starAlpha: Float = 0f,
+    /** 夜间星云的最大透明度（0 = 不画）。随 24 小时旋转与漂移，只在深色琉璃夜幕出现。 */
+    val nebulaAlpha: Float = 0f,
     /**
      * 夜晚下半屏烛光的最大透明度（V2.1，0 = 不画）。
      * 浅色季也保留：只托住底部玻璃，不进星空。
@@ -324,6 +327,30 @@ val LocalAmbientMotion = staticCompositionLocalOf { true }
 val LocalNightGlow = staticCompositionLocalOf {
     app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK
 }
+
+/** V3：夜空五通道独立开关（星野 / 北斗七星 / 24小时星云 / 流星 / 底部烛光）。 */
+@Immutable
+data class SkyLayerPrefs(
+    val stars: Boolean = true,
+    val dipper: Boolean = true,
+    val nebula: Boolean = true,
+    val meteor: Boolean = true,
+    val candle: Boolean = true,
+)
+
+val LocalHapiSkyLayers = staticCompositionLocalOf { SkyLayerPrefs() }
+
+/** 非 State 滚动微视差容器：列表滚动只写字段，Canvas 绘制阶段读取，零重组开销。 */
+class HapiScrollParallaxHolder {
+    @Volatile
+    var offsetPx: Float = 0f
+
+    fun onScrollDelta(dy: Float) {
+        offsetPx = (offsetPx + dy * 0.35f).coerceIn(-480f, 480f)
+    }
+}
+
+val LocalHapiScrollParallax = staticCompositionLocalOf { HapiScrollParallaxHolder() }
 
 /**
  * 调试用的一天时刻覆盖（V2.1 §3.3）：0–24 小时，null = 跟随系统时钟。
@@ -350,13 +377,15 @@ data class HapiDayLight(
     val y: Float,
     val color: Color,
     val intensity: Float,
+    /** V3：随太阳高度角变化的投影长度倍率（正午 0.78 收紧，早晚 1.24 舒展）。 */
+    val shadowScale: Float = 1f,
 )
 
 val LocalHapiLight = androidx.compose.runtime.compositionLocalOf {
-    HapiDayLight(x = 0.5f, y = 0.08f, color = Color.White, intensity = 0.8f)
+    HapiDayLight(x = 0.5f, y = 0.08f, color = Color.White, intensity = 0.8f, shadowScale = 1f)
 }
 
-/** 由小时数推主光源：位置走六段轨迹，颜色取天色并混入傍晚暖调。 */
+/** 由小时数推主光源：位置走六段轨迹，颜色取天色并混入傍晚暖调，同步计算太阳高度角投影倍率。 */
 internal fun hapiLightAt(hours: Float): HapiDayLight {
     val position = hapiDayLightPosition(hours)
     val sky = hapiDaySkyTint(hours)
@@ -364,7 +393,11 @@ internal fun hapiLightAt(hours: Float): HapiDayLight {
     val color = lerp(sky, Color(0xFFFFB168), warm * 0.55f)
     // 正午天色接近纯白，最亮；深夜蓝亮度低，沿口自然收暗。
     val intensity = (0.35f + 0.65f * sky.luminance()).coerceIn(0f, 1f)
-    return HapiDayLight(position.x, position.y, color, intensity)
+    // 正午（12:30）太阳高度角最高，投影最短（0.78x）；早晚低斜时拉长至 1.24x。
+    val h = ((hours % 24f) + 24f) % 24f
+    val noonDist = (abs(h - 12.5f) / 6.5f).coerceIn(0f, 1f)
+    val shadowScale = lerpF(0.78f, 1.24f, noonDist)
+    return HapiDayLight(position.x, position.y, color, intensity, shadowScale)
 }
 
 @Immutable
@@ -394,20 +427,26 @@ internal fun ambientMotionPhase(
  */
 val LocalHapiAmbientClock = staticCompositionLocalOf<State<Float>?> { null }
 
+/** 根层缓存的系统动画开关，避免转场遮罩挂起 HapiBackdrop 时反复走 Settings.Global IPC 与注册 ContentObserver。 */
+val LocalSystemAnimationsEnabled = staticCompositionLocalOf<Boolean?> { null }
+
 /**
  * 呼吸 + 路径 + 形变（2026-11-11 定稿）。
  *
  * - **20fps 上限**：慢动作在 20 和 120 帧之间看不出差别，省一半重绘。
  * - **退到后台停**、**系统关动画就静止**、**用户关「背景流动」只留呼吸**。
  * - 读数只在 Canvas 的绘制阶段被读，动画不会触发内容重组；背景单独一层
- *   graphicsLayer，重绘只碰这一层。
+ *   graphicsLayer 并严格裁切至自身边界，防止转场页外的大半径光斑溢到首页。
  */
 @Composable
 fun HapiBackdrop(modifier: Modifier = Modifier) {
     val colors = LocalHapiBackdrop.current
     val ambientMotion = LocalAmbientMotion.current
     val nightGlow = LocalNightGlow.current
-    val systemAnimationsEnabled = rememberSystemAnimationsEnabled().value
+    val skyLayers = LocalHapiSkyLayers.current
+    val scrollParallax = LocalHapiScrollParallax.current
+    val systemAnimationsEnabled =
+        LocalSystemAnimationsEnabled.current ?: rememberSystemAnimationsEnabled().value
     val sharedClock = LocalHapiAmbientClock.current
     val clock = sharedClock ?: rememberAmbientClock(systemAnimationsEnabled)
     // 主题层建的时刻状态优先：玻璃沿口和背景必须吃同一个值。
@@ -415,8 +454,10 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
     Canvas(
         modifier
             .fillMaxSize()
+            // 严格裁切在自身边界内：转场遮罩位于屏外或滑入途中时，大半径径向光斑绝不溢到邻页造成闪亮。
+            .clipToBounds()
             // 单独一层：每帧只重画背景，不连累上面的列表和文字。
-            .graphicsLayer(),
+            .graphicsLayer { clip = true },
     ) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         drawRect(
@@ -513,38 +554,60 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
                 )
             }
         }
-        // 夜空星点 + 流星（2026-12-13 曹大人）：只在琉璃深色季，只在真实
-        // 夜里出现，跟窗光同一套钟点规矩。流动关掉时星星定格、流星不出现。
-        if (colors.starAlpha > 0f) {
-            val night = when (nightGlow) {
-                app.hapi.companion.feature.settings.NightGlowMode.OFF -> 0f
-                app.hapi.companion.feature.settings.NightGlowMode.DARK_ALWAYS ->
-                    if (darkBackdrop) 1f else 0f
-                app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK ->
-                    hapiStarVisibility(dayHours.value)
+        // 白天浅色高阶光影（V3）：清晨与午后窗棂斜影微摇 + 日间云影慢掠。
+        if (!darkBackdrop && colors.daySky) {
+            drawHapiDayCaustics(
+                hours = dayHours.value,
+                seconds = if (moving) seconds else 0f,
+            )
+            if (moving) {
+                drawHapiDayCloudDrift(seconds = seconds)
             }
-            if (night > 0.001f) {
-                drawHapiStars(
+        }
+        // 夜幕五通道独立渲染（V3 解耦）：星野、北斗七星、24小时星云、流星、底部烛光各自独立控制。
+        val night = when (nightGlow) {
+            app.hapi.companion.feature.settings.NightGlowMode.OFF -> 0f
+            app.hapi.companion.feature.settings.NightGlowMode.DARK_ALWAYS ->
+                if (darkBackdrop) 1f else 0f
+            app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK ->
+                hapiStarVisibility(dayHours.value)
+        }
+        val parallaxPx = scrollParallax.offsetPx.coerceIn(-480f, 480f)
+        if (night > 0.001f) {
+            // 1. 夜间星云（可脱离星星单独开启，呈现暗夜极光质感）
+            if (skyLayers.nebula && colors.nebulaAlpha > 0f) {
+                drawHapiNebula(
+                    hours = dayHours.value,
+                    seconds = if (moving) seconds else 0f,
+                    strength = colors.nebulaAlpha * night,
+                    parallaxY = parallaxPx * 0.032f,
+                )
+            }
+            // 2. 上半屏集中星野（76 颗背景星）
+            if (skyLayers.stars && colors.starAlpha > 0f) {
+                drawHapiStarfield(
                     seconds = if (moving) seconds else 0f,
                     strength = colors.starAlpha * night,
                     densityScale = density,
+                    parallaxY = parallaxPx * 0.018f,
                 )
-                if (moving) {
-                    hapiMeteorAt(seconds)?.let { drawHapiMeteor(it, density) }
-                }
             }
-        }
-        // 下半屏烛光（V2.1）：暖琥珀底光，8–12 秒极慢呼吸，小幅左右轻摆。
-        // 托住输入条、归档胶囊与 FAB；浅色季也保留，只是不进星空。
-        if (colors.candleAlpha > 0f) {
-            val night = when (nightGlow) {
-                app.hapi.companion.feature.settings.NightGlowMode.OFF -> 0f
-                app.hapi.companion.feature.settings.NightGlowMode.DARK_ALWAYS ->
-                    if (darkBackdrop) 1f else 0f
-                app.hapi.companion.feature.settings.NightGlowMode.NIGHT_DARK ->
-                    hapiStarVisibility(dayHours.value)
+            // 3. 北斗七星（7+1 颗恒星 + 呼吸式星官连线 + 限量十字星芒）
+            if (skyLayers.dipper && colors.starAlpha > 0f) {
+                drawHapiBigDipper(
+                    hours = dayHours.value,
+                    seconds = if (moving) seconds else 0f,
+                    strength = colors.starAlpha * night,
+                    densityScale = density,
+                    parallaxY = parallaxPx * 0.048f,
+                )
             }
-            if (night > 0.001f) {
+            // 4. 流星（完全独立于星野开关，流动开启时划过上半屏）
+            if (skyLayers.meteor && colors.starAlpha > 0f && moving) {
+                hapiMeteorAt(seconds)?.let { drawHapiMeteor(it, density) }
+            }
+            // 5. 下半屏暖琥珀烛光
+            if (skyLayers.candle && colors.candleAlpha > 0f) {
                 val breath = if (animate) 0.5f + 0.5f * sin(seconds / 10f * TWO_PI) else 0.6f
                 val sway = if (moving) sin(seconds / 23f * TWO_PI) * 0.02f else 0f
                 val alpha = colors.candleAlpha * night * (0.78f + 0.22f * breath)
@@ -570,8 +633,8 @@ fun HapiBackdrop(modifier: Modifier = Modifier) {
     }
 }
 
-/** 星点数量：够成「一片夜」，不抢卡片。 */
-private const val STAR_COUNT = 30
+/** 星点数量：76 颗背景星野 + 8 颗北斗七星（含开阳辅星），共 84 颗，上半屏密集、下半屏稀疏。 */
+private const val STAR_COUNT = 76
 
 /** 一颗星：位置、粗细（dp）、闪烁相位与周期、亮度权重、冷暖 0–1。 */
 private data class HapiStar(
@@ -584,51 +647,193 @@ private data class HapiStar(
     val warmth: Float,
 )
 
-/** 固定种子生成：每次启动星图一致，不会开场乱跳。
- *  星点集中在上半屏（2026-12-13 曹大人：天空在上面）：用 r² 压向顶部，
- *  越往下越稀，最低到 58% 高度收住。 */
+/** 北斗七星在当前时刻的一颗恒星投影（用于绘制与单测校验）。 */
+internal data class BigDipperStarFrame(
+    val x: Float,
+    val y: Float,
+    val radiusDp: Float,
+    val brightness: Float,
+    val isAlcor: Boolean = false,
+)
+
+/**
+ * 北斗七星相对几何坐标（天枢 Dubhe → 天璇 Merak → 天玑 Phecda → 天权 Megrez →
+ * 玉衡 Alioth → 开阳 Mizar → 摇光 Alkaid），围绕北天极极点定义。
+ */
+private data class DipperTemplate(
+    val dx: Float,
+    val dy: Float,
+    val radiusDp: Float,
+    val brightness: Float,
+    val isAlcor: Boolean = false,
+)
+
+private val BIG_DIPPER_TEMPLATE: List<DipperTemplate> = listOf(
+    DipperTemplate(dx = 0.095f, dy = -0.052f, radiusDp = 1.48f, brightness = 0.96f), // 天枢 Dubhe
+    DipperTemplate(dx = 0.092f, dy = -0.012f, radiusDp = 1.38f, brightness = 0.90f), // 天璇 Merak
+    DipperTemplate(dx = 0.042f, dy = -0.004f, radiusDp = 1.35f, brightness = 0.88f), // 天玑 Phecda
+    DipperTemplate(dx = 0.032f, dy = -0.038f, radiusDp = 1.15f, brightness = 0.72f), // 天权 Megrez（最暗一星）
+    DipperTemplate(dx = -0.014f, dy = -0.048f, radiusDp = 1.48f, brightness = 0.98f), // 玉衡 Alioth（最亮一星）
+    DipperTemplate(dx = -0.056f, dy = -0.064f, radiusDp = 1.40f, brightness = 0.92f), // 开阳 Mizar
+    DipperTemplate(dx = -0.064f, dy = -0.072f, radiusDp = 0.72f, brightness = 0.56f, isAlcor = true), // 辅 Alcor
+    DipperTemplate(dx = -0.104f, dy = -0.052f, radiusDp = 1.46f, brightness = 0.95f), // 摇光 Alkaid
+)
+
+/**
+ * 计算北斗七星在指定小时 [hours] 的屏幕归一化坐标：
+ * 围绕上半屏右上开阔区北天极（0.76, 0.22）随 24 小时周日视运动缓慢旋转。
+ */
+internal fun bigDipperStarsAt(hours: Float): List<BigDipperStarFrame> {
+    val h = ((hours % 24f) + 24f) % 24f
+    // 24 小时旋转 2π，21:00 时斗勺姿态舒展且完全避开顶部标题胶囊与状态栏。
+    val angle = ((h - 21f) / 24f) * TWO_PI
+    val cosA = cos(angle)
+    val sinA = sin(angle)
+    val poleX = 0.76f
+    val poleY = 0.22f
+    return BIG_DIPPER_TEMPLATE.map { star ->
+        // 纵横比补偿（1080x2400 ≈ 1:2.22），旋转时保持北斗七星斗勺比例不变形。
+        val rx = star.dx * cosA - star.dy * sinA
+        val ry = (star.dx * sinA + star.dy * cosA) * 0.52f
+        BigDipperStarFrame(
+            x = poleX + rx,
+            y = poleY + ry,
+            radiusDp = star.radiusDp,
+            brightness = star.brightness,
+            isAlcor = star.isAlcor,
+        )
+    }
+}
+
+/** 固定种子生成：上半屏集中（88% 在 y < 0.48），下半屏仅保留极少微星（12% 在 y >= 0.48）。 */
 private val HAPI_STARS: List<HapiStar> = run {
-    val random = java.util.Random(20261213L)
-    List(STAR_COUNT) {
-        val yRoll = random.nextFloat()
+    val random = java.util.Random(20261215L)
+    List(STAR_COUNT) { index ->
+        val upperSky = index < (STAR_COUNT * 88) / 100
+        val y = if (upperSky) {
+            val roll = random.nextFloat()
+            0.025f + roll * roll * 0.44f
+        } else {
+            0.50f + random.nextFloat() * 0.36f
+        }
+        val tier = random.nextFloat()
+        val radiusDp = when {
+            !upperSky -> 0.45f + random.nextFloat() * 0.35f
+            tier > 0.84f -> 1.10f + random.nextFloat() * 0.38f // 亮星
+            tier > 0.42f -> 0.75f + random.nextFloat() * 0.32f // 中星
+            else -> 0.45f + random.nextFloat() * 0.28f         // 星尘
+        }
+        val gain = when {
+            !upperSky -> 0.28f + random.nextFloat() * 0.26f
+            tier > 0.84f -> 0.82f + random.nextFloat() * 0.18f
+            tier > 0.42f -> 0.55f + random.nextFloat() * 0.25f
+            else -> 0.32f + random.nextFloat() * 0.24f
+        }
         HapiStar(
-            x = 0.04f + random.nextFloat() * 0.92f,
-            y = 0.02f + yRoll * yRoll * 0.56f,
-            radiusDp = 0.55f + random.nextFloat() * 0.6f,
+            x = 0.03f + random.nextFloat() * 0.94f,
+            y = y,
+            radiusDp = radiusDp,
             phase = random.nextFloat() * TWO_PI,
-            periodSeconds = 5f + random.nextFloat() * 7f,
-            gain = 0.5f + random.nextFloat() * 0.5f,
+            periodSeconds = 4.5f + random.nextFloat() * 7.5f,
+            gain = gain,
             warmth = random.nextFloat(),
         )
     }
 }
 
 /**
- * 画夜空星点（2026-12-13 曹大人：看不出来，明灭要明显）：实心亮核为主，
- * 大星带一圈柔光；每颗按 5–12 秒周期明灭，亮度在 0.35–1 之间摆，看得见
- * 在闪。动效关掉时 [seconds] 传 0，星星定格在中等亮度不闪。
+ * 夜间随 24 小时滚动与旋转的星云（2026-12-15；V3 支持滚动微视差）：
+ * 两条低频冷碧与暮靛椭圆星云，沿 24 小时轨道缓慢巡移并随呼吸微幅起伏，
+ * 集中在上半屏，克制不抢卡片文字。
  */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiStars(
+private fun DrawScope.drawHapiNebula(
+    hours: Float,
+    seconds: Float,
+    strength: Float,
+    parallaxY: Float = 0f,
+) {
+    val h = ((hours % 24f) + 24f) % 24f
+    // 夜间进程：19:30 -> 05:30 映射到 0..1，驱动星云自东向西缓缓横移。
+    val nightSpan = if (h >= 19.5f) (h - 19.5f) / 10f else ((h + 4.5f) / 10f).coerceIn(0f, 1f)
+    val drift = sin(nightSpan * PI.toFloat())
+    val waveA = if (seconds > 0f) sin(seconds / 28f * TWO_PI) else 0f
+    val waveB = if (seconds > 0f) sin(seconds / 36f * TWO_PI + 1.4f) else 0f
+
+    // 第一团：清冷碧青星云（环绕北斗七星一带）
+    val centerA = Offset(
+        size.width * (0.78f - 0.36f * nightSpan + 0.02f * waveA),
+        size.height * (0.24f - 0.06f * drift + 0.015f * waveB) + parallaxY,
+    )
+    val radiusA = max(size.width, size.height) * 0.44f
+    val alphaA = (strength * (0.85f + 0.15f * waveA)).coerceIn(0f, 0.45f)
+    withTransform({
+        translate(centerA.x, centerA.y)
+        rotate(-22f + 18f * nightSpan + 3f * waveA, pivot = Offset.Zero)
+        scale(1.45f, 0.52f, pivot = Offset.Zero)
+    }) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color(0xFF56B8A8).copy(alpha = alphaA),
+                0.45f to Color(0xFF3A8F9E).copy(alpha = alphaA * 0.50f),
+                1f to Color.Transparent,
+                center = Offset.Zero,
+                radius = radiusA,
+            ),
+            radius = radiusA,
+            center = Offset.Zero,
+        )
+    }
+
+    // 第二团：暮空靛紫星云（左侧呼应，形成斜向银河带层次）
+    val centerB = Offset(
+        size.width * (0.24f + 0.30f * nightSpan - 0.02f * waveB),
+        size.height * (0.16f + 0.08f * drift) + parallaxY * 0.78f,
+    )
+    val radiusB = max(size.width, size.height) * 0.40f
+    val alphaB = (strength * 0.78f * (0.85f + 0.15f * waveB)).coerceIn(0f, 0.40f)
+    withTransform({
+        translate(centerB.x, centerB.y)
+        rotate(16f - 14f * nightSpan + 2.5f * waveB, pivot = Offset.Zero)
+        scale(1.38f, 0.48f, pivot = Offset.Zero)
+    }) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color(0xFF6B7CC4).copy(alpha = alphaB),
+                0.45f to Color(0xFF4B649E).copy(alpha = alphaB * 0.48f),
+                1f to Color.Transparent,
+                center = Offset.Zero,
+                radius = radiusB,
+            ),
+            radius = radiusB,
+            center = Offset.Zero,
+        )
+    }
+}
+
+/**
+ * 画上半屏集中星野（76 颗背景星，独立于北斗七星与流星开关）。
+ */
+private fun DrawScope.drawHapiStarfield(
     seconds: Float,
     strength: Float,
     densityScale: Float,
+    parallaxY: Float = 0f,
 ) {
     HAPI_STARS.forEach { star ->
         val pulse = if (seconds > 0f) {
             0.5f + 0.5f * sin(seconds / star.periodSeconds * TWO_PI + star.phase)
         } else {
-            0.7f
+            0.75f
         }
-        val alpha = strength * star.gain * (0.35f + 0.65f * pulse)
+        val alpha = strength * star.gain * (0.38f + 0.62f * pulse)
         if (alpha <= 0.01f) return@forEach
-        val center = Offset(size.width * star.x, size.height * star.y)
-        val coreColor = lerp(Color(0xFFE8F0FF), Color(0xFFFFF3DF), star.warmth * 0.35f)
-        // 大星外圈柔光：亮核 + 光晕，才不会读成一个孤零零的白点。
-        if (star.gain >= 0.75f) {
-            val haloRadius = star.radiusDp * densityScale * 3.6f
+        val center = Offset(size.width * star.x, size.height * star.y + parallaxY)
+        val coreColor = lerp(Color(0xFFEAF3FF), Color(0xFFFFF4E0), star.warmth * 0.32f)
+        if (star.gain >= 0.72f) {
+            val haloRadius = star.radiusDp * densityScale * 3.8f
             drawCircle(
                 brush = Brush.radialGradient(
-                    0f to coreColor.copy(alpha = alpha * 0.5f),
+                    0f to coreColor.copy(alpha = alpha * 0.52f),
                     1f to coreColor.copy(alpha = 0f),
                     center = center,
                     radius = haloRadius,
@@ -641,15 +846,191 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHapiStars(
             color = coreColor,
             radius = star.radiusDp * densityScale,
             center = center,
-            alpha = alpha.coerceIn(0f, 0.9f),
+            alpha = alpha.coerceIn(0f, 0.95f),
         )
     }
 }
 
-/** 流星：一片天里每 30–45 秒一颗，划过一秒上下，只在流动开着时出现。
- *  和星点同在上半屏（2026-12-13 曹大人：天空在上面）。
- *  V2 §P0.6：间隔从 7–16 秒放宽到 30–45 秒——流星是惊喜，不是节拍器；
- *  首颗落在 6–10 秒，进夜间模式后不用干等半分钟才看见一次。 */
+/** 北斗七星呼吸式星官连线透明度：入场前 3.2 秒及每 36 秒周期波峰温和浮现，平时收至极淡隐线。 */
+internal fun bigDipperLineAlpha(seconds: Float, strength: Float): Float {
+    if (strength <= 0.001f) return 0f
+    if (seconds <= 0f) return (strength * 0.08f).coerceIn(0f, 0.10f)
+    val cycle = seconds % 36f
+    val pulse = if (cycle < 3.2f) {
+        sin((cycle / 3.2f) * PI.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    return (strength * (0.03f + 0.16f * pulse)).coerceIn(0f, 0.18f)
+}
+
+/**
+ * 画北斗七星（V3 独立层）：
+ * 7 颗主星 + 开阳辅星，呼吸式星官连线，按真实光谱区分冷暖星色，仅最亮 3 颗主星带细锐十字星芒。
+ */
+private fun DrawScope.drawHapiBigDipper(
+    hours: Float,
+    seconds: Float,
+    strength: Float,
+    densityScale: Float,
+    parallaxY: Float = 0f,
+) {
+    val dipper = bigDipperStarsAt(hours)
+    val mainDipper = dipper.filter { !it.isAlcor }
+    val lineAlpha = bigDipperLineAlpha(seconds, strength)
+    if (lineAlpha > 0.004f && mainDipper.size >= 7) {
+        val lineColor = Color(0xFFBFE2F2).copy(alpha = lineAlpha)
+        val segments = listOf(0 to 1, 1 to 2, 2 to 3, 3 to 0, 3 to 4, 4 to 5, 5 to 6)
+        val strokeW = 0.72f * densityScale
+        segments.forEach { (a, b) ->
+            val p0 = Offset(size.width * mainDipper[a].x, size.height * mainDipper[a].y + parallaxY)
+            val p1 = Offset(size.width * mainDipper[b].x, size.height * mainDipper[b].y + parallaxY)
+            drawLine(
+                color = lineColor,
+                start = p0,
+                end = p1,
+                strokeWidth = strokeW,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+    dipper.forEachIndexed { idx, star ->
+        val pulse = if (seconds > 0f) {
+            0.5f + 0.5f * sin(seconds / (6.5f + idx * 0.7f) * TWO_PI + idx * 0.9f)
+        } else {
+            0.85f
+        }
+        val alpha = (strength * star.brightness * (0.72f + 0.28f * pulse)).coerceIn(0f, 0.98f)
+        if (alpha <= 0.01f) return@forEachIndexed
+        val center = Offset(size.width * star.x, size.height * star.y + parallaxY)
+        // 天枢 Dubhe(0) 偏暖金白，玉衡 Alioth(4) 与摇光 Alkaid(7) 偏清冷蓝白
+        val coreColor = when (idx) {
+            0 -> Color(0xFFFFF3DC)
+            4, 7 -> Color(0xFFECF6FF)
+            else -> Color(0xFFF2F7FF)
+        }
+        val coreR = star.radiusDp * densityScale
+        val haloR = coreR * 4.4f
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to coreColor.copy(alpha = alpha * 0.62f),
+                0.45f to coreColor.copy(alpha = alpha * 0.22f),
+                1f to Color.Transparent,
+                center = center,
+                radius = haloR,
+            ),
+            radius = haloR,
+            center = center,
+        )
+        // 十字星芒收紧到最亮的三颗主星（天枢、玉衡、摇光），主次更克制
+        if (idx == 0 || idx == 4 || idx == 7) {
+            val ray = coreR * 3.5f
+            val rayColor = coreColor.copy(alpha = alpha * 0.44f)
+            drawLine(
+                color = rayColor,
+                start = Offset(center.x - ray, center.y),
+                end = Offset(center.x + ray, center.y),
+                strokeWidth = 0.68f * densityScale,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = rayColor,
+                start = Offset(center.x, center.y - ray),
+                end = Offset(center.x, center.y + ray),
+                strokeWidth = 0.68f * densityScale,
+                cap = StrokeCap.Round,
+            )
+        }
+        drawCircle(
+            color = coreColor,
+            radius = coreR,
+            center = center,
+            alpha = alpha,
+        )
+    }
+}
+
+/**
+ * 白天浅色高阶光影一（V3）：清晨（07:30–11:30）与午后（14:00–17:45）窗棂斜影与叶影微摇。
+ * 峰值透明度 3.8%，随背景流动做 22 秒正弦摆动，模拟阳光穿过窗棂洒进纸面的质感。
+ */
+private fun DrawScope.drawHapiDayCaustics(
+    hours: Float,
+    seconds: Float,
+) {
+    val h = ((hours % 24f) + 24f) % 24f
+    val morning = if (h in 7.5f..11.5f) sin(((h - 7.5f) / 4.0f) * PI.toFloat()) else 0f
+    val afternoon = if (h in 14.0f..17.8f) sin(((h - 14.0f) / 3.8f) * PI.toFloat()) else 0f
+    val envelope = max(morning, afternoon).coerceIn(0f, 1f)
+    if (envelope <= 0.01f) return
+
+    val fromLeft = morning >= afternoon
+    val sway = if (seconds > 0f) sin(seconds / 22f * TWO_PI) else 0f
+    val alpha = 0.038f * envelope * (0.85f + 0.15f * sway)
+    val baseAngle = if (fromLeft) -28f + 2.5f * sway else 26f - 2.5f * sway
+    val anchorX = if (fromLeft) size.width * 0.18f else size.width * 0.82f
+    val anchorY = size.height * 0.06f
+    val beamColor = if (fromLeft) Color(0xFFFFFBF0) else Color(0xFFFFF3DC)
+
+    withTransform({
+        translate(anchorX, anchorY)
+        rotate(baseAngle, pivot = Offset.Zero)
+    }) {
+        val beamOffsets = listOf(-95f, 0f, 95f)
+        val beamWidths = listOf(42f, 58f, 36f)
+        val beamLength = max(size.width, size.height) * 0.72f
+        beamOffsets.forEachIndexed { idx, xOff ->
+            val w = beamWidths[idx]
+            val localAlpha = alpha * (if (idx == 1) 1f else 0.72f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to beamColor.copy(alpha = localAlpha),
+                    0.55f to beamColor.copy(alpha = localAlpha * 0.45f),
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = beamLength,
+                ),
+                topLeft = Offset(xOff - w / 2f, 0f),
+                size = androidx.compose.ui.geometry.Size(w, beamLength),
+            )
+        }
+    }
+}
+
+/**
+ * 白天浅色高阶光影二（V3）：日间云影/日光斑慢掠，每 32 秒斜掠上半屏一次，替代夜间流星的日间节奏。
+ */
+private fun DrawScope.drawHapiDayCloudDrift(seconds: Float) {
+    if (seconds <= 0f) return
+    val cycle = seconds % 32f
+    if (cycle > 4.8f) return
+    val p = (cycle / 4.8f).coerceIn(0f, 1f)
+    val envelope = sin(p * PI.toFloat()).coerceIn(0f, 1f)
+    val alpha = 0.028f * envelope
+    if (alpha <= 0.001f) return
+    val cx = size.width * lerpF(0.15f, 0.85f, p)
+    val cy = size.height * lerpF(0.10f, 0.34f, p)
+    val radius = max(size.width, size.height) * 0.42f
+    withTransform({
+        translate(cx, cy)
+        rotate(-16f, pivot = Offset.Zero)
+        scale(1.5f, 0.55f, pivot = Offset.Zero)
+    }) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color(0xFFFFFFFF).copy(alpha = alpha),
+                0.5f to Color(0xFFFFF8EA).copy(alpha = alpha * 0.45f),
+                1f to Color.Transparent,
+                center = Offset.Zero,
+                radius = radius,
+            ),
+            radius = radius,
+            center = Offset.Zero,
+        )
+    }
+}
+
+/** 流星：V3 独立层，每 14–22 秒一颗，进夜间模式后 2.5–4.5 秒出现首颗，只在流动开着时出现。 */
 private data class HapiMeteorEvent(
     val startSeconds: Float,
     val durationSeconds: Float,
@@ -662,12 +1043,12 @@ private data class HapiMeteorEvent(
 private val HAPI_METEORS: List<HapiMeteorEvent> = run {
     val random = java.util.Random(20261214L)
     val events = mutableListOf<HapiMeteorEvent>()
-    var t = 6f + random.nextFloat() * 4f
+    var t = 2.5f + random.nextFloat() * 2.0f
     while (t < 1800f) {
         val toLeft = random.nextBoolean()
         events += HapiMeteorEvent(
             startSeconds = t,
-            durationSeconds = 0.8f + random.nextFloat() * 0.5f,
+            durationSeconds = 0.85f + random.nextFloat() * 0.45f,
             x0 = if (toLeft) {
                 0.25f + random.nextFloat() * 0.65f
             } else {
@@ -677,7 +1058,7 @@ private val HAPI_METEORS: List<HapiMeteorEvent> = run {
             dx = (0.16f + random.nextFloat() * 0.12f) * (if (toLeft) -1f else 1f),
             dy = 0.05f + random.nextFloat() * 0.08f,
         )
-        t += 30f + random.nextFloat() * 15f
+        t += 14f + random.nextFloat() * 8f
     }
     events
 }
