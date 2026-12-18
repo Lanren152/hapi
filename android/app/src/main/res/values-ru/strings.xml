@@ -1707,4 +1707,21 @@
     <string name="chat_model_error_bridge">Мост и повтор</string>
     <string name="chat_model_error_bridging">Мост…</string>
     <string name="chat_model_error_failed">Не удалось обновить ошибку модели</string>
+    <string name="mascot_status_attention">Ожидает одобрения · %1$d</string>
+    <string name="mascot_status_thinking">Думает…</string>
+    <string name="mascot_status_tool_named">Выполняет %1$s</string>
+    <string name="mascot_status_working">Работает…</string>
+    <string name="process_tail_steps">Процесс · %1$d шаг.</string>
+    <string name="process_overview_default_agent">Агент</string>
+    <string name="process_overview_stats_loaded">Загружено %1$d ходов · мыслей %2$d · инстр. %3$d</string>
+    <string name="process_overview_stats_total">Всего %1$d ходов · мыслей %2$d · инстр. %3$d</string>
+    <string name="process_overview_running_activity">В работе · %1$s</string>
+    <string name="process_overview_running_tools">В работе · инстр. %1$d</string>
+    <string name="process_overview_empty">В этой сессии пока нет записанных шагов процесса.</string>
+    <string name="process_turn_fallback_title">Ход %1$d</string>
+    <string name="process_turn_live_subtitle">Сейчас · %1$s</string>
+    <string name="process_turn_missing">Этот ход больше не находится в загруженном окне.</string>
+    <string name="chat_composer_context_percent">Контекст %1$d%%</string>
+    <string name="chat_composer_context_tokens">Контекст %1$s</string>
+    <string name="chat_context_quota_row">Квота</string>
 </resources>

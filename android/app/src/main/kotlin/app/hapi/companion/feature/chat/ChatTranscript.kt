@@ -126,77 +126,6 @@ private const val HISTORY_KEY = "chat-history-control"
 /** 转录行之间的间距（原 LazyColumn spacedBy；拆行后由每行自己加）。 */
 private val RowGap = 10.dp
 
-/** 过程第二层头行 id 后缀 = `${foldId}#thinking`；思考正文行 id 再跟 `-${stableId}`。 */
-private const val THINKING_HEADER_SUFFIX = "#thinking"
-
-/** 一行在 LazyColumn 视口坐标系里的纵向范围（像素）。 */
-internal data class ThinkingCollapseRowSpan(val key: String, val top: Int, val bottom: Int)
-
-/**
- * 底部「收起思考」浮层应针对哪个过程折叠行（2026-12-16）：
- *
- * 思考正文行（`${foldId}#thinking-${stableId}`）在可用视口内可见、而它顶部那行
- * （`${foldId}#thinking`，带「收起思考」按钮）已滚出可用视口上方时，返回该 foldId；
- * 头行仍可见（+按钮就在眼前）或思考正文已滚出视口时返回 null。
- */
-internal fun thinkingCollapseFoldId(
-    spans: List<ThinkingCollapseRowSpan>,
-    visibleTop: Int,
-    visibleBottom: Int,
-): String? {
-    val headerIds = mutableSetOf<String>()
-    val bodyIds = mutableListOf<String>()
-    spans.forEach { span ->
-        if (span.bottom <= visibleTop || span.top >= visibleBottom) return@forEach
-        val key = span.key
-        if (key.endsWith(THINKING_HEADER_SUFFIX)) {
-            headerIds += key.removeSuffix(THINKING_HEADER_SUFFIX)
-        } else {
-            val marker = "$THINKING_HEADER_SUFFIX-"
-            val cut = key.indexOf(marker)
-            if (cut > 0) bodyIds += key.substring(0, cut)
-        }
-    }
-    return bodyIds.firstOrNull { it !in headerIds }
-}
-
-/** 过程展开后的一行及其所属过程折叠行；isFoldRow = 该行的「过程」折叠按钮本身。 */
-internal data class ProcessCollapseRowSpan(
-    val key: String,
-    val top: Int,
-    val bottom: Int,
-    val foldId: String,
-    val isFoldRow: Boolean = false,
-)
-
-/**
- * 底部「收起过程」浮层应针对哪个过程折叠行（2026-12-16）：
- *
- * 过程区已展开，其「过程」折叠行（`${foldId}#fold`，点它收起整段过程）已滚出
- * 可用视口上方，而它下面至少还有一行（思考头、思考正文、工具、终端）留在视口内
- * 时，返回该 foldId；折叠行本身仍可见（收起按钮就在眼前）或子行都已滚出视口时
- * 返回 null。这样滚到工具列表或回复时，右下角仍能一键收起整段过程。
- */
-internal fun processCollapseFoldId(
-    spans: List<ProcessCollapseRowSpan>,
-    visibleTop: Int,
-    visibleBottom: Int,
-): String? {
-    val visibleFoldRows = mutableSetOf<String>()
-    val visibleChildren = mutableSetOf<String>()
-    spans.forEach { span ->
-        if (span.bottom <= visibleTop || span.top >= visibleBottom) return@forEach
-        if (span.isFoldRow) {
-            visibleFoldRows += span.foldId
-        } else {
-            visibleChildren += span.foldId
-        }
-    }
-    return spans.firstOrNull {
-        !it.isFoldRow && it.foldId in visibleChildren && it.foldId !in visibleFoldRows
-    }?.foldId
-}
-
 /** 布局最后变化之后，等这么久没再变，就认为稳定、清一次读屏缓存。 */
 private const val LayoutSettleDelayMillis = 500L
 
@@ -211,18 +140,14 @@ internal data class SingleItem(val block: VisibleChatBlock) : TranscriptItem {
 }
 
 /**
- * Agent 回合的一「片」（2026-10-08 拆行）。
+ * Agent 回合的一「片」（V4 净化版）：
  *
- * 视觉上仍是**同一个气泡**：[pieceIndex]/[pieceCount] 决定这片画哪段圆角，
- * 片与片在列表里紧挨着（间距由片内 padding 还原），所以看起来没变；
- * 但每片是独立的 LazyColumn 行——读屏焦点走到哪，列表能把哪滚进视野
- * （「一整个回合 = 一个超高行」时滚动请求不生效，见 A11yFocusScrollTest）。
- *
- * 一个回合被拆成：思路/工具等每个整块一片；文本块按**顶层 markdown 块**
- * （自然段、标题、列表、表格、代码块…）各一片。
+ * 一级聊天流只保留正文、图片堆叠、文件/富卡片以及不可折叠的交互卡（待批准权限、
+ * 提问卡、计划卡、子代理）。思考、普通工具调用、工具组、终端输出均迁往二级过程总览
+ * 与三级单轮详情，本回合的步数通过 [processStepCount] 挂在尾行入口上。
  */
 internal data class TurnPieceItem(
-    /** 回合标识 = 回合内第一个块的 stableId（与旧 AgentGroupItem.id 一致）。 */
+    /** 回合标识 = 回合内第一个块的 stableId。 */
     val turnId: String,
     val pieceIndex: Int,
     val pieceCount: Int,
@@ -237,20 +162,14 @@ internal data class TurnPieceItem(
     val createdAt: Long,
     /** 回合最近活动时间（工具完成晚于创建，尾部时间取最大值）。 */
     val lastActivityAt: Long,
-    /** 非空 = 这一片是「单独页面查看全部」入口（展开的工具组尾部，2026-10-09）。 */
-    val groupBrowser: GroupBrowserEntry? = null,
-    /** 非空 = 这一片是「过程」折叠行（思考/工具/终端，2026-10-10）。 */
-    val processFold: ProcessFoldEntry? = null,
-    /** 过程区的碎嘴子：次级文字色渲染（2026-12-09）。 */
-    val chatter: Boolean = false,
     /** 非空 = 连续图片的堆叠卡，列表按时间顺序，最后一张是最新。 */
     val imageStack: List<GeneratedImageBlock>? = null,
-    /** 非空 = 过程第二层顶部「思考 N 次」头行（查看/收起思考）。 */
-    val thinkingHeader: ThinkingHeaderEntry? = null,
-    /** true = 由「查看思考」展开的思考正文（永久展开，不再套折叠）。 */
-    val revealedThinking: Boolean = false,
-    /** 非空 = 这一片属于该过程折叠行（展开后的头行/思考正文/工具/终端子行）。 */
-    val foldOwnerId: String? = null,
+    /** 本回合被收进二/三级的总过程步数（>0 时尾行显示「过程 · N 步」）。 */
+    val processStepCount: Int = 0,
+    /** true = 正在运行的纯过程回合，展示轻量跳动三点等待态。 */
+    val waitingDots: Boolean = false,
+    /** true = 已结束的纯过程回合（无正文无交互卡），只留尾行「过程 · N 步」。 */
+    val processOnly: Boolean = false,
     /** 合成行的显式键（避免片序号变化导致复用错位）；null = 沿用 turnId/#序号。 */
     val rowKey: String? = null,
 ) : TranscriptItem {
@@ -261,64 +180,20 @@ internal data class TurnPieceItem(
 private data class TurnUnit(
     val block: VisibleChatBlock,
     val piece: Int?,
-    /** 「单独页面查看全部」入口片；不参与 copyText/尾部操作的计算。 */
-    val browser: Boolean = false,
-    /** 非空 = 这一格是「过程」折叠行；展开时把 children 接回它后面。 */
-    val foldRun: FoldRun? = null,
-    /**
-     * 过程区里的「碎嘴子」（2026-12-09）：分界点之前的 Agent 正文，
-     * 用次级文字色渲染，跟正文区分开。正文本身不带这个标记。
-     */
-    val chatter: Boolean = false,
     /** 非空 = 连续图片叠成的堆叠卡；block 是其中最新的一张。 */
     val imageStack: List<GeneratedImageBlock>? = null,
-    /** 过程第二层顶部「思考 N 次」头行（合成行，不参与复制正文）。 */
-    val thinkingHeader: ThinkingHeaderEntry? = null,
-    /** 第二层「查看思考」展开的思考正文。 */
-    val revealedThinking: Boolean = false,
-    /** 非空 = 这一格是某个过程折叠行展开后的子行（归属该 foldId）。 */
-    val foldOwnerId: String? = null,
+    val waitingDots: Boolean = false,
+    val processOnly: Boolean = false,
     /** 合成行的显式行键。 */
     val rowKey: String? = null,
-)
-
-/** 「过程」折叠行的展示信息（一回合里一段连续的过程块）。 */
-internal data class ProcessFoldEntry(
-    val id: String,
-    val thinking: Int,
-    val tools: Int,
-    val terminal: Int,
-    /** 这一回合还在跑（2026-12-09）：折叠行尾部显示跑动三点。 */
-    val running: Boolean = false,
-)
-
-/** 过程第二层顶部「思考 N 次」行：foldId 指向它所属的过程折叠行。 */
-internal data class ThinkingHeaderEntry(
-    val foldId: String,
-    val count: Int,
-)
-
-/** 一段连续「过程」（思考/工具/工具组/终端）的折叠载荷。 */
-private data class FoldRun(
-    val id: String,
-    val thinking: Int,
-    val tools: Int,
-    val terminal: Int,
-    val children: List<TurnUnit>,
 )
 
 /**
  * 过程块：思考 / 终端 / 工具组 / **可分组**的工具调用。
  *
- * 不满足 [isEligibleForToolGrouping] 的工具**不参与折叠**（2026-10-11）：待批准的
- * 权限卡（`permission.status == "pending"`）、AskUserQuestion / request_user_input、
- * 子代理 / 计划 / 里程碑工具。这些工具的操作按钮就长在**工具卡内部**
- * （`ToolCallBlockView` 的 `PendingPermissionFooter`），折进「过程」行 = 把批准按钮
- * 藏起来，用户找不到卡就卡死了。判定复用工具组那套，两个口径天然一致
- * （网页端同款修法，见 `web/src/chat/toolGroups.ts`）。
- *
- * [ToolGroupBlock] 永远可以折：分组本身已经过滤过资格（`getGroupingFamily` 返回
- * null 的工具根本进不了组）。
+ * 不满足 [isEligibleForToolGrouping] 的工具**不隐藏**（待批准权限卡、
+ * AskUserQuestion / request_user_input、子代理 / 计划 / 里程碑工具）：这些卡片的
+ * 操作按钮在卡内，必须继续留在一级聊天流里供直接审批与交互。
  */
 private fun isProcessBlock(block: VisibleChatBlock): Boolean = when (block) {
     is AgentReasoningBlock, is CliOutputBlock, is ToolGroupBlock -> true
@@ -326,83 +201,19 @@ private fun isProcessBlock(block: VisibleChatBlock): Boolean = when (block) {
     else -> false
 }
 
-/**
- * 一回合的过程区重排（2026-12-09 初版；2026-12-15 补图片提前归位；2026-12-17 改回按时间分段折叠）：
- *
- * 1. **按真实时间分段**：连续的过程块（思考/可折叠工具/工具组/终端）收成各自的一行
- *    折叠；中间遇到回复文字、图片、不可折叠的交互卡就断开。这样发生在提问卡/正文
- *    之前的过程折在它们上方，之后的过程折在它们下方，不会把折叠行统一拖到回合末尾。
- * 2. **不折的东西原地不动**：回复文字、不可折叠卡（待批准权限、提问、子代理等——
- *    按钮长在卡内部，折起来就点不到）、非图片媒体照原顺序留在流里。
- * 3. **图片归上方视觉区**（2026-12-15）：过程段内（或紧贴过程段边界）的图片（`image/…`）
- *    图片提到该段折叠行上方并参与照片堆叠，display_image 刚发完时不会先落到折叠行
- *    下面、等下一块过程到达才跳上去。被正文或不可折叠卡隔开的图片按原顺序留在原地。
- * 4. **碎嘴子**：最后一个过程块之前的 Agent 正文打上 [TurnUnit.chatter]（次级文字色），
- *    最后一段过程之后的正文是正常正文色。
- * 5. **兜底**：回合里没有过程块时原样返回。
- */
-private fun restructureTurn(turn: List<TurnUnit>): List<TurnUnit> {
-    val lastProcessIndex = turn.indexOfLast { isProcessBlock(it.block) }
-    if (lastProcessIndex < 0) return turn
-
-    fun isImageUnit(unit: TurnUnit): Boolean {
-        val block = unit.block
-        return block is GeneratedImageBlock && block.mimeType.orEmpty().startsWith("image/")
+/** 统计回合内被迁入二/三级过程区的步数。 */
+private fun countProcessSteps(blocks: List<VisibleChatBlock>): Int = blocks.sumOf { block ->
+    when (block) {
+        is AgentReasoningBlock -> 1
+        is CliOutputBlock -> 1
+        is ToolCallBlock -> if (isEligibleForToolGrouping(block)) 1 else 0
+        is ToolGroupBlock -> block.tools.distinctById { it.id }.size.coerceAtLeast(1)
+        else -> 0
     }
-
-    val out = mutableListOf<TurnUnit>()
-    var index = 0
-    var foldOrdinal = 0
-    while (index < turn.size) {
-        val unit = turn[index]
-        if (isProcessBlock(unit.block) || isImageUnit(unit)) {
-            val segment = mutableListOf<TurnUnit>()
-            while (index < turn.size && (isProcessBlock(turn[index].block) || isImageUnit(turn[index]))) {
-                segment += turn[index]
-                index += 1
-            }
-            val run = segment.filter { isProcessBlock(it.block) }
-            val images = segment
-                .filter { !isProcessBlock(it.block) }
-                .map { it.copy(chatter = false, imageStack = null) }
-            if (images.isNotEmpty()) out += mergeImageStacks(images)
-            if (run.isNotEmpty()) {
-                // 第一段沿用旧 id（process:<回合首块>）保持已有展开状态不失效；后续段
-                // 用各自首个过程块的 stableId，稳定且不重复。
-                val id = if (foldOrdinal == 0) {
-                    "process:${turn.first().block.stableId}"
-                } else {
-                    "process:${run.first().block.stableId}"
-                }
-                foldOrdinal += 1
-                val thinking = run.count { it.block is AgentReasoningBlock }
-                val tools = run.sumOf { child ->
-                    when (val block = child.block) {
-                        is ToolCallBlock -> 1
-                        is ToolGroupBlock -> block.tools.distinctById { it.id }.size
-                        else -> 0
-                    }
-                }
-                val terminal = run.count { it.block is CliOutputBlock }
-                out += TurnUnit(
-                    block = run.first().block,
-                    piece = null,
-                    foldRun = FoldRun(id, thinking, tools, terminal, run.toList()),
-                )
-            }
-        } else {
-            out += unit.copy(
-                chatter = unit.block is AgentTextBlock && index < lastProcessIndex,
-                imageStack = null,
-            )
-            index += 1
-        }
-    }
-    return out
 }
 
 /**
- * 过程区里连续的图片并成一张堆叠卡（2026-12-09）：显示最新一张，左右滑动翻页。
+ * 连续的图片并成一张堆叠卡：显示最新一张，左右滑动翻页。
  * 单张不套卡，仍走原来的单图渲染；视频/音频/文件不参与堆叠。
  */
 private fun mergeImageStacks(units: List<TurnUnit>): List<TurnUnit> {
@@ -411,7 +222,7 @@ private fun mergeImageStacks(units: List<TurnUnit>): List<TurnUnit> {
     fun flush() {
         when (stack.size) {
             0 -> Unit
-            1 -> out += TurnUnit(block = stack.single(), piece = null, chatter = false)
+            1 -> out += TurnUnit(block = stack.single(), piece = null)
             else -> out += TurnUnit(
                 block = stack.last(),
                 piece = null,
@@ -433,81 +244,52 @@ private fun mergeImageStacks(units: List<TurnUnit>): List<TurnUnit> {
     return out
 }
 
-/** 展开工具组尾部「单独页面查看全部」入口：(组 id, 工具数)。 */
-internal data class GroupBrowserEntry(val groupId: String, val toolCount: Int)
-
 internal fun groupTranscriptItems(
     blocks: List<VisibleChatBlock>,
     markdownPieceCount: (String) -> Int = { 1 },
-    /** 就地展开的工具组/过程折叠行 id（2026-10-09 起）：子行拼进同一个回合气泡。 */
-    expandedGroups: Set<String> = emptySet(),
-    /** 已点「查看思考」的过程折叠行 id：展开时在思考头下方铺出思考正文（2026-12-15）。 */
-    revealedThinking: Set<String> = emptySet(),
-    /** 会话是否正在跑（2026-12-09）：给尾部回合的过程折叠行点亮跑动三点。 */
+    @Suppress("UNUSED_PARAMETER") expandedGroups: Set<String> = emptySet(),
+    @Suppress("UNUSED_PARAMETER") revealedThinking: Set<String> = emptySet(),
+    /** 会话是否正在跑：纯过程尾部回合显示轻量跳动三点等待态。 */
     thinking: Boolean = false,
 ): List<TranscriptItem> {
     // 行 id 就是 key：重复 id 会让 LazyColumn 直接抛异常闪退（重放/窗口合并会重复投递）。
     val unique = blocks.distinctById { it.stableId }
     val result = mutableListOf<TranscriptItem>()
     val turn = mutableListOf<TurnUnit>()
-    // 尾部回合是不是还在跑：只有「最后一块是 agent 回合」且该回合有过程折叠行，
-    // 才在那一行尾部显示进度。用户消息一进来就清掉，不会错误点亮上一轮。
-    var tailIsAgent = false
-    var tailFoldIndex = -1
-    fun flushTurn() {
+    fun flushTurn(isTailTurn: Boolean) {
         if (turn.isEmpty()) return
         val turnId = turn.first().block.stableId
-        // 拆行后 `turn` 是**片**列表：一个文本块按顶层 markdown 块切成 N 片，每片都
-        // 指向同一个 AgentTextBlock。必须先按 stableId 去重，否则复制按钮吐出的正文
-        // 会被拼 N 遍（段落越多重复越多）。
         val turnBlocks = turn.map { it.block }.distinctById { it.stableId }
-        // A7：复制 = 正文 + assistant 终端输出 + Codex 评审；推理/工具/用户命令排除。
         val copyText = responseCopyText(turnBlocks)
         val createdAt = turnBlocks.firstOrNull { it is ChatBlock }
             ?.let { (it as ChatBlock).createdAt } ?: 0L
         val latestActivity = lastActivityAt(turnBlocks)
-        // 过程重排（2026-12-17）：按真实时间分段折叠；展开的折叠行再把子行接回来。
-        // 第二层（2026-12-15）：展开过程行后，顶部先给「思考 N 次」头行（有思考
-        // 才给），点了「查看思考」才在头行下方铺出思考正文（保持原时间顺序）；
-        // 工具行与终端行按原有顺序留在下面，不因展开思考而移位。
-        val foldedUnits = restructureTurn(turn)
-        val units = mutableListOf<TurnUnit>()
-        foldedUnits.forEach { unit ->
-            units += unit
-            val run = unit.foldRun
-            if (run != null && run.id in expandedGroups) {
-                val reasoning = run.children.filter { it.block is AgentReasoningBlock }
-                val terminal = run.children.filter { it.block is CliOutputBlock }
-                val others = run.children.filter {
-                    it.block !is AgentReasoningBlock && it.block !is CliOutputBlock
-                }
-                if (run.thinking > 0) {
-                    units += TurnUnit(
-                        block = reasoning.first().block,
-                        piece = null,
-                        thinkingHeader = ThinkingHeaderEntry(run.id, run.thinking),
-                        foldOwnerId = run.id,
-                        rowKey = "${run.id}#thinking",
-                    )
-                    if (run.id in revealedThinking) {
-                        reasoning.forEach { child ->
-                            units += child.copy(
-                                revealedThinking = true,
-                                foldOwnerId = run.id,
-                                rowKey = "${run.id}#thinking-${child.block.stableId}",
-                            )
-                        }
-                    }
-                }
-                units += others.map { it.copy(foldOwnerId = run.id) }
-                units += terminal.map { it.copy(foldOwnerId = run.id) }
-            }
+        val processStepCount = countProcessSteps(turnBlocks)
+
+        // V4：一级聊天流隐藏所有过程块，只保留正文、图片（跨过程块连续图片自动堆叠）
+        // 与不可折叠交互卡（待批准权限、提问、计划、子代理等）。
+        val visibleUnits = mergeImageStacks(turn.filterNot { isProcessBlock(it.block) })
+        val units = when {
+            visibleUnits.isNotEmpty() -> visibleUnits
+            isTailTurn && thinking -> listOf(
+                TurnUnit(
+                    block = turn.first().block,
+                    piece = null,
+                    waitingDots = true,
+                    rowKey = "$turnId#waiting",
+                ),
+            )
+            else -> listOf(
+                TurnUnit(
+                    block = turn.first().block,
+                    piece = null,
+                    processOnly = true,
+                    rowKey = "$turnId#process-only",
+                ),
+            )
         }
 
         val count = units.size
-        // 尾部「查看全部」入口不算正文：复制/摘要等尾操作仍挂在最后一个正文片上。
-        val lastContent = units.indexOfLast { !it.browser }
-        var foldIndex = -1
         units.forEachIndexed { index, unit ->
             val previous = units.getOrNull(index - 1)
             val gap = when {
@@ -515,56 +297,36 @@ internal fun groupTranscriptItems(
                 previous?.piece != null && unit.piece != null -> 10
                 else -> 6
             }
-            if (unit.foldRun != null) foldIndex = result.size
-            // 稳定行键按块/片本身生成，不随收起/展开过程行、查看思考而变化，
-            // 第二层开合时 LazyColumn 的其余行不会因为片序号平移而重建或跳位。
             val stableKey = unit.rowKey
-                ?: unit.foldRun?.let { "${it.id}#fold" }
                 ?: when {
-                    unit.browser -> "${unit.block.stableId}#browser"
                     unit.piece != null -> "${unit.block.stableId}#piece${unit.piece}"
                     else -> unit.block.stableId
                 }
+            val isLast = index == count - 1
             result += TurnPieceItem(
-                turnId = turnId, pieceIndex = index, pieceCount = count,
-                block = unit.block, markdownPiece = unit.piece,
-                gapAboveDp = gap, showTail = index == lastContent,
-                copyText = copyText, createdAt = createdAt, lastActivityAt = latestActivity,
-                groupBrowser = if (unit.browser) {
-                    GroupBrowserEntry(unit.block.stableId, (unit.block as? ToolGroupBlock)?.summary?.totalTools ?: 0)
-                } else {
-                    null
-                },
-                processFold = unit.foldRun?.let {
-                    ProcessFoldEntry(it.id, it.thinking, it.tools, it.terminal)
-                },
-                chatter = unit.chatter,
+                turnId = turnId,
+                pieceIndex = index,
+                pieceCount = count,
+                block = unit.block,
+                markdownPiece = unit.piece,
+                gapAboveDp = gap,
+                showTail = isLast && !unit.waitingDots,
+                copyText = copyText,
+                createdAt = createdAt,
+                lastActivityAt = latestActivity,
                 imageStack = unit.imageStack,
-                thinkingHeader = unit.thinkingHeader,
-                revealedThinking = unit.revealedThinking,
-                foldOwnerId = unit.foldOwnerId,
+                processStepCount = processStepCount,
+                waitingDots = unit.waitingDots,
+                processOnly = unit.processOnly,
                 rowKey = stableKey,
             )
         }
-        tailIsAgent = true
-        tailFoldIndex = foldIndex
         turn.clear()
     }
     unique.forEach { block ->
         if (block is UserTextBlock) {
-            flushTurn()
+            flushTurn(isTailTurn = false)
             result += SingleItem(block)
-            // 新用户消息之后的不是「正在跑的回合」，清掉尾部标记。
-            tailIsAgent = false
-            tailFoldIndex = -1
-            return@forEach
-        }
-        // 展开的工具组：头部行 + 每条工具一行 + 尾部入口，全部拼进同一个气泡。
-        // 子行就是普通工具行（flat），点击进各自详情——与单独工具调用同一条老路径。
-        if (block is ToolGroupBlock && block.id in expandedGroups) {
-            turn += TurnUnit(block, null)
-            block.tools.distinctById { it.id }.forEach { tool -> turn += TurnUnit(tool, null) }
-            turn += TurnUnit(block, null, browser = true)
             return@forEach
         }
         val pieces = if (block is AgentTextBlock) markdownPieceCount(block.text).coerceAtLeast(1) else 1
@@ -572,15 +334,7 @@ internal fun groupTranscriptItems(
             turn += TurnUnit(block, if (block is AgentTextBlock) index else null)
         }
     }
-    flushTurn()
-    // 会话正在跑、且尾部是 agent 回合：点亮那一行「过程」的跑动三点。
-    if (thinking && tailIsAgent && tailFoldIndex >= 0) {
-        (result.getOrNull(tailFoldIndex) as? TurnPieceItem)?.let { item ->
-            result[tailFoldIndex] = item.copy(
-                processFold = item.processFold?.copy(running = true),
-            )
-        }
-    }
+    flushTurn(isTailTurn = true)
     return result
 }
 
@@ -655,6 +409,8 @@ internal fun ChatTranscript(
      * 块序号和行号对不上，外面算不准（2026-10-22 修正）。
      */
     jumpRequest: Pair<String, Long>? = null,
+    /** V4：点击单轮尾部「过程 · N 步」或搜索命中被收起的过程块时，直达该轮三级详情。 */
+    onOpenTurnProcess: (String) -> Unit = {},
     /** 顶栏浮层高度：列表用它做 contentPadding，消息才能从顶栏背后穿过去。 */
     topInset: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f),
     /**
@@ -670,37 +426,23 @@ internal fun ChatTranscript(
     val rowState = rememberSaveableStateHolder()
     val stateKeys = remember(state.sessionId) { mutableSetOf<String>() }
     val markdownCache = app.hapi.companion.ui.markdown.LocalMarkdownRenderCache.current
-    // 就地展开的工具组（点组头切换；按会话恢复）。
-    var expandedGroups by rememberSaveable(state.sessionId) { mutableStateOf(emptyList<String>()) }
-    // 已点「查看思考」的过程折叠行（收起过程行时一并清掉）。
-    var revealedThinking by rememberSaveable(state.sessionId) { mutableStateOf(emptyList<String>()) }
     // 长按 / 点尾部「⋯」打开的操作菜单：记住对着哪一片（2026-10-10）。
     var actionTarget by remember(state.sessionId) { mutableStateOf<MessageActionTarget?>(null) }
     var shareTurnBlock by remember(state.sessionId) { mutableStateOf<VisibleChatBlock?>(null) }
-    // 文本选择（2026-10-11 引入，2026-12-04 改为常驻）：整个转录区包进一个
-    // SelectionContainer，所有段落归同一个选择域 → **能跨段拖选**。探针实测过：
-    // SelectionContainer 不合并后代语义，「一个自然段 = 一个焦点」的契约不破。
-    // 长按正文现在直接落到系统选择，操作菜单只留尾部「⋯」。
-    // 分叉确认（不可逆 + 会开新会话，按网页版的做法先问一句）。
     var forkConfirm by remember(state.sessionId) { mutableStateOf<(() -> Unit)?>(null) }
-    // 图片查看器（2026-10-18）：**记在这里，不记在行里**。原来开关长在
-    // GeneratedImageBlockView 自己的 remember 上，也就是记在 LazyColumn 的某一行；
-    // 新回复一来转录滚到底，那一行离开组合，查看器跟着没、人被拽到新消息上。
-    // 提到列表外之后，行被回收、历史翻页都不影响。
     var galleryImageId by rememberSaveable(state.sessionId) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val turnStepCounts = remember(state.turnProcesses) {
+        state.turnProcesses.associate { it.turnId to it.totalSteps }
+    }
     val rawRows = remember(
         state.blocks,
         markdownCache,
-        expandedGroups,
-        revealedThinking,
         state.header.thinking,
     ) {
         groupTranscriptItems(
             state.blocks,
             { text -> app.hapi.companion.ui.markdown.markdownPieceCount(text, markdownCache) },
-            expandedGroups.toSet(),
-            revealedThinking = revealedThinking.toSet(),
             thinking = state.header.thinking,
         )
     }
@@ -1091,39 +833,13 @@ internal fun ChatTranscript(
             .distinctBy { it.imageId }
             .map { app.hapi.companion.feature.chat.blocks.ChatImageEntry(it.imageId, it.fileName) }
     }
-    val groupExpansion = remember(expandedGroups, revealedThinking) {
-        app.hapi.companion.feature.chat.blocks.GroupExpansion(
-            expanded = expandedGroups.toSet(),
-            toggle = { id ->
-                val collapsing = expandedGroups.contains(id)
-                expandedGroups = if (collapsing) expandedGroups - id else expandedGroups + id
-                // 收起过程行时把它「展开思考」的状态一并清掉，下次打开回到摘要态。
-                if (collapsing) revealedThinking = revealedThinking - id
-                // 行数变了：收起时行是「变少」的，没有行触发 onSizeChanged，这里主动
-                // 走一次布局稳定触发器，别让读屏摸到已经删掉的子行（展开时同理兜底）。
-                layoutSettle.tryEmit(Unit)
-            },
-            revealedThinking = revealedThinking.toSet(),
-            toggleThinking = { id ->
-                revealedThinking = if (revealedThinking.contains(id)) {
-                    revealedThinking - id
-                } else {
-                    revealedThinking + id
-                }
-                layoutSettle.tryEmit(Unit)
-            },
-        )
-    }
-    // 聊天记录点了某一条：等它进窗口后滚到对应行。
-    // 2026-12-13：调用方拿到 `ensureMessageLoaded` 的 true 就发请求，但屏幕这边
-    // collect 到的 state 可能还落后一帧——只按 jumpRequest 触发一次会「行还没到
-    // → index = -1 → 什么都不做」，表现就是点了不跳。改成挂一个待跳目标，
-    // rows 每次更新都再找一遍，找到了才消费。
     var pendingJumpId by remember(state.sessionId) { mutableStateOf<String?>(null) }
     var highlightRowId by remember(state.sessionId) { mutableStateOf<String?>(null) }
     val highlightAlpha = remember(state.sessionId) { androidx.compose.animation.core.Animatable(0f) }
+    val currentTurnProcesses by rememberUpdatedState(state.turnProcesses)
+    val openTurnProcess by rememberUpdatedState(onOpenTurnProcess)
     LaunchedEffect(jumpRequest) { pendingJumpId = jumpRequest?.first }
-    LaunchedEffect(pendingJumpId, rows) {
+    LaunchedEffect(pendingJumpId, rows, currentTurnProcesses) {
         val blockId = pendingJumpId ?: return@LaunchedEffect
         val index = rows.indexOfFirst { row ->
             row.id == blockId || (row as? TurnPieceItem)?.block?.stableId == blockId
@@ -1133,6 +849,12 @@ internal fun ChatTranscript(
             listState.scrollToItem(index + 1)
             pendingJumpId = null
             highlightRowId = targetId
+        } else {
+            val hiddenTurnId = findTurnIdForBlock(currentTurnProcesses, blockId)
+            if (hiddenTurnId != null) {
+                pendingJumpId = null
+                openTurnProcess(hiddenTurnId)
+            }
         }
     }
     LaunchedEffect(highlightRowId) {
@@ -1167,7 +889,6 @@ internal fun ChatTranscript(
     val openImageGallery = remember(state.sessionId) { { imageId: String -> galleryImageId = imageId } }
     CompositionLocalProvider(
         app.hapi.companion.feature.chat.blocks.LocalChatImageGallery provides imageGallery,
-        app.hapi.companion.feature.chat.blocks.LocalGroupExpansion provides groupExpansion,
         app.hapi.companion.feature.chat.blocks.LocalImageGalleryOpener provides openImageGallery,
     ) {
     // 整个转录区（含行与浮层）归一个系统选择域，长按正文即选字，跨段拖选靠它。
@@ -1212,23 +933,9 @@ internal fun ChatTranscript(
             }
             items(rows, key = { it.id }, contentType = { it.contentKind }) { row ->
                 rowState.SaveableStateProvider(row.id) {
-                    val isFoldChild = (row as? TurnPieceItem)?.foldOwnerId != null
                     val isHighlighted = row.id == highlightRowId
                     val highlightColor = MaterialTheme.colorScheme.primary
-                    // 新消息入场动画随阅读模式定稿删除（2026-12-10）：普通行直接终态上屏；
-                    // 过程与思考子行展开/收起仅做轻量淡入淡出（关闭 placementSpec 避免长列表重排）。
                     val rowModifier = Modifier
-                        .let { mod ->
-                            if (isFoldChild) {
-                                mod.animateItem(
-                                    fadeInSpec = tween(Motion.Quick),
-                                    fadeOutSpec = tween(Motion.Micro),
-                                    placementSpec = null,
-                                )
-                            } else {
-                                mod
-                            }
-                        }
                         .let { mod ->
                             if (isHighlighted) {
                                 mod.drawBehind {
@@ -1252,8 +959,6 @@ internal fun ChatTranscript(
                         .testTag("chat-row-" + row.id)
                         .probeBounds("row:" + probeShort(row.id))
                         .probeTouch("row:" + probeShort(row.id))
-                        // 长按不再弹菜单（2026-12-04）：正文常驻在同一个选择容器里，
-                        // 长按直接落到系统文字选择。操作统一走尾部「⋯」。
                     app.hapi.companion.ui.theme.ReadingColumn(modifier = rowModifier) {
                         when (row) {
                             is SingleItem -> Column(Modifier.fillMaxWidth()) {
@@ -1262,29 +967,34 @@ internal fun ChatTranscript(
                                     block = row.block,
                                     basePath = state.basePath,
                                     processSteps = state.processSteps[row.id],
-                                    // 用户消息同样给「⋯」：长按够不到的读屏用户要靠它
-                                    // 才能走到「从这条分叉」。
                                     onMore = {
                                         TapProbe.record("FIRE more:" + probeShort(row.id))
                                         actionTarget = row.toActionTarget(markdownCache)
                                     },
                                 )
                             }
-                            is TurnPieceItem -> TurnPieceView(
-                                item = row,
-                                basePath = state.basePath,
-                                processSteps = state.processSteps[row.block.stableId],
-                                // 尾部「⋯」：长按对触摸探索不可发现，读屏用户
-                                // 只有这条可聚焦的路能打开同一个菜单。
-                                onMore = if (row.showTail) {
-                                    {
-                                        TapProbe.record("FIRE more:" + probeShort(row.turnId))
-                                        actionTarget = row.toActionTarget(markdownCache)
-                                    }
-                                } else {
-                                    null
-                                },
-                            )
+                            is TurnPieceItem -> {
+                                val resolvedSteps = turnStepCounts[row.turnId] ?: row.processStepCount
+                                TurnPieceView(
+                                    item = row,
+                                    basePath = state.basePath,
+                                    processSteps = state.processSteps[row.block.stableId],
+                                    turnProcessStepCount = resolvedSteps,
+                                    onOpenProcess = if (resolvedSteps > 0 || row.waitingDots) {
+                                        { openTurnProcess(row.turnId) }
+                                    } else {
+                                        null
+                                    },
+                                    onMore = if (row.showTail && !row.processOnly) {
+                                        {
+                                            TapProbe.record("FIRE more:" + probeShort(row.turnId))
+                                            actionTarget = row.toActionTarget(markdownCache)
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1396,66 +1106,6 @@ internal fun ChatTranscript(
         val (awayFromBottom, canScrollForward) = jumpGeometry
         val showJump = state.requiresLatestReset || jumpingLatest ||
             (!followsTail && canScrollForward && awayFromBottom)
-        // 思考正文底部的「收起思考」跟随视口（2026-12-16）：头行滚出可用视口上方、
-        // 思考正文仍在视口内时，底部补一颗与顶部按钮同一个状态源的浮层胶囊。
-        // 「收起过程」跟随视口（2026-12-16 补）：过程展开后折叠行本身滚出视口上方、
-        // 只要下面还有子行（思考头/思考正文/工具/终端）可见，就补一颗收起整段过程的
-        // 胶囊——滚到工具列表或回复时也能一键收起，不必先滚回顶部。
-        val density = LocalDensity.current
-        val foldRowMeta = remember(rows) {
-            rows.mapNotNull { row ->
-                val piece = row as? TurnPieceItem ?: return@mapNotNull null
-                val foldId = piece.processFold?.id ?: piece.foldOwnerId ?: return@mapNotNull null
-                piece.id to (foldId to (piece.processFold != null))
-            }.toMap()
-        }
-        val thinkingCollapseFold by produceState<String?>(null, listState, topInset, bottomInset) {
-            val topPx = with(density) { topInset.toPx() }
-            val bottomPx = with(density) { bottomInset.toPx() }
-            snapshotFlow {
-                val info = listState.layoutInfo
-                val visibleBottom = info.viewportEndOffset - bottomPx
-                val spans = info.visibleItemsInfo.mapNotNull { item ->
-                    val key = item.key as? String ?: return@mapNotNull null
-                    ThinkingCollapseRowSpan(key, item.offset, item.offset + item.size)
-                }
-                thinkingCollapseFoldId(spans, topPx.toInt(), visibleBottom.toInt())
-            }.distinctUntilChanged().collect { value = it }
-        }
-        val processCollapseFold by produceState<String?>(
-            null, listState, topInset, bottomInset, foldRowMeta,
-        ) {
-            val topPx = with(density) { topInset.toPx() }
-            val bottomPx = with(density) { bottomInset.toPx() }
-            snapshotFlow {
-                val info = listState.layoutInfo
-                val visibleBottom = info.viewportEndOffset - bottomPx
-                val spans = info.visibleItemsInfo.mapNotNull { item ->
-                    val key = item.key as? String ?: return@mapNotNull null
-                    val meta = foldRowMeta[key] ?: return@mapNotNull null
-                    ProcessCollapseRowSpan(
-                        key = key,
-                        top = item.offset,
-                        bottom = item.offset + item.size,
-                        foldId = meta.first,
-                        isFoldRow = meta.second,
-                    )
-                }
-                processCollapseFoldId(spans, topPx.toInt(), visibleBottom.toInt())
-            }.distinctUntilChanged().collect { value = it }
-        }
-        // 同一时间只出一颗收起胶囊：思考正文在屏内先给「收起思考」（只收思考正文），
-        // 其余场景给「收起过程」（收起整段过程，含思考与工具）。
-        val collapseTarget: CollapsePillTarget? = when {
-            thinkingCollapseFold != null -> CollapsePillTarget.Thinking(thinkingCollapseFold!!)
-            processCollapseFold != null -> CollapsePillTarget.Process(processCollapseFold!!)
-            else -> null
-        }
-        var lastCollapseTarget by remember { mutableStateOf<CollapsePillTarget?>(null) }
-        if (collapseTarget != null) lastCollapseTarget = collapseTarget
-        // 「回到底部」进出用淡入 + 上浮（2026-11-11）：原来 `if (showJump)`
-        // 一帧出现/消失，像贴纸。
-        // 2026-12-16：底边距让开底部悬浮的状态胶囊+输入条一簇，不再被它们盖住。
         AnimatedVisibility(
             visible = showJump,
             enter = fadeIn(tween(Motion.Quick)) + slideInVertically(tween(Motion.Quick)) { it / 3 },
@@ -1472,46 +1122,6 @@ internal fun ChatTranscript(
             ) {
                 if (jumpingLatest) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 Text(stringResource(R.string.chat_back_to_latest))
-            }
-        }
-        val collapsePillOffset by animateDpAsState(
-            targetValue = if (showJump) 56.dp else 0.dp,
-            animationSpec = Motion.Springs.smooth(),
-            label = "collapse-pill-offset",
-        )
-        AnimatedVisibility(
-            visible = collapseTarget != null,
-            enter = fadeIn(tween(Motion.Quick)) + slideInVertically(tween(Motion.Quick)) { it / 3 },
-            exit = fadeOut(tween(Motion.Micro)) + slideOutVertically(tween(Motion.Quick)) { it / 3 },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(
-                end = MaterialTheme.spacing.xl,
-                // 两颗浮动胶囊同时在时，收起胶囊通过弹簧平滑让位到回到最新上方。
-                bottom = bottomInset + MaterialTheme.spacing.md + collapsePillOffset,
-            ),
-        ) {
-            val target = collapseTarget ?: lastCollapseTarget
-            if (target != null) {
-                val thinking = target is CollapsePillTarget.Thinking
-                TranscriptFloatingPill(
-                    onClick = {
-                        if (collapseTarget == target) {
-                            if (thinking) {
-                                groupExpansion.toggleThinking?.invoke(target.foldId)
-                            } else {
-                                groupExpansion.toggle?.invoke(target.foldId)
-                            }
-                        }
-                    },
-                    enabled = collapseTarget == target,
-                    testTag = if (thinking) "chat-thinking-collapse" else "chat-process-collapse",
-                ) {
-                    Text(
-                        stringResource(
-                            if (thinking) R.string.process_thinking_hide
-                            else R.string.process_fold_collapse,
-                        ),
-                    )
-                }
             }
         }
         // D2 诊断面板：只读悬浮，不拦截触摸、不进读屏树。
@@ -1704,15 +1314,8 @@ internal fun ChatSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
-/** 右下角收起胶囊当前针对的目标：收思考正文（第二层）或收整段过程。 */
-private sealed interface CollapsePillTarget {
-    val foldId: String
-    data class Thinking(override val foldId: String) : CollapsePillTarget
-    data class Process(override val foldId: String) : CollapsePillTarget
-}
-
 /**
- * 聊天转录区右下角的浮动玻璃胶囊（2026-12-16：回到最新 / 收起思考 / 收起过程共用）：
+ * 聊天转录区右下角的浮动玻璃胶囊（回到最新）：
  * 第二档高透玻璃底板 + 轻投影，底板与文字分层（折射只弯底板）。
  * 触控下限 48dp；文字与读屏语义由 [HapiTextButton] 提供。
  */

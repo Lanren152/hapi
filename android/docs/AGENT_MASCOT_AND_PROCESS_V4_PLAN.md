@@ -1,165 +1,99 @@
-# HAPI Android Agent 吉祥物与三层过程交互设计方案（V4）
+# HAPI Android Agent 吉祥物与三层过程交互设计方案（V4 定稿）
 
 版本基线：v0.30.7-local  
 关联规范：`android/HAPI_UI_CONSTITUTION.md`、`android/docs/APPEARANCE_AND_SKY_V3_PLAN.md`  
-涉及模块：`ui/components/AgentMascot.kt`（新增）、`ui/components/HapiFloatingTopBar.kt`、`feature/chat/ChatHost.kt`、`feature/chat/ChatScreen.kt`、`feature/chat/ChatTranscript.kt`、`feature/chat/AgentTurnGroupView.kt`、`feature/chat/ChatStatusLine.kt`、`feature/chat/ProcessTimelineScreens.kt`（新增）
+涉及模块：`ui/components/AgentMascot.kt`（新增）、`ui/components/HapiFloatingTopBar.kt`、`ui/components/HapiOverlayScaffold.kt`、`feature/chat/TurnProcessProjection.kt`（新增）、`feature/chat/ProcessTimelineScreens.kt`（新增）、`feature/chat/ChatHost.kt`、`feature/chat/ChatScreen.kt`、`feature/chat/ChatTranscript.kt`、`feature/chat/AgentTurnGroupView.kt`、`feature/chat/MessageFrame.kt`、`feature/chat/ChatViewModel.kt`、`feature/chat/composer/ChatComposer.kt`、`feature/sessions/SessionListScreen.kt`
 
 ---
 
 ## 一、 核心结论与设计目标
 
-1. 对话流与执行日志彻底分层：聊天主界面（一级）只保留用户消息、Agent 正式回复、图片、富卡片与必须用户响应的审批/提问卡；所有思考过程、工具调用和终端输出收拢进顶栏吉祥物入口，按「本会话过程总览（二级）→ 单轮步骤详情（三级）→ 单次工具/Diff 检查器」逐级展开。
-2. 吉祥物画风定为「圆角柔光微像素」：16×16 网格、微圆角像素块配柔和环境光晕，纯 Compose `Canvas` 绘制，零位图与重型动图开销，适配 120Hz 刷新率与琉璃液态玻璃质感。
-3. 顶栏采用方案 A「居中双态舞台」：将原顶栏右侧「聊天记录」按钮收进右上角 `SessionOverflowMenu` 首位，顶栏左右仅保留「返回」与「更多」两颗圆形玻璃球，中央留出宽阔舞台放置居中吉祥物与下方双态玻璃胶囊（待机显示会话标题，运行中无缝切换为实时进度）。
-4. 编程 Agent 安全底线：等待权限审批与 Agent 提问必须穿透回一级聊天界面底部与顶栏琥珀高亮，确保用户在聊天主屏即可一键批准、拒绝或作答，无需钻进二级页。
+1. 对话流与执行日志彻底分层：聊天主界面（一级）只保留用户消息、Agent 正式回复、图片堆叠卡、文件与富卡片、以及必须用户响应的审批/提问/计划卡；所有思考过程、普通工具调用与终端输出收拢进顶栏吉祥物入口，按「本会话过程总览（二级 `turns`）→ 单轮步骤详情（三级 `turn/{turnId}`）→ 单次工具/Diff 检查器（`tool/{id}` / `process/{id}`）」逐级展开。
+2. 吉祥物采用「16×16 圆角柔光微像素」+ 5 态弹性形变状态机：纯 Compose `Canvas` 绘制，30fps 零重组绘制时钟，零位图与重型动图开销，适配 120Hz 刷新率与琉璃液态玻璃质感。
+3. 顶栏采用方案 A「居中双态舞台」+ 入场 2 秒标题护窗：
+   - 顶栏左右仅保留「返回」与「更多 `⋯`」两颗 48dp 圆形玻璃球，「查找聊天记录」（`chat_history_find`）迁入 `SessionOverflowMenu` 首位。
+   - 中央通过 `HapiFloatingTopBar` 新增的无外框 `centerContent` 插槽渲染「32dp 悬浮吉祥物（带在线/离线角标点）」+ 4dp 间距 +「双态玻璃胶囊（高 28–30dp，合并 `>= 48.dp` 触控区与读屏语义）」。
+   - 每次从外部进入会话后的前 2 秒内，无论当前是否处于运行/思考/工具/待审批态，顶栏胶囊强制显示会话标题，方便用户确认点对了会话；2 秒后若仍在活跃态再平滑交叉淡化为实时状态文案；前 2 秒内吉祥物本身的动画与琥珀脉冲仍实时展示。
+4. 聊天底栏与首页列表同步减噪：
+   - 聊天页移除输入框上方独立的悬浮 `ChatStatusLine` 栏；在线/离线状态收进顶栏吉祥物右下角微型圆点（绿=在线，灰=离线）；在输入栏底行「模型与权限」右侧并入紧凑上下文余量条（`上下文 XX%`），清晰区分于额度徽标，点按弹出状态/上下文/额度明细面板。
+   - 首页 `SessionListScreen.kt` 在视觉上隐藏冗余的 Agent 名称文字（左侧 Logo 已足够辨识，TalkBack `contentDescription` 保留完整名称），并将父会话冗长的子会话状态文字收拢为右侧展开箭头旁的紧凑数字徽标 + 状态/未读点（完整子会话信息保留在读屏描述中）。
 
 ---
 
-## 二、 吉祥物视觉系统（圆角柔光微像素）
+## 二、 吉祥物视觉系统（5 态形变微像素，`ui/components/AgentMascot.kt`）
 
-### 1. 基础绘制规范（`ui/components/AgentMascot.kt`）
+### 1. 基础绘制与性能规范
 
-- 网格与材质：统一采用 `16 × 16` 逻辑像素网格。每个亮起像素绘制为带 `0.28 × cellSize` 圆角的圆角矩形（消除 8-bit 锯齿硬边），整体背后叠加一层径向柔光（半径 `1.35x`，峰值透明度深色 `0.24f` / 浅色 `0.14f`），融入琉璃天幕与星空背景。
-- 尺寸档位：
-  - 顶栏锚点态：`32.dp`（居中悬浮，不套外框，直接站在琉璃天幕前）。
-  - 二级页舞台态：`64.dp`（居中展示，配合 Agent 名称与实时状态副标题）。
-- 性能与无障碍：动画时钟复用共享帧节拍或 `rememberInfiniteTransition`；读屏模式下小人本身标记为纯装饰（`clearAndSetSemantics {}`），语义统一合并在整块可点击的顶栏锚点胶囊上。
+- 网格与材质：`16 × 16` 逻辑像素网格，单格微圆角 `0.28 × cellSize`，背后叠加径向柔光（半径 `1.35x`，深色 `0.24f` / 浅色 `0.14f`）。
+- 尺寸档位：顶栏锚点态 `32.dp`（无外框，右下角可带 `7.dp` 在线/离线圆点）；二级页舞台态 `64.dp`。
+- 零重组时钟：复用 `ChatStatusLine` 的 30fps 绘制期时钟模式（`withFrameMillis` 限频 33ms，仅在 `Canvas` 绘制阶段读取，零顶栏重组），尊重 `LocalAmbientMotion.current`、系统 `ValueAnimator.areAnimatorsEnabled()` 以及 `LocalPageTransitionSettled.current`（转场期暂停）。
+- 品牌形象分层：4 套主力专属点阵（`claude`、`codex`、`gemini`、`agy`）+ 6 套通用品牌着色素模（`cursor`、`grok`、`kimi`、`opencode`、`pi`、`copilot`）+ `null`/未知 flavor 中性默认小助手，配色统一收纳在组件品牌色表中，避免散落在 `feature/` 业务代码。
 
-### 2. 10 种 Agent 形象分层方案
+### 2. 五态形变状态机与防抖规则
 
-与 `AgentFlavorIcon.kt` 现有 10 种 Agent 完全对齐，避免切换会话时画风割裂：
-
-| 分层 | Agent | 专属形象与主色 |
+| 状态 | 触发条件 | 视觉形态与动效 |
 | --- | --- | --- |
-| 主力专属（4 套独立点阵） | `claude` | 珊瑚橙像素小精灵（`#E07A5F`），圆润短耳与大眼，致敬 Clawd 形象 |
-| 主力专属 | `codex` | 翠绿终端小机器人（`#46B87A`），方形屏幕脸带两粒发光像素眼 |
-| 主力专属 | `gemini` | 蓝紫渐变四芒星小精灵（`#5B9BFF` → `#9C6BFF`），中心带微光星核 |
-| 主力专属 | `agy`（Antigravity） | 青银浮空小宇航员（`#64C5D6`），带微幅上下失重悬浮 |
-| 通用素模（6 套品牌着色） | `cursor`、`grok`、`kimi`、`opencode`、`pi`、`copilot` | 共用极简像素小助手底模，按各家品牌主色与深浅模式自动着色 |
+| `Idle`（待机） | 未运行、无待审批、未处完成脉冲 | 本体形象，0.96–1.02 轻呼吸缩放，每 4–6 秒眨眼一次；顶栏态右下角展示在线绿点/离线灰点 |
+| `Thinking`（思考） | `thinking == true` 且无活跃工具 | 弹性形变为 16×16 像素思考气泡，内置 3 粒循环亮暗的波浪像素点 |
+| `Working(ToolKind)`（调用工具） | `thinking == true` 且存在运行中工具 | `Read/Search` 切放大镜左右扫视；`Edit/Write/Command/Other` 切扳手摆动敲击 |
+| `NeedsAttention`（最高优先级） | 存在待审批权限请求或待回答问题 | 立刻打断防抖切回本体举手或琥珀叹号，背景光晕转为 `MaterialTheme.hapiSemantic.attention` 琥珀脉冲 |
+| `Done`（一次性完成脉冲） | 由活跃态（Thinking/Working）切回 Idle | 播放约 0.8s 像素对勾/弹性欢呼（`1.0 → 0.75 → 1.06 → 1.0`），随后平滑回落 `Idle` |
 
-### 3. 四种动态状态机
-
-状态来源于当前会话的 `ChatUiState`（`header.thinking`、`pendingApprovals`、当前运行中工具类型）：
-
-| 状态 | 触发条件 | 吉祥物微动画 | 顶栏下方胶囊文案示例 |
-| --- | --- | --- | --- |
-| `Idle`（待机） | 未运行且无待审批 | 平静站立，每 4–6 秒眨眼一次，1.5dp 极微呼吸起伏 | `会话标题 ▾` |
-| `Thinking`（思考） | `thinking == true` 且当前无活跃工具 | 身体微倾低头沉思，头顶浮现 2 粒交替明灭的柔和微光像素 | `思考中 ▾` / `整理思路中 ▾` |
-| `Working`（调用工具） | `thinking == true` 且存在运行中工具 | 手部像素小幅律动（读文件显放大镜、改代码/跑命令显扳手或敲击火花） | `正在读取 ChatScreen.kt ▾` / `运行终端命令 ▾` |
-| `NeedsAttention`（待审批/提问） | 存在未处理的权限请求或待回答问题 | 双臂轻举，背后光晕转为 `MaterialTheme.hapiSemantic.attention` 琥珀脉冲 | `等你批准 Terminal ▾` / `有 1 个问题等你回答 ▾` |
+- 最小驻留防抖：`Thinking` / `Working` 状态切换保留 650ms 最小驻留窗，防止高频短工具调用导致顶栏乱闪；`NeedsAttention` 拥有最高优先级，绕过驻留窗立即切换。
+- 形变缩放曲线：状态切换采用弹性缩放 `1.0 → 0.75 → 1.06 → 1.0`（在 `Canvas` 绘制矩阵内完成，不触发布局重排）。
 
 ---
 
-## 三、 一级界面改造：聊天主屏与方案 A 顶栏
+## 三、 架构冲突收口与关键交互契约
 
-### 1. 方案 A 顶栏布局（`ChatScreen.kt`、`HapiFloatingTopBar.kt`）
+### 1. 数据聚合管道（`ChatViewModel.kt` + `TurnProcessProjection.kt`）
 
-- 左侧：保留圆形玻璃「返回」按钮（`48.dp` 触控热区）。
-- 右侧：移除单独的「聊天记录」`IconButton`，仅保留圆形玻璃「更多 `⋯`」按钮；将「查找聊天记录」（`chat_history_find`）移入 `SessionOverflowMenu` 列表首位，保证高频可及。
-- 中央双态舞台：
-  - 垂直居中叠放「32dp 吉祥物」+「4dp 间距」+「双态玻璃胶囊（高 28–30dp，整体与小人合并为一个 `>= 48.dp` 的整块可点击区）」。
-  - 胶囊内使用 `AnimatedContent`（`fadeIn(Motion.Quick)` + `fadeOut(Motion.Micro)`）在「会话标题」与「实时状态文案」之间平滑切换，右侧带极简下箭头 `▾` 提示可点开。
-  - 若当前处于断线重连态（`reconnecting == true`），胶囊优先显示重连提示并允许点击重试。
-  - 滚动列表 `contentPadding.top` 随新顶栏实测高度自动让出（由 `HapiOverlayScaffold` 的 `onSizeChanged` 驱动），聊天正文继续从顶栏与吉祥物后方平滑穿过。
+- 解决 `TranscriptProjection` 裁剪冲突：`ChatUiState.blocks` 经过 `TranscriptProjection.project(...)` 裁剪后，`ToolGroupBlock.tools` 为空列表、`ToolCallBlock.children` 为空列表。因此 `TurnProcessProjection` 改为在 `ChatViewModel.buildUiState` 的 `pipelineDispatcher` 后台线程里，直接基于未裁剪的 `visibleBlocks`（`List<VisibleChatBlock>`）计算，生成 `turns: List<TurnProcessSummary>` 与 `mascotState: ChatMascotUiState` 一并随 `ChatUiState` 输出。
+- 三级详情展开：`ProcessTimelineScreens.kt` 展示单轮步骤时，若步骤为 `ToolGroupBlock` 或点击进入单条工具/子代理，直接通过 `viewModel.inspection`（`group(id)` / `tool(id)`）获取完整未裁剪数据，并复用 `ChatHost` 既有 `tool/{id}`、`process/{id}`、`group/{id}` 路由。
+- 窗口截断诚实提示：当 `state.hasMore == true` 时，二级页统计文案明确显示「已加载 N 轮」（而不是误导性的「共 N 轮」）。
 
-### 2. 聊天转录区（`ChatTranscript.kt`）纯净度收口
+### 2. 顶栏骨架与无障碍（`HapiFloatingTopBar.kt`、`HapiOverlayScaffold.kt`、`ChatScreen.kt`）
 
-- 取消内联过程折叠行：不再把 `ProcessFoldRow`、`ThinkingHeaderEntry`、`AgentReasoningBlock`、普通已完成工具行与终端输出插进一级聊天流。
-- 取消右下角浮动「收起思考 / 收起过程」胶囊（`thinkingCollapseFold`、`processCollapseFold` 相关几何计算一并退役），右下角只保留干净的「回到底部」玻璃胶囊。
-- 保留必须在一级界面呈现的内容：
-  - 用户消息（维持超过 5 行默认收起 + 展开更多）。
-  - Agent 正式正文、图片堆叠卡、文件卡、富文本卡片（`RichBlock` / `OpenUi`）。
-  - 进行中且需用户交互的节点：等待审批的工具卡、提问卡、计划提案卡（`planProposal`），确保审批与提问在一级页直接完成。
-  - 正在生成首字前的等待态：当 Agent 正在思考或调用工具且本轮正文尚未吐出时，在列表底部留一枚克制的三点呼吸气泡（对齐现有 `RunningDots`），告知用户回复即将到来。
-- 可选单轮直达微痕（轻量兜底）：在每个包含过程步骤的 Agent 回复尾行（「复制 · ⋯ · 时间」左侧），保留一枚极淡的文字按钮（如 `过程 · 12 步`），点按可直接跳进该轮对应的三级详情页，兼顾翻阅历史旧轮时的直达效率。
+- `HapiFloatingTopBar` 新增可选 `centerContent: (@Composable () -> Unit)? = null`（无外框居中区），玻璃胶囊底板由 `ui/components/HapiFloatingTopBar.kt` 内部辅助组件提供，严格遵守 `UiArchitectureTest`（`feature/` 零 `hazeEffect(`、零 `blurRadius > 12.dp`）。
+- `HapiOverlayScaffold` 保持 `onSizeChanged` 实时驱动 `contentPadding.top`，并提供可选 `initialTopBarHeight: Dp`（默认 `64.dp`，聊天页传 `82.dp`），避免首帧预估高度跳变。
+- 读屏语义：
+  - 将原 `ChatTitle` 上的 `pageTitleFocus(titleFocus)` 与 `semantics { heading() }` 迁至新顶栏居中锚点。
+  - 小人 `Canvas` 标记 `clearAndSetSemantics {}`，整块居中锚点（小人 + 胶囊）合并为一个 `>= 48.dp` 触控区，使用静态合并 `contentDescription` + `stateDescription` + `Role.Button`，**严禁**对高频变化的实时进度文案设置 `liveRegion`。
+- 点击行为契约：
+  - `reconnecting == true`：点胶囊重试连接（`viewModel::retry`）。
+  - `NeedsAttention`（`pendingApprovals.isNotEmpty()`）：点顶栏胶囊直接打开 `PendingApprovalsSheet`，确保 agy/MCP 等无内联卡片的审批也能一键处理。
+  - 其余状态：点顶栏吉祥物或胶囊进入二级 `turns` 过程总览页，原 `header.subtitle`（`Flavor · machine · path`）在二级页吉祥物主舞台下方完整展示。
+- 2 秒标题护窗：`ChatHost` 按 `viewModel.sessionId` 持有 `titleGraceActive` 状态（进入新会话后持续 2000ms 为 `true`，子路由返回时不重置），传给纯函数 `resolveTopBarCapsuleLabel(...)` 决定胶囊文本。
 
----
+### 3. 一级转录区收口与聊天记录跳转（`ChatTranscript.kt`、`AgentTurnGroupView.kt`、`MessageFrame.kt`）
 
-## 四、 二级界面设计：本会话过程总览（`turns` 路由）
+- 一级流过滤：不再向 `LazyColumn` 插入 `ProcessFoldRow`、`ThinkingHeaderEntry`、`AgentReasoningBlock`、可折叠普通 `ToolCallBlock`、`ToolGroupBlock`、`CliOutputBlock`，同步退役右下角 `thinkingCollapseFold` 与 `processCollapseFold` 两颗收起胶囊（右下角仅留「回到底部」）。
+- 保留在一级流的内容：用户消息、Agent 正式正文、图片与图片堆叠卡、文件与富卡片、不可折叠的交互卡（待审批工具、提问卡、`planProposal`、子代理卡）。过程之间的 `chatter` 过渡碎嘴子一并收进三级步骤详情，保证一级对话流干净连贯。
+- 尾行直达微入口：每个含过程步骤的 Agent 回合在 `MessageActions` 行增加紧凑 `过程 · N 步` 按钮（满足 `heightIn(min = 48.dp)`，窄屏下采用紧凑间距与自适应排版，不挤压复制/更多/时间）。若某回合只有过程步骤、尚无正文，且当前正在运行，列表底部展示抽成 `internal` 的 `RunningDots` 呼吸等待行；已完成的纯过程回合保留 `过程 · N 步` 尾行避免回合凭空消失。
+- 搜索跳转兜底：`ChatSearchSheet` 命中被隐藏的过程块时，`ChatScreen` 检查该 `blockId` 所属的 `turnId`，若不在一级可见行中，直接导航到对应 `turn/{turnId}` 详情页（并带轻量提示），避免 `pendingJumpId` 死等。
+- 路由保活：点击吉祥物打开 `turns` 或 `turn/{turnId}` 时**不调用** `pauseReading()`，保留 `reading.followsTail`，从二三级页返回聊天流时继续自动滚底。`turn/{turnId}` 路径参数统一 `Uri.encode(turnId)`，目标回合缺失时展示友好兜底页。
 
-触发方式：点击顶栏吉祥物或双态状态胶囊，打开本会话的过程总览页。
+### 4. 聊天底栏精简与首页列表减噪
 
-### 1. 页面骨架
-
-- 托管在 `ChatHost.kt` 子 `NavHost` 中，新增路由 `"turns"`，统一使用 `HapiOverlayScaffold(floatingTopBar = true)` + `HapiFloatingTopBar`，严格遵守架构红线。
-- 顶栏左上角为圆形玻璃关闭按钮 `×`（或返回键），顶部居中不放冗余标题，将视觉焦点留给下方的主舞台。
-
-### 2. 顶部吉祥物主舞台
-
-- 居中展示 `64.dp` 放大版 `AgentMascot`（与一级页同步实时状态动画）。
-- 下方两行文字：主标题为当前 Agent 名称（如 `Claude`、`Codex`、`Gemini`，`titleMedium` 加粗），副标题为当前实时状态或汇总统计（如 `正在运行 · 已调用 14 个工具` 或 `共 8 轮 · 思考 12 次 · 工具 48 次`，`bodySmall` 次级色）。
-
-### 3. 回合卡片列表（倒序排列）
-
-- 最新一轮（或正在运行的当前轮）排在最顶部，方便用户点进来第一眼就看到最新进度，向下滑动查阅更早回合。
-- 每张回合卡片使用 `PlainSurface` + `hapiLightGlassCard`（Level 1 轻玻璃，不接 Haze 与 AGSL），结构如下：
-  - 首行：该轮用户提问摘要（单行截断，无提问时显示「第 N 轮执行」）+ 右侧状态徽章（运行中显三点呼吸，待审批显琥珀点，已完成显耗时或时间戳）。
-  - 次行：等宽数字统计（`HapiTypography.monoLabel().tabular()`），如 `思考 3 · 工具 18 · 终端 2`。
-  - 正在运行中的卡片底部额外附一行实时动态字幕（如 `正在执行：gradlew :app:testDebugUnitTest`），随 SSE 事件实时刷新。
-- 点按任意回合卡片，推入三级「单轮步骤详情」页。
+- 聊天底栏（`ChatScreen.kt`、`ChatComposer.kt`）：
+  - 移除独立悬浮 `ChatStatusLine` 胶囊；将紧凑上下文余量控件（`上下文 XX%` + 细进度条，与 `5h XX%` 额度徽标视觉与文案明确区分）放入 `ChatComposer` 底行「模型与权限」右侧。
+  - 点击上下文余量控件弹出统一的「上下文与运行状态」面板（整合上下文 token 明细、缓存读取、剩余容量，以及若存在 `runStatus` 时的目标/待办/后台任务入口与待审批快捷入口）。
+  - 预估底栏初始高度由 `154.dp` 下调为 `104.dp`（移除 50dp 独立状态条高度），避免冷进跳底。
+- 首页会话列表（`SessionListScreen.kt`）：
+  - `sessionMetaParts` 增加 `includeFlavor: Boolean = true` 参数：`MetaLine` 视觉渲染传 `false`（隐藏冗余 Agent 名称，靠左侧 `AgentFlavorIcon` 辨识），TalkBack 整行 `spoken` 与 `SessionMetaPartsTest` 保持 `true`。
+  - 父会话视觉行隐藏冗长的「N 个子会话 · 调度中 · M 未读」文字，改为在右侧展开箭头旁渲染紧凑数字徽标（子会话数）+ 状态/未读点（等待=琥珀，运行=运行绿，未读=主色）；完整子会话详情继续由 `spoken` 提供给 TalkBack。
 
 ---
 
-## 五、 三级界面设计：单轮步骤详情（`turn/{turnId}` 路由）
+## 四、 现有测试调整清单
 
-触发方式：从二级页点按某张回合卡片，或从一级聊天回复尾行的 `过程 · N 步` 直达。
-
-### 1. 页面骨架与内容组织
-
-- 新增 `ChatHost.kt` 子路由 `"turn/{turnId}"`，复用 `HapiOverlayScaffold(floatingTopBar = true)` + `HapiFloatingTopBar`，顶栏显示该轮标题摘要与返回键。
-- 列表按真实时间先后顺序垂直铺开该轮全部步骤：
-  - 思考段落：默认按摘要行展示（或短思考直接展开），点击平滑展开完整思考 Markdown（复用现有 `AgentReasoningBlockView` / `ReasoningBody` 与 `Motion.Springs.smooth()`）。
-  - 工具调用行：复用现有 `ToolCallBlockView` / `ToolGroupBlockView`（保留已实现的 180° 旋转箭头与状态章动效）；点按具体某一条工具调用，直接复用现有 `ChatHost` 路由 `tool/{id}` 或 `process/{id}` 查看完整输入、输出与代码 Diff。
-  - 终端输出块：复用 `CliOutputBlockView` 与折叠详情区块。
-- 如果用户正在查看的是运行中的回合，列表底部实时追加新到达的思考与工具步骤，并在顶部保留当前运行态指示。
-
----
-
-## 六、 动效规范与架构门禁对齐
-
-1. 动效令牌（`Motion.kt`）：
-   - 顶栏双态胶囊文案切换：`AnimatedContent` 配合 `fadeIn(tween(Motion.Quick))` 与 `fadeOut(tween(Motion.Micro))`。
-   - 一级 ↔ 二级页面转场：走 `ChatHost` 既有子路由转场体系（或垂直轻柔上浮 + 淡入 `Motion.Springs.gentle()`），不引入墙钟 `delay(340L)`。
-   - 吉祥物状态切换：动作帧与光晕色值采用 `animateColorAsState(Motion.effects(Motion.Standard))` 与 `Motion.Springs.smooth()` 平滑过渡，避免突然跳帧。
-2. 严守 `HAPI_UI_CONSTITUTION.md` 13 条红线：
-   - 新增的二级与三级页面均使用 `HapiOverlayScaffold(floatingTopBar = true)` + `HapiFloatingTopBar`，内容列表挂唯一 `.hapiPageHazeSource()`。
-   - 卡片统一走 `PlainSurface` + `hapiLightGlassCard`，禁止在列表卡片内接入 `hazeEffect`。
-   - 按钮与选择控件统一使用 `HapiTextButton`、`HapiFilterChip`、`HapiSwitch` 等 HAPI 组件，确保 `UiArchitectureTest` 全部通过。
-
----
-
-## 七、 数据聚合模型与文件改动清单
-
-### 1. 纯 Kotlin 回合过程聚合器（便于单元测试）
-
-新增 `feature/chat/TurnProcessProjection.kt`：
-- 输入：`List<ChatBlock>` 与 `thinking: Boolean`。
-- 输出：`List<TurnProcessSummary>`（按回合倒序），每条包含 `turnId`、`promptPreview`、`thinkingCount`、`toolCount`、`terminalCount`、`running`、`needsApproval`、`liveActivityLabel`、`steps: List<ChatBlock>`、`createdAt`。
-- 同时提供纯函数 `resolveMascotMood(header, blocks)`，确定性计算当前吉祥物的 `AgentMascotMood`（`Idle` / `Thinking` / `Working(toolKind)` / `NeedsAttention`）与顶栏胶囊实时文案，全部覆盖 JVM 单元测试。
-
-### 2. 涉及文件清单
-
-| 文件 | 变更类型 | 职责 |
-| --- | --- | --- |
-| `ui/components/AgentMascot.kt` | 新增 | 16×16 圆角柔光微像素绘制引擎、4 主力专属点阵 + 6 通用着色素模、4 种状态动画 |
-| `feature/chat/TurnProcessProjection.kt` | 新增 | 会话回合过程聚合、倒序摘要模型、吉祥物情绪与实时动作文案推导 |
-| `feature/chat/ProcessTimelineScreens.kt` | 新增 | 二级「本会话过程总览」页与三级「单轮步骤详情」页 |
-| `feature/chat/ChatScreen.kt` | 修改 | 顶栏切换为方案 A（居中吉祥物 + 双态胶囊），「聊天记录」迁入 `SessionOverflowMenu` 首位 |
-| `feature/chat/ChatTranscript.kt` | 修改 | 一级转录区隐藏内联过程行与右下角收起胶囊，保留审批/提问穿透与回复尾行 `过程 · N 步` 微入口 |
-| `feature/chat/ChatHost.kt` | 修改 | 注册 `turns` 与 `turn/{turnId}` 子路由，衔接现有 `tool/{id}` 与 `process/{id}` |
-| `values*/strings.xml` | 修改 | 补齐中英俄三语过程总览、实时动作与尾行入口文案 |
-| `test/.../TurnProcessProjectionTest.kt` | 新增 | 覆盖回合聚合、倒序排列、工具计数、情绪推导与审批穿透边界用例 |
-
----
-
-## 八、 分阶段落地路线与验收标准
-
-- 第一阶段（核心引擎与纯逻辑验证）：
-  1. 实现 `AgentMascot.kt` 像素绘制组件与四态动画。
-  2. 实现 `TurnProcessProjection.kt` 并补齐 `TurnProcessProjectionTest.kt` 单测。
-- 第二阶段（方案 A 顶栏与二三级页面联调）：
-  1. 改造 `ChatScreen.kt` 顶栏为居中吉祥物 + 双态胶囊，将聊天记录迁入更多菜单。
-  2. 实现 `ProcessTimelineScreens.kt` 并在 `ChatHost.kt` 接入 `turns` 与 `turn/{turnId}` 路由。
-- 第三阶段（一级流收口与真机验收）：
-  1. 清理 `ChatTranscript.kt` 内联过程折叠行与双收起胶囊，保留审批穿透与尾行直达入口。
-  2. 跑通 `UiArchitectureTest` 与全量聊天/主题单元测试，打包安装至备用机验收 120Hz 滚动流畅度、深浅模式光晕与全链路跳转。
+| 测试文件 | 处理方式 |
+| --- | --- |
+| `ProcessThinkingFoldTest.kt` | 适配重构为一级流纯净度测试：验证思考/普通工具/终端/碎嘴子不进入一级转录流、纯过程回合与运行中三点占位、`processStepCount` 尾行计数 |
+| `ProcessFoldPermissionTest.kt` | 适配：验证待审批权限卡、提问卡、子代理卡继续保留在一级流，普通已完成工具与已批准工具被收拢隐藏 |
+| `ImageProcessPlacementTest.kt` | 适配：验证连续图片仍合并为堆叠卡，且隐藏过程块后图片与正文/审批卡的相对顺序不变 |
+| `ProcessCollapseFollowTest.kt` | 退役删除（右下角「收起过程」浮动胶囊已随内联折叠移除） |
+| `ThinkingCollapseFollowTest.kt` | 退役删除（右下角「收起思考」浮动胶囊已随内联折叠移除） |
+| `TurnProcessProjectionTest.kt`（新增） | 覆盖未裁剪 `visibleBlocks` 回合聚合、倒序排列、工具组真实计数、5 态吉祥物情绪推导、`NeedsAttention` 优先级、2 秒标题护窗与重连优先逻辑 |
+| `SessionMetaPartsTest.kt` | 补充 `includeFlavor = false` 视觉隐藏 Agent 名称、默认保留读屏名称的断言 |
+| `UiArchitectureTest.kt` | 全量 13 条架构红线必须继续 100% 通过 |

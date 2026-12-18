@@ -163,11 +163,13 @@ fun HapiOverlayScaffold(
      * 内容直接滚动到胶囊后方，由胶囊自己的 20dp 模糊化开。
      */
     floatingTopBar: Boolean = false,
+    /** 首帧未测量出顶栏实测高度前的预估高度（默认 64dp；V4 聊天居中吉祥物顶栏传 82dp）。 */
+    initialTopBarHeight: Dp = 64.dp,
     topBar: @Composable () -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val density = LocalDensity.current
-    // 默认先给「状态栏 + 64dp」（2026-11-04）。真实高度要等 onSizeChanged，
+    // 默认先给「状态栏 + initialTopBarHeight」。真实高度要等 onSizeChanged，
     // 从 0 起步会让第一帧没遮罩、内容也顶到状态栏上，滑入时顶栏那块会闪。
     // 实测值随后覆盖，偏差最多几 dp。
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -175,7 +177,7 @@ fun HapiOverlayScaffold(
     androidx.compose.runtime.SideEffect {
         app.hapi.companion.ui.theme.GlassProbe.reportStatusBar(statusBarHeight.value.toInt())
     }
-    val initialBarHeightPx = with(density) { (statusBarHeight + 64.dp).roundToPx() }
+    val initialBarHeightPx = with(density) { (statusBarHeight + initialTopBarHeight).roundToPx() }
     var barHeightPx by remember { mutableIntStateOf(initialBarHeightPx) }
     val barHeight: Dp = with(density) { barHeightPx.toDp() }
     // 羽化统一 8dp（2026-12-13 曹大人：所有界面窄一点、淡一些，标准是聊天里的

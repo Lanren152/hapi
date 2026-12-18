@@ -1715,4 +1715,21 @@ Permissions allow by default: sub-sessions run without prompts; switch the item 
     <string name="sessions_selection_enter">Select sessions</string>
     <string name="sessions_selection_delete_title">Delete sessions?</string>
     <string name="sessions_selection_delete_message">Delete %1$d selected sessions. This cannot be undone here.</string>
+    <string name="mascot_status_attention">Awaiting approval · %1$d</string>
+    <string name="mascot_status_thinking">Thinking…</string>
+    <string name="mascot_status_tool_named">Running %1$s</string>
+    <string name="mascot_status_working">Working…</string>
+    <string name="process_tail_steps">Process · %1$d steps</string>
+    <string name="process_overview_default_agent">Agent</string>
+    <string name="process_overview_stats_loaded">%1$d turns loaded · %2$d thoughts · %3$d tools</string>
+    <string name="process_overview_stats_total">%1$d turns · %2$d thoughts · %3$d tools</string>
+    <string name="process_overview_running_activity">Running · %1$s</string>
+    <string name="process_overview_running_tools">Running · %1$d tools</string>
+    <string name="process_overview_empty">No recorded process steps in this session yet.</string>
+    <string name="process_turn_fallback_title">Turn %1$d</string>
+    <string name="process_turn_live_subtitle">Live · %1$s</string>
+    <string name="process_turn_missing">This turn is no longer in the loaded window.</string>
+    <string name="chat_composer_context_percent">Context %1$d%%</string>
+    <string name="chat_composer_context_tokens">Context %1$s</string>
+    <string name="chat_context_quota_row">Quota</string>
 </resources>

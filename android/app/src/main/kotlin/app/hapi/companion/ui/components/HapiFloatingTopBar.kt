@@ -57,6 +57,13 @@ fun HapiFloatingTopBar(
      * 传了就忽略 [title]/[subtitle] 的文字排版。
      */
     titleContent: (@Composable () -> Unit)? = null,
+    /**
+     * 无外框居中舞台插槽（V4 聊天顶栏：居中悬浮吉祥物 + 下方双态玻璃胶囊）。
+     * 传了之后不套外层 `TopBarCapsule`，由调用方直接排布居中内容。
+     */
+    centerContent: (@Composable () -> Unit)? = null,
+    /** 隐藏标题胶囊（例如二级过程总览页：焦点留给下方 64dp 吉祥物主舞台）。 */
+    hideTitleCapsule: Boolean = false,
     /** 右侧动作胶囊；不传就不画——空胶囊会缩成一条细白竖条。 */
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -79,41 +86,56 @@ fun HapiFloatingTopBar(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { navigation() }
             }
         }
-        val titleShape = RoundedCornerShape(percent = 50)
-        TopBarCapsule(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp),
-            shape = titleShape,
-            haze = haze,
-            probeName = "顶栏标题胶囊",
-        ) {
-            // 只吃宽度、纵向按内容走：这里用 fillMaxSize 会拿到无界高度，胶囊会被撑满整屏。
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (titleContent != null) {
-                    titleContent()
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (subtitle != null) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+        when {
+            centerContent != null -> {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    centerContent()
+                }
+            }
+            hideTitleCapsule -> {
+                Box(Modifier.weight(1f))
+            }
+            else -> {
+                val titleShape = RoundedCornerShape(percent = 50)
+                TopBarCapsule(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                    shape = titleShape,
+                    haze = haze,
+                    probeName = "顶栏标题胶囊",
+                ) {
+                    // 只吃宽度、纵向按内容走：这里用 fillMaxSize 会拿到无界高度，胶囊会被撑满整屏。
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (titleContent != null) {
+                            titleContent()
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (subtitle != null) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -134,6 +156,40 @@ fun HapiFloatingTopBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * 顶栏细玻璃胶囊（V4 居中双态舞台下方 28–30dp 状态胶囊）。
+ * 收口在 `ui/components/`，复用顶栏玻璃底板与模糊策略，不触碰 `feature/` 红线。
+ */
+@Composable
+fun HapiTopBarThinCapsule(
+    modifier: Modifier = Modifier,
+    accentTint: androidx.compose.ui.graphics.Color? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val haze = LocalHapiPageHazeState.current
+    val shape = RoundedCornerShape(percent = 50)
+    TopBarCapsule(
+        modifier = modifier.heightIn(min = 28.dp),
+        shape = shape,
+        haze = haze,
+        probeName = "顶栏双态胶囊",
+    ) {
+        if (accentTint != null) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(accentTint.copy(alpha = 0.14f), shape)
+                    .border(0.75.dp, accentTint.copy(alpha = 0.55f), shape),
+            )
+        }
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
     }
 }
 

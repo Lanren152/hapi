@@ -67,8 +67,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,6 +124,7 @@ import androidx.compose.animation.core.tween
 import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.spacing
 import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.HapiFloatingTopBar
@@ -176,6 +179,12 @@ internal fun ChatScreen(
     routineHeader: (@Composable () -> Unit)? = null,
     /** 任务管家 / 任务目标会话标记：删除确认加二次提醒。 */
     sessionTag: app.hapi.companion.feature.sessions.SessionTag? = null,
+    /** V4：刚进入会话的前 2 秒顶栏胶囊强制显示会话标题，再平滑切回运行态。 */
+    titleGraceActive: Boolean = false,
+    /** V4：点击顶栏吉祥物/胶囊进入二级过程总览页。 */
+    onOpenProcessOverview: () -> Unit = {},
+    /** V4：点击单轮尾部「过程 · N 步」或搜索命中隐藏过程块进入三级单轮详情页。 */
+    onOpenTurnProcess: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     val reconnecting by viewModel.reconnecting.collectAsState()
@@ -208,9 +217,7 @@ internal fun ChatScreen(
     // 会话设置（权限 + 模型 + 强度）：输入栏入口与右上齿轮开的是同一个面板。
     var configSheetOpen by remember { mutableStateOf(false) }
     var runStatusOpen by remember { mutableStateOf(false) }
-    // 待授权面板（2026-12-09）：状态条「等待授权」直接开面板，不再只跳到末尾
-    // ——聊天里可能根本没有那张卡（agy/MCP 请求、窗口裁剪），面板以 agentState
-    // 的 requests 为准，永远点得到。
+    var contextStatusOpen by remember { mutableStateOf(false) }
     var pendingApprovalsOpen by remember { mutableStateOf(false) }
     var expandEditorOpen by remember { mutableStateOf(false) }
     var scheduleOpen by rememberSaveable { mutableStateOf(false) }
@@ -527,18 +534,33 @@ internal fun ChatScreen(
         }
     }
     val quota = quotaBadge(configState.providerUsage)
+    val contextSize = state.latestUsage?.contextSize
+    val contextBudget = state.latestUsage?.let { usage ->
+        usage.contextWindow
+            ?: app.hapi.protocol.chat.ContextUsage.budgetTokens(usage.model, state.flavor)
+    }
+    val contextRemainingPercent = if (contextSize != null && contextSize > 0.0 && contextBudget != null) {
+        val rem = app.hapi.protocol.chat.ContextUsage.remainingTokens(contextSize, contextBudget)
+        app.hapi.protocol.chat.ContextUsage.usedPercent(rem, contextBudget)
+    } else {
+        null
+    }
+    val contextBadgeLabel = when {
+        contextSize == null || contextSize <= 0.0 -> null
+        contextRemainingPercent != null -> stringResource(R.string.chat_composer_context_percent, contextRemainingPercent)
+        else -> stringResource(
+            R.string.chat_composer_context_tokens,
+            app.hapi.protocol.chat.ContextUsage.formatTokens(contextSize),
+        )
+    }
+    val contextBadgeDescription = contextBadgeLabel
+    val contextLowWarning = contextRemainingPercent != null && contextRemainingPercent <= 20
 
-    // 页面背景**不画在这一页上**（2026-11-05）：阅读模式原来把整屏渐变画在
-    // 聊天页自己身上，返回首页时这层光跟着页面一起滑走，看着像一块发光的板
-    // 在移动。背景统一交给主题那一层，只跟着整个窗口走，页面切换时只有内容
-    // 在动。阅读模式保留的差异是排版：不套卡片、工具行变细。
-    // V2.1（2026-12-13 曹大人；2026-12-15 预估初始高度防二次跳底）：
-    // 底部一簇高度从 0 起步会让 LazyColumn 首帧按无底栏高度滚底，量出真实高度后再猛跳一截。
-    // 按实测「154dp（状态条 54dp + 输入条 100dp）+ 系统导航栏高度」预估，避免冷进用量到达后二次上跳。
+    // V4：独立浮动 ChatStatusLine 已移除，底部一簇高度从 154dp 降到 104dp。
     val navBarBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
-    val initialBottomClusterPx = with(LocalDensity.current) { (154.dp + navBarBottom).roundToPx() }
+    val initialBottomClusterPx = with(LocalDensity.current) { (104.dp + navBarBottom).roundToPx() }
     var bottomClusterHeightPx by remember { mutableStateOf(initialBottomClusterPx) }
     val bottomClusterHeight = with(LocalDensity.current) { bottomClusterHeightPx.toDp() }
     val bottomCluster: @Composable () -> Unit = {
@@ -567,26 +589,6 @@ internal fun ChatScreen(
                     onReschedule = viewModel::rescheduleQueuedMessage,
                     onRescheduleBlocked = viewModel::notifyScheduledRescheduleBlocked,
                 )
-                // 状态条：跑一轮时显示中文脉冲词，空闲「在线」，
-                // 有授权请求「等待授权」。权限档位在会话设置面板里，这里不重复。
-                ChatStatusLine(
-                    active = state.header.active,
-                    thinking = state.header.thinking,
-                    pendingPermissions = state.pendingPermissions,
-                    backgroundTaskCount = state.header.backgroundTaskCount,
-                    runStatusAvailable = state.runStatus != null,
-                    onOpenRunStatus = { runStatusOpen = true },
-                    // 等待授权：打开审批面板，直接允许/拒绝（2026-12-09）。
-                    onOpenPendingApproval = { pendingApprovalsOpen = true },
-                    // 分母：消息自带 contextWindow 优先（服务端实报），拿不到才按
-                    // flavor/model 估；估不出来就只显示 token 数、不显示百分比。
-                    contextSize = state.latestUsage?.contextSize,
-                    contextBudget = state.latestUsage?.let { usage ->
-                        usage.contextWindow
-                            ?: app.hapi.protocol.chat.ContextUsage.budgetTokens(usage.model, state.flavor)
-                    },
-                    cacheRead = state.latestUsage?.cacheRead,
-                )
                 ChatComposer(
                     state = composerState,
                     hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
@@ -611,6 +613,14 @@ internal fun ChatScreen(
                     modelLabel = modelSummary,
                     quotaBadge = quota?.first,
                     quotaDescription = quota?.second,
+                    contextBadge = contextBadgeLabel,
+                    contextDescription = contextBadgeDescription,
+                    contextLowWarning = contextLowWarning,
+                    onOpenContextUsage = if (contextSize != null && contextSize > 0.0) {
+                        { contextStatusOpen = true }
+                    } else {
+                        null
+                    },
                     onOpenModelConfig = { configSheetOpen = true },
                     onExpandEditor = { expandEditorOpen = true },
                     slashSuggestions = slashSuggestions,
@@ -673,63 +683,73 @@ internal fun ChatScreen(
         )
         // 顶栏浮层（2026-11-04）：消息铺满，滚动时从顶栏背后穿过去。
         HapiOverlayScaffold(
-            // V2.1（2026-12-13 曹大人）：整页一直铺到屏幕底，底部不再被
-            // 通栏底板截断——消息滚到输入条背后，从状态胶囊与输入条的缝里穿过。
             modifier = modifier.fillMaxSize(),
+            initialTopBarHeight = 82.dp,
             snackbarHost = {
                 HapiSnackbarHost(
                     snackbarHostState,
                     modifier = Modifier.padding(bottom = bottomClusterHeight),
                 )
             },
-            // 遮罩用聊天画布色；跟随主题时画布是透明的，交给主题背景。
             topBar = {
-                    HapiFloatingTopBar(
-                        title = "",
-                        navigation = {
-                            IconButton(onClick = onBack) {
-                                Icon(painterResource(R.drawable.ic_arrow_back_stroke), contentDescription = stringResource(R.string.chat_back))
-                            }
-                        },
-                        titleContent = { ChatTitle(state.header, reconnecting, viewModel::retry, titleFocus) },
-                        actions = {
-                            // 顶栏放「聊天记录」（我的消息 / 日期 / 文件）——这是高频入口；
-                            // 关键词搜索挪进 ⋯ 菜单（2026-10-18 曹大人定稿）。
-                            IconButton(onClick = { historyOpen = true }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.List,
-                                    contentDescription = stringResource(R.string.chat_history_find),
-                                )
-                            }
-                            val scratchlistCount by viewModel.scratchlistCount.collectAsState()
-                            val parentNavigation = parentSessionNavigation(state.header)
-                            SessionOverflowMenu(
-                                active = state.header.active,
-                                onOpenFiles = onOpenFiles,
-                                parentSessionName = parentNavigation?.name,
-                                onOpenParentSession = parentNavigation?.let { action ->
-                                    { onOpenSession(action.sessionId) }
-                                },
-                                scratchlistCount = scratchlistCount,
-                                onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
-                                onRename = { renameDialogOpen = true },
-                                onCopyReference = copyReference,
-                                onMarkUnread = markUnread,
-                                onReopen = viewModel::reopenSession,
-                                onDelete = { deleteDialogOpen = true },
-                                // Draft-level action, relocated from the composer's
-                                // own overflow (one less button in the input bar).
-                                onParkDraft = if (viewModel.scratchlistEnabled && composerState.text.isNotBlank()) {
-                                    viewModel::parkComposerDraft
-                                } else {
-                                    null
-                                },
+                val scratchlistCount by viewModel.scratchlistCount.collectAsState()
+                val parentNavigation = parentSessionNavigation(state.header)
+                HapiFloatingTopBar(
+                    title = "",
+                    hideTitleCapsule = true,
+                    navigation = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back_stroke),
+                                contentDescription = stringResource(R.string.chat_back),
                             )
-                        },
-                    )
-                },
-                floatingTopBar = true,
-            ) { inner ->
+                        }
+                    },
+                    centerContent = {
+                        ChatMascotTopStage(
+                            header = state.header,
+                            flavor = state.flavor,
+                            mascot = state.mascot,
+                            reconnecting = reconnecting,
+                            titleGraceActive = titleGraceActive,
+                            titleFocus = titleFocus,
+                            onClick = {
+                                when {
+                                    reconnecting -> viewModel.retry()
+                                    state.mascot.mascotState is app.hapi.companion.ui.components.AgentMascotState.NeedsAttention ->
+                                        pendingApprovalsOpen = true
+                                    else -> onOpenProcessOverview()
+                                }
+                            },
+                        )
+                    },
+                    actions = {
+                        SessionOverflowMenu(
+                            active = state.header.active,
+                            onOpenHistory = { historyOpen = true },
+                            onOpenFiles = onOpenFiles,
+                            parentSessionName = parentNavigation?.name,
+                            onOpenParentSession = parentNavigation?.let { action ->
+                                { onOpenSession(action.sessionId) }
+                            },
+                            scratchlistCount = scratchlistCount,
+                            onOpenScratchlist = if (viewModel.scratchlistEnabled) onOpenScratchlist else null,
+                            onRename = { renameDialogOpen = true },
+                            onCopyReference = copyReference,
+                            onMarkUnread = markUnread,
+                            onReopen = viewModel::reopenSession,
+                            onDelete = { deleteDialogOpen = true },
+                            onParkDraft = if (viewModel.scratchlistEnabled && composerState.text.isNotBlank()) {
+                                viewModel::parkComposerDraft
+                            } else {
+                                null
+                            },
+                        )
+                    },
+                )
+            },
+            floatingTopBar = true,
+        ) { inner ->
             // 聊天页保留背景光（2026-12-13 曹大人：聊天页停留最长，也要光），
             // 只让它做环境光：整页罩一层页面底色（V2.1：深 32% / 浅 28%），
             // 天光、星海与烛光能穿过气泡和输入条。正文直接铺在光上；这个浓度
@@ -799,6 +819,7 @@ internal fun ChatScreen(
                                 forkBlocked = state.header.thinking || queuedRows.isNotEmpty(),
                                 onNeedOlder = viewModel::loadOlder,
                                 jumpRequest = jumpRequest,
+                                onOpenTurnProcess = onOpenTurnProcess,
                                 listState = transcriptList, readingState = readingState,
                                 topInset = if (routineHeader == null) inner.calculateTopPadding() else 0.dp,
                                 // 滚到最底时最后一行要能完整露出来：让出输入条一簇
@@ -882,6 +903,20 @@ internal fun ChatScreen(
                 onDismiss = { runStatusOpen = false },
             )
         }
+    }
+    if (contextStatusOpen && contextSize != null && contextSize > 0.0) {
+        ContextUsageDialog(
+            contextSize = contextSize,
+            contextBudget = contextBudget,
+            cacheRead = state.latestUsage?.cacheRead,
+            onDismiss = { contextStatusOpen = false },
+            quotaDescription = quota?.second,
+            onOpenModelConfig = if (configState.active) ({ configSheetOpen = true }) else null,
+            runStatusAvailable = state.runStatus != null,
+            onOpenRunStatus = { runStatusOpen = true },
+            pendingPermissions = state.pendingPermissions,
+            onOpenPendingApproval = { pendingApprovalsOpen = true },
+        )
     }
     // 请求都处理完就收起面板；留着空面板会让人以为还没批完。
     LaunchedEffect(state.pendingApprovals.isEmpty()) {
@@ -995,6 +1030,7 @@ internal fun parentSessionNavigation(header: ChatHeaderUi): ParentSessionNavigat
 @Composable
 private fun SessionOverflowMenu(
     active: Boolean,
+    onOpenHistory: () -> Unit = {},
     onRename: () -> Unit,
     onReopen: () -> Unit,
     onDelete: () -> Unit,
@@ -1028,6 +1064,15 @@ private fun SessionOverflowMenu(
         onDismissRequest = { open = false },
         anchor = menuAnchor.bounds,
     ) {
+        HapiMenuItem(
+            text = { Text(stringResource(R.string.chat_history_find)) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
+            onClick = {
+                open = false
+                onOpenHistory()
+            },
+        )
+        HorizontalDivider()
         if (onOpenParentSession != null && parentSessionName != null) {
             HapiMenuItem(
                 text = { Text(stringResource(R.string.chat_action_open_parent_window, parentSessionName)) },
@@ -1174,31 +1219,95 @@ private fun InactiveSessionBar(onReopen: () -> Unit) {
     }
 }
 
+/**
+ * V4 方案 A 顶栏居中舞台：
+ * - 上层：32dp 像素吉祥物（无外框，右下角带在线/离线状态圆点）；
+ * - 间距 4dp；
+ * - 下层：单行细液态玻璃胶囊（默认会话标题；进会话前 2 秒强制显示会话标题，之后平滑
+ *   过渡到当前运行态/工具名/待审批文案；重连时显示重连提示）。
+ * - 整块合并为 >= 48dp 触控区，挂 `pageTitleFocus` + `heading()`，不挂 `liveRegion`。
+ */
 @Composable
-private fun ChatTitle(
+private fun ChatMascotTopStage(
     header: ChatHeaderUi,
+    flavor: String?,
+    mascot: ChatMascotUiState,
     reconnecting: Boolean,
-    retry: () -> Unit,
+    titleGraceActive: Boolean,
     titleFocus: androidx.compose.ui.focus.FocusRequester,
+    onClick: () -> Unit,
 ) {
-    Column(Modifier.heightIn(min = 48.dp).then(if (reconnecting) Modifier.clickable(onClick = retry) else Modifier),
-        verticalArrangement = Arrangement.Center) {
-        Text(
-            text = header.title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .pageTitleFocus(titleFocus)
-                .semantics { heading() },
+    val reconnectingText = stringResource(R.string.chat_reconnecting_retry)
+    val attentionText = stringResource(R.string.mascot_status_attention, mascot.pendingCount.coerceAtLeast(1))
+    val thinkingText = stringResource(R.string.mascot_status_thinking)
+    val workingText = stringResource(R.string.mascot_status_working)
+    val capsuleText = resolveTopBarCapsuleLabel(
+        title = header.title,
+        mascotState = mascot,
+        showTitleGraceWindow = titleGraceActive,
+        reconnecting = reconnecting,
+        reconnectingLabel = reconnectingText,
+        thinkingLabel = thinkingText,
+        workingFallbackLabel = workingText,
+        attentionLabel = attentionText,
+    )
+    val isAttention = mascot.mascotState is app.hapi.companion.ui.components.AgentMascotState.NeedsAttention
+    val isActiveWork = mascot.mascotState is app.hapi.companion.ui.components.AgentMascotState.Thinking ||
+        mascot.mascotState is app.hapi.companion.ui.components.AgentMascotState.Working
+    val liveStatusSpoken = when {
+        reconnecting -> reconnectingText
+        isAttention -> attentionText
+        isActiveWork -> mascot.liveActivityLabel?.takeIf { it.isNotBlank() } ?: workingText
+        header.active -> stringResource(R.string.chat_status_online)
+        else -> stringResource(R.string.chat_status_offline)
+    }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .pageTitleFocus(titleFocus)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) {
+                heading()
+                contentDescription = header.title
+                stateDescription = liveStatusSpoken
+            },
+    ) {
+        app.hapi.companion.ui.components.AgentMascot(
+            flavor = flavor,
+            state = mascot.mascotState,
+            size = 32.dp,
+            online = header.active,
         )
-        // Always reserve the subtitle slot; reconnect phases never resize the transcript.
-        Text(
-            if (reconnecting) stringResource(R.string.chat_reconnecting_retry) else header.subtitle.orEmpty(),
-            style = app.hapi.companion.ui.theme.HapiTypography.caption,
-            color = if (reconnecting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        app.hapi.companion.ui.components.HapiTopBarThinCapsule {
+            androidx.compose.animation.AnimatedContent(
+                targetState = capsuleText,
+                transitionSpec = {
+                    fadeIn(tween(Motion.Quick, easing = Motion.Effects)) togetherWith
+                        fadeOut(tween(Motion.Micro, easing = Motion.Effects))
+                },
+                label = "chat-topbar-capsule-text",
+            ) { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when {
+                        reconnecting -> MaterialTheme.colorScheme.error
+                        isAttention && !titleGraceActive -> MaterialTheme.hapiSemantic.attention
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

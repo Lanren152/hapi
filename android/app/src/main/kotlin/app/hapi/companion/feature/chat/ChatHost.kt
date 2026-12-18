@@ -117,6 +117,14 @@ internal fun ChatHost(
     val latestNavigate by rememberUpdatedState(onNavigateToSession)
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    // 进入新会话前 2 秒强制在顶栏胶囊显示会话标题，确认点对了会话后再平滑切换为实时状态；
+    // 挂在 ChatHost 上，子路由（turns / turn/{turnId}）返回时不重复触发。
+    var titleGraceActive by remember(viewModel.sessionId) { mutableStateOf(true) }
+    LaunchedEffect(viewModel.sessionId) {
+        titleGraceActive = true
+        kotlinx.coroutines.delay(2_000L)
+        titleGraceActive = false
+    }
 
     // Keep session events alive while any inspector is covering the conversation.
     // Parent 头兜底：打开带 Parent 的子会话后记下父子关系，列表才能建树。
@@ -209,7 +217,47 @@ internal fun ChatHost(
                         initialJumpMessageId = initialJumpMessageId,
                         routineHeader = routineHeader,
                         sessionTag = sessionTag,
+                        titleGraceActive = titleGraceActive,
+                        onOpenProcessOverview = {
+                            latestDictation?.cancel()
+                            latestKeyboard?.hide()
+                            navigation.navigate("turns")
+                        },
+                        onOpenTurnProcess = { turnId ->
+                            latestDictation?.cancel()
+                            latestKeyboard?.hide()
+                            navigation.navigate("turn/${Uri.encode(turnId)}")
+                        },
                     )
+                    }
+                }
+                composable("turns") {
+                    WithChatSubrouteTransitionState {
+                        SessionProcessOverviewScreen(
+                            state = state,
+                            onOpenTurn = { turnId ->
+                                navigation.navigate("turn/${Uri.encode(turnId)}")
+                            },
+                            onClose = { navigation.popBackStack("thread", false) },
+                        )
+                    }
+                }
+                composable(
+                    "turn/{turnId}",
+                    arguments = listOf(navArgument("turnId") { type = NavType.StringType }),
+                ) { destination ->
+                    WithChatSubrouteTransitionState {
+                        val turnId = destination.arguments?.getString("turnId").orEmpty()
+                        val turn = remember(state.turnProcesses, turnId) {
+                            state.turnProcesses.firstOrNull { it.turnId == turnId }
+                        }
+                        TurnProcessDetailScreen(
+                            turn = turn,
+                            basePath = state.basePath,
+                            processSteps = state.processSteps,
+                            onBack = { navigation.popBackStack() },
+                            onClose = { navigation.popBackStack("thread", false) },
+                        )
                     }
                 }
                 for (kind in listOf("group", "tool", "process")) {

@@ -576,13 +576,19 @@ private fun ContextUsageButton(
     }
 }
 
-/** 点开的三行：缓存读取（为 0 就省掉这行）/ 已用 / 剩余。 */
+/** 点开的上下文与状态详情：缓存读取 / 已用 / 剩余 + 可选运行状态与配额入口。 */
 @Composable
-private fun ContextUsageDialog(
+internal fun ContextUsageDialog(
     contextSize: Double,
     contextBudget: Double?,
     cacheRead: Double?,
     onDismiss: () -> Unit,
+    quotaDescription: String? = null,
+    onOpenModelConfig: (() -> Unit)? = null,
+    runStatusAvailable: Boolean = false,
+    onOpenRunStatus: (() -> Unit)? = null,
+    pendingPermissions: Int = 0,
+    onOpenPendingApproval: (() -> Unit)? = null,
 ) {
     val usedText = ContextUsage.formatTokens(contextSize)
     val rows = buildList {
@@ -608,12 +614,15 @@ private fun ContextUsageDialog(
                 ),
             )
         }
+        if (!quotaDescription.isNullOrBlank()) {
+            add(stringResource(R.string.chat_context_quota_row) to quotaDescription)
+        }
     }
     HapiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chat_context_title)) },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 rows.forEach { (name, value) ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -625,6 +634,39 @@ private fun ContextUsageDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+                if (pendingPermissions > 0 && onOpenPendingApproval != null) {
+                    HapiTextButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenPendingApproval()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.mascot_status_attention, pendingPermissions))
+                    }
+                }
+                if (runStatusAvailable && onOpenRunStatus != null) {
+                    HapiTextButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenRunStatus()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.chat_run_status_title))
+                    }
+                }
+                if (onOpenModelConfig != null) {
+                    HapiTextButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenModelConfig()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.chat_config_entry))
                     }
                 }
             }

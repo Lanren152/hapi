@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -218,17 +220,37 @@ internal fun MessageActions(
      * Agent 回复铺在整条画布上，用 true；用户气泡宽度是包出来的，仍然贴边。
      */
     alignTimeEnd: Boolean = false,
+    /** V4：单轮过程步骤数与直达回调（>0 且非空时显示轻量 `过程 · N 步` 入口）。 */
+    processStepCount: Int = 0,
+    onOpenProcess: (() -> Unit)? = null,
 ) {
     val display = LocalChatDisplay.current
     val showTime = display.showTimestamps && createdAt > 0
-    if (text.isBlank() && !showTime && onMore == null) return
+    val showProcess = processStepCount > 0 && onOpenProcess != null
+    if (text.isBlank() && !showTime && onMore == null && !showProcess) return
     val copy = if (showCopy && text.isNotBlank()) rememberFullTextCopy(text, revertAfterMs = 1_500) else null
 
     Row(
         modifier = if (alignTimeEnd) modifier.fillMaxWidth() else modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        if (showProcess && onOpenProcess != null) {
+            app.hapi.companion.ui.components.HapiTextButton(
+                onClick = onOpenProcess,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("chat-turn-process-" + probeShort(probeId)),
+            ) {
+                Text(
+                    text = stringResource(R.string.process_tail_steps, processStepCount),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (copy != null) {
             IconButton(
                 enabled = !copy.busy,
@@ -266,13 +288,14 @@ internal fun MessageActions(
         }
         if (showTime) {
             // 有左侧动作时把时间推到行尾（V2.1 两端对齐）；时间独占一行时不动。
-            if (alignTimeEnd && (copy != null || onMore != null)) {
+            if (alignTimeEnd && (copy != null || onMore != null || showProcess)) {
                 Spacer(Modifier.weight(1f))
             }
             Text(
                 text = rememberMessageTimestamp(createdAt),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
     }

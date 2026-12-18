@@ -1710,4 +1710,21 @@
     <string name="sessions_selection_enter">选择会话</string>
     <string name="sessions_selection_delete_title">删除所选会话？</string>
     <string name="sessions_selection_delete_message">将删除 %1$d 个会话，删除后在本机无法恢复。</string>
+    <string name="mascot_status_attention">待审批 · %1$d</string>
+    <string name="mascot_status_thinking">思考中…</string>
+    <string name="mascot_status_tool_named">执行 %1$s</string>
+    <string name="mascot_status_working">执行中…</string>
+    <string name="process_tail_steps">过程 · %1$d 步</string>
+    <string name="process_overview_default_agent">助手</string>
+    <string name="process_overview_stats_loaded">已加载 %1$d 轮 · 思考 %2$d · 工具 %3$d</string>
+    <string name="process_overview_stats_total">共 %1$d 轮 · 思考 %2$d · 工具 %3$d</string>
+    <string name="process_overview_running_activity">运行中 · %1$s</string>
+    <string name="process_overview_running_tools">运行中 · 工具 %1$d</string>
+    <string name="process_overview_empty">本会话暂无已记录的执行过程。</string>
+    <string name="process_turn_fallback_title">第 %1$d 轮</string>
+    <string name="process_turn_live_subtitle">进行中 · %1$s</string>
+    <string name="process_turn_missing">该轮执行过程已不在当前已加载窗口内。</string>
+    <string name="chat_composer_context_percent">上下文 %1$d%%</string>
+    <string name="chat_composer_context_tokens">上下文 %1$s</string>
+    <string name="chat_context_quota_row">额度</string>
 </resources>

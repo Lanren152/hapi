@@ -170,6 +170,11 @@ fun ChatComposer(
     quotaBadge: String? = null,
     /** 徽标的读屏全文（「5 小时剩余 88%」）；视觉上只放得下缩写。 */
     quotaDescription: String? = null,
+    /** V4：输入栏底行紧贴「模型与权限」右侧的上下文剩余条（如「上下文 72%」）。 */
+    contextBadge: String? = null,
+    contextDescription: String? = null,
+    contextLowWarning: Boolean = false,
+    onOpenContextUsage: (() -> Unit)? = null,
     /**
      * 「放大编辑」入口：点开后用一个几乎铺满屏幕的编辑框写长文。
      * null ⇒ 不显示（预览 / 测试）。
@@ -478,6 +483,14 @@ fun ChatComposer(
                                 onClick = onOpenModelConfig,
                             )
                         }
+                        if (!contextBadge.isNullOrBlank() && onOpenContextUsage != null) {
+                            ContextBadgeButton(
+                                label = contextBadge,
+                                contentDescription = contextDescription ?: contextBadge,
+                                lowWarning = contextLowWarning,
+                                onClick = onOpenContextUsage,
+                            )
+                        }
                         // 放大编辑只在长文时出现（2026-11-06）。单行时它和发送键抢位置，
                         // 360dp 屏上四个动作排下来会把发送键挤到屏外。
                         androidx.compose.animation.AnimatedVisibility(
@@ -729,6 +742,70 @@ private fun ConfigTextButton(
                     )
                 }
             }
+        }
+    }
+}
+
+/** V4：输入栏底行紧贴模型入口的紧凑上下文条（48dp 触控高度，明确标注上下文以区分额度）。 */
+@Composable
+private fun ContextBadgeButton(
+    label: String,
+    contentDescription: String,
+    lowWarning: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(50)
+    val accent = if (lowWarning) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .hapiPressScale(interaction, glowShape = shape)
+            .padding(horizontal = 4.dp)
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = contentDescription
+                role = Role.Button
+            }
+            .testTag("chat-composer-context"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(shape)
+                .background(
+                    if (lowWarning) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+                    },
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (lowWarning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

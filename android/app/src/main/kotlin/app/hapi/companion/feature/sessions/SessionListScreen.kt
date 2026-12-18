@@ -2512,7 +2512,13 @@ internal fun SessionRow(
             add(stringResource(R.string.sessions_children_folded_results, foldedResultCount))
         }
     }
-    val orchestration = orchestrationParts.joinToString(" · ")
+    // V4 视觉减噪：父行子会话明细（个数/运行/等待/未读）改由右侧折叠箭头旁紧凑数字角标+圆点表达，
+    // 读屏仍播报完整 orchestrationParts；视觉文本行只保留子行的「来自父会话 / 父会话已归档」。
+    val visualParentHint = buildList {
+        row.parentName?.let { add(stringResource(R.string.session_row_spawned_by, it)) }
+        if (row.parentArchived) add(stringResource(R.string.session_row_parent_archived))
+    }.joinToString(" · ")
+    val orchestration = visualParentHint
     // 读屏只读这一句：标题 → 状态 → 离线 → 子会话/编排 → 折叠 → 路径 → 时间。
     // 「已读」不再念：默认状态不占朗读时间。
     val spokenStatus = when (status) {
@@ -2930,33 +2936,67 @@ internal fun SessionRow(
                 }
             }
             if (canToggle) {
-                // 放行尾而不是标题左边：标题左移会让父行标题缩进比子行还深，
-                // 树形关系读起来会反。48dp 触点，视觉箭头只有 20dp。
-                // 独立语义节点：读屏停在箭头上直接双击收起/展开。
-                IconButton(
-                    onClick = { onToggleChildren?.invoke() },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .semantics { stateDescription = toggleStateLabel },
+                // V4：父行右侧折叠箭头旁显示紧凑子会话数字徽标 + 状态/未读微点；
+                // 完整文案由整行 TalkBack spoken 播报。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 折叠/展开（V2）：向下箭头展开时顺时针转 180° 朝上，SpringSmooth。
-                    val chevronMotion = LocalAmbientMotion.current &&
-                        android.animation.ValueAnimator.areAnimatorsEnabled()
-                    val chevron by animateFloatAsState(
-                        targetValue = if (collapsed) 0f else 180f,
-                        animationSpec = if (chevronMotion) {
-                            Motion.Springs.smooth<Float>()
-                        } else {
-                            snap()
-                        },
-                        label = "children-chevron",
-                    )
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_down_stroke),
-                        contentDescription = toggleLabel,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp).rotate(chevron),
-                    )
+                    if (row.childCount > 0) {
+                        val badgeDotColor = when {
+                            row.waitingChildren > 0 -> MaterialTheme.hapiSemantic.attention
+                            row.runningChildren > 0 -> MaterialTheme.hapiSemantic.running
+                            row.unreadChildren > 0 -> MaterialTheme.colorScheme.primary
+                            else -> null
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clearAndSetSemantics { }
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            if (badgeDotColor != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(badgeDotColor),
+                                )
+                            }
+                            Text(
+                                text = row.childCount.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { onToggleChildren?.invoke() },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { stateDescription = toggleStateLabel },
+                    ) {
+                        val chevronMotion = LocalAmbientMotion.current &&
+                            android.animation.ValueAnimator.areAnimatorsEnabled()
+                        val chevron by animateFloatAsState(
+                            targetValue = if (collapsed) 0f else 180f,
+                            animationSpec = if (chevronMotion) {
+                                Motion.Springs.smooth<Float>()
+                            } else {
+                                snap()
+                            },
+                            label = "children-chevron",
+                        )
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_down_stroke),
+                            contentDescription = toggleLabel,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp).rotate(chevron),
+                        )
+                    }
                 }
             }
         }
@@ -3144,16 +3184,20 @@ private fun pendingLabel(row: SessionRowUi): String {
 
 // `project · worktree · machine`, composed in the ViewModel (machine only
 // when it disambiguates). showSessionPath=false keeps machine/offline only.
+// V4：视觉行传 includeFlavor = false（左侧品牌图标已标识 Agent），读屏保留默认 true。
 internal fun sessionMetaParts(
     row: SessionRowUi,
     showSessionPath: Boolean,
     offlineLabel: String,
     machineLabel: String?,
+    includeFlavor: Boolean = true,
 ): List<String> = buildList {
     if (showSessionPath) {
         row.meta?.takeIf { it.isNotBlank() }?.let { add(it) }
     }
-    row.flavor?.takeIf { it.isNotBlank() }?.let { add(Flavors.label(it)) }
+    if (includeFlavor) {
+        row.flavor?.takeIf { it.isNotBlank() }?.let { add(Flavors.label(it)) }
+    }
     machineLabel?.let { add(it) }
     if (!row.summary.active) add(offlineLabel)
 }
@@ -3165,6 +3209,7 @@ private fun MetaLine(row: SessionRowUi, showSessionPath: Boolean) {
         showSessionPath = showSessionPath,
         offlineLabel = stringResource(R.string.session_row_offline),
         machineLabel = row.machine?.let { machineFilterLabel(it) },
+        includeFlavor = false,
     ).joinToString(" · ").takeIf { it.isNotEmpty() } ?: return
     Text(
         text = meta,

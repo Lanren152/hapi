@@ -214,6 +214,10 @@ data class ChatUiState(
     val historyPoints: Set<String> = emptySet(),
     /** 分享回合卡片头部引用的会话信息；null 时卡片只带标题与正文。 */
     val shareTurnInfo: ShareTurnSessionInfo? = null,
+    /** V4：按回合倒序聚合的过程摘要（基于未裁剪 visibleBlocks 在后台管线计算）。 */
+    val turnProcesses: List<TurnProcessSummary> = emptyList(),
+    /** V4：顶栏吉祥物 5 态与实时动作摘要（基于未裁剪 visibleBlocks 在后台管线计算）。 */
+    val mascot: ChatMascotUiState = ChatMascotUiState(),
 )
 
 /** Composer bar state (M3a). */
@@ -3307,9 +3311,37 @@ class ChatViewModel(
         // 分叉能力与落点只在会话详情里，摘要没有；没拉到详情就一律当「不支持」。
         val detailMetadata = inputs.detail?.metadata
         val history = detailMetadata?.capabilities?.conversationHistory
+        val header = buildHeader(inputs)
+        val pendingApprovals = agentState?.requests?.entries
+            ?.sortedBy { it.value.createdAt ?: 0L }
+            ?.map { (id, request) ->
+                PendingApprovalUi(
+                    id = id,
+                    tool = request.tool,
+                    preview = getInputStringAny(
+                        request.arguments,
+                        listOf(
+                            "command", "cmd", "file_path", "path", "url",
+                            "query", "description", "prompt",
+                        ),
+                    ),
+                    createdAt = request.createdAt,
+                )
+            }
+            .orEmpty()
+        val turnProcesses = buildTurnProcessSummaries(
+            visibleBlocks = visibleBlocks,
+            thinking = header.thinking,
+            pendingApprovals = pendingApprovals,
+        )
+        val mascotState = resolveMascotState(
+            thinking = header.thinking,
+            pendingApprovals = pendingApprovals,
+            visibleBlocks = visibleBlocks,
+        )
         return ChatUiState(
             sessionId = sessionId,
-            header = buildHeader(inputs),
+            header = header,
             flavor = inputs.detail?.metadata?.flavor ?: inputs.summary?.metadata?.flavor,
             basePath = inputs.detail?.metadata?.path ?: inputs.summary?.metadata?.path,
             blocks = transcriptProjection.project(visibleBlocks),
@@ -3335,29 +3367,15 @@ class ChatViewModel(
                 backgroundTasks = inputs.detail?.backgroundTasks,
             ),
             pendingPermissions = agentState?.requests?.size ?: 0,
-            pendingApprovals = agentState?.requests?.entries
-                ?.sortedBy { it.value.createdAt ?: 0L }
-                ?.map { (id, request) ->
-                    PendingApprovalUi(
-                        id = id,
-                        tool = request.tool,
-                        preview = getInputStringAny(
-                            request.arguments,
-                            listOf(
-                                "command", "cmd", "file_path", "path", "url",
-                                "query", "description", "prompt",
-                            ),
-                        ),
-                        createdAt = request.createdAt,
-                    )
-                }
-                .orEmpty(),
+            pendingApprovals = pendingApprovals,
             // 分叉能力 / 落点：只看会话详情，摘要里没有这些字段。**不做乐观假设**。
             forkCurrent = history?.forkCurrent == true,
             forkAtMessage = history?.forkAtMessage == true,
             historyPoints = detailMetadata?.conversationHistoryPoints
                 ?.filterValues { it }?.keys.orEmpty(),
             shareTurnInfo = buildShareTurnInfo(inputs),
+            turnProcesses = turnProcesses,
+            mascot = mascotState,
         )
     }
 

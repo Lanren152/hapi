@@ -59,4 +59,17 @@ class SessionMetaPartsTest {
         )
         assertTrue(parts.isEmpty())
     }
+
+    @Test
+    fun `visual meta line omits flavor when includeFlavor is false`() {
+        val parts = sessionMetaParts(
+            row = row(active = true, flavor = "claude"),
+            showSessionPath = true,
+            offlineLabel = "离线",
+            machineLabel = "机器名",
+            includeFlavor = false,
+        )
+        assertEquals(listOf("项目 / 工作目录", "机器名"), parts)
+        assertFalse(parts.contains("Claude"))
+    }
 }
