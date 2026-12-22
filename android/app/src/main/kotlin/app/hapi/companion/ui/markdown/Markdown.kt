@@ -241,6 +241,16 @@ internal fun markdownPieceCount(text: String, cache: MarkdownRenderCache?): Int 
 }
 
 /**
+ * 主线程非阻塞片数查询：仅读取后台流水线已登记的片数账本，永不触发同步 CommonMark 解析；
+ * 偶发未命中时沿用上一帧片数 [fallback]，保住 LazyColumn 行 key 与滚动锚点稳定。
+ */
+internal fun markdownPieceCountNonBlocking(
+    text: String,
+    cache: MarkdownRenderCache?,
+    fallback: Int = 1,
+): Int = cache?.knownPieceCount(text) ?: fallback.coerceAtLeast(1)
+
+/**
  * 顶层第 [index] 个块的**纯文本**（长按菜单的「引用这一段」用，2026-10-10）。
  *
  * 缓存未命中或越界返回 null——调用方按「这一片没有可引用文本」处理。长按是交互
@@ -1225,7 +1235,7 @@ private class InlineContext(val colors: HapiExtendedColors, val handler: Markdow
     val linkStyles = TextLinkStyles(
         style = SpanStyle(
             color = colors.link,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             textDecoration = TextDecoration.Underline,
         ),
     )

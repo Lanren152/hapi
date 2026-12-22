@@ -13,10 +13,11 @@ golden fixtures (`shared/fixtures/`).
 
 The app provides sessions/chat, approvals and questions, new sessions,
 attachments, files/Git, Scratchlist, standard dictation, usage/storage,
-settings and encrypted-relay or direct-FCM notifications. Model and permission
-controls follow agent/session capabilities; usage/storage require the owner
-namespace. See the [native app guide](../docs/guide/native-apps.md) for platform
-differences, pairing and features currently available through the web.
+rich structured output, settings and encrypted-relay or direct-FCM
+notifications. Model and permission controls follow agent/session
+capabilities; usage/storage require the owner namespace. See the
+[native app guide](../docs/guide/native-apps.md) for platform differences,
+pairing and features currently available through the web.
 
 - **Session actions:** pin/archive plus Rename, Delete and explicit Reopen
   from the list/chat actions. Delete requires an inactive session. Resume or
@@ -29,23 +30,49 @@ differences, pairing and features currently available through the web.
   subtree rule; protected, pinned, task-tagged and routine-workspace rows are
   skipped.
 - **Composer:** optimistic send, queue/steer where supported, drafts and
-  attachments uploaded on selection. Ordinary attachments default to 100 MiB;
-  Android streams sources above 8 MiB instead of holding the full file in memory.
-  Cursor/selection dragging is blocked while tap positioning, typing, paste and
-  accessibility selection actions remain available.
-  Slash suggestions combine session metadata and the slash-command RPC; the
-  skills `$` picker has no UI.
-- **Media:** generated images/video/audio/documents can be cached for offline
-  use. Auto-download uses WorkManager prefetch plus a 15-minute reconciliation
-  scan; UI and background downloads share streaming progress. Image, video,
-  audio and document cards show the same determinate/indeterminate progress bar.
+  attachments uploaded on selection. The Hub defaults ordinary attachments to
+  100 MiB and honors `HAPI_MAX_UPLOAD_BYTES`; this client accepts up to 300 MiB
+  when the Hub is aligned, streaming sources above 8 MiB instead of holding the
+  full file in memory. Images above 4 MiB are downscaled/JPEG-compressed while
+  PNG/APNG keep their original bytes. Cursor/selection dragging is blocked
+  while tap positioning, typing, paste and accessibility selection actions
+  remain available. Slash suggestions combine session metadata and the
+  slash-command RPC; the skills `$` picker has no UI.
+- **Media and offline library:** generated images/video/audio/documents and
+  shared file-card (`hapi-block` `file`) copies can be cached for offline use.
+  Auto-download uses WorkManager prefetch plus a 15-minute reconciliation scan;
+  UI and background downloads share streaming progress and survive route
+  changes. Image, video, audio and document cards show the same
+  determinate/indeterminate progress bar. Settings › Storage counts and clears
+  cache, per-session history index, diagnostics, and both `downloaded-media`
+  and `shared-files` copies; Settings › Files lists local copies with live
+  progress.
+- **Reading timeline:** the main chat keeps prose, image stacks, rich/file
+  cards and interactive cards (pending permissions, question cards, plan cards
+  and rich `choice` / `confirm` / `actions` blocks). Reasoning, ordinary tools,
+  tool groups and terminal output move to a session-wide process overview
+  (level 2) and per-turn step detail (level 3), opened from the tail entry
+  「过程 · N 步」. Running turns show live activity/heartbeat separately from
+  cumulative tool totals, and interaction cards pin below trailing prose. User
+  prompts over five lines collapse by default with an inline
+  「展开更多 / 收起」 toggle; expanded paragraphs keep one focus per paragraph.
+- **Rich output and links:** 22 `hapi-block` types and 15 `openui` components
+  render natively (charts, tables, links, file cards, galleries, details,
+  artifacts and interactive cards), with TalkBack semantics and full-screen
+  table preview. Bare HTTP(S) URLs and code blocks containing exactly one URL
+  render as clickable links; ordinary code, commands and mixed/multi-line
+  blocks remain code. File cards open in-app previews (or the system handler
+  when a format has no preview), link cards open the URL, and HTML artifacts
+  render as a full WebView page.
+- **Routing and schedules:** automatic route selection across LAN / Tailscale /
+  VPS origins ranks by measured health and latency, fails over on consecutive
+  misses, and pauses speed switches during active generation or transfers.
+  Schedules and routines, routine workspaces and notification categories work
+  from the phone.
 - **Routine workspaces:** task details can open the hidden automatic work
   window, show all direct child tasks (including archived), and jump from a
   child chat back to its parent. Parent relationships always come from
   `metadata.parentSessionId`; opening a window never auto-wakes or messages it.
-- **Links:** bare HTTP(S) URLs and code blocks containing exactly one URL render
-  as clickable links. Ordinary code, commands and mixed/multi-line blocks remain
-  code.
 - **Dictation:** provider discovery on chat entry picks the first
   `standard`-capable provider. The microphone stays hidden until one is
   available. First use requests `RECORD_AUDIO`; `MediaRecorder` records
@@ -63,11 +90,18 @@ only a JDK.
 
 ```sh
 cd android
-./gradlew :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest
-./gradlew :app:assembleDebug :app:lintDebug
-./gradlew :app:installDebug                  # connected device
+./gradlew :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest --no-configuration-cache --no-build-cache
+./gradlew :app:clean :app:assembleProfile -PhapiVersionCode=1001054 -PhapiVersionName=0.30.7-local.1054 --no-configuration-cache --no-build-cache
+adb install -r app/build/outputs/apk/profile/app-profile.apk     # signed sideload build
 ./gradlew :app:connectedDebugAndroidTest     # emulator/device instrumentation
 ```
+
+Distributable sideload builds use the `profile` variant: it inherits `release`
+(R8 minification and resource shrinking enabled) and remains non-debuggable,
+while reusing the local debug signing key so the APK can be installed directly.
+Pass a positive `1000000 + N` `hapiVersionCode` and `0.30.7-local.N`
+`hapiVersionName`. Debug variants remain available for development and CI
+instrumentation; they are not distribution packages.
 
 Without an Android SDK you can still run the protocol suite by configuring
 only the needed projects:
@@ -319,13 +353,16 @@ does not translate them either, and terminology parity with the web wins.
 
 ## Tool previews
 
-Ordinary chat tools stay compact summaries. Tap a tool or tool group to open a native
-Navigation Compose page; Back returns one level, Close returns to the chat.
-Groups start at their latest tool, retain their position when returning from
-details, and never follow streaming updates automatically. The **Latest tool**
-toolbar action scrolls explicitly. Agent processes have their own page with
-lazy child rows. Approvals remain in the conversation or a live process page;
-ordinary tool detail pages are read-only.
+The main chat timeline hides reasoning, ordinary tools, tool groups and
+terminal output. Each turn exposes a tail entry「过程 · N 步」that opens the
+session-wide process overview (level 2) and the per-turn step detail (level 3).
+Running turns show live activity/heartbeat separately from cumulative tool
+totals; actionable cards (pending permissions, questions, plan/subagent cards)
+stay in the conversation and interactive cards pin below trailing prose.
+Tool/group detail pages start at their latest tool, retain position when
+returning from details and never follow streaming updates automatically. The
+**Latest tool** toolbar action scrolls explicitly. Approvals remain in the
+conversation or a live process page; ordinary tool detail pages are read-only.
 
 Plan proposals (`ExitPlanMode` / `exit_plan_mode`) start fully expanded in the
 conversation, rendering the complete `input.plan` Markdown before approval
@@ -372,11 +409,12 @@ readable as labeled snapshots; an epoch reset closes obsolete inspectors.
 
 ## Long messages and reading layout
 
-User prompts remain inline through 8,000 graphemes and 120 source lines. Larger
-prompts show a 2,000-grapheme / 24-line preview and **View full message** opens a
-reader with one 4,000-grapheme / 80-line part mounted. Pagination preserves
-whitespace, CRLF, emoji and combining sequences exactly; character counts refer
-to Unicode graphemes, not UTF-16 offsets.
+User prompts over five lines collapse by default inside their bubble with an
+inline「展开更多 / 收起」toggle; expansion animates content size and rotates
+the chevron while copy always uses the full original text. Expanded content
+keeps one TalkBack focus per paragraph. Assistant Markdown is split by
+top-level blocks into separate list rows, preserving each paragraph as its own
+focus and keeping history windows/scroll anchors stable.
 
 **Copy full content** uses the clipboard up to 64 Ki UTF-16 code units. Larger
 content, or a failed clipboard operation, offers UTF-8 file export through

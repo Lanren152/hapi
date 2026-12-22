@@ -149,7 +149,7 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     suspend fun getMachineClaudeModels(machineId: String): ClaudeModelsResponse
 
     /** `GET /api/machines/:id/agy-models` (RPC-wrapped: check `success`). */
-    suspend fun getMachineAgyModels(machineId: String): AgyModelsResponse
+    suspend fun getMachineAgyModels(machineId: String, refresh: Boolean = false): AgyModelsResponse
 
     /**
      * `GET /api/machines/:id/provider-usage` (RPC-wrapped: check `success`) —

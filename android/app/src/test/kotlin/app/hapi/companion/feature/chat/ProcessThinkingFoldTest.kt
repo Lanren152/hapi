@@ -107,7 +107,7 @@ class ProcessThinkingFoldTest {
     }
 
     @Test
-    fun `interactive question card stays in level 1 alongside text`() {
+    fun `interactive question card stays in level 1 and pins below trailing text`() {
         val blocks = listOf(
             reasoning("r1"),
             tool("t1"),
@@ -118,7 +118,7 @@ class ProcessThinkingFoldTest {
         )
         val items = pieces(blocks)
 
-        assertEquals(listOf("ask", "body"), items.map { it.block.stableId })
+        assertEquals(listOf("body", "ask"), items.map { it.block.stableId })
         assertEquals(4, items.last().processStepCount)
         assertEquals(items.size, items.map { it.id }.distinct().size)
     }

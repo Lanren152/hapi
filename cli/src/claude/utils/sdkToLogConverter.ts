@@ -121,10 +121,6 @@ export class SDKToLogConverter {
     private modelContextWindows = new Map<string, number>()
     // Per-call usage from the on-disk transcript (stream-json may zero it).
     private transcriptUsage = new TranscriptUsageIndex()
-    // Keys whose window came from Claude's get_context_usage. That value is the effective
-    // window (capped by DISABLE_1M / autoCompactWindow), so a result's raw contextWindow
-    // must not overwrite it.
-    private contextUsageKeys = new Set<string>()
 
     constructor(
         context: Omit<ConversionContext, 'parentUuid'>,
@@ -185,7 +181,6 @@ export class SDKToLogConverter {
             return
         }
         this.modelContextWindows.set(key, maxTokens)
-        this.contextUsageKeys.add(key)
     }
 
     /**
@@ -488,9 +483,9 @@ export class SDKToLogConverter {
                             const key = (this.resolvedModel && model === this.resolvedModel)
                                 ? (this.resolvedContextWindowKey ?? model)
                                 : model
-                            if (!this.contextUsageKeys.has(key)) {
-                                this.modelContextWindows.set(key, cw)
-                            }
+                            // Prefer result.modelUsage contextWindow over get_context_usage maxTokens
+                            // (which can reflect a smaller compaction cap such as 400k).
+                            this.modelContextWindows.set(key, cw)
                         }
                     }
                 }

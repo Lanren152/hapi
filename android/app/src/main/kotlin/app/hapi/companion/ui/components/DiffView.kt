@@ -112,7 +112,7 @@ fun DiffView(
                     stringResource(R.string.diff_collapse)
                 },
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -172,7 +172,7 @@ private fun DiffStatBadge(added: Boolean, value: Int, colors: HapiExtendedColors
     Text(
         text = (if (added) "+" else "-") + value,
         fontSize = 10.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         color = if (added) colors.diffAddText else colors.diffRemoveText,
         modifier = Modifier
             .clip(RoundedCornerShape(50))

@@ -218,6 +218,10 @@ data class ChatUiState(
     val turnProcesses: List<TurnProcessSummary> = emptyList(),
     /** V4：顶栏吉祥物 5 态与实时动作摘要（基于未裁剪 visibleBlocks 在后台管线计算）。 */
     val mascot: ChatMascotUiState = ChatMascotUiState(),
+    /** V4.5：在后台流水线预构建好的转录行（含非阻塞片数），主线程零 CommonMark 解析。 */
+    val transcriptRows: List<TranscriptItem>? = null,
+    /** V4.5：在后台流水线预聚合的本会话图片列表，避免流式吐字时主线程全量扫描 blocks。 */
+    val imageGallery: List<app.hapi.companion.feature.chat.blocks.ChatImageEntry>? = null,
 )
 
 /** Composer bar state (M3a). */
@@ -719,6 +723,8 @@ class ChatViewModel(
     }
 
     private val agyModels = MutableStateFlow<AgyModelsState>(AgyModelsState.Idle)
+    private var agyModelsLoadedAtMs: Long = 0L
+    private var agyModelsRefreshing: Boolean = false
 
     private sealed interface SlashFetch {
         data object Idle : SlashFetch
@@ -740,6 +746,7 @@ class ChatViewModel(
     private var previousGroups: List<ToolGroupBlock> = emptyList()
     internal val markdownCache = initialSnapshot?.markdownCache ?: MarkdownRenderCache()
     private var previousMarkdownSources = emptySet<String>()
+    private val previousBlockPieceCounts = HashMap<String, Int>()
 
     private class NormalizeCacheEntry(val source: WindowMessage, val normalized: NormalizedMessage?)
 
@@ -2714,27 +2721,42 @@ class ChatViewModel(
      * list already carries the thinking level in each model id
      * (`gemini-4-neon-high`), so one picker changes both.
      */
-    private fun loadAgyModelOptions() {
-        if (agyModels.value is AgyModelsState.Loading || agyModels.value is AgyModelsState.Loaded) return
+    private fun loadAgyModelOptions(force: Boolean = false) {
+        if (agyModels.value is AgyModelsState.Loading || agyModelsRefreshing) return
+        val currentLoaded = agyModels.value as? AgyModelsState.Loaded
+        val isStale = currentLoaded != null &&
+            System.currentTimeMillis() - agyModelsLoadedAtMs >= 60_000L
+        if (currentLoaded != null && !force && !isStale) return
         val detail = sessionStore.currentDetail(sessionId)
         val summary = sessionStore.sessions.value.firstOrNull { it.id == sessionId }
         val machineId = detail?.metadata?.machineId ?: summary?.metadata?.machineId ?: return
-        agyModels.value = AgyModelsState.Loading
+        val shouldRefresh = force || isStale
+        if (currentLoaded == null) {
+            agyModels.value = AgyModelsState.Loading
+        }
+        agyModelsRefreshing = true
         scope.launch {
-            agyModels.value = try {
-                val response = api.getMachineAgyModels(machineId)
+            try {
+                val response = api.getMachineAgyModels(machineId, refresh = shouldRefresh)
                 val models = response.availableModels
                 if (response.success && models != null) {
-                    AgyModelsState.Loaded(models)
+                    agyModelsLoadedAtMs = System.currentTimeMillis()
+                    agyModels.value = AgyModelsState.Loaded(models)
                 } else {
                     _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelsLoadFailed(response.error)))
-                    AgyModelsState.Failed
+                    if (currentLoaded == null) {
+                        agyModels.value = AgyModelsState.Failed
+                    }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 _events.tryEmit(ChatEvent.Notice(ChatNotice.ModelsLoadFailed(error.message)))
-                AgyModelsState.Failed
+                if (currentLoaded == null) {
+                    agyModels.value = AgyModelsState.Failed
+                }
+            } finally {
+                agyModelsRefreshing = false
             }
         }
     }
@@ -3344,12 +3366,34 @@ class ChatViewModel(
             pendingApprovals = pendingApprovals,
             visibleBlocks = visibleBlocks,
         )
+        val projectedBlocks = transcriptProjection.project(visibleBlocks)
+        val seenTextBlockIds = HashSet<String>()
+        val transcriptRows = groupTranscriptItems(
+            blocks = projectedBlocks,
+            thinking = header.thinking,
+            markdownPieceCountForBlock = { blockId, text ->
+                seenTextBlockIds.add(blockId)
+                val count = app.hapi.companion.ui.markdown.markdownPieceCountNonBlocking(
+                    text = text,
+                    cache = markdownCache,
+                    fallback = previousBlockPieceCounts[blockId] ?: 1,
+                )
+                previousBlockPieceCounts[blockId] = count
+                count
+            },
+            markdownCache = markdownCache,
+        )
+        previousBlockPieceCounts.keys.retainAll(seenTextBlockIds)
+        val imageGallery = projectedBlocks
+            .filterIsInstance<app.hapi.protocol.chat.GeneratedImageBlock>()
+            .distinctBy { it.imageId }
+            .map { app.hapi.companion.feature.chat.blocks.ChatImageEntry(it.imageId, it.fileName) }
         return ChatUiState(
             sessionId = sessionId,
             header = header,
             flavor = inputs.detail?.metadata?.flavor ?: inputs.summary?.metadata?.flavor,
             basePath = inputs.detail?.metadata?.path ?: inputs.summary?.metadata?.path,
-            blocks = transcriptProjection.project(visibleBlocks),
+            blocks = projectedBlocks,
             processSteps = visibleBlocks.filterIsInstance<ToolCallBlock>().filter(::opensToolProcess)
                 .associate { it.id to it.children.size },
             permissionOverrides = inputs.permissionOverrides,
@@ -3381,6 +3425,8 @@ class ChatViewModel(
             shareTurnInfo = buildShareTurnInfo(inputs),
             turnProcesses = turnProcesses,
             mascot = mascotState,
+            transcriptRows = transcriptRows,
+            imageGallery = imageGallery,
         )
     }
 

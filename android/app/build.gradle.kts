@@ -109,10 +109,10 @@ android {
         }
         create("profile") {
             initWith(getByName("release"))
-            // Optimized/non-debuggable, but unminified so diagnostic stacks
-            // and instrumentation access remain readable. Never distributed.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // 成品包（2026-12-20 起统一）：非调试 + R8/shrink，沿用 release 的
+            // R8 规则；复用现有 debug 签名只为本机可安装，不另改 keystore。
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }

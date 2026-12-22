@@ -1956,7 +1956,7 @@ private fun RichFileCard(block: RichBlock.File) {
                 Text(
                     text = block.title ?: block.fileName,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -29,12 +29,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -55,6 +64,7 @@ import app.hapi.companion.ui.components.HapiOverlayScaffold
 import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.hapiPageHazeSource
 import app.hapi.companion.ui.components.hapiPressScale
+import app.hapi.companion.ui.components.resolveMascotShadowTint
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.LocalAmbientMotion
 import app.hapi.companion.ui.theme.Motion
@@ -71,6 +81,58 @@ import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.CliOutputBlock
 import app.hapi.protocol.chat.ToolGroupBlock
 
+internal enum class RelativeHeartbeatUnit {
+    JustNow,
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+}
+
+internal data class RelativeHeartbeat(
+    val unit: RelativeHeartbeatUnit,
+    val amount: Long,
+)
+
+/**
+ * 纯函数相对时间计算：用于过程总览/卡片/详情的心跳提示，方便 JVM 单测直接断言。
+ */
+internal fun computeRelativeHeartbeat(timestampMs: Long, nowMs: Long): RelativeHeartbeat {
+    val diffMs = (nowMs - timestampMs).coerceAtLeast(0L)
+    return when {
+        diffMs < 10_000L -> RelativeHeartbeat(RelativeHeartbeatUnit.JustNow, 0L)
+        diffMs < 60_000L -> RelativeHeartbeat(RelativeHeartbeatUnit.Seconds, diffMs / 1_000L)
+        diffMs < 3_600_000L -> RelativeHeartbeat(RelativeHeartbeatUnit.Minutes, diffMs / 60_000L)
+        diffMs < 86_400_000L -> RelativeHeartbeat(RelativeHeartbeatUnit.Hours, diffMs / 3_600_000L)
+        else -> RelativeHeartbeat(RelativeHeartbeatUnit.Days, diffMs / 86_400_000L)
+    }
+}
+
+@Composable
+private fun rememberTickingNowMs(active: Boolean): Long {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(10_000L)
+        }
+    }
+    return nowMs
+}
+
+@Composable
+private fun formatRelativeHeartbeatText(timestampMs: Long, nowMs: Long): String {
+    val spec = computeRelativeHeartbeat(timestampMs, nowMs)
+    return when (spec.unit) {
+        RelativeHeartbeatUnit.JustNow -> stringResource(R.string.process_heartbeat_just_now)
+        RelativeHeartbeatUnit.Seconds -> stringResource(R.string.process_heartbeat_seconds_ago, spec.amount)
+        RelativeHeartbeatUnit.Minutes -> stringResource(R.string.process_heartbeat_minutes_ago, spec.amount)
+        RelativeHeartbeatUnit.Hours -> stringResource(R.string.process_heartbeat_hours_ago, spec.amount)
+        RelativeHeartbeatUnit.Days -> stringResource(R.string.process_heartbeat_days_ago, spec.amount)
+    }
+}
+
 /**
  * 二级页：本会话过程总览（`turns` 路由）。
  *
@@ -84,14 +146,16 @@ internal fun SessionProcessOverviewScreen(
     onClose: () -> Unit,
 ) {
     val turns = state.turnProcesses
-    val totalThinking = remember(turns) { turns.sumOf { it.thinkingCount } }
     val totalTools = remember(turns) { turns.sumOf { it.toolCount } }
+    val latestActivityAt = remember(turns) { turns.maxOfOrNull { it.lastActivityAt } ?: 0L }
+    val isRunning = state.header.thinking || turns.any { it.running }
+    val nowMs = rememberTickingNowMs(active = isRunning)
     val agentName = state.flavor?.takeIf { it.isNotBlank() }?.let { Flavors.label(it) }
         ?: stringResource(R.string.process_overview_default_agent)
-    val summaryStats = if (state.hasMore) {
-        stringResource(R.string.process_overview_stats_loaded, turns.size, totalThinking, totalTools)
+    val totalsLine = if (state.hasMore) {
+        stringResource(R.string.process_overview_totals_loaded, turns.size, totalTools)
     } else {
-        stringResource(R.string.process_overview_stats_total, turns.size, totalThinking, totalTools)
+        stringResource(R.string.process_overview_totals_total, turns.size, totalTools)
     }
 
     HapiOverlayScaffold(
@@ -141,17 +205,76 @@ internal fun SessionProcessOverviewScreen(
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        AgentMascot(
-                            flavor = state.flavor,
-                            state = state.mascot.mascotState,
-                            size = 64.dp,
-                            online = null,
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = mascotScale.value
-                                scaleY = mascotScale.value
-                                transformOrigin = TransformOrigin(0.5f, 0f)
-                            },
-                        )
+                        val tapBounce = remember { Animatable(0f) }
+                        val tapScope = androidx.compose.runtime.rememberCoroutineScope()
+                        val isDark = MaterialTheme.hapi.isDark
+                        val shadowTint = remember(state.flavor, isDark) {
+                            resolveMascotShadowTint(state.flavor).copy(alpha = if (isDark) 0.36f else 0.24f)
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (ambientMotion) {
+                                        tapScope.launch {
+                                            tapBounce.snapTo(0f)
+                                            tapBounce.animateTo(1f, androidx.compose.animation.core.tween(130))
+                                            tapBounce.animateTo(0f, Motion.Springs.smooth())
+                                        }
+                                    }
+                                },
+                            ),
+                        ) {
+                            AgentMascot(
+                                flavor = state.flavor,
+                                state = state.mascot.mascotState,
+                                size = 64.dp,
+                                online = null,
+                                stageMode = true,
+                                modifier = Modifier.graphicsLayer {
+                                    val hop = tapBounce.value
+                                    scaleX = mascotScale.value * (1f + 0.08f * hop)
+                                    scaleY = mascotScale.value * (1f + 0.10f * hop)
+                                    translationY = -10f * density * hop
+                                    transformOrigin = TransformOrigin(0.5f, 0.25f)
+                                },
+                            )
+                            Spacer(
+                                Modifier
+                                    .size(width = 54.dp, height = 14.dp)
+                                    .graphicsLayer {
+                                        val s = mascotScale.value * (1f - 0.28f * tapBounce.value)
+                                        scaleX = s
+                                        scaleY = (1f - 0.18f * tapBounce.value)
+                                        alpha = (0.95f - 0.42f * tapBounce.value).coerceIn(0f, 1f)
+                                    }
+                                    .drawWithCache {
+                                        val rx = size.width * 0.5f
+                                        val ry = size.height * 0.5f
+                                        val radial = Brush.radialGradient(
+                                            colorStops = arrayOf(
+                                                0.0f to shadowTint,
+                                                0.55f to shadowTint.copy(alpha = shadowTint.alpha * 0.45f),
+                                                1.0f to Color.Transparent,
+                                            ),
+                                            center = Offset(rx, ry),
+                                            radius = rx,
+                                        )
+                                        val ratioY = if (rx > 0f) ry / rx else 1f
+                                        onDrawBehind {
+                                            scale(scaleX = 1f, scaleY = ratioY, pivot = Offset(rx, ry)) {
+                                                drawCircle(
+                                                    brush = radial,
+                                                    radius = rx,
+                                                    center = Offset(rx, ry),
+                                                )
+                                            }
+                                        }
+                                    },
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = agentName,
@@ -170,16 +293,29 @@ internal fun SessionProcessOverviewScreen(
                             )
                         }
                         Spacer(Modifier.height(4.dp))
-                        val statusText = if (state.header.thinking) {
-                            state.mascot.liveActivityLabel?.let {
-                                stringResource(R.string.process_overview_running_activity, it)
-                            } ?: stringResource(R.string.process_overview_running_tools, totalTools)
-                        } else {
-                            summaryStats
+                        val primaryStatusText = when {
+                            isRunning && latestActivityAt > 0L -> stringResource(
+                                R.string.process_overview_running_heartbeat,
+                                formatRelativeHeartbeatText(latestActivityAt, nowMs),
+                            )
+                            isRunning -> stringResource(R.string.process_overview_running_only)
+                            else -> stringResource(R.string.process_overview_idle)
                         }
                         Text(
-                            text = statusText,
+                            text = primaryStatusText,
                             style = HapiTypography.monoLabel(),
+                            color = if (isRunning) {
+                                MaterialTheme.hapiSemantic.running
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = totalsLine,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -206,6 +342,7 @@ internal fun SessionProcessOverviewScreen(
                     items(turns, key = { it.turnId }) { turn ->
                         TurnProcessCard(
                             turn = turn,
+                            nowMs = nowMs,
                             onClick = { onOpenTurn(turn.turnId) },
                         )
                     }
@@ -218,6 +355,7 @@ internal fun SessionProcessOverviewScreen(
 @Composable
 private fun TurnProcessCard(
     turn: TurnProcessSummary,
+    nowMs: Long,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(MaterialTheme.radii.card)
@@ -263,7 +401,7 @@ private fun TurnProcessCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -271,15 +409,39 @@ private fun TurnProcessCard(
                 )
                 when {
                     turn.needsApproval -> {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.hapiSemantic.attention),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.hapiSemantic.attention),
+                            )
+                            if (turn.lastActivityAt > 0L) {
+                                Text(
+                                    text = rememberMessageTimestamp(turn.lastActivityAt),
+                                    style = HapiTypography.monoLabel(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                     turn.running -> {
-                        RunningDots()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (turn.lastActivityAt > 0L) {
+                                Text(
+                                    text = formatRelativeHeartbeatText(turn.lastActivityAt, nowMs),
+                                    style = HapiTypography.monoLabel(),
+                                    color = MaterialTheme.hapiSemantic.running,
+                                )
+                            }
+                            RunningDots()
+                        }
                     }
                     turn.lastActivityAt > 0L -> {
                         Text(
@@ -386,6 +548,20 @@ internal fun TurnProcessDetailScreen(
                 ) {
                     if (turn.running) {
                         item(key = "live-header") {
+                            val detailNowMs = rememberTickingNowMs(active = true)
+                            val baseLabel = turn.liveActivityLabel?.let {
+                                stringResource(R.string.process_turn_live_subtitle, it)
+                            } ?: stringResource(R.string.process_fold_running)
+                            val headerText = if (turn.lastActivityAt > 0L) {
+                                stringResource(
+                                    R.string.process_turn_live_heartbeat,
+                                    baseLabel,
+                                    rememberMessageTimestamp(turn.lastActivityAt),
+                                    formatRelativeHeartbeatText(turn.lastActivityAt, detailNowMs),
+                                )
+                            } else {
+                                baseLabel
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -395,9 +571,7 @@ internal fun TurnProcessDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = turn.liveActivityLabel?.let {
-                                        stringResource(R.string.process_turn_live_subtitle, it)
-                                    } ?: stringResource(R.string.process_fold_running),
+                                    text = headerText,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.hapiSemantic.running,
                                     maxLines = 1,

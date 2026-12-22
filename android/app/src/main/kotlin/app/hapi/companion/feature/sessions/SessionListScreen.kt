@@ -1411,7 +1411,7 @@ private fun ContentSearchHitRow(
             Text(
                 text = hit.sessionTitle,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),

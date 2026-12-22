@@ -54,10 +54,15 @@ import kotlinx.coroutines.withContext
  * - `filesDir/hubs/<hub>/chat-history/`：每会话的消息索引（打开会话时重建）
  * - `filesDir/diagnostics/`：诊断日志
  * - `filesDir/downloaded-media/`：自动下载的媒体副本（用户数据，逐文件删除）
+ * - `filesDir/shared-files/`：共享文件卡（hapi-block `file`）的本地副本（用户数据，逐文件删除）
  *
  * 绝不动 `filesDir/hubs/` 里的会话列表快照、DataStore 设置和配对凭据。
  */
-class LocalStorageCleanup(private val context: Context) {
+class LocalStorageCleanup internal constructor(
+    private val cacheRoot: File,
+    private val filesRoot: File,
+) {
+    constructor(context: Context) : this(context.cacheDir, context.filesDir)
 
     data class DownloadedFile(
         /** 绝对路径做键：不同 hub 下可能有同一个 imageId。 */
@@ -79,10 +84,14 @@ class LocalStorageCleanup(private val context: Context) {
             get() = cacheBytes + downloadsBytes + historyBytes + diagnosticsBytes
     }
 
-    private val cacheRoot: File get() = context.cacheDir
-    private val downloadsRoot: File get() = File(context.filesDir, "downloaded-media")
-    private val hubsRoot: File get() = File(context.filesDir, "hubs")
-    private val diagnosticsRoot: File get() = File(context.filesDir, "diagnostics")
+    /** 自动下载的媒体与共享文件卡副本；两个根目录都归「已下载的文件」统计和清理。 */
+    private val downloadsRoots: List<File>
+        get() = listOf(
+            File(filesRoot, "downloaded-media"),
+            File(filesRoot, "shared-files"),
+        )
+    private val hubsRoot: File get() = File(filesRoot, "hubs")
+    private val diagnosticsRoot: File get() = File(filesRoot, "diagnostics")
 
     suspend fun usage(): Usage = withContext(Dispatchers.IO) {
         val downloads = downloadedFiles()
@@ -99,15 +108,19 @@ class LocalStorageCleanup(private val context: Context) {
 
     /** 已下载的每一份文件（按下载时间倒序），给勾选列表用。 */
     suspend fun downloadedFiles(): List<DownloadedFile> = withContext(Dispatchers.IO) {
-        downloadsRoot.walkTopDown()
-            .filter { it.isFile && !it.name.startsWith(".") }
-            .map { file ->
-                DownloadedFile(
-                    key = file.absolutePath,
-                    name = file.name,
-                    bytes = file.length(),
-                    file = file,
-                )
+        downloadsRoots.asSequence()
+            .filter { it.isDirectory }
+            .flatMap { root ->
+                root.walkTopDown()
+                    .filter { it.isFile && !it.name.startsWith(".") }
+                    .map { file ->
+                        DownloadedFile(
+                            key = file.absolutePath,
+                            name = file.name,
+                            bytes = file.length(),
+                            file = file,
+                        )
+                    }
             }
             .sortedByDescending { it.file.lastModified() }
             .toList()

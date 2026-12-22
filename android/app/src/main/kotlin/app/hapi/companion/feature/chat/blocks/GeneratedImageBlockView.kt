@@ -110,7 +110,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 会话里一张 agent 生成的图片；查看器用它左右翻页（微信式）。 */
-internal data class ChatImageEntry(val imageId: String, val fileName: String)
+data class ChatImageEntry(val imageId: String, val fileName: String)
 
 /** 本会话所有生成图片，按出现顺序——由 ChatTranscript 提供。 */
 internal val LocalChatImageGallery = androidx.compose.runtime.compositionLocalOf<List<ChatImageEntry>> { emptyList() }
@@ -778,12 +778,13 @@ internal fun ZoomTransformState.applyGesture(
 /** 单张可缩放图片：双指缩放/拖动、双击放大缩小、长按保存。 */
 @Composable
 internal fun ZoomableImage(
-    /** Coil 模型：本地 [java.io.File] 或网络 URL。 */
+    /** Coil 模型：本地 [java.io.File]、[ByteArray] 或网络 URL。 */
     model: Any?,
     imageLoader: ImageLoader,
     contentDescription: String,
     onZoomChanged: (Boolean) -> Unit,
     onLongPress: () -> Unit,
+    onTap: (() -> Unit)? = null,
     transform: ZoomTransformState = remember { ZoomTransformState() },
 ) {
     var scale by transform::scale
@@ -857,6 +858,7 @@ internal fun ZoomableImage(
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(
+                        onTap = { onTap?.invoke() },
                         onDoubleTap = {
                             if (scale > 1.05f) {
                                 scale = 1f
@@ -899,7 +901,7 @@ internal suspend fun shareChatImage(
  * 保存到系统相册：API 29+ 走 MediaStore（免权限）；更老的系统退到应用专属目录
  * （minSdk 26 不想为保存图片再要一个存储权限）。
  */
-private suspend fun saveImageToGallery(
+internal suspend fun saveImageToGallery(
     context: Context,
     loader: ImageLoader,
     data: Any?,

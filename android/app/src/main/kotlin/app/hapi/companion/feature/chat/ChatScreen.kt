@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.chat
 
 import app.hapi.companion.ui.components.HapiSnackbarHost
+import app.hapi.companion.ui.theme.HapiGlassBackdrop
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,6 +10,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +85,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.core.content.ContextCompat
 import app.hapi.companion.R
 import dev.chrisbanes.haze.rememberHazeState
@@ -565,6 +577,22 @@ internal fun ChatScreen(
     LaunchedEffect(showJumpToLatest) {
         if (!showJumpToLatest) composerExpandedOverride = false
     }
+    // 用户点开短胶囊后，只要再次开始往上滑历史（且草稿为空、键盘收起），自动收回到短胶囊。
+    LaunchedEffect(transcriptList, composerExpandedOverride) {
+        if (!composerExpandedOverride) return@LaunchedEffect
+        var prevIndex = transcriptList.firstVisibleItemIndex
+        var prevOffset = transcriptList.firstVisibleItemScrollOffset
+        androidx.compose.runtime.snapshotFlow {
+            transcriptList.firstVisibleItemIndex to transcriptList.firstVisibleItemScrollOffset
+        }.collect { (idx, off) ->
+            val scrolledUp = idx < prevIndex || (idx == prevIndex && off + 24 < prevOffset)
+            prevIndex = idx
+            prevOffset = off
+            if (scrolledUp && composerState.text.isBlank() && attachmentItems.isEmpty()) {
+                composerExpandedOverride = false
+            }
+        }
+    }
     val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime
         .getBottom(LocalDensity.current) > 0
     val collapseComposer = showJumpToLatest &&
@@ -582,8 +610,9 @@ internal fun ChatScreen(
         .asPaddingValues()
         .calculateBottomPadding()
     val initialBottomClusterPx = with(LocalDensity.current) { (104.dp + navBarBottom).roundToPx() }
-    var bottomClusterHeightPx by remember { mutableStateOf(initialBottomClusterPx) }
-    val bottomClusterHeight = with(LocalDensity.current) { bottomClusterHeightPx.toDp() }
+    var expandedBottomHeightPx by remember { mutableStateOf(initialBottomClusterPx) }
+    val expandedBottomHeight = with(LocalDensity.current) { expandedBottomHeightPx.toDp() }
+    val bottomScrimHeight = if (collapseComposer) 68.dp + navBarBottom + 28.dp else expandedBottomHeight + 28.dp
     val bottomCluster: @Composable () -> Unit = {
         app.hapi.companion.ui.theme.ReadingColumn {
             Column(
@@ -612,9 +641,13 @@ internal fun ChatScreen(
                 )
                 androidx.compose.animation.AnimatedContent(
                     targetState = collapseComposer,
+                    contentAlignment = Alignment.BottomCenter,
                     transitionSpec = {
-                        fadeIn(tween(Motion.Quick, easing = Motion.Effects)) togetherWith
-                            fadeOut(tween(Motion.Micro, easing = Motion.Effects))
+                        ((fadeIn(tween(Motion.Quick, easing = Motion.Effects)) +
+                            scaleIn(initialScale = 0.94f, animationSpec = tween(Motion.Quick, easing = Motion.Effects))) togetherWith
+                            (fadeOut(tween(Motion.Micro, easing = Motion.Effects)) +
+                                scaleOut(targetScale = 0.94f, animationSpec = tween(Motion.Micro, easing = Motion.Effects))))
+                            .using(SizeTransform(clip = false) { _, _ -> snap() })
                     },
                     label = "chat-composer-collapse",
                 ) { collapsed ->
@@ -730,7 +763,7 @@ internal fun ChatScreen(
             snackbarHost = {
                 HapiSnackbarHost(
                     snackbarHostState,
-                    modifier = Modifier.padding(bottom = bottomClusterHeight),
+                    modifier = Modifier.padding(bottom = expandedBottomHeight),
                 )
             },
             topBar = {
@@ -818,6 +851,8 @@ internal fun ChatScreen(
                 }
                 modelError?.let { ModelErrorBanner(it, viewModel::resolveModelError) }
                 Box(modifier = Modifier.weight(1f)) {
+                    val contentTopInset = if (routineHeader == null) inner.calculateTopPadding() else 0.dp
+                    val contentBottomInset = expandedBottomHeight + 16.dp
                     // 加载 → 内容 / 空 / 出错之间淡换（2026-11-04）。之前是
                     // 一帧硬切：首屏加载完「啪」地换成一片消息，看着像闪屏。
                     // 只动透明度：转录区是超高列表，做位移会掉帧。
@@ -847,7 +882,10 @@ internal fun ChatScreen(
                         when (current) {
                             ChatStateMode.Loading -> ChatSkeleton(Modifier.fillMaxSize())
                             ChatStateMode.Failed -> LoadFailed(onRetry = viewModel::retry)
-                            ChatStateMode.Empty -> EmptyChat()
+                            ChatStateMode.Empty -> EmptyChat(
+                                topInset = contentTopInset,
+                                bottomInset = contentBottomInset,
+                            )
                             ChatStateMode.Transcript -> ChatTranscript(
                                 state = state, paging = historyPaging, jumpToken = jumpToken,
                                 jumpingLatest = jumpingLatest,
@@ -864,10 +902,10 @@ internal fun ChatScreen(
                                 onOpenTurnProcess = onOpenTurnProcess,
                                 onShowJumpChange = { showJumpToLatest = it },
                                 listState = transcriptList, readingState = readingState,
-                                topInset = if (routineHeader == null) inner.calculateTopPadding() else 0.dp,
-                                // 滚到最底时最后一行要能完整露出来：让出输入条一簇
-                                // 的高度，再多给 16dp 喘气（2026-12-13 曹大人）。
-                                bottomInset = bottomClusterHeight + 16.dp,
+                                topInset = contentTopInset,
+                                // 滚到最底时最后一行要能完整露出来：锚定展开态底栏高度，
+                                // 上滑折叠成短胶囊时不改 LazyColumn contentPadding，彻底消除跨阈值重测抖动。
+                                bottomInset = contentBottomInset,
                             )
                         }
                     }
@@ -887,30 +925,94 @@ internal fun ChatScreen(
                     }
                 }
             }
-            // V4.5 底部羽化遮罩：镜像顶栏渐变，让滚动正文在输入条下方柔和融隐，消除硬切边。
+            // V4.5 底部羽化遮罩：镜像顶栏渐变，drawWithCache 缓存 Brush 零每帧分配。
             val isDarkChat = MaterialTheme.hapi.isDark
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(bottomClusterHeight + 28.dp)
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                    .height(bottomScrimHeight)
+                    .drawWithCache {
+                        val brush = androidx.compose.ui.graphics.Brush.verticalGradient(
                             0f to androidx.compose.ui.graphics.Color.Transparent,
                             0.28f to pageScrim.copy(alpha = if (isDarkChat) 0.42f else 0.48f),
                             0.68f to pageScrim.copy(alpha = if (isDarkChat) 0.82f else 0.86f),
                             1f to pageScrim.copy(alpha = if (isDarkChat) 0.94f else 0.96f),
-                        ),
-                    ),
+                        )
+                        onDrawBehind { drawRect(brush = brush) }
+                    },
             )
-            // 底部一簇浮在消息列表上方：各自有玻璃，之间留一条干净的缝，
-            // 向上滚动时正文从缝里穿过（2026-12-13 曹大人）。实测高度回传给
-            // 转录区当底部留白，滚到最底时最后一行完整露出。
+            // 展开态下只要仍在历史上方，独立保留圆形 `↓` 回到底部按钮，点开短胶囊也不会消失。
+            AnimatedVisibility(
+                visible = showJumpToLatest && !collapseComposer,
+                enter = fadeIn(tween(Motion.Quick, easing = Motion.Effects)) +
+                    scaleIn(initialScale = 0.85f, animationSpec = tween(Motion.Quick, easing = Motion.Effects)),
+                exit = fadeOut(tween(Motion.Micro, easing = Motion.Effects)) +
+                    scaleOut(targetScale = 0.85f, animationSpec = tween(Motion.Micro, easing = Motion.Effects)),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = MaterialTheme.spacing.xl, bottom = expandedBottomHeight + 10.dp),
+            ) {
+                val jumpGlass = MaterialTheme.hapi.glassSurface != null
+                val jumpFill = app.hapi.companion.ui.theme.hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+                val jumpDesc = stringResource(R.string.chat_back_to_latest)
+                val jumpInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                app.hapi.companion.ui.components.PlainSurface(
+                    color = if (jumpGlass) androidx.compose.ui.graphics.Color.Transparent else jumpFill,
+                    shape = CircleShape,
+                    border = if (jumpGlass) null else androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = !jumpingLatest,
+                            interactionSource = jumpInteraction,
+                            indication = null,
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClick = viewModel::jumpToLatest,
+                        )
+                        .semantics { contentDescription = jumpDesc }
+                        .testTag("chat-latest-expanded"),
+                    backdrop = if (jumpGlass) {
+                        {
+                            HapiGlassBackdrop(
+                                shape = CircleShape,
+                                lensRadius = 22.dp,
+                                lensEdge = 6.dp,
+                                hazeState = app.hapi.companion.ui.components.LocalHapiPageHazeState.current,
+                                blurRadius = 12.dp,
+                                probeName = "展开态回底按钮",
+                                refract = true,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (jumpingLatest) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_chevron_down_stroke),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+            // 底部一簇浮在消息列表上方：仅在展开态更新展开基准高度，折叠过渡期间不回写重测整表。
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .onSizeChanged { bottomClusterHeightPx = it.height },
+                    .onSizeChanged {
+                        if (!collapseComposer && it.height > 0) {
+                            expandedBottomHeightPx = it.height
+                        }
+                    },
             ) {
                 bottomCluster()
             }
@@ -1333,29 +1435,34 @@ private fun ChatMascotTopStage(
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClick = onClick,
             )
-            .semantics(mergeDescendants = true) {
+            .clearAndSetSemantics {
                 heading()
+                role = androidx.compose.ui.semantics.Role.Button
                 contentDescription = header.title
                 stateDescription = liveStatusSpoken
+                semanticsOnClick {
+                    onClick()
+                    true
+                }
             },
     ) {
         val haloBg = MaterialTheme.colorScheme.background
         val haloIsDark = MaterialTheme.hapi.isDark
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.drawBehind {
+            modifier = Modifier.drawWithCache {
                 val radius = size.minDimension * 0.95f
-                drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        0f to haloBg.copy(alpha = if (haloIsDark) 0.74f else 0.80f),
-                        0.55f to haloBg.copy(alpha = if (haloIsDark) 0.38f else 0.42f),
-                        1f to androidx.compose.ui.graphics.Color.Transparent,
-                        center = center,
-                        radius = radius,
-                    ),
+                val haloCenter = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                val brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    0f to haloBg.copy(alpha = if (haloIsDark) 0.74f else 0.80f),
+                    0.55f to haloBg.copy(alpha = if (haloIsDark) 0.38f else 0.42f),
+                    1f to androidx.compose.ui.graphics.Color.Transparent,
+                    center = haloCenter,
                     radius = radius,
-                    center = center,
                 )
+                onDrawBehind {
+                    drawCircle(brush = brush, radius = radius, center = haloCenter)
+                }
             },
         ) {
             app.hapi.companion.ui.components.AgentMascot(
@@ -1428,8 +1535,16 @@ private fun LoadFailed(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun EmptyChat() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+private fun EmptyChat(
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = topInset, bottom = bottomInset),
+        contentAlignment = Alignment.Center,
+    ) {
         app.hapi.companion.ui.components.EmptyView(
             icon = Icons.Filled.Edit,
             title = stringResource(R.string.chat_empty_title),

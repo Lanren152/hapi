@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -576,7 +577,7 @@ private fun ContextUsageButton(
     }
 }
 
-/** 点开的上下文与状态详情：缓存读取 / 已用 / 剩余 + 可选运行状态与配额入口。 */
+/** 点开的上下文用量详情：进度条 + 已用 / 剩余 / 缓存读取（不含账号额度，额度归属模型与权限入口）。 */
 @Composable
 internal fun ContextUsageDialog(
     contextSize: Double,
@@ -591,49 +592,68 @@ internal fun ContextUsageDialog(
     onOpenPendingApproval: (() -> Unit)? = null,
 ) {
     val usedText = ContextUsage.formatTokens(contextSize)
+    val usedPercent = ContextUsage.usedPercent(contextSize, contextBudget)
+    val isDanger = usedPercent != null && usedPercent >= ContextUsage.DANGER_PERCENT
+    val barColor = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.hapi.progress
     val rows = buildList {
-        cacheRead?.takeIf { it > 0 }?.let {
-            add(stringResource(R.string.chat_context_cache_read) to ContextUsage.formatTokens(it))
-        }
-        val usedPercent = ContextUsage.usedPercent(contextSize, contextBudget)
         add(
-            stringResource(R.string.chat_context_used) to if (usedPercent == null) {
-                usedText
-            } else {
-                stringResource(R.string.chat_context_percent_value, usedText, usedPercent)
+            stringResource(R.string.chat_context_used) to when {
+                usedPercent == null -> usedText
+                contextBudget != null -> "${stringResource(R.string.chat_context_percent_value, usedText, usedPercent)} / ${ContextUsage.formatTokens(contextBudget)}"
+                else -> stringResource(R.string.chat_context_percent_value, usedText, usedPercent)
             },
         )
         if (contextBudget != null) {
             val remaining = ContextUsage.remainingTokens(contextSize, contextBudget)
-            val remainingPercent = ContextUsage.usedPercent(remaining, contextBudget)
+            val remainingPercent = (100 - (usedPercent ?: 0)).coerceIn(0, 100)
             add(
                 stringResource(R.string.chat_context_remaining) to stringResource(
                     R.string.chat_context_percent_value,
                     ContextUsage.formatTokens(remaining),
-                    remainingPercent ?: 0,
+                    remainingPercent,
                 ),
             )
         }
-        if (!quotaDescription.isNullOrBlank()) {
-            add(stringResource(R.string.chat_context_quota_row) to quotaDescription)
+        cacheRead?.takeIf { it > 0 }?.let {
+            add(stringResource(R.string.chat_context_cache_read) to ContextUsage.formatTokens(it))
         }
     }
     HapiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chat_context_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                rows.forEach { (name, value) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (usedPercent != null) {
+                    val usedFraction = (usedPercent / 100f).coerceIn(0.02f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)),
                     ) {
-                        Text(name, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            value,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(usedFraction)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(barColor),
                         )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    rows.forEach { (name, value) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(name, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                value,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 if (pendingPermissions > 0 && onOpenPendingApproval != null) {
@@ -658,18 +678,21 @@ internal fun ContextUsageDialog(
                         Text(stringResource(R.string.chat_run_status_title))
                     }
                 }
-                if (onOpenModelConfig != null) {
-                    HapiTextButton(
-                        onClick = {
-                            onDismiss()
-                            onOpenModelConfig()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.chat_config_entry))
-                    }
+            }
+        },
+        dismissButton = if (onOpenModelConfig != null) {
+            {
+                HapiTextButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenModelConfig()
+                    },
+                ) {
+                    Text(stringResource(R.string.chat_config_entry))
                 }
             }
+        } else {
+            null
         },
         confirmButton = {
             HapiTextButton(onClick = onDismiss) {

@@ -296,7 +296,7 @@ private class RecordingChatApi : ChatSessionApi {
         setEffort(sessionId, effort)
     }
 
-    override suspend fun getMachineAgyModels(machineId: String): app.hapi.protocol.wire.AgyModelsResponse =
+    override suspend fun getMachineAgyModels(machineId: String, refresh: Boolean): app.hapi.protocol.wire.AgyModelsResponse =
         app.hapi.protocol.wire.AgyModelsResponse(success = false, error = "not scripted")
 
     override suspend fun getMachineProviderUsage(

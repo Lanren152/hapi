@@ -3,27 +3,41 @@ package app.hapi.companion.feature.chat.blocks
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.media.MediaPlayer
 import android.net.Uri
-import android.widget.MediaController
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.VideoView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +46,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.materialIcon
+import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,18 +59,29 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,7 +92,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.R
 import app.hapi.companion.feature.files.FilePreviewDialog
 import app.hapi.companion.feature.files.canPreviewFile
@@ -543,7 +575,189 @@ internal fun FileActionsMenu(
 
 // ------------------------------------------------------------------- video --
 
-/** 视频卡片：一行，点开全屏播放器。 */
+/**
+ * 全屏视频播放请求：由根层 [VideoPlayerOverlayHost] 持有，脱离聊天列表 `LazyColumn`。
+ *
+ * 根因修复（2026-12-20）：之前 `playerOpen` 与 `VideoPlayerDialog` 都挂在 `VideoBlockView`
+ * 里，切横屏时视口高度骤减，视频卡片被 `LazyColumn` 回收就会立刻销毁播放器并退回聊天列表。
+ */
+internal data class VideoPlayerRequest(
+    val uri: Uri,
+    val needsAuthHeaders: Boolean,
+    val media: ChatMedia,
+    val block: GeneratedImageBlock,
+    val mime: String,
+    val localFile: File?,
+    val fileName: String,
+    val savedText: String,
+    val failedText: String,
+    val snackbar: androidx.compose.material3.SnackbarHostState?,
+)
+
+internal object VideoPlayerHost {
+    var active by mutableStateOf<VideoPlayerRequest?>(null)
+        private set
+
+    fun open(request: VideoPlayerRequest) {
+        active = request
+    }
+
+    fun close() {
+        active = null
+    }
+}
+
+internal fun formatVideoClock(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) / 1000L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%02d:%02d".format(minutes, seconds)
+    }
+}
+
+internal fun computeVideoSeekTargetMs(
+    currentMs: Long,
+    deltaMs: Long,
+    durationMs: Long,
+): Long {
+    val upper = durationMs.coerceAtLeast(0L)
+    return (currentMs + deltaMs).coerceIn(0L, upper)
+}
+
+private const val VIDEO_CONTROLS_AUTO_HIDE_MS = 3000L
+private const val VIDEO_SEEK_STEP_MS = 10_000L
+private const val VIDEO_DISMISS_DRAG_THRESHOLD_DP = 120f
+
+private val VideoFullscreenEnterIcon: ImageVector by lazy {
+    materialIcon(name = "Rounded.Fullscreen") {
+        materialPath {
+            moveTo(7f, 14f)
+            horizontalLineTo(5f)
+            verticalLineTo(19f)
+            horizontalLineTo(10f)
+            verticalLineTo(17f)
+            horizontalLineTo(7f)
+            close()
+            moveTo(5f, 10f)
+            horizontalLineTo(7f)
+            verticalLineTo(7f)
+            horizontalLineTo(10f)
+            verticalLineTo(5f)
+            horizontalLineTo(5f)
+            close()
+            moveTo(17f, 17f)
+            horizontalLineTo(14f)
+            verticalLineTo(19f)
+            horizontalLineTo(19f)
+            verticalLineTo(14f)
+            horizontalLineTo(17f)
+            close()
+            moveTo(14f, 5f)
+            verticalLineTo(7f)
+            horizontalLineTo(17f)
+            verticalLineTo(10f)
+            horizontalLineTo(19f)
+            verticalLineTo(5f)
+            close()
+        }
+    }
+}
+
+private val VideoFullscreenExitIcon: ImageVector by lazy {
+    materialIcon(name = "Rounded.FullscreenExit") {
+        materialPath {
+            moveTo(5f, 16f)
+            horizontalLineTo(8f)
+            verticalLineTo(19f)
+            horizontalLineTo(10f)
+            verticalLineTo(14f)
+            horizontalLineTo(5f)
+            close()
+            moveTo(8f, 8f)
+            horizontalLineTo(5f)
+            verticalLineTo(10f)
+            horizontalLineTo(10f)
+            verticalLineTo(5f)
+            horizontalLineTo(8f)
+            close()
+            moveTo(14f, 19f)
+            horizontalLineTo(16f)
+            verticalLineTo(16f)
+            horizontalLineTo(19f)
+            verticalLineTo(14f)
+            horizontalLineTo(14f)
+            close()
+            moveTo(16f, 8f)
+            verticalLineTo(5f)
+            horizontalLineTo(14f)
+            verticalLineTo(10f)
+            horizontalLineTo(19f)
+            verticalLineTo(8f)
+            close()
+        }
+    }
+}
+
+/** 根层视频播放器宿主：挂在 `MainActivity` 顶层，避免旋转时列表回收导致播放器退出。 */
+@Composable
+fun VideoPlayerOverlayHost() {
+    val request = VideoPlayerHost.active ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    fun showFeedback(msg: String) {
+        val hostSnackbar = request.snackbar
+        if (hostSnackbar != null) {
+            scope.launch { hostSnackbar.showSnackbar(msg) }
+        } else {
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    VideoPlayerDialog(
+        uri = request.uri,
+        needsAuthHeaders = request.needsAuthHeaders,
+        media = request.media,
+        fileName = request.fileName,
+        onDismiss = { VideoPlayerHost.close() },
+        onSave = {
+            scope.launch {
+                val ok = runCatching {
+                    saveMediaToDownloads(
+                        context,
+                        request.media,
+                        request.block,
+                        request.mime,
+                        request.localFile,
+                    ) { _, _ -> }
+                }.getOrDefault(false)
+                showFeedback(if (ok) request.savedText else request.failedText)
+            }
+        },
+        onShare = {
+            scope.launch {
+                val ok = runCatching {
+                    shareMedia(
+                        context,
+                        request.media,
+                        request.block,
+                        request.mime,
+                        request.localFile,
+                    ) { _, _ -> }
+                }.getOrDefault(false)
+                if (!ok) {
+                    showFeedback(request.failedText)
+                }
+            }
+        },
+    )
+}
+
+/** 视频卡片：一行，点开根层全屏播放器。 */
 @Composable
 internal fun VideoBlockView(
     block: GeneratedImageBlock,
@@ -551,13 +765,14 @@ internal fun VideoBlockView(
     media: ChatMedia,
     modifier: Modifier = Modifier,
 ) {
-    var playerOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalChatSnackbar.current
     val localState = rememberLocalMedia(block, media)
     val localFile = localState.file
     val mime = block.mimeType.orEmpty()
+    val savedText = stringResource(R.string.media_saved_to_downloads)
+    val failedText = stringResource(R.string.media_download_failed)
     val actions = remember(block.imageId, localFile) {
         MediaActionController(context, media, block, mime, localFile, scope, snackbar)
     }
@@ -573,7 +788,23 @@ internal fun VideoBlockView(
         onMore = actions::openMenu,
         onSave = actions::save,
         onShare = actions::share,
-        onClick = { playerOpen = true },
+        onClick = {
+            VideoPlayerHost.open(
+                VideoPlayerRequest(
+                    // 本地有副本就播本地的：断网也看得了。
+                    uri = localFile?.let(Uri::fromFile) ?: Uri.parse(url),
+                    needsAuthHeaders = localFile == null,
+                    media = media,
+                    block = block,
+                    mime = mime,
+                    localFile = localFile,
+                    fileName = block.fileName,
+                    savedText = savedText,
+                    failedText = failedText,
+                    snackbar = snackbar,
+                ),
+            )
+        },
         modifier = modifier,
     )
     if (actions.menuOpen) {
@@ -585,48 +816,9 @@ internal fun VideoBlockView(
             onOpen = actions::openWith,
         )
     }
-    if (playerOpen) {
-        val savedText = stringResource(R.string.media_saved_to_downloads)
-        val failedText = stringResource(R.string.media_download_failed)
-        VideoPlayerDialog(
-            // 本地有副本就播本地的：断网也看得了。
-            uri = localFile?.let(Uri::fromFile) ?: Uri.parse(url),
-            needsAuthHeaders = localFile == null,
-            media = media,
-            fileName = block.fileName,
-            onDismiss = { playerOpen = false },
-            onSave = {
-                scope.launch {
-                    val ok = runCatching {
-                        saveMediaToDownloads(context, media, block, mime, localFile) { _, _ -> }
-                    }.getOrDefault(false)
-                    val msg = if (ok) savedText else failedText
-                    if (snackbar != null) {
-                        snackbar.showSnackbar(msg)
-                    } else {
-                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-            },
-            onShare = {
-                scope.launch {
-                    val ok = runCatching {
-                        shareMedia(context, media, block, mime, localFile) { _, _ -> }
-                    }.getOrDefault(false)
-                    if (!ok) {
-                        if (snackbar != null) {
-                            snackbar.showSnackbar(failedText)
-                        } else {
-                            android.widget.Toast.makeText(context, failedText, android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            },
-        )
-    }
 }
 
-/** 全屏播放器：系统 VideoView + MediaController，流式播放（带鉴权头）。 */
+/** 全屏沉浸视频播放器：纯黑底、玻璃悬浮控制胶囊、双击快进退、竖屏下拉关闭。 */
 @Composable
 private fun VideoPlayerDialog(
     uri: Uri,
@@ -639,22 +831,122 @@ private fun VideoPlayerDialog(
 ) {
     val context = LocalContext.current
     val activity = context.findActivity()
-    var landscape by remember { mutableStateOf(false) }
+    val configuration = LocalConfiguration.current
+    val systemIsLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var requestedLandscape by remember { mutableStateOf(systemIsLandscape) }
+    val isLandscape = systemIsLandscape || requestedLandscape
     val originalOrientation = remember(activity) { activity?.requestedOrientation }
+
+    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    var isPrepared by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(true) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var savedPositionMs by remember { mutableLongStateOf(0L) }
+    var wasPlaying by remember { mutableStateOf(true) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactionNonce by remember { mutableIntStateOf(0) }
+    var seekFeedback by remember { mutableStateOf<String?>(null) }
+    var seekFeedbackNonce by remember { mutableIntStateOf(0) }
+    val dragOffsetY = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val dismissThresholdPx = with(LocalDensity.current) { VIDEO_DISMISS_DRAG_THRESHOLD_DP.dp.toPx() }
+    val latestIsLandscape by rememberUpdatedState(isLandscape)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+
+    LaunchedEffect(systemIsLandscape) {
+        requestedLandscape = systemIsLandscape
+    }
+
     DisposableEffect(activity) {
         onDispose {
             activity?.requestedOrientation =
                 originalOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
+
     fun setLandscape(next: Boolean) {
-        landscape = next
+        videoViewRef?.let { vv ->
+            savedPositionMs = runCatching { vv.currentPosition.toLong() }.getOrDefault(savedPositionMs)
+            wasPlaying = runCatching { vv.isPlaying }.getOrDefault(isPlaying)
+        }
+        requestedLandscape = next
+        interactionNonce++
         activity?.requestedOrientation = if (next) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
+
+    fun togglePlayPause() {
+        val vv = videoViewRef ?: return
+        interactionNonce++
+        if (isPlaying) {
+            runCatching { vv.pause() }
+            isPlaying = false
+            wasPlaying = false
+        } else {
+            if (durationMs > 0L && positionMs >= durationMs - 200L) {
+                runCatching { vv.seekTo(0) }
+                positionMs = 0L
+                savedPositionMs = 0L
+            }
+            runCatching { vv.start() }
+            isPlaying = true
+            wasPlaying = true
+        }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val vv = videoViewRef ?: return
+        val current = runCatching { vv.currentPosition.toLong() }.getOrDefault(positionMs)
+        val total = runCatching { vv.duration.toLong() }.getOrDefault(latestDurationMs)
+        val target = computeVideoSeekTargetMs(current, deltaMs, total)
+        runCatching { vv.seekTo(target.toInt()) }
+        positionMs = target
+        savedPositionMs = target
+        seekFeedback = if (deltaMs < 0) "-10s" else "+10s"
+        seekFeedbackNonce++
+        interactionNonce++
+    }
+
+    // 播放中轮询当前位置；拖动时暂停更新避免回弹。
+    LaunchedEffect(videoViewRef, isPrepared, isPlaying, isScrubbing) {
+        val vv = videoViewRef ?: return@LaunchedEffect
+        while (isPrepared && isPlaying && !isScrubbing) {
+            val pos = runCatching { vv.currentPosition.toLong() }.getOrDefault(positionMs)
+            val dur = runCatching { vv.duration.toLong() }.getOrDefault(durationMs)
+            if (pos >= 0L) {
+                positionMs = pos
+                savedPositionMs = pos
+            }
+            if (dur > 0L) {
+                durationMs = dur
+            }
+            delay(200L)
+        }
+    }
+
+    // 播放时 3 秒无操作自动隐藏控制层。
+    LaunchedEffect(controlsVisible, isPlaying, isScrubbing, interactionNonce) {
+        if (controlsVisible && isPlaying && !isScrubbing) {
+            delay(VIDEO_CONTROLS_AUTO_HIDE_MS)
+            controlsVisible = false
+        }
+    }
+
+    // 双击快进/快退反馈短暂显示后自动淡出。
+    LaunchedEffect(seekFeedbackNonce) {
+        if (seekFeedback != null) {
+            delay(700L)
+            seekFeedback = null
+        }
+    }
+
     // 鉴权头要先拿到再建播放器（VideoView 走不了 OkHttp 拦截器）；本地文件不需要。
     val headers by produceState<Map<String, String>?>(
         initialValue = if (needsAuthHeaders) null else emptyMap(),
@@ -665,88 +957,371 @@ private fun VideoPlayerDialog(
 
     HapiFullscreenOverlay(
         onDismissRequest = onDismiss,
+        dimAmount = 1f,
     ) {
+        // 确保弹窗窗口本身是纯黑不透明底，旋转与过渡时不透出聊天页。
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val dialogView = LocalView.current
+        DisposableEffect(dialogWindow, dialogView, isLandscape) {
+            dialogWindow?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+            val controller = dialogWindow?.let { WindowCompat.getInsetsController(it, dialogView) }
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+            if (isLandscape) {
+                controller?.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller?.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+
+        val dragProgress = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.96f)),
+                .background(Color.Black)
+                .graphicsLayer {
+                    translationY = dragOffsetY.value
+                    val s = 1f - dragProgress * 0.08f
+                    scaleX = s
+                    scaleY = s
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            controlsVisible = !controlsVisible
+                            if (controlsVisible) interactionNonce++
+                        },
+                        onDoubleTap = { offset ->
+                            if (offset.x < size.width / 2f) {
+                                seekBy(-VIDEO_SEEK_STEP_MS)
+                            } else {
+                                seekBy(VIDEO_SEEK_STEP_MS)
+                            }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (!latestIsLandscape && dragOffsetY.value > dismissThresholdPx) {
+                                latestOnDismiss()
+                            } else {
+                                scope.launch { dragOffsetY.animateTo(0f, Motion.Springs.snappy()) }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch { dragOffsetY.animateTo(0f, Motion.Springs.snappy()) }
+                        },
+                        onVerticalDrag = { _, dragAmount ->
+                            if (!latestIsLandscape) {
+                                val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                scope.launch { dragOffsetY.snapTo(next) }
+                            }
+                        },
+                    )
+                },
         ) {
             val readyHeaders = headers
             if (readyHeaders == null) {
                 CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),
-                    color = Color.White,
+                    color = Color.White.copy(alpha = 0.9f),
+                    strokeWidth = 2.5.dp,
                 )
             } else {
                 AndroidView(
                     factory = { ctx ->
-                        VideoView(ctx).apply {
-                            setVideoURI(uri, readyHeaders)
-                            val controller = MediaController(ctx)
-                            controller.setAnchorView(this)
-                            setMediaController(controller)
-                            setOnPreparedListener { it.start() }
-                            start()
+                        val container = FrameLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            setBackgroundColor(android.graphics.Color.BLACK)
                         }
+                        val vv = VideoView(ctx).apply {
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                Gravity.CENTER,
+                            )
+                            setVideoURI(uri, readyHeaders)
+                            setOnPreparedListener { mp ->
+                                isPrepared = true
+                                val dur = mp.duration.toLong().coerceAtLeast(0L)
+                                durationMs = dur
+                                if (savedPositionMs > 0L) {
+                                    mp.seekTo(savedPositionMs.coerceIn(0L, dur.coerceAtLeast(1L)).toInt())
+                                    positionMs = savedPositionMs
+                                }
+                                if (wasPlaying) {
+                                    mp.start()
+                                    isPlaying = true
+                                } else {
+                                    isPlaying = false
+                                }
+                            }
+                            setOnCompletionListener {
+                                isPlaying = false
+                                wasPlaying = false
+                                positionMs = latestDurationMs
+                                savedPositionMs = latestDurationMs
+                                controlsVisible = true
+                            }
+                            setOnErrorListener { _, _, _ ->
+                                isPrepared = false
+                                isPlaying = false
+                                wasPlaying = false
+                                controlsVisible = true
+                                true
+                            }
+                        }
+                        videoViewRef = vv
+                        container.addView(vv)
+                        container
+                    },
+                    onRelease = { container ->
+                        val vv = (0 until container.childCount)
+                            .mapNotNull { container.getChildAt(it) as? VideoView }
+                            .firstOrNull()
+                        if (vv != null) {
+                            savedPositionMs = runCatching { vv.currentPosition.toLong() }.getOrDefault(savedPositionMs)
+                            wasPlaying = runCatching { vv.isPlaying }.getOrDefault(latestIsPlaying)
+                            runCatching { vv.stopPlayback() }
+                        }
+                        videoViewRef = null
                     },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (landscape) Modifier.fillMaxHeight() else Modifier.heightIn(max = 720.dp))
+                        .fillMaxSize()
                         .align(Alignment.Center)
                         .testTag("media-video-player"),
                 )
             }
-            // 顶栏：文件名 + 下载 / 分享 / 关闭。播放器全屏时这是用户唯一够得着的动作区。
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .systemBarsPadding()
-                    .padding(start = 16.dp, end = 4.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = fileName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+
+            if (readyHeaders != null && !isPrepared) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color.White.copy(alpha = 0.85f),
+                    strokeWidth = 2.5.dp,
                 )
-                HapiTextButton(
-                    onClick = { setLandscape(!landscape) },
+            }
+
+            // 中央仅在双击快进/快退时显示轻量玻璃提示，保持画面主体干净。
+            AnimatedVisibility(
+                visible = seekFeedback != null,
+                enter = fadeIn(tween(durationMillis = Motion.Quick, easing = Motion.Effects)),
+                exit = fadeOut(tween(durationMillis = Motion.Quick, easing = Motion.Effects)),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                Box(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("media-video-rotate"),
+                        .clip(CircleShape)
+                        .background(Color(0xB3121418))
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.20f),
+                                    Color.White.copy(alpha = 0.06f),
+                                ),
+                            ),
+                            shape = CircleShape,
+                        )
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = stringResource(
-                            if (landscape) R.string.media_action_portrait else R.string.media_action_landscape,
-                        ),
+                        text = seekFeedback.orEmpty(),
+                        style = MaterialTheme.typography.titleSmall,
                         color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
                     )
                 }
-                IconButton(onClick = onSave, modifier = Modifier.testTag("media-video-save")) {
-                    Icon(
-                        imageVector = app.hapi.companion.ui.components.HapiDownloadIcon,
-                        contentDescription = stringResource(R.string.media_action_save),
-                        tint = Color.White,
+            }
+
+            // 顶栏：左侧关闭按钮 + 单行标题，右侧下载 / 分享（移除拥挤的「横屏」文字按钮）。
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(tween(durationMillis = Motion.Quick, easing = Motion.Effects)),
+                exit = fadeOut(tween(durationMillis = Motion.Quick, easing = Motion.Effects)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.72f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        )
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("media-video-close")) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close_stroke),
+                            contentDescription = stringResource(R.string.media_close),
+                            tint = Color.White.copy(alpha = 0.94f),
+                        )
+                    }
+                    Text(
+                        text = fileName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White.copy(alpha = 0.94f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
                     )
+                    IconButton(onClick = onSave, modifier = Modifier.testTag("media-video-save")) {
+                        Icon(
+                            imageVector = app.hapi.companion.ui.components.HapiDownloadIcon,
+                            contentDescription = stringResource(R.string.media_action_save),
+                            tint = Color.White.copy(alpha = 0.86f),
+                        )
+                    }
+                    IconButton(onClick = onShare, modifier = Modifier.testTag("media-video-share")) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.media_action_share),
+                            tint = Color.White.copy(alpha = 0.86f),
+                        )
+                    }
                 }
-                IconButton(onClick = onShare, modifier = Modifier.testTag("media-video-share")) {
-                    Icon(
-                        imageVector = Icons.Filled.Share,
-                        contentDescription = stringResource(R.string.media_action_share),
-                        tint = Color.White,
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_close_stroke),
-                        contentDescription = stringResource(R.string.media_close),
-                        tint = Color.White,
-                    )
+            }
+
+            // 底部悬浮暗色毛玻璃控制胶囊：播放/暂停 + 时间 + 细进度条 + 右下角横竖屏切换图标。
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(tween(durationMillis = Motion.Quick, easing = Motion.Effects)),
+                exit = fadeOut(tween(durationMillis = Motion.Quick, easing = Motion.Effects)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.56f),
+                                ),
+                            ),
+                        )
+                        .navigationBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(
+                            horizontal = if (isLandscape) 24.dp else 14.dp,
+                            vertical = if (isLandscape) 12.dp else 16.dp,
+                        ),
+                ) {
+                    val capsuleShape = RoundedCornerShape(28.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(capsuleShape)
+                            .background(Color(0xB3121418))
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.18f),
+                                        Color.White.copy(alpha = 0.06f),
+                                    ),
+                                ),
+                                shape = capsuleShape,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = ::togglePlayPause,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("media-video-play-pause"),
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) {
+                                    app.hapi.companion.ui.components.HapiPauseIcon
+                                } else {
+                                    Icons.Filled.PlayArrow
+                                },
+                                contentDescription = stringResource(
+                                    if (isPlaying) R.string.media_pause else R.string.media_play,
+                                ),
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Text(
+                            text = formatVideoClock(positionMs),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color.White.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        val span = durationMs.coerceAtLeast(1L)
+                        app.hapi.companion.ui.components.HapiSlider(
+                            value = positionMs.coerceIn(0L, span).toFloat(),
+                            onValueChange = {
+                                isScrubbing = true
+                                positionMs = it.toLong()
+                                interactionNonce++
+                            },
+                            onValueChangeFinished = {
+                                isScrubbing = false
+                                val target = positionMs.coerceIn(0L, span)
+                                savedPositionMs = target
+                                videoViewRef?.let { vv -> runCatching { vv.seekTo(target.toInt()) } }
+                                interactionNonce++
+                            },
+                            valueRange = 0f..span.toFloat(),
+                            activeTrackColor = Color.White,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .testTag("media-video-seek"),
+                        )
+                        Text(
+                            text = formatVideoClock(durationMs),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color.White.copy(alpha = 0.62f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        IconButton(
+                            onClick = { setLandscape(!isLandscape) },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("media-video-rotate"),
+                        ) {
+                            Icon(
+                                imageVector = if (isLandscape) {
+                                    VideoFullscreenExitIcon
+                                } else {
+                                    VideoFullscreenEnterIcon
+                                },
+                                contentDescription = stringResource(
+                                    if (isLandscape) R.string.media_action_portrait else R.string.media_action_landscape,
+                                ),
+                                tint = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

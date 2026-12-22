@@ -6,14 +6,14 @@ import android.graphics.Shader
 import android.os.Build
 import android.util.Log
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * 液态玻璃的折射层（2026-12-14，P1）。
@@ -46,14 +46,19 @@ internal class GlassRefraction {
     private var kRadius = -1f
     private var kBand = -1f
     private var kLightX = 0f
-    private var kLightY = 0f
+    private var kLightY = -1f
+    private var kLightRgb = 0
+    private var kCaustic = -1f
     private var kHasHaze = true
     private var kStrength = -1f
 
     /**
      * 取这块玻璃的折射效果。参数没变就返回上一次的实例——每帧新建一个
      * RenderEffect 会让图层反复重建，那是掉帧的直接原因。
-     * 尺寸变化时复用同一个 [RuntimeShader] 实例，只更新 uniform，避免重复编译。
+     * 尺寸/光向变化时复用同一个 [RuntimeShader] 实例，只更新 uniform，避免重复编译。
+     *
+     * 2026-12-20 统一光场升级：直接接收每块玻璃在绘制期算出的真实入射方向
+     * ([dirX], [dirY]) 与光源色温 [lightColor]，并叠加克制的背光内沿口透射焦散。
      */
     fun effect(
         widthPx: Float,
@@ -61,8 +66,10 @@ internal class GlassRefraction {
         radiusPx: Float,
         bandPx: Float,
         density: Density,
-        lightX: Float,
-        lightY: Float,
+        dirX: Float,
+        dirY: Float,
+        lightColor: Color = Color.White,
+        causticStrength: Float = 0.12f,
         hasHaze: Boolean = true,
         strength: Float = 1f,
     ): RenderEffect? {
@@ -70,13 +77,19 @@ internal class GlassRefraction {
         if (widthPx <= 1f || heightPx <= 1f) return null
         val s = strength.coerceIn(0f, 1f)
         if (s <= 0.01f) return null
-        val rx = lightX - 0.5f
-        val ry = lightY - 0.5f
-        val len = kotlin.math.hypot(rx, ry).coerceAtLeast(0.0001f)
-        val lx = rx / len
-        val ly = ry / len
+        val len = hypot(dirX, dirY)
+        val lx = if (len > 0.0001f) dirX / len else 0f
+        val ly = if (len > 0.0001f) dirY / len else -1f
+        val cStrength = causticStrength.coerceIn(0f, 0.20f) * s
+        val rgbKey = (
+            ((lightColor.red * 255f).toInt() shl 16) or
+                ((lightColor.green * 255f).toInt() shl 8) or
+                (lightColor.blue * 255f).toInt()
+            )
         if (widthPx == kW && heightPx == kH && radiusPx == kRadius && bandPx == kBand &&
-            lx == kLightX && ly == kLightY && hasHaze == kHasHaze && s == kStrength
+            abs(lx - kLightX) < 0.002f && abs(ly - kLightY) < 0.002f &&
+            rgbKey == kLightRgb && abs(cStrength - kCaustic) < 0.002f &&
+            hasHaze == kHasHaze && abs(s - kStrength) < 0.002f
         ) {
             return cached
         }
@@ -89,12 +102,15 @@ internal class GlassRefraction {
             }
         }
         val vibrancyNow = 1f + (VIBRANCY - 1f) * s
+        val tinted = lerp(Color.White, lightColor, 0.36f)
         activeShader.setFloatUniform("size", widthPx, heightPx)
         activeShader.setFloatUniform("radius", radiusPx)
         activeShader.setFloatUniform("band", bandPx)
         activeShader.setFloatUniform("vibrancy", vibrancyNow)
-        activeShader.setFloatUniform("specStrength", 0.20f * s)
+        activeShader.setFloatUniform("specStrength", 0.22f * s)
+        activeShader.setFloatUniform("causticStrength", cStrength)
         activeShader.setFloatUniform("toLight", lx, ly)
+        activeShader.setFloatUniform("lightRgb", tinted.red, tinted.green, tinted.blue)
         val bend = runCatching { RenderEffect.createRuntimeShaderEffect(activeShader, "content") }
             .getOrNull() ?: run {
             Log.e(TAG, "runtime shader effect failed")
@@ -118,6 +134,8 @@ internal class GlassRefraction {
         kBand = bandPx
         kLightX = lx
         kLightY = ly
+        kLightRgb = rgbKey
+        kCaustic = cStrength
         kHasHaze = hasHaze
         kStrength = s
         return effect
@@ -150,7 +168,9 @@ uniform float radius;
 uniform float band;
 uniform float vibrancy;
 uniform float specStrength;
+uniform float causticStrength;
 uniform float2 toLight;
+uniform float3 lightRgb;
 
 float sdRoundBox(float2 p, float2 halfSize, float r) {
     float2 q = abs(p) - halfSize + r;
@@ -182,9 +202,14 @@ half4 main(float2 coord) {
         float disp = falloff;
         col.r = content.eval(clamp(uv - n * disp, lo, hi)).r;
         col.b = content.eval(clamp(uv + n * disp, lo, hi)).b;
-        // 迎光面高光：法线指向光源的那一段最亮。
-        float spec = pow(max(dot(n, normalize(toLight + float2(0.0001, 0.0001))), 0.0), 3.0);
-        col.rgb += half3(spec * specStrength * falloff);
+        float2 lDir = normalize(toLight + float2(0.0001, 0.0001));
+        // 迎光面带色温高光：法线指向光源的那一段最亮，混入时辰/星云色温。
+        float spec = pow(max(dot(n, lDir), 0.0), 3.0);
+        col.rgb += half3(lightRgb) * (spec * specStrength * falloff);
+        // 背光内侧极细透射焦散：模拟光线穿过厚玻璃在对侧沿口聚出的细亮丝。
+        float backSpec = pow(max(dot(n, -lDir), 0.0), 4.0);
+        float causticBand = pow(1.0 - t, 5.0);
+        col.rgb += half3(lightRgb) * (backSpec * causticStrength * causticBand);
     } else {
         col = content.eval(coord);
     }

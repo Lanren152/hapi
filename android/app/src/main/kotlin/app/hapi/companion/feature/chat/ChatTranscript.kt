@@ -108,8 +108,15 @@ import app.hapi.protocol.chat.ChatBlock
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.UserTextBlock
 import app.hapi.protocol.chat.VisibleChatBlock
+import app.hapi.companion.ui.markdown.MarkdownRenderCache
+import app.hapi.companion.ui.markdown.RichBlock
+import app.hapi.companion.ui.markdown.RichBlockParseResult
+import app.hapi.companion.ui.markdown.parseRichBlockFence
 import app.hapi.protocol.chat.GeneratedImageBlock
+import app.hapi.protocol.chat.isAskUserQuestionToolName
 import app.hapi.protocol.chat.isEligibleForToolGrouping
+import app.hapi.protocol.chat.isRequestUserInputToolName
+import org.commonmark.node.FencedCodeBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -129,12 +136,12 @@ private val RowGap = 10.dp
 /** 布局最后变化之后，等这么久没再变，就认为稳定、清一次读屏缓存。 */
 private const val LayoutSettleDelayMillis = 500L
 
-internal sealed interface TranscriptItem {
+sealed interface TranscriptItem {
     val id: String
     val contentKind: String
 }
 
-internal data class SingleItem(val block: VisibleChatBlock) : TranscriptItem {
+data class SingleItem(val block: VisibleChatBlock) : TranscriptItem {
     override val id: String get() = block.stableId
     override val contentKind: String get() = block.contentKind
 }
@@ -146,7 +153,7 @@ internal data class SingleItem(val block: VisibleChatBlock) : TranscriptItem {
  * 提问卡、计划卡、子代理）。思考、普通工具调用、工具组、终端输出均迁往二级过程总览
  * 与三级单轮详情，本回合的步数通过 [processStepCount] 挂在尾行入口上。
  */
-internal data class TurnPieceItem(
+data class TurnPieceItem(
     /** 回合标识 = 回合内第一个块的 stableId。 */
     val turnId: String,
     val pieceIndex: Int,
@@ -244,6 +251,37 @@ private fun mergeImageStacks(units: List<TurnUnit>): List<TurnUnit> {
     return out
 }
 
+/**
+ * 需要用户直接交互/决策的卡片：稳定下沉到回合底部（正文之下，离输入框最近）。
+ * - 交互工具卡：待批准权限、AskUserQuestion / request_user_input、CodexPermission；
+ * - 内联 hapi-block 决策卡（仅走缓存 AST 非阻塞查询）：Choice / Confirm / Actions。
+ */
+private fun isInteractiveActionUnit(unit: TurnUnit, cache: MarkdownRenderCache?): Boolean {
+    val block = unit.block
+    if (block is ToolCallBlock) {
+        return block.tool.permission?.status == "pending" ||
+            isAskUserQuestionToolName(block.tool.name) ||
+            isRequestUserInputToolName(block.tool.name) ||
+            block.tool.name == "CodexPermission"
+    }
+    val pieceIndex = unit.piece ?: return false
+    if (block !is AgentTextBlock) return false
+    val parsed = cache?.cached(block.text) ?: return false
+    var child = parsed.document.firstChild
+    var i = 0
+    while (child != null && i < pieceIndex) {
+        child = child.next
+        i += 1
+    }
+    val fence = child as? FencedCodeBlock ?: return false
+    val language = fence.info?.trim()?.takeWhile { !it.isWhitespace() }?.ifEmpty { null }
+    val code = fence.literal.orEmpty().trimEnd('\n')
+    val rich = parseRichBlockFence(language, code) as? RichBlockParseResult.Success ?: return false
+    return rich.block is RichBlock.Choice ||
+        rich.block is RichBlock.Confirm ||
+        rich.block is RichBlock.Actions
+}
+
 internal fun groupTranscriptItems(
     blocks: List<VisibleChatBlock>,
     markdownPieceCount: (String) -> Int = { 1 },
@@ -251,6 +289,10 @@ internal fun groupTranscriptItems(
     @Suppress("UNUSED_PARAMETER") revealedThinking: Set<String> = emptySet(),
     /** 会话是否正在跑：纯过程尾部回合显示轻量跳动三点等待态。 */
     thinking: Boolean = false,
+    /** 可选按块稳定 ID 解析片数（供后台/非阻塞兜底按 blockId 复用上一帧片数）。 */
+    markdownPieceCountForBlock: ((blockId: String, text: String) -> Int)? = null,
+    /** 可选 Markdown 渲染缓存（仅非阻塞 cached() 查询，用于将决策卡下沉到回合底部）。 */
+    markdownCache: MarkdownRenderCache? = null,
 ): List<TranscriptItem> {
     // 行 id 就是 key：重复 id 会让 LazyColumn 直接抛异常闪退（重放/窗口合并会重复投递）。
     val unique = blocks.distinctById { it.stableId }
@@ -267,10 +309,11 @@ internal fun groupTranscriptItems(
         val processStepCount = countProcessSteps(turnBlocks)
 
         // V4：一级聊天流隐藏所有过程块，只保留正文、图片（跨过程块连续图片自动堆叠）
-        // 与不可折叠交互卡（待批准权限、提问、计划、子代理等）。
-        val visibleUnits = mergeImageStacks(turn.filterNot { isProcessBlock(it.block) })
+        // 与不可折叠交互卡（待批准权限、提问、计划、子代理等），并将需用户交互的卡片稳定下沉到回合底部。
+        val filtered = mergeImageStacks(turn.filterNot { isProcessBlock(it.block) })
+        val (interactiveUnits, regularUnits) = filtered.partition { isInteractiveActionUnit(it, markdownCache) }
         val units = when {
-            visibleUnits.isNotEmpty() -> visibleUnits
+            filtered.isNotEmpty() -> regularUnits + interactiveUnits
             isTailTurn && thinking -> listOf(
                 TurnUnit(
                     block = turn.first().block,
@@ -329,7 +372,13 @@ internal fun groupTranscriptItems(
             result += SingleItem(block)
             return@forEach
         }
-        val pieces = if (block is AgentTextBlock) markdownPieceCount(block.text).coerceAtLeast(1) else 1
+        val pieces = if (block is AgentTextBlock) {
+            val raw = markdownPieceCountForBlock?.invoke(block.stableId, block.text)
+                ?: markdownPieceCount(block.text)
+            raw.coerceAtLeast(1)
+        } else {
+            1
+        }
         repeat(pieces) { index ->
             turn += TurnUnit(block, if (block is AgentTextBlock) index else null)
         }
@@ -440,15 +489,25 @@ internal fun ChatTranscript(
     val turnStepCounts = remember(state.turnProcesses) {
         state.turnProcesses.associate { it.turnId to it.totalSteps }
     }
-    val rawRows = remember(
+    val lastPieceCounts = remember(state.sessionId) { mutableMapOf<String, Int>() }
+    val rawRows = state.transcriptRows ?: remember(
         state.blocks,
         markdownCache,
         state.header.thinking,
     ) {
         groupTranscriptItems(
             state.blocks,
-            { text -> app.hapi.companion.ui.markdown.markdownPieceCount(text, markdownCache) },
             thinking = state.header.thinking,
+            markdownPieceCountForBlock = { blockId, text ->
+                val count = app.hapi.companion.ui.markdown.markdownPieceCountNonBlocking(
+                    text = text,
+                    cache = markdownCache,
+                    fallback = lastPieceCounts[blockId] ?: 1,
+                )
+                lastPieceCounts[blockId] = count
+                count
+            },
+            markdownCache = markdownCache,
         )
     }
     // 窗口偶尔会**瞬间清空**或**尾部同步期短暂缩窗**（热进旧快照 → 异步同步重整窗口），
@@ -831,9 +890,8 @@ internal fun ChatTranscript(
     }
 
     // 本会话里 agent 生成的全部图片（按顺序）——查看器左右翻页用（微信式）。
-    // distinctBy：同一条消息被流式快照重复投影时，imageId 会重复；Pager 的
-    // key 重复会直接抛 IllegalArgumentException，新图进来时尤其容易撞上。
-    val imageGallery = remember(state.blocks) {
+    // 优先直接使用 ChatViewModel 后台管线预计算的 imageGallery，避免流式吐字时在主线程全量重扫 state.blocks。
+    val imageGallery = state.imageGallery ?: remember(state.blocks) {
         state.blocks.filterIsInstance<app.hapi.protocol.chat.GeneratedImageBlock>()
             .distinctBy { it.imageId }
             .map { app.hapi.companion.feature.chat.blocks.ChatImageEntry(it.imageId, it.fileName) }
@@ -915,7 +973,7 @@ internal fun ChatTranscript(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                // 顶栏与输入条共用同一份页面模糊采样源，避免同一转录区登记两套 Haze 重复离屏采样。
+                // 顶栏与输入条共用同一份页面模糊采样源，限定在转录列表上避免外层转场容器重采。
                 .hapiPageHazeSource()
                 // 方案 A：落位前透明，落底后 180ms 微上浮（12dp → 0dp）+ 淡入，纯绘制层零重排。
                 .graphicsLayer {
@@ -1105,7 +1163,7 @@ internal fun ChatTranscript(
                     index += 1
                 }
                 val distanceFromBottom = (below - offset - viewport).coerceAtLeast(0)
-                (distanceFromBottom >= viewport) to listState.canScrollForward
+                (distanceFromBottom >= (viewport / 4)) to listState.canScrollForward
             }.distinctUntilChanged().collect { value = it }
         }
         val (awayFromBottom, canScrollForward) = jumpGeometry

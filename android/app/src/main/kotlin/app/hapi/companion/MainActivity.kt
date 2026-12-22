@@ -188,6 +188,8 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                     }
+                    // 根层视频播放器宿主：挂在 LazyColumn 之外，横竖屏切换时不会被列表回收关闭。
+                    app.hapi.companion.feature.chat.blocks.VideoPlayerOverlayHost()
                 }
             }
         }

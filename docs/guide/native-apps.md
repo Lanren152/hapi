@@ -187,7 +187,7 @@ The web client is not at full parity with the Android app. Checked in the
 
 | Area | Web status |
 |---|---|
-| Large uploads | The 100 MiB ceiling matches, but the browser still reads the file whole (`FileReader` → base64 JSON), with no streaming request or byte-level progress. |
+| Large uploads | The Hub defaults to a 100 MiB ceiling and honors `HAPI_MAX_UPLOAD_BYTES`; the Android client accepts up to 300 MiB when the Hub is raised to match and streams sources above 8 MiB. The web client is capped at its fixed 100 MiB, streams files of 1 MiB and above via `uploadFileStreaming` with byte progress, and uses base64 JSON only for smaller files. |
 | Generated media | No background prefetch, auto-download setting or percentage progress; media loads only while its card is mounted. |
 | Routine workspaces | The generic parent/child session tree exists; automation-task pages and `routineWorkspace` resolution are missing. |
 | Notification and orchestration settings | Browser push permission only; per-category controls, privacy, the background master switch and orchestration permissions are native-only. |

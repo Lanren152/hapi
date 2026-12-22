@@ -439,7 +439,7 @@ private fun PathRow(path: String) {
         Text(
             text = stringResource(if (copied) R.string.files_viewer_copied else R.string.files_viewer_copy_path),
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             color = if (copied) MaterialTheme.colorScheme.primary else colors.hint,
             modifier = Modifier
                 .heightIn(min = 48.dp)

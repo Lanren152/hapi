@@ -156,13 +156,47 @@ fun UserTextBlockView(
         // 附件放在文字**上方、横排**（2026-11-04）：原来一张图一行、竖着排，
         // 四张图就吃掉半屏。横排小图一行最多四张，多了换行。
         block.attachments?.takeIf { it.isNotEmpty() }?.let { attachments ->
+            var previewImageId by remember(block.id) { mutableStateOf<String?>(null) }
+            val previewableImages = remember(attachments) {
+                attachments
+                    .filter { it.mimeType.startsWith("image/") && it.previewUrl != null }
+                    .map {
+                        PreviewableImage(
+                            id = it.id,
+                            fileName = it.filename,
+                            dataUrl = it.previewUrl,
+                        )
+                    }
+            }
             androidx.compose.foundation.layout.FlowRow(
                 modifier = Modifier.padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 maxItemsInEachRow = 4,
             ) {
-                attachments.forEach { AttachmentView(it) }
+                attachments.forEach { attachment ->
+                    val canPreview = attachment.mimeType.startsWith("image/") && attachment.previewUrl != null
+                    AttachmentView(
+                        attachment = attachment,
+                        onImageClick = if (canPreview) {
+                            { previewImageId = attachment.id }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+            previewImageId?.let { activeId ->
+                val startIndex = previewableImages.indexOfFirst { it.id == activeId }
+                if (startIndex >= 0) {
+                    AttachmentImagePreviewDialog(
+                        items = previewableImages,
+                        startIndex = startIndex,
+                        onDismiss = { previewImageId = null },
+                    )
+                } else {
+                    previewImageId = null
+                }
             }
         }
         // 每段一个焦点：展开后按空行切段逐段渲染，保留读屏逐段探索契约；
@@ -322,7 +356,10 @@ private fun Paragraphs(paragraphs: List<String>, style: androidx.compose.ui.text
  * failures — falls back to the filename chip.
  */
 @Composable
-private fun AttachmentView(attachment: ChatAttachment) {
+private fun AttachmentView(
+    attachment: ChatAttachment,
+    onImageClick: (() -> Unit)? = null,
+) {
     val isImage = attachment.mimeType.startsWith("image/")
     if (!isImage || attachment.previewUrl == null) {
         AttachmentChip(attachment)
@@ -337,7 +374,8 @@ private fun AttachmentView(attachment: ChatAttachment) {
             alignment = Alignment.CenterEnd,
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(MaterialTheme.radii.small)),
+                .clip(RoundedCornerShape(MaterialTheme.radii.small))
+                .then(if (onImageClick != null) Modifier.clickable(onClick = onImageClick) else Modifier),
         )
         // Sized placeholder while decoding keeps the bubble from jumping.
         PreviewImage.Loading -> PlainSurface(

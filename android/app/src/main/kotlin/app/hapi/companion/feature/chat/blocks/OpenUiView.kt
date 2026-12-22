@@ -738,7 +738,7 @@ private fun DeltaRows(node: OpenUiNode.Compare) {
                     Text(
                         text = formatDeltaText(delta, first),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

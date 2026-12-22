@@ -18,12 +18,16 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -51,7 +55,7 @@ enum class MascotToolKind {
     EditCommand,
 }
 
-/** 吉祥物 5 态形变状态机（V4 / V4.5）。 */
+/** 吉祥物 5 态形变状态机（V4 / V4.5 / V6 玻璃拟态矢量）。 */
 sealed interface AgentMascotState {
     data object Idle : AgentMascotState
     data object Thinking : AgentMascotState
@@ -60,7 +64,7 @@ sealed interface AgentMascotState {
     data object Done : AgentMascotState
 }
 
-/** V4.5 分 Agent 独立微像素动画谱系，思考与工具态仍保留辨识特征。 */
+/** 分 Agent 独立动画谱系，思考与工具态仍保留辨识特征。 */
 internal enum class MascotSpecies {
     Claude,
     Gemini,
@@ -69,35 +73,338 @@ internal enum class MascotSpecies {
     Generic,
 }
 
-/** 30fps 限频间隔：微像素呼吸与形变在 30fps 与 120fps 观感一致，省绘制开销。 */
-private const val MASCOT_FRAME_MS = 33L
+/**
+ * 纯待机低动态节流间隔（~60fps）；活跃态（Thinking / Working / NeedsAttention / Done）
+ * 与形变窗口直接对齐屏幕原生刷新率（含 120Hz），零硬编码 30fps 阶梯感。
+ */
+private const val MASCOT_IDLE_FRAME_MS = 16L
 private const val MIN_DWELL_MS = 650L
 private const val DONE_PULSE_MS = 820L
 private const val DONE_DURATION_SEC = 0.82f
 private const val MORPH_DURATION_SEC = 0.28f
 private const val TWO_PI = (2.0 * PI).toFloat()
 
+// =========================================================== Color Palette ==
+
+private val CLAUDE_HIGHLIGHT = Color(0xFFEE9B7B)
+private val CLAUDE_BODY = Color(0xFFD97757)
+private val CLAUDE_DEPTH = Color(0xFFB85A3D)
+private val CLAUDE_EYE = Color(0xFF231815)
+
+private val GEMINI_PERIWINKLE = Color(0xFF5B7CFA)
+private val GEMINI_VIOLET = Color(0xFFA678F5)
+private val GEMINI_CYAN = Color(0xFF56C8E8)
+
+private val CODEX_DARK = Color(0xFF1E293B)
+private val CODEX_LIGHT = Color(0xFF334155)
+private val CODEX_MINT_CYAN = Color(0xFF5EEAD4)
+private val CODEX_MINT_GLOW = Color(0xFF4BE898)
+private val CODEX_DOT_RED = Color(0xFFF87171)
+private val CODEX_DOT_AMBER = Color(0xFFFBBF24)
+private val CODEX_DOT_GREEN = Color(0xFF4ADE80)
+private val CODEX_BAR_PRIMARY = Color(0xFF94A3B8)
+private val CODEX_BAR_SECONDARY = Color(0xFF64748B)
+
+private val OFFLINE_SLATE = Color(0xFF94A3B8)
+private val OFFLINE_SLATE_SOFT = Color(0xFFCBD5E1)
+
+/** 返回各家吉祥物对应的羽化地面阴影色调（64dp 舞台模式使用）。 */
+internal fun resolveMascotShadowTint(flavor: String?): Color =
+    when (resolveMascotSpecies(flavor)) {
+        MascotSpecies.Claude -> CLAUDE_BODY
+        MascotSpecies.Gemini, MascotSpecies.Agy -> Color(0xFF6E7EF8)
+        MascotSpecies.Codex -> CODEX_LIGHT
+        MascotSpecies.Generic -> Color(0xFF64748B)
+    }
+
+/**
+ * 绘制期零分配矢量缓存：所有 `Path` 与静态 `Brush` 仅在尺寸/色板变更时重建，
+ * 保证 120Hz 连续呼吸、眨眼、星芒环绕与光标闪烁全程零逐帧内存分配。
+ */
+private class MascotVectorCache {
+    private var cachedGlowSize: Size = Size.Unspecified
+    private var cachedGlowColor: Color = Color.Unspecified
+    private var cachedGlowBrush: Brush? = null
+
+    private var cachedSize: Size = Size.Unspecified
+    private var cachedIsDark: Boolean = false
+
+    // Claude cached brushes & paths
+    var claudeBodyBrush: Brush? = null
+    var claudeLegBrush: Brush? = null
+    var claudeArmBrush: Brush? = null
+    var claudeSheenBrush: Brush? = null
+    var claudeOfflineFillBrush: Brush? = null
+    var claudeSmilePath = Path()
+    var claudeSleepLeftPath = Path()
+    var claudeSleepRightPath = Path()
+
+    // Gemini cached paths & brushes
+    var geminiStarPath = Path()
+    var geminiSparkleLargePath = Path()
+    var geminiSparkleSmallPath = Path()
+    var geminiStarBrush: Brush? = null
+    var geminiStarBrushAlt: Brush? = null
+    var geminiSheenBrush: Brush? = null
+    var geminiAuraBrush: Brush? = null
+
+    // Codex cached paths & brushes
+    var codexCardBrush: Brush? = null
+    var codexRimBrush: Brush? = null
+    var codexSheenBrush: Brush? = null
+    var codexOfflineFillBrush: Brush? = null
+    var codexOfflineRimBrush: Brush? = null
+    var codexCardClipPath = Path()
+    var codexSheenPath = Path()
+    var codexPromptPath = Path()
+    var codexCheckPath = Path()
+
+    // Generic cached brushes
+    private var cachedGenericPrimary: Color = Color.Unspecified
+    private var cachedGenericSecondary: Color = Color.Unspecified
+    var genericBodyBrush: Brush? = null
+    var genericSheenBrush: Brush? = null
+
+    fun glowBrush(size: Size, color: Color, center: Offset, radius: Float): Brush {
+        val current = cachedGlowBrush
+        if (current != null && cachedGlowSize == size && cachedGlowColor == color) {
+            return current
+        }
+        val created = Brush.radialGradient(
+            colors = listOf(color, Color.Transparent),
+            center = center,
+            radius = radius,
+        )
+        cachedGlowSize = size
+        cachedGlowColor = color
+        cachedGlowBrush = created
+        return created
+    }
+
+    fun ensureSize(size: Size, isDark: Boolean) {
+        if (cachedSize == size && cachedIsDark == isDark) return
+        cachedSize = size
+        cachedIsDark = isDark
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+
+        // --- Claude (boxy squircle coral-terracotta buddy) ---
+        val bodyTop = h * 0.22f
+        val bodyBottom = h * 0.70f
+        val bodyLeft = w * 0.19f
+        val bodyRight = w * 0.81f
+        claudeBodyBrush = Brush.linearGradient(
+            colors = listOf(CLAUDE_HIGHLIGHT, CLAUDE_BODY, CLAUDE_DEPTH),
+            start = Offset(bodyLeft, bodyTop),
+            end = Offset(bodyRight, bodyBottom),
+        )
+        claudeLegBrush = Brush.verticalGradient(
+            colors = listOf(CLAUDE_BODY, CLAUDE_DEPTH),
+            startY = bodyBottom - h * 0.04f,
+            endY = h * 0.86f,
+        )
+        claudeArmBrush = Brush.verticalGradient(
+            colors = listOf(CLAUDE_HIGHLIGHT, CLAUDE_BODY),
+            startY = h * 0.42f,
+            endY = h * 0.56f,
+        )
+        claudeSheenBrush = Brush.verticalGradient(
+            colors = listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.02f), Color.Transparent),
+            startY = bodyTop,
+            endY = bodyTop + (bodyBottom - bodyTop) * 0.42f,
+        )
+        claudeOfflineFillBrush = Brush.verticalGradient(
+            colors = listOf(
+                CLAUDE_HIGHLIGHT.copy(alpha = if (isDark) 0.26f else 0.34f),
+                CLAUDE_BODY.copy(alpha = if (isDark) 0.16f else 0.20f),
+            ),
+            startY = bodyTop,
+            endY = h * 0.84f,
+        )
+        claudeSmilePath.reset()
+        claudeSmilePath.moveTo(cx - w * 0.075f, h * 0.545f)
+        claudeSmilePath.quadraticTo(cx, h * 0.605f, cx + w * 0.075f, h * 0.545f)
+
+        claudeSleepLeftPath.reset()
+        claudeSleepLeftPath.moveTo(w * 0.33f, h * 0.455f)
+        claudeSleepLeftPath.quadraticTo(w * 0.39f, h * 0.50f, w * 0.45f, h * 0.455f)
+
+        claudeSleepRightPath.reset()
+        claudeSleepRightPath.moveTo(w * 0.55f, h * 0.455f)
+        claudeSleepRightPath.quadraticTo(w * 0.61f, h * 0.50f, w * 0.67f, h * 0.455f)
+
+        // --- Gemini / Antigravity (silky curved 4-point star) ---
+        buildFourPointStar(geminiStarPath, cx, cy, outerR = w * 0.42f, innerK = 0.24f)
+        buildFourPointStar(geminiSparkleLargePath, 0f, 0f, outerR = w * 0.078f, innerK = 0.28f)
+        buildFourPointStar(geminiSparkleSmallPath, 0f, 0f, outerR = w * 0.056f, innerK = 0.28f)
+
+        geminiStarBrush = Brush.linearGradient(
+            colors = listOf(GEMINI_PERIWINKLE, GEMINI_VIOLET, GEMINI_CYAN),
+            start = Offset(w * 0.10f, h * 0.10f),
+            end = Offset(w * 0.90f, h * 0.90f),
+        )
+        geminiStarBrushAlt = Brush.linearGradient(
+            colors = listOf(GEMINI_CYAN, GEMINI_PERIWINKLE, GEMINI_VIOLET),
+            start = Offset(w * 0.12f, h * 0.12f),
+            end = Offset(w * 0.88f, h * 0.88f),
+        )
+        geminiSheenBrush = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.46f), Color.White.copy(alpha = 0.08f), Color.Transparent),
+            center = Offset(cx - w * 0.08f, cy - h * 0.12f),
+            radius = w * 0.28f,
+        )
+        geminiAuraBrush = Brush.radialGradient(
+            colors = listOf(
+                GEMINI_VIOLET.copy(alpha = if (isDark) 0.34f else 0.22f),
+                GEMINI_CYAN.copy(alpha = if (isDark) 0.14f else 0.08f),
+                Color.Transparent,
+            ),
+            center = Offset(cx, cy),
+            radius = w * 0.50f,
+        )
+
+        // --- Codex (chamfered rounded-square glass mini terminal card) ---
+        val cardLeft = w * 0.11f
+        val cardTop = h * 0.16f
+        val cardW = w * 0.78f
+        val cardH = h * 0.68f
+        val cardR = w * 0.19f
+        codexCardBrush = Brush.linearGradient(
+            colors = listOf(CODEX_LIGHT, CODEX_DARK),
+            start = Offset(cardLeft, cardTop),
+            end = Offset(cardLeft + cardW, cardTop + cardH),
+        )
+        codexRimBrush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.62f),
+                Color(0xFF94A3B8).copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.18f),
+            ),
+            start = Offset(cardLeft, cardTop),
+            end = Offset(cardLeft + cardW, cardTop + cardH),
+        )
+        codexSheenBrush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.20f),
+                Color.White.copy(alpha = 0.05f),
+                Color.Transparent,
+            ),
+            start = Offset(cardLeft, cardTop),
+            end = Offset(cardLeft + cardW * 0.68f, cardTop + cardH * 0.62f),
+        )
+        codexOfflineFillBrush = Brush.linearGradient(
+            colors = listOf(
+                OFFLINE_SLATE_SOFT.copy(alpha = if (isDark) 0.16f else 0.34f),
+                OFFLINE_SLATE.copy(alpha = if (isDark) 0.08f else 0.18f),
+            ),
+            start = Offset(cardLeft, cardTop),
+            end = Offset(cardLeft + cardW, cardTop + cardH),
+        )
+        codexOfflineRimBrush = Brush.linearGradient(
+            colors = listOf(
+                OFFLINE_SLATE_SOFT.copy(alpha = if (isDark) 0.48f else 0.78f),
+                OFFLINE_SLATE.copy(alpha = if (isDark) 0.28f else 0.52f),
+            ),
+            start = Offset(cardLeft, cardTop),
+            end = Offset(cardLeft + cardW, cardTop + cardH),
+        )
+        codexCardClipPath.reset()
+        codexCardClipPath.addRoundRect(
+            RoundRect(
+                left = cardLeft,
+                top = cardTop,
+                right = cardLeft + cardW,
+                bottom = cardTop + cardH,
+                cornerRadius = CornerRadius(cardR, cardR),
+            ),
+        )
+        codexSheenPath.reset()
+        codexSheenPath.moveTo(cardLeft, cardTop)
+        codexSheenPath.lineTo(cardLeft + cardW * 0.62f, cardTop)
+        codexSheenPath.lineTo(cardLeft + cardW * 0.28f, cardTop + cardH)
+        codexSheenPath.lineTo(cardLeft, cardTop + cardH)
+        codexSheenPath.close()
+
+        codexPromptPath.reset()
+        codexPromptPath.moveTo(w * 0.26f, h * 0.44f)
+        codexPromptPath.lineTo(w * 0.36f, h * 0.51f)
+        codexPromptPath.lineTo(w * 0.26f, h * 0.58f)
+
+        codexCheckPath.reset()
+        codexCheckPath.moveTo(w * 0.30f, h * 0.54f)
+        codexCheckPath.lineTo(w * 0.44f, h * 0.67f)
+        codexCheckPath.lineTo(w * 0.70f, h * 0.41f)
+    }
+
+    fun ensureGenericBrushes(size: Size, primary: Color, secondary: Color) {
+        if (genericBodyBrush != null &&
+            cachedSize == size &&
+            cachedGenericPrimary == primary &&
+            cachedGenericSecondary == secondary
+        ) {
+            return
+        }
+        cachedGenericPrimary = primary
+        cachedGenericSecondary = secondary
+        genericBodyBrush = Brush.linearGradient(
+            colors = listOf(lerp(primary, Color.White, 0.24f), primary, secondary),
+            start = Offset(size.width * 0.2f, size.height * 0.2f),
+            end = Offset(size.width * 0.8f, size.height * 0.82f),
+        )
+        genericSheenBrush = Brush.verticalGradient(
+            colors = listOf(Color.White.copy(alpha = 0.38f), Color.Transparent),
+            startY = size.height * 0.20f,
+            endY = size.height * 0.46f,
+        )
+    }
+}
+
+private fun buildFourPointStar(
+    path: Path,
+    cx: Float,
+    cy: Float,
+    outerR: Float,
+    innerK: Float,
+) {
+    val c = outerR * innerK
+    path.reset()
+    path.moveTo(cx, cy - outerR)
+    path.cubicTo(cx, cy - c, cx + c, cy, cx + outerR, cy)
+    path.cubicTo(cx + c, cy, cx, cy + c, cx, cy + outerR)
+    path.cubicTo(cx, cy + c, cx - c, cy, cx - outerR, cy)
+    path.cubicTo(cx - c, cy, cx, cy - c, cx, cy - outerR)
+    path.close()
+}
+
 /**
  * 零重组绘制期时钟：仅在允许动效且页面转场结束后推进，
  * 读数只在 `Canvas` 内消费，绝不触发顶栏重组。
  */
 @Composable
-private fun rememberMascotClock(running: Boolean): State<Float> {
+private fun rememberMascotClock(
+    running: Boolean,
+    nativeRefreshRate: Boolean,
+): State<Float> {
     val seconds = remember { mutableFloatStateOf(0f) }
     val ambientMotion = LocalAmbientMotion.current
     val pageSettled = LocalPageTransitionSettled.current
+    val highRefresh = remember { mutableStateOf(nativeRefreshRate) }
+    highRefresh.value = nativeRefreshRate
     LaunchedEffect(running, ambientMotion, pageSettled) {
         if (!running || !ambientMotion || !pageSettled || !ValueAnimator.areAnimatorsEnabled()) {
             return@LaunchedEffect
         }
+        val baseSeconds = seconds.floatValue
         val start = withFrameMillis { it }
         var lastUpdate = Long.MIN_VALUE
         while (true) {
             withFrameMillis { now ->
                 val elapsed = now - start
-                if (lastUpdate == Long.MIN_VALUE || elapsed - lastUpdate >= MASCOT_FRAME_MS) {
+                if (highRefresh.value || lastUpdate == Long.MIN_VALUE || elapsed - lastUpdate >= MASCOT_IDLE_FRAME_MS) {
                     lastUpdate = elapsed
-                    seconds.floatValue = elapsed / 1000f
+                    seconds.floatValue = baseSeconds + elapsed / 1000f
                 }
             }
         }
@@ -137,13 +444,13 @@ internal fun resolveMascotSpecies(flavor: String?): MascotSpecies =
     }
 
 /**
- * 16×16 圆角柔光微像素 Agent 吉祥物（V4.5 分 Agent 表达力升级）。
+ * 超顺滑玻璃拟态矢量 Agent 吉祥物（V6）。
  *
- * - 纯 Compose `Canvas` 绘制，30fps 绘制期时钟，零顶栏重组；
- * - Claude（珊瑚暖橙小精灵）、Gemini（蓝紫青四芒星）、Codex（深石板终端 + 薄荷绿 `>_`）
- *   各自拥有 6 态专属微像素动画谱系，思考与工具调用期间依旧一眼认出是谁在干活；
- * - 内置 650ms 最小驻留防抖（`NeedsAttention` 最高优先级立即打断）与 ~0.82s `Done` 一次性收尾动画；
- * - 严格遵守 `LocalAmbientMotion` 与系统减弱动效。
+ * - 纯 Compose `Canvas` + `MascotVectorCache` 缓存路径与渐变，无像素网格、无在线绿点、零逐帧分配；
+ * - Claude：方头方脸珊瑚陶土小精灵（`#EE9B7B → #D97757`、缎面高光、两侧短手臂、小短腿、高光大眼睛与微笑）；
+ * - Gemini / Antigravity：柔顺蓝紫青渐变四芒星（`#5B7CFA → #A678F5 → #56C8E8`）与两颗环绕小星芒；
+ * - Codex：倒角圆角玻璃迷你终端卡片（`#1E293B → #334155`、银白内描边、左上三点、发光薄荷青 `>_` 与短代码条）；
+ * - 顶栏 32dp 非舞台模式在运行/注意/完成态保留通用大图标变身；64dp `stageMode == true` 舞台全程展示原生角色。
  */
 @Composable
 fun AgentMascot(
@@ -151,8 +458,10 @@ fun AgentMascot(
     state: AgentMascotState,
     modifier: Modifier = Modifier,
     size: Dp = 32.dp,
-    /** 非空时在右下角绘制在线（绿）/ 离线（灰）微型状态点；二级大舞台可传 null。 */
+    /** 非空且为 false 时切换为安静休眠态（无角标）。 */
     online: Boolean? = null,
+    /** true = 64dp 二级大舞台模式，全程保留各家原生角色动作表演，不用通用动作大图标顶掉主角。 */
+    stageMode: Boolean = false,
 ) {
     val isDark = MaterialTheme.hapi.isDark
     val semantic = MaterialTheme.hapiSemantic
@@ -161,7 +470,10 @@ fun AgentMascot(
     var displayedState by remember { mutableStateOf(state) }
     var lastCommittedAt by remember { mutableLongStateOf(0L) }
     var morphStartSec by remember { mutableFloatStateOf(-10f) }
-    val clock = rememberMascotClock(running = true)
+    var morphActive by remember { mutableStateOf(false) }
+    val nativeRefresh = displayedState !is AgentMascotState.Idle || morphActive
+    val clock = rememberMascotClock(running = true, nativeRefreshRate = nativeRefresh)
+    val vectorCache = remember { MascotVectorCache() }
 
     LaunchedEffect(state) {
         if (state == displayedState) return@LaunchedEffect
@@ -174,15 +486,20 @@ fun AgentMascot(
                 displayedState = state
                 lastCommittedAt = nowMs
                 morphStartSec = clock.value
+                morphActive = true
             }
             state is AgentMascotState.Idle && wasActive -> {
                 displayedState = AgentMascotState.Done
                 lastCommittedAt = nowMs
                 morphStartSec = clock.value
+                morphActive = true
                 delay(DONE_PULSE_MS)
                 displayedState = AgentMascotState.Idle
                 lastCommittedAt = System.currentTimeMillis()
                 morphStartSec = clock.value
+                morphActive = true
+                delay((MORPH_DURATION_SEC * 1000f).toLong() + 40L)
+                morphActive = false
             }
             else -> {
                 val elapsed = nowMs - lastCommittedAt
@@ -193,6 +510,11 @@ fun AgentMascot(
                 displayedState = state
                 lastCommittedAt = System.currentTimeMillis()
                 morphStartSec = clock.value
+                morphActive = true
+                if (state is AgentMascotState.Idle) {
+                    delay((MORPH_DURATION_SEC * 1000f).toLong() + 40L)
+                    morphActive = false
+                }
             }
         }
     }
@@ -208,15 +530,13 @@ fun AgentMascot(
         animationSpec = Motion.effects(Motion.Standard),
         label = "mascot-glow-color",
     )
-    val onlineColor = semantic.running
-    val offlineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-    val dotBorderColor = MaterialTheme.colorScheme.background
 
     Canvas(
         modifier = modifier
             .size(size)
             .clearAndSetSemantics {},
     ) {
+        vectorCache.ensureSize(this.size, isDark)
         val t = if (ambientMotion) clock.value else 0f
         val morphProgress = if (ambientMotion) {
             ((t - morphStartSec) / MORPH_DURATION_SEC).coerceIn(0f, 1f)
@@ -230,81 +550,105 @@ fun AgentMascot(
         }
         val morphScale = if (morphProgress < 1f) mascotMorphScale(morphProgress) else 1f
 
-        // 背后径向柔光（NeedsAttention 叠温和琥珀脉冲）
-        val baseGlowAlpha = if (isDark) 0.25f else 0.15f
-        val glowAlpha = if (displayedState is AgentMascotState.NeedsAttention && ambientMotion) {
+        // 背后柔和径向环境光（离线时大幅减弱，保持通透休眠感）
+        val baseGlowAlpha = when {
+            online == false -> if (isDark) 0.08f else 0.05f
+            isDark -> 0.24f
+            else -> 0.14f
+        }
+        val glowAlpha = if (online != false && displayedState is AgentMascotState.NeedsAttention && ambientMotion) {
             val pulse = 0.5f + 0.5f * sin(t * TWO_PI / 1.3f)
-            baseGlowAlpha * (0.85f + 0.70f * pulse)
+            baseGlowAlpha * (0.85f + 0.75f * pulse)
         } else {
             baseGlowAlpha
         }
-        val glowRadius = this.size.minDimension * 0.68f
+        val glowRadius = this.size.minDimension * 0.66f
         drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(glowColor.copy(alpha = glowAlpha), Color.Transparent),
+            brush = vectorCache.glowBrush(
+                size = this.size,
+                color = glowColor,
                 center = center,
                 radius = glowRadius,
             ),
             radius = glowRadius,
             center = center,
+            alpha = glowAlpha.coerceIn(0f, 1f),
         )
 
-        when (palette.species) {
-            MascotSpecies.Claude -> drawClaudeMascot(
-                state = displayedState,
+        when {
+            online == false -> drawOfflineMascot(
+                species = palette.species,
                 palette = palette,
+                cache = vectorCache,
+                morphScale = morphScale,
+            )
+            !stageMode && displayedState is AgentMascotState.Thinking -> drawHeroThinkingLightbulb(
+                t = t,
+                morphScale = morphScale,
+                ambientMotion = ambientMotion,
+            )
+            !stageMode && displayedState is AgentMascotState.Working &&
+                (displayedState as AgentMascotState.Working).toolKind == MascotToolKind.ReadSearch ->
+                drawHeroReadingBook(
+                    t = t,
+                    morphScale = morphScale,
+                    ambientMotion = ambientMotion,
+                )
+            !stageMode && displayedState is AgentMascotState.Working &&
+                (displayedState as AgentMascotState.Working).toolKind == MascotToolKind.EditCommand ->
+                drawHeroCodingPencil(
+                    t = t,
+                    morphScale = morphScale,
+                    ambientMotion = ambientMotion,
+                )
+            !stageMode && displayedState is AgentMascotState.NeedsAttention -> drawHeroAttentionBell(
+                attentionColor = semantic.attention,
+                t = t,
+                morphScale = morphScale,
+                ambientMotion = ambientMotion,
+            )
+            !stageMode && displayedState is AgentMascotState.Done -> drawHeroDoneBadge(
+                doneProgress = doneProgress,
+                morphScale = morphScale,
+                ambientMotion = ambientMotion,
+            )
+            palette.species == MascotSpecies.Claude -> drawClaudeMascot(
+                state = displayedState,
+                cache = vectorCache,
                 attentionColor = semantic.attention,
                 t = t,
                 morphScale = morphScale,
                 doneProgress = doneProgress,
                 ambientMotion = ambientMotion,
             )
-            MascotSpecies.Gemini -> drawGeminiMascot(
+            palette.species == MascotSpecies.Gemini || palette.species == MascotSpecies.Agy -> drawGeminiMascot(
                 state = displayedState,
-                palette = palette,
+                cache = vectorCache,
                 attentionColor = semantic.attention,
                 t = t,
                 morphScale = morphScale,
                 doneProgress = doneProgress,
                 ambientMotion = ambientMotion,
             )
-            MascotSpecies.Codex -> drawCodexMascot(
+            palette.species == MascotSpecies.Codex -> drawCodexMascot(
                 state = displayedState,
-                palette = palette,
+                cache = vectorCache,
                 attentionColor = semantic.attention,
                 t = t,
                 morphScale = morphScale,
                 doneProgress = doneProgress,
                 ambientMotion = ambientMotion,
             )
-            MascotSpecies.Agy,
-            MascotSpecies.Generic -> drawStandardMascot(
+            else -> drawGenericMascot(
                 state = displayedState,
                 palette = palette,
+                cache = vectorCache,
                 attentionColor = semantic.attention,
                 runningColor = semantic.running,
                 t = t,
                 morphScale = morphScale,
+                doneProgress = doneProgress,
                 ambientMotion = ambientMotion,
-            )
-        }
-
-        // 顶栏态右下角在线/离线状态点（绿 = 在线，灰 = 离线）
-        if (online != null) {
-            val dotRadius = (this.size.minDimension * 0.12f).coerceIn(2.6.dp.toPx(), 4.5.dp.toPx())
-            val dotCenter = Offset(
-                x = this.size.width - dotRadius - 0.5.dp.toPx(),
-                y = this.size.height - dotRadius - 0.5.dp.toPx(),
-            )
-            drawCircle(
-                color = dotBorderColor.copy(alpha = 0.88f),
-                radius = dotRadius + 1.2.dp.toPx(),
-                center = dotCenter,
-            )
-            drawCircle(
-                color = if (online) onlineColor else offlineColor,
-                radius = dotRadius,
-                center = dotCenter,
             )
         }
     }
@@ -314,383 +658,509 @@ fun AgentMascot(
 
 private fun DrawScope.drawClaudeMascot(
     state: AgentMascotState,
-    palette: MascotPalette,
+    cache: MascotVectorCache,
     attentionColor: Color,
     t: Float,
     morphScale: Float,
     doneProgress: Float,
     ambientMotion: Boolean,
 ) {
+    val w = size.width
+    val h = size.height
     when (state) {
         is AgentMascotState.Idle -> {
             val breath = if (ambientMotion) sin(t * TWO_PI / 3.0f) else 0f
-            val sx = (1f - 0.024f * breath) * morphScale
-            val sy = (1f + 0.030f * breath) * morphScale
-            // 不规则双击眨眼
-            val blinkCycle = t % 5.4f
-            val blink = ambientMotion && (blinkCycle in 4.55f..4.70f || blinkCycle in 4.82f..4.97f)
-            // 偶发小脚轻点弹跳
-            val tapCycle = t % 4.2f
-            val footTap = ambientMotion && tapCycle in 2.0f..2.32f
-            val tapLiftY = if (footTap) -this.size.height * 0.025f * sin(((tapCycle - 2.0f) / 0.32f) * PI.toFloat()) else 0f
-            translate(top = tapLiftY) {
-                scale(scaleX = sx, scaleY = sy, pivot = Offset(center.x, this.size.height * 0.85f)) {
-                    drawClaudeBody(palette, blink = blink, eyeShiftX = 0, footTapLeft = footTap)
+            val sx = (1f - 0.025f * breath) * morphScale
+            val sy = (1f + 0.032f * breath) * morphScale
+            val bobY = if (ambientMotion) -h * 0.014f * breath else 0f
+            val tilt = if (ambientMotion) sin(t * TWO_PI / 4.8f) * 2.2f else 0f
+            val blinkScale = computeBlinkScale(t, ambientMotion)
+            val tapCycle = t % 4.6f
+            val footTapLeft = ambientMotion && tapCycle in 2.2f..2.52f
+            val footTapLift = if (footTapLeft) sin(((tapCycle - 2.2f) / 0.32f) * PI.toFloat()) else 0f
+
+            translate(top = bobY) {
+                rotate(degrees = tilt, pivot = Offset(center.x, h * 0.82f)) {
+                    scale(scaleX = sx, scaleY = sy, pivot = Offset(center.x, h * 0.84f)) {
+                        drawClaudeBody(
+                            cache = cache,
+                            eyeOpenRatio = blinkScale,
+                            eyeShiftX = 0f,
+                            eyeShiftY = 0f,
+                            armAngleDeg = 0f,
+                            footTapLift = footTapLift,
+                        )
+                    }
                 }
             }
         }
 
         is AgentMascotState.Thinking -> {
-            // 轻微歪头 ±6° + 2 颗上升像素点汇入右上小思考气泡
-            val tilt = if (ambientMotion) sin(t * TWO_PI / 2.6f) * 6f else 4f
-            rotate(degrees = tilt, pivot = Offset(center.x, this.size.height * 0.78f)) {
-                scale(scale = 0.90f * morphScale, pivot = Offset(center.x * 0.92f, this.size.height * 0.72f)) {
-                    drawClaudeBody(palette, blink = false, eyeShiftX = 1, footTapLeft = false)
+            val tilt = if (ambientMotion) sin(t * TWO_PI / 2.5f) * 6.5f else 4f
+            val bobY = if (ambientMotion) -h * 0.018f * abs(sin(t * TWO_PI / 2.5f)) else 0f
+            translate(top = bobY) {
+                rotate(degrees = tilt, pivot = Offset(center.x, h * 0.78f)) {
+                    scale(scale = 0.90f * morphScale, pivot = Offset(w * 0.46f, h * 0.72f)) {
+                        drawClaudeBody(
+                            cache = cache,
+                            eyeOpenRatio = 1f,
+                            eyeShiftX = 0.025f,
+                            eyeShiftY = -0.02f,
+                            armAngleDeg = -8f,
+                            footTapLift = 0f,
+                        )
+                    }
                 }
             }
-            // 上升像素点 + 迷你思考泡
-            val rise = if (ambientMotion) (t * 1.4f) % 1f else 0.5f
-            val dot1Alpha = if (ambientMotion) (0.35f + 0.65f * sin(rise * PI.toFloat())) else 0.85f
-            val dot2Alpha = if (ambientMotion) (0.35f + 0.65f * sin(((rise + 0.45f) % 1f) * PI.toFloat())) else 0.85f
-            drawCell(11, 5, palette.highlight.copy(alpha = dot1Alpha))
-            drawCell(12, 4, palette.highlight.copy(alpha = dot2Alpha))
-            // 小思考泡
-            for (c in 12..15) {
-                drawCell(c, 1, palette.primary)
-                drawCell(c, 2, palette.highlight)
-            }
-            drawCell(13, 0, palette.primary)
-            drawCell(14, 0, palette.primary)
-            val bubbleDot = if (ambientMotion) ((t * 3f).toInt() % 2) else 0
-            drawCell(13 + bubbleDot, 2, palette.eye.copy(alpha = 0.85f))
+            // 上升小思考泡
+            val rise = if (ambientMotion) (t * 0.85f) % 1f else 0.5f
+            val d1 = 0.35f + 0.65f * sin(rise * PI.toFloat())
+            val d2 = 0.35f + 0.65f * sin(((rise + 0.42f) % 1f) * PI.toFloat())
+            drawCircle(
+                color = CLAUDE_HIGHLIGHT.copy(alpha = d1),
+                radius = w * 0.036f,
+                center = Offset(w * 0.77f, h * 0.25f - rise * h * 0.03f),
+            )
+            drawCircle(
+                color = CLAUDE_BODY.copy(alpha = d2),
+                radius = w * 0.056f,
+                center = Offset(w * 0.86f, h * 0.14f - ((rise + 0.3f) % 1f) * h * 0.02f),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.75f * d2),
+                radius = w * 0.020f,
+                center = Offset(w * 0.845f, h * 0.125f - ((rise + 0.3f) % 1f) * h * 0.02f),
+            )
         }
 
         is AgentMascotState.Working -> when (state.toolKind) {
             MascotToolKind.ReadSearch -> {
-                // 眼睛左右追踪 + 放大镜在侧前方扫视
-                val sweep = if (ambientMotion) sin(t * TWO_PI / 1.45f) else 0.35f
-                val eyeShift = when {
-                    sweep > 0.3f -> 1
-                    sweep < -0.3f -> -1
-                    else -> 0
-                }
+                val sweep = if (ambientMotion) sin(t * TWO_PI / 1.5f) else 0.3f
                 scale(scale = 0.92f * morphScale, pivot = center) {
-                    drawClaudeBody(palette, blink = false, eyeShiftX = eyeShift, footTapLeft = false)
-                }
-                val magX = sweep * (this.size.width * 0.14f)
-                translate(left = magX, top = this.size.height * 0.04f) {
-                    drawMiniMagnifier(
-                        originCol = 9,
-                        originRow = 6,
-                        rimColor = palette.highlight,
-                        glassColor = Color(0xCCFFF4EE),
-                        handleColor = palette.secondary,
+                    drawClaudeBody(
+                        cache = cache,
+                        eyeOpenRatio = 1f,
+                        eyeShiftX = sweep * 0.035f,
+                        eyeShiftY = 0.01f,
+                        armAngleDeg = 0f,
+                        footTapLift = 0f,
                     )
                 }
+                val lx = center.x + sweep * w * 0.16f
+                val ly = h * 0.56f + if (ambientMotion) cos(t * TWO_PI / 1.5f) * h * 0.03f else 0f
+                drawVectorMagnifier(
+                    center = Offset(lx, ly),
+                    radius = w * 0.12f,
+                    rimColor = CLAUDE_HIGHLIGHT,
+                    glassColor = Color(0xCCFFF6F0),
+                    handleColor = CLAUDE_DEPTH,
+                )
             }
 
             MascotToolKind.EditCommand -> {
-                // 轻前倾 + 两拍扳手扭动 + 微像素火花
-                val cycle = if (ambientMotion) (t % 1.0f) else 0.25f
+                val cycle = if (ambientMotion) (t % 0.95f) else 0.25f
                 val beat = when {
                     cycle < 0.25f -> sin((cycle / 0.25f) * PI.toFloat())
                     cycle < 0.50f -> sin(((cycle - 0.25f) / 0.25f) * PI.toFloat())
                     else -> 0f
                 }
-                rotate(degrees = 4.5f + beat * 2.5f, pivot = Offset(center.x, this.size.height * 0.8f)) {
+                rotate(degrees = 4f + beat * 2.5f, pivot = Offset(center.x, h * 0.82f)) {
                     scale(scale = 0.90f * morphScale, pivot = center) {
-                        drawClaudeBody(palette, blink = false, eyeShiftX = 1, footTapLeft = false)
+                        drawClaudeBody(
+                            cache = cache,
+                            eyeOpenRatio = 1f,
+                            eyeShiftX = 0.025f,
+                            eyeShiftY = 0f,
+                            armAngleDeg = -14f * beat,
+                            footTapLift = 0f,
+                        )
                     }
                 }
-                rotate(degrees = -12f + beat * 26f, pivot = Offset(this.size.width * 0.76f, this.size.height * 0.42f)) {
-                    drawMiniWrench(
-                        originCol = 10,
-                        originRow = 3,
-                        metal = palette.highlight,
-                        shaft = palette.secondary,
-                    )
-                }
+                drawVectorWrench(
+                    pivot = Offset(w * 0.78f, h * 0.42f),
+                    scaleSize = w * 0.28f,
+                    angleDeg = -22f + beat * 30f,
+                    metalColor = CLAUDE_HIGHLIGHT,
+                    shaftColor = CLAUDE_DEPTH,
+                )
                 if (beat > 0.65f) {
-                    drawCell(14, 1, Color(0xFFFFE082))
-                    drawCell(15, 3, palette.highlight)
+                    drawCircle(color = Color(0xFFFFE082), radius = w * 0.03f, center = Offset(w * 0.87f, h * 0.20f))
+                    drawCircle(color = Color.White, radius = w * 0.02f, center = Offset(w * 0.91f, h * 0.28f))
                 }
             }
         }
 
         is AgentMascotState.NeedsAttention -> {
-            // 双臂快速挥两下后短停 + 琥珀叹号脉冲
-            val cycle = if (ambientMotion) (t % 1.6f) else 0.2f
-            val waveUp = if (ambientMotion && cycle < 0.72f) {
-                ((cycle / 0.18f).toInt() % 2) == 0
+            val cycle = if (ambientMotion) (t % 1.4f) else 0.2f
+            val waveDeg = if (ambientMotion && cycle < 0.78f) {
+                sin(cycle * 18f) * 28f
             } else {
-                true
+                18f
             }
-            val bobY = if (ambientMotion && cycle < 0.72f) -this.size.height * 0.035f else 0f
+            val bobY = if (ambientMotion && cycle < 0.78f) -abs(sin(cycle * 9f)) * h * 0.04f else 0f
             translate(top = bobY) {
                 scale(scale = morphScale, pivot = center) {
-                    drawClaudeBody(palette, blink = false, eyeShiftX = 0, footTapLeft = false)
-                    val armRow = if (waveUp) 4 else 6
-                    drawCell(1, armRow, palette.primary)
-                    drawCell(2, armRow + 1, palette.primary)
-                    drawCell(14, armRow, palette.primary)
-                    drawCell(13, armRow + 1, palette.primary)
+                    drawClaudeBody(
+                        cache = cache,
+                        eyeOpenRatio = 1.08f,
+                        eyeShiftX = 0f,
+                        eyeShiftY = -0.01f,
+                        armAngleDeg = -22f + waveDeg,
+                        footTapLift = 0f,
+                    )
                 }
             }
-            val pulseAlpha = if (ambientMotion) 0.60f + 0.40f * sin(t * TWO_PI / 0.9f) else 1f
-            drawCell(13, 0, attentionColor.copy(alpha = pulseAlpha))
-            drawCell(13, 1, attentionColor.copy(alpha = pulseAlpha))
-            drawCell(13, 3, attentionColor.copy(alpha = pulseAlpha))
+            val pulseAlpha = if (ambientMotion) 0.65f + 0.35f * sin(t * TWO_PI / 0.9f) else 1f
+            drawAttentionBadge(
+                center = Offset(w * 0.82f, h * 0.18f),
+                radius = w * 0.11f,
+                color = attentionColor,
+                alpha = pulseAlpha,
+            )
         }
 
         is AgentMascotState.Done -> {
-            // 下蹲蓄力 → 轻跳 → 软落回弹 + 2 颗珊瑚星芒
             val p = doneProgress
             val (sx, sy, offsetY) = when {
                 p < 0.22f -> {
                     val u = p / 0.22f
-                    Triple(1f + 0.10f * u, 1f - 0.14f * u, this.size.height * 0.04f * u)
+                    Triple(1f + 0.10f * u, 1f - 0.14f * u, h * 0.045f * u)
                 }
                 p < 0.64f -> {
                     val u = (p - 0.22f) / 0.42f
                     val arc = sin(u * PI.toFloat())
-                    Triple(1f - 0.05f * arc, 1f + 0.08f * arc, -this.size.height * 0.15f * arc)
+                    Triple(1f - 0.05f * arc, 1f + 0.09f * arc, -h * 0.14f * arc)
                 }
                 else -> {
                     val u = (p - 0.64f) / 0.36f
                     val land = sin(u * PI.toFloat())
-                    Triple(1f + 0.08f * land, 1f - 0.09f * land, this.size.height * 0.02f * land)
+                    Triple(1f + 0.07f * land, 1f - 0.08f * land, h * 0.02f * land)
                 }
             }
             translate(top = offsetY) {
-                scale(scaleX = sx * morphScale, scaleY = sy * morphScale, pivot = Offset(center.x, this.size.height * 0.85f)) {
-                    drawClaudeBody(palette, blink = false, eyeShiftX = 0, footTapLeft = false)
+                scale(scaleX = sx * morphScale, scaleY = sy * morphScale, pivot = Offset(center.x, h * 0.84f)) {
+                    drawClaudeBody(
+                        cache = cache,
+                        eyeOpenRatio = 0.85f,
+                        eyeShiftX = 0f,
+                        eyeShiftY = 0f,
+                        armAngleDeg = -20f,
+                        footTapLift = 0f,
+                    )
                 }
             }
-            if (p in 0.25f..0.92f) {
-                val sparkAlpha = sin(((p - 0.25f) / 0.67f) * PI.toFloat()).coerceIn(0f, 1f)
-                drawCell(2, 2, palette.highlight.copy(alpha = sparkAlpha))
-                drawCell(13, 1, palette.primary.copy(alpha = sparkAlpha))
-                drawCell(14, 2, palette.highlight.copy(alpha = sparkAlpha * 0.85f))
+            if (p in 0.22f..0.92f) {
+                val sparkAlpha = sin(((p - 0.22f) / 0.70f) * PI.toFloat()).coerceIn(0f, 1f)
+                translate(left = w * 0.16f, top = h * 0.18f) {
+                    drawPath(cache.geminiSparkleSmallPath, color = CLAUDE_HIGHLIGHT.copy(alpha = sparkAlpha))
+                }
+                translate(left = w * 0.84f, top = h * 0.16f) {
+                    drawPath(cache.geminiSparkleLargePath, color = CLAUDE_BODY.copy(alpha = sparkAlpha))
+                }
             }
         }
     }
 }
 
 private fun DrawScope.drawClaudeBody(
-    palette: MascotPalette,
-    blink: Boolean,
-    eyeShiftX: Int,
-    footTapLeft: Boolean,
+    cache: MascotVectorCache,
+    eyeOpenRatio: Float,
+    eyeShiftX: Float,
+    eyeShiftY: Float,
+    armAngleDeg: Float,
+    footTapLift: Float,
 ) {
-    for (r in 0 until 16) {
-        val line = GRID_CLAUDE[r]
-        for (c in 0 until 16) {
-            val ch = line[c]
-            if (ch == '.' || ch == 'E') continue
-            // 偶发轻点脚：抬起左侧第一条腿的最后一格
-            if (footTapLeft && r == 13 && c in 3..4) continue
-            val color = when (ch) {
-                'P' -> palette.primary
-                'S' -> palette.secondary
-                'H' -> palette.highlight
-                else -> continue
-            }
-            drawCell(c, r, color)
+    val w = size.width
+    val h = size.height
+    val cx = w * 0.5f
+
+    val bodyLeft = w * 0.19f
+    val bodyTop = h * 0.22f
+    val bodyW = w * 0.62f
+    val bodyH = h * 0.48f
+    val cornerR = w * 0.115f
+
+    val legBrush = cache.claudeLegBrush ?: return
+    val armBrush = cache.claudeArmBrush ?: return
+    val bodyBrush = cache.claudeBodyBrush ?: return
+    val sheenBrush = cache.claudeSheenBrush ?: return
+
+    // 1. Short sturdy legs underneath (4 classic blocky-cute legs in two pairs)
+    val legW = w * 0.088f
+    val legH = h * 0.185f
+    val legTop = h * 0.665f
+    val legR = CornerRadius(w * 0.036f, w * 0.036f)
+    val leftLegLift = footTapLift * h * 0.042f
+    drawRoundRect(legBrush, Offset(w * 0.245f, legTop - leftLegLift), Size(legW, legH), legR)
+    drawRoundRect(legBrush, Offset(w * 0.365f, legTop), Size(legW, legH), legR)
+    drawRoundRect(legBrush, Offset(w * 0.547f, legTop), Size(legW, legH), legR)
+    drawRoundRect(legBrush, Offset(w * 0.667f, legTop), Size(legW, legH), legR)
+
+    // 2. Tiny stubby side arms on the middle of the boxy sides
+    val armW = w * 0.115f
+    val armH = h * 0.105f
+    val armY = h * 0.435f
+    val armR = CornerRadius(w * 0.052f, w * 0.052f)
+    rotate(degrees = armAngleDeg, pivot = Offset(bodyLeft, armY + armH * 0.5f)) {
+        drawRoundRect(armBrush, Offset(bodyLeft - armW * 0.68f, armY), Size(armW, armH), armR)
+    }
+    rotate(degrees = -armAngleDeg, pivot = Offset(bodyLeft + bodyW, armY + armH * 0.5f)) {
+        drawRoundRect(armBrush, Offset(bodyLeft + bodyW - armW * 0.32f, armY), Size(armW, armH), armR)
+    }
+
+    // 3. Classic boxy / square-headed squircle body with terracotta gradient
+    drawRoundRect(
+        brush = bodyBrush,
+        topLeft = Offset(bodyLeft, bodyTop),
+        size = Size(bodyW, bodyH),
+        cornerRadius = CornerRadius(cornerR, cornerR),
+    )
+
+    // 4. Subtle satin specular sheen along the top edge
+    drawRoundRect(
+        brush = sheenBrush,
+        topLeft = Offset(bodyLeft + w * 0.025f, bodyTop + h * 0.015f),
+        size = Size(bodyW - w * 0.05f, bodyH * 0.42f),
+        cornerRadius = CornerRadius(cornerR * 0.85f, cornerR * 0.85f),
+    )
+
+    // 5. Crisp faint inner glass rim
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.24f),
+        topLeft = Offset(bodyLeft + w * 0.008f, bodyTop + h * 0.008f),
+        size = Size(bodyW - w * 0.016f, bodyH - h * 0.016f),
+        cornerRadius = CornerRadius(cornerR, cornerR),
+        style = Stroke(width = w * 0.016f),
+    )
+
+    // 6. Expressive dark glossy eyes with tiny white catchlights
+    val eyeCenterY = h * (0.445f + eyeShiftY)
+    val leftEyeX = w * (0.39f + eyeShiftX)
+    val rightEyeX = w * (0.61f + eyeShiftX)
+    if (eyeOpenRatio < 0.18f) {
+        drawPath(
+            path = cache.claudeSleepLeftPath,
+            color = CLAUDE_EYE,
+            style = Stroke(width = w * 0.036f, cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = cache.claudeSleepRightPath,
+            color = CLAUDE_EYE,
+            style = Stroke(width = w * 0.036f, cap = StrokeCap.Round),
+        )
+    } else {
+        val eyeW = w * 0.080f
+        val eyeH = (h * 0.115f * eyeOpenRatio).coerceAtLeast(w * 0.022f)
+        val eyeR = CornerRadius(eyeW * 0.5f, eyeW * 0.5f)
+        drawRoundRect(CLAUDE_EYE, Offset(leftEyeX - eyeW * 0.5f, eyeCenterY - eyeH * 0.5f), Size(eyeW, eyeH), eyeR)
+        drawRoundRect(CLAUDE_EYE, Offset(rightEyeX - eyeW * 0.5f, eyeCenterY - eyeH * 0.5f), Size(eyeW, eyeH), eyeR)
+        // Tiny white catchlights
+        if (eyeOpenRatio > 0.45f) {
+            val catchR = w * 0.017f
+            drawCircle(Color.White.copy(alpha = 0.92f), catchR, Offset(leftEyeX - eyeW * 0.16f, eyeCenterY - eyeH * 0.18f))
+            drawCircle(Color.White.copy(alpha = 0.92f), catchR, Offset(rightEyeX - eyeW * 0.16f, eyeCenterY - eyeH * 0.18f))
         }
     }
-    // 独立绘制眼睛以支持追踪偏移与眨眼
-    val leftEyeCol = (5 + eyeShiftX).coerceIn(4, 6)
-    val rightEyeCol = (10 + eyeShiftX).coerceIn(9, 11)
-    if (blink) {
-        drawCell(leftEyeCol, 7, palette.secondary)
-        drawCell(rightEyeCol, 7, palette.secondary)
-    } else {
-        drawCell(leftEyeCol, 6, palette.eye)
-        drawCell(leftEyeCol, 7, palette.eye)
-        drawCell(rightEyeCol, 6, palette.eye)
-        drawCell(rightEyeCol, 7, palette.eye)
-    }
+
+    // 7. Gentle warm smile
+    drawPath(
+        path = cache.claudeSmilePath,
+        color = CLAUDE_EYE.copy(alpha = 0.85f),
+        style = Stroke(width = w * 0.030f, cap = StrokeCap.Round),
+    )
+
+    // Subtle warm cheek blush hints
+    drawCircle(Color(0xFFFFB4A2).copy(alpha = 0.28f), w * 0.042f, Offset(cx - w * 0.185f, h * 0.525f))
+    drawCircle(Color(0xFFFFB4A2).copy(alpha = 0.28f), w * 0.042f, Offset(cx + w * 0.185f, h * 0.525f))
+}
+
+private fun computeBlinkScale(t: Float, ambientMotion: Boolean): Float {
+    if (!ambientMotion) return 1f
+    val cycle = t % 5.4f
+    val blink1 = blinkPulse(cycle, start = 4.55f, duration = 0.17f)
+    val blink2 = blinkPulse(cycle, start = 4.86f, duration = 0.17f)
+    return minOf(blink1, blink2)
+}
+
+private fun blinkPulse(cycle: Float, start: Float, duration: Float): Float {
+    if (cycle !in start..(start + duration)) return 1f
+    val u = (cycle - start) / duration
+    return (1f - sin(u * PI.toFloat()) * 0.92f).coerceIn(0.08f, 1f)
 }
 
 // =========================================================== 2. Gemini ==
 
-private val GEMINI_BLUE = Color(0xFF5B9BFF)
-private val GEMINI_VIOLET = Color(0xFF9C6BFF)
-private val GEMINI_CYAN = Color(0xFF45D8E8)
-
-private fun geminiGradientColor(col: Int, row: Int, flow: Float): Color {
-    val pos = (((col + row) / 30f + flow) % 1f + 1f) % 1f
-    return when {
-        pos < 0.333f -> lerp(GEMINI_BLUE, GEMINI_VIOLET, pos / 0.333f)
-        pos < 0.666f -> lerp(GEMINI_VIOLET, GEMINI_CYAN, (pos - 0.333f) / 0.333f)
-        else -> lerp(GEMINI_CYAN, GEMINI_BLUE, (pos - 0.666f) / 0.334f)
-    }
-}
-
-private fun DrawScope.drawGeminiStar(
-    flow: Float,
-    tintOverride: Color? = null,
-    coreAlpha: Float = 0.92f,
-) {
-    for (r in 0 until 16) {
-        val line = GRID_GEMINI[r]
-        for (c in 0 until 16) {
-            val ch = line[c]
-            if (ch == '.') continue
-            val color = when (ch) {
-                'H', 'E' -> Color.White.copy(alpha = coreAlpha)
-                else -> {
-                    val base = geminiGradientColor(c, r, flow)
-                    if (tintOverride != null) lerp(base, tintOverride, 0.72f) else base
-                }
-            }
-            drawCell(c, r, color)
-        }
-    }
-}
-
 private fun DrawScope.drawGeminiMascot(
     state: AgentMascotState,
-    palette: MascotPalette,
+    cache: MascotVectorCache,
     attentionColor: Color,
     t: Float,
     morphScale: Float,
     doneProgress: Float,
     ambientMotion: Boolean,
 ) {
-    val flow = if (ambientMotion) t * 0.22f else 0.15f
+    val w = size.width
+    val h = size.height
+    val starBrush = cache.geminiStarBrush ?: return
+    val starBrushAlt = cache.geminiStarBrushAlt ?: starBrush
+    val sheenBrush = cache.geminiSheenBrush ?: return
+    val auraBrush = cache.geminiAuraBrush ?: return
+
     when (state) {
         is AgentMascotState.Idle -> {
-            val breath = if (ambientMotion) 0.985f + 0.03f * sin(t * TWO_PI / 3.1f) else 1f
+            val breath = if (ambientMotion) 0.975f + 0.040f * sin(t * TWO_PI / 3.1f) else 1f
+            val shimmer = if (ambientMotion) 0.5f + 0.5f * sin(t * TWO_PI / 4.2f) else 0.2f
+
+            // Soft ambient radial aura glow
+            drawCircle(auraBrush, radius = w * 0.50f, center = center, alpha = 0.85f + 0.15f * shimmer)
+
             scale(scale = breath * morphScale, pivot = center) {
-                drawGeminiStar(flow = flow)
+                drawPath(cache.geminiStarPath, brush = starBrush)
+                drawPath(cache.geminiStarPath, brush = starBrushAlt, alpha = shimmer * 0.52f)
+                drawPath(cache.geminiStarPath, brush = sheenBrush)
+                drawPath(
+                    cache.geminiStarPath,
+                    color = Color.White.copy(alpha = 0.34f),
+                    style = Stroke(width = w * 0.016f, join = StrokeJoin.Round),
+                )
             }
-            // 四角交替微闪星点
-            val twinkleA = if (ambientMotion) 0.20f + 0.80f * ((sin(t * TWO_PI / 2.2f) + 1f) * 0.5f) else 0.7f
-            val twinkleB = if (ambientMotion) 0.20f + 0.80f * ((sin(t * TWO_PI / 2.2f + PI.toFloat()) + 1f) * 0.5f) else 0.4f
-            drawCell(2, 2, GEMINI_CYAN.copy(alpha = twinkleA))
-            drawCell(13, 13, GEMINI_VIOLET.copy(alpha = twinkleA))
-            drawCell(13, 2, GEMINI_BLUE.copy(alpha = twinkleB))
-            drawCell(2, 13, Color.White.copy(alpha = twinkleB * 0.8f))
+
+            // 2 tiny four-point orbiting sparkle dots
+            val angleA = if (ambientMotion) t * 0.95f - 0.7f else -0.7f
+            val angleB = angleA + PI.toFloat() * 0.92f
+            val orbitRx = w * 0.36f
+            val orbitRy = w * 0.31f
+            val twinkleA = if (ambientMotion) 0.55f + 0.45f * sin(t * TWO_PI / 1.9f) else 0.9f
+            val twinkleB = if (ambientMotion) 0.45f + 0.55f * sin(t * TWO_PI / 2.3f + 1.8f) else 0.8f
+
+            translate(left = center.x + cos(angleA) * orbitRx, top = center.y + sin(angleA) * orbitRy) {
+                scale(scale = 0.82f + 0.28f * twinkleA, pivot = Offset.Zero) {
+                    drawPath(cache.geminiSparkleLargePath, color = GEMINI_CYAN.copy(alpha = 0.65f + 0.35f * twinkleA))
+                    drawPath(cache.geminiSparkleSmallPath, color = Color.White.copy(alpha = 0.75f * twinkleA))
+                }
+            }
+            translate(left = center.x + cos(angleB) * orbitRx * 0.92f, top = center.y + sin(angleB) * orbitRy * 0.96f) {
+                scale(scale = 0.78f + 0.30f * twinkleB, pivot = Offset.Zero) {
+                    drawPath(cache.geminiSparkleSmallPath, color = GEMINI_VIOLET.copy(alpha = 0.60f + 0.40f * twinkleB))
+                }
+            }
         }
 
         is AgentMascotState.Thinking -> {
-            // 温和慢旋转 + 2 颗错相环绕/闪烁小星
             val angle = if (ambientMotion) (t * 28f) % 360f else 12f
+            drawCircle(auraBrush, radius = w * 0.48f, center = center, alpha = 1f)
             rotate(degrees = angle, pivot = center) {
                 scale(scale = 0.84f * morphScale, pivot = center) {
-                    drawGeminiStar(flow = flow * 1.4f)
+                    drawPath(cache.geminiStarPath, brush = starBrush)
+                    drawPath(cache.geminiStarPath, brush = sheenBrush)
                 }
             }
-            val orbitA = if (ambientMotion) t * 2.1f else 0.5f
-            val orbitB = orbitA + PI.toFloat() * 0.85f
-            val cell = this.size.minDimension / 16f
-            val r = this.size.minDimension * 0.40f
-            listOf(orbitA to GEMINI_CYAN, orbitB to GEMINI_VIOLET).forEachIndexed { idx, (theta, col) ->
-                val bx = center.x + cos(theta) * r
-                val by = center.y + sin(theta) * r
-                val blink = if (ambientMotion) 0.35f + 0.65f * ((sin(t * 5.2f + idx * 1.9f) + 1f) * 0.5f) else 0.85f
-                drawRoundRect(
-                    color = col.copy(alpha = blink),
-                    topLeft = Offset(bx - cell * 0.65f, by - cell * 0.65f),
-                    size = Size(cell * 1.3f, cell * 1.3f),
-                    cornerRadius = CornerRadius(cell * 0.4f, cell * 0.4f),
-                )
+            val orbitA = if (ambientMotion) t * 2.2f else 0.5f
+            val orbitB = orbitA + PI.toFloat() * 0.88f
+            val r = w * 0.40f
+            translate(left = center.x + cos(orbitA) * r, top = center.y + sin(orbitA) * r) {
+                drawPath(cache.geminiSparkleLargePath, color = GEMINI_CYAN)
+            }
+            translate(left = center.x + cos(orbitB) * r, top = center.y + sin(orbitB) * r) {
+                drawPath(cache.geminiSparkleSmallPath, color = GEMINI_VIOLET)
             }
         }
 
         is AgentMascotState.Working -> when (state.toolKind) {
             MascotToolKind.ReadSearch -> {
-                // 主星微缩居中 + 发光外环弧 + 迷你放大镜沿外轨滑行
-                scale(scale = 0.68f * morphScale, pivot = center) {
-                    drawGeminiStar(flow = flow * 1.5f)
+                drawCircle(auraBrush, radius = w * 0.46f, center = center, alpha = 0.85f)
+                scale(scale = 0.72f * morphScale, pivot = center) {
+                    drawPath(cache.geminiStarPath, brush = starBrush)
+                    drawPath(cache.geminiStarPath, brush = sheenBrush)
                 }
-                val startDeg = if (ambientMotion) (t * 110f) % 360f else -45f
-                val arcInset = this.size.minDimension * 0.10f
+                val startDeg = if (ambientMotion) (t * 115f) % 360f else -45f
+                val arcInset = w * 0.11f
                 drawArc(
-                    color = GEMINI_CYAN.copy(alpha = 0.68f),
+                    color = GEMINI_CYAN.copy(alpha = 0.75f),
                     startAngle = startDeg,
                     sweepAngle = 115f,
                     useCenter = false,
                     topLeft = Offset(arcInset, arcInset),
-                    size = Size(this.size.width - arcInset * 2f, this.size.height - arcInset * 2f),
-                    style = Stroke(width = this.size.minDimension * 0.055f, cap = StrokeCap.Round),
+                    size = Size(size.width - arcInset * 2f, size.height - arcInset * 2f),
+                    style = Stroke(width = w * 0.048f, cap = StrokeCap.Round),
                 )
                 val theta = Math.toRadians((startDeg + 115f).toDouble()).toFloat()
-                val orbitR = this.size.minDimension * 0.25f
-                translate(left = cos(theta) * orbitR, top = sin(theta) * orbitR) {
-                    drawMiniMagnifier(
-                        originCol = 6,
-                        originRow = 6,
-                        rimColor = Color.White,
-                        glassColor = GEMINI_CYAN.copy(alpha = 0.72f),
-                        handleColor = GEMINI_VIOLET,
-                    )
-                }
+                val orbitR = w * 0.25f
+                drawVectorMagnifier(
+                    center = Offset(center.x + cos(theta) * orbitR, center.y + sin(theta) * orbitR),
+                    radius = w * 0.105f,
+                    rimColor = Color.White,
+                    glassColor = GEMINI_CYAN.copy(alpha = 0.65f),
+                    handleColor = GEMINI_VIOLET,
+                )
             }
 
             MascotToolKind.EditCommand -> {
-                // 节拍脉冲 + 步进旋转 + 角落扳手轻击与光点
                 val beat = if (ambientMotion) ((sin(t * TWO_PI / 0.85f) + 1f) * 0.5f) else 0.5f
                 val stepDeg = if (ambientMotion) floor(t / 0.85f) * 15f % 360f else 15f
+                drawCircle(auraBrush, radius = w * 0.46f, center = center, alpha = 0.85f + 0.15f * beat)
                 rotate(degrees = stepDeg, pivot = center) {
                     scale(scale = (0.78f + 0.08f * beat) * morphScale, pivot = center) {
-                        drawGeminiStar(flow = flow * 1.6f)
+                        drawPath(cache.geminiStarPath, brush = starBrush)
+                        drawPath(cache.geminiStarPath, brush = sheenBrush)
                     }
                 }
-                rotate(degrees = -10f + beat * 22f, pivot = Offset(this.size.width * 0.76f, this.size.height * 0.38f)) {
-                    drawMiniWrench(
-                        originCol = 10,
-                        originRow = 3,
-                        metal = Color.White,
-                        shaft = GEMINI_VIOLET,
-                    )
-                }
-                if (beat > 0.72f) {
-                    drawCell(2, 12, GEMINI_CYAN)
-                    drawCell(14, 1, Color.White)
+                drawVectorWrench(
+                    pivot = Offset(w * 0.78f, h * 0.36f),
+                    scaleSize = w * 0.26f,
+                    angleDeg = -18f + beat * 28f,
+                    metalColor = Color.White,
+                    shaftColor = GEMINI_VIOLET,
+                )
+                if (beat > 0.7f) {
+                    translate(left = w * 0.18f, top = h * 0.78f) {
+                        drawPath(cache.geminiSparkleSmallPath, color = GEMINI_CYAN)
+                    }
                 }
             }
         }
 
         is AgentMascotState.NeedsAttention -> {
-            // 暖琥珀金脉冲 + 快速双抖 + 扩散柔光环波
             val cycle = if (ambientMotion) (t % 1.4f) else 0.2f
             val shiver = if (ambientMotion && cycle < 0.42f) {
-                sin(cycle * 48f) * (this.size.width * 0.045f)
+                sin(cycle * 48f) * (w * 0.04f)
             } else {
                 0f
             }
             val ringP = if (ambientMotion) (t % 1.2f) / 1.2f else 0.45f
             drawCircle(
                 color = attentionColor.copy(alpha = (1f - ringP) * 0.65f),
-                radius = this.size.minDimension * (0.28f + 0.24f * ringP),
+                radius = w * (0.28f + 0.22f * ringP),
                 center = center,
-                style = Stroke(width = this.size.minDimension * 0.05f),
+                style = Stroke(width = w * 0.045f),
             )
             translate(left = shiver) {
-                scale(scale = 0.92f * morphScale, pivot = center) {
-                    drawGeminiStar(flow = flow, tintOverride = attentionColor)
+                scale(scale = 0.90f * morphScale, pivot = center) {
+                    drawPath(cache.geminiStarPath, brush = starBrush)
+                    drawPath(cache.geminiStarPath, color = attentionColor.copy(alpha = 0.58f))
+                    drawPath(cache.geminiStarPath, brush = sheenBrush)
                 }
             }
         }
 
         is AgentMascotState.Done -> {
-            // 加速 90° 旋转闪耀 + 星芒放射
             val p = doneProgress
             val ease = 1f - (1f - p).pow(3)
             val flare = sin(p * PI.toFloat())
+            drawCircle(auraBrush, radius = w * 0.50f, center = center, alpha = 0.7f + 0.3f * flare)
             rotate(degrees = ease * 90f, pivot = center) {
                 scale(scale = (1f + 0.12f * flare) * morphScale, pivot = center) {
-                    drawGeminiStar(flow = flow + p * 0.5f, coreAlpha = 1f)
+                    drawPath(cache.geminiStarPath, brush = starBrushAlt)
+                    drawPath(cache.geminiStarPath, brush = sheenBrush)
                 }
             }
             if (flare > 0.2f) {
-                val rayAlpha = flare * 0.85f
-                drawCell(2, 2, Color.White.copy(alpha = rayAlpha))
-                drawCell(13, 2, GEMINI_CYAN.copy(alpha = rayAlpha))
-                drawCell(2, 13, GEMINI_VIOLET.copy(alpha = rayAlpha))
-                drawCell(13, 13, Color.White.copy(alpha = rayAlpha))
+                translate(left = w * 0.80f, top = h * 0.20f) {
+                    drawPath(cache.geminiSparkleLargePath, color = Color.White.copy(alpha = flare))
+                }
+                translate(left = w * 0.20f, top = h * 0.78f) {
+                    drawPath(cache.geminiSparkleSmallPath, color = GEMINI_CYAN.copy(alpha = flare))
+                }
             }
         }
     }
@@ -698,300 +1168,414 @@ private fun DrawScope.drawGeminiMascot(
 
 // =========================================================== 3. Codex ==
 
-private val CODEX_HOUSING = Color(0xFF2B3440)
-private val CODEX_HOUSING_DARK = Color(0xFF1A212A)
-private val CODEX_HOUSING_HIGHLIGHT = Color(0xFF536070)
-private val CODEX_SCREEN_BG = Color(0xFF101916)
-private val CODEX_MINT = Color(0xFF4BE898)
-private val CODEX_MINT_DIM = Color(0xFF289660)
-
-private fun DrawScope.drawCodexHousing() {
-    // 顶部天线
-    drawCell(7, 1, CODEX_MINT)
-    drawCell(8, 1, CODEX_MINT)
-    drawCell(7, 2, CODEX_HOUSING_HIGHLIGHT)
-    drawCell(8, 2, CODEX_HOUSING_HIGHLIGHT)
-    // 深石板圆角外壳（col 2..13, row 3..11）
-    for (r in 3..11) {
-        for (c in 2..13) {
-            val isBorder = r == 3 || r == 11 || c == 2 || c == 13
-            val color = when {
-                r == 3 && c in 4..6 -> CODEX_HOUSING_HIGHLIGHT
-                isBorder -> CODEX_HOUSING
-                else -> CODEX_SCREEN_BG
-            }
-            drawCell(c, r, color)
-        }
-    }
-    // 底座小脚
-    for (c in 4..11) drawCell(c, 12, CODEX_HOUSING_DARK)
-    drawCell(4, 13, CODEX_HOUSING)
-    drawCell(5, 13, CODEX_HOUSING)
-    drawCell(10, 13, CODEX_HOUSING)
-    drawCell(11, 13, CODEX_HOUSING)
-}
-
-private fun DrawScope.drawCodexPromptFace(
-    showCursor: Boolean,
-    relaxedBlink: Boolean,
-    mintColor: Color = CODEX_MINT,
-) {
-    if (relaxedBlink) {
-        // 轻松眨眼 `— —`
-        drawCell(4, 7, mintColor)
-        drawCell(5, 7, mintColor)
-        drawCell(6, 7, mintColor)
-        drawCell(9, 7, mintColor)
-        drawCell(10, 7, mintColor)
-        drawCell(11, 7, mintColor)
-        return
-    }
-    // `>` 符号（col 4..6, row 5..9）
-    drawCell(4, 5, mintColor)
-    drawCell(5, 6, mintColor)
-    drawCell(6, 7, mintColor)
-    drawCell(5, 8, mintColor)
-    drawCell(4, 9, mintColor)
-    // `_` 光标（col 8..10, row 9）
-    if (showCursor) {
-        drawCell(8, 9, mintColor)
-        drawCell(9, 9, mintColor)
-        drawCell(10, 9, mintColor)
-    }
-}
-
 private fun DrawScope.drawCodexMascot(
     state: AgentMascotState,
-    palette: MascotPalette,
+    cache: MascotVectorCache,
     attentionColor: Color,
     t: Float,
     morphScale: Float,
     doneProgress: Float,
     ambientMotion: Boolean,
 ) {
+    val w = size.width
+    val h = size.height
+
     when (state) {
         is AgentMascotState.Idle -> {
-            // 温和上下悬浮 + 闪烁 `_` 光标 + 偶发 `— —` 眨眼
-            val floatY = if (ambientMotion) sin(t * TWO_PI / 2.6f) * (this.size.height * 0.04f) else 0f
-            val showCursor = !ambientMotion || (t % 1.0f) < 0.56f
-            val relaxedBlink = ambientMotion && (t % 5.2f) > 4.92f
+            val floatY = if (ambientMotion) sin(t * TWO_PI / 2.8f) * (h * 0.032f) else 0f
+            val showCursor = !ambientMotion || (t % 1.05f) < 0.58f
+            val pulseGlow = if (ambientMotion) 0.5f + 0.5f * sin(t * TWO_PI / 2.4f) else 0.7f
             translate(top = floatY) {
                 scale(scale = morphScale, pivot = center) {
-                    drawCodexHousing()
-                    drawCodexPromptFace(showCursor = showCursor, relaxedBlink = relaxedBlink)
+                    drawCodexGlassCard(cache = cache, offline = false)
+                    drawCodexContent(
+                        cache = cache,
+                        offline = false,
+                        showCursor = showCursor,
+                        promptGlowAlpha = 0.22f + 0.18f * pulseGlow,
+                        barShift = 0f,
+                    )
                 }
             }
         }
 
         is AgentMascotState.Thinking -> {
-            // 屏幕内 3 颗滚波像素点 + 细水平扫描线自上而下掠过
+            val scanProgress = if (ambientMotion) (t * 0.9f) % 1f else 0.5f
             scale(scale = morphScale, pivot = center) {
-                drawCodexHousing()
-                val scanRow = if (ambientMotion) 4 + ((t * 5f).toInt() % 6) else 6
-                for (c in 3..12) {
-                    drawCell(c, scanRow, CODEX_MINT_DIM.copy(alpha = 0.28f))
+                drawCodexGlassCard(cache = cache, offline = false)
+                // Soft sweeping scanline inside card
+                clipPath(cache.codexCardClipPath) {
+                    val scanY = h * (0.20f + scanProgress * 0.62f)
+                    drawRect(
+                        color = CODEX_MINT_CYAN.copy(alpha = 0.14f),
+                        topLeft = Offset(w * 0.11f, scanY),
+                        size = Size(w * 0.78f, h * 0.09f),
+                    )
                 }
+                // 3 gentle mint-cyan wave dots
                 val phase = if (ambientMotion) t * 5.2f else 0.6f
-                intArrayOf(5, 8, 11).forEachIndexed { idx, col ->
-                    val wave = (sin(phase - idx * 1.35f) + 1f) * 0.5f
-                    val row = if (ambientMotion && wave > 0.72f) 6 else 7
-                    drawCell(col, row, CODEX_MINT.copy(alpha = 0.35f + 0.65f * wave))
+                for (i in 0..2) {
+                    val wave = (sin(phase - i * 1.25f) + 1f) * 0.5f
+                    drawCircle(
+                        color = CODEX_MINT_CYAN.copy(alpha = 0.35f + 0.65f * wave),
+                        radius = w * (0.038f + 0.012f * wave),
+                        center = Offset(w * (0.34f + i * 0.16f), h * (0.55f - wave * 0.05f)),
+                    )
                 }
             }
         }
 
         is AgentMascotState.Working -> when (state.toolKind) {
             MascotToolKind.ReadSearch -> {
-                // 屏幕内快滚短代码条 + 右侧放大镜平扫
+                val scroll = if (ambientMotion) (t * 2.2f) % 1f else 0f
                 scale(scale = 0.94f * morphScale, pivot = center) {
-                    drawCodexHousing()
-                    val scrollTick = if (ambientMotion) (t * 6f).toInt() else 0
-                    val barLengths = intArrayOf(5, 7, 4, 6, 8, 5)
-                    for (r in 4..9) {
-                        val len = barLengths[(r + scrollTick) % barLengths.size]
-                        for (i in 0 until len) {
-                            val alpha = if (i < 2) 0.92f else 0.55f
-                            drawCell(4 + i, r, CODEX_MINT.copy(alpha = alpha))
-                        }
-                    }
-                }
-                val shiftY = if (ambientMotion) sin(t * TWO_PI / 1.3f) * (this.size.height * 0.08f) else 0f
-                translate(top = shiftY) {
-                    drawMiniMagnifier(
-                        originCol = 10,
-                        originRow = 5,
-                        rimColor = CODEX_MINT,
-                        glassColor = Color(0xAAE8FFF2),
-                        handleColor = CODEX_HOUSING_HIGHLIGHT,
+                    drawCodexGlassCard(cache = cache, offline = false)
+                    drawCodexContent(
+                        cache = cache,
+                        offline = false,
+                        showCursor = false,
+                        promptGlowAlpha = 0.30f,
+                        barShift = sin(scroll * TWO_PI) * 0.06f,
                     )
                 }
+                val shiftY = if (ambientMotion) sin(t * TWO_PI / 1.35f) * (h * 0.07f) else 0f
+                drawVectorMagnifier(
+                    center = Offset(w * 0.76f, h * 0.54f + shiftY),
+                    radius = w * 0.115f,
+                    rimColor = CODEX_MINT_CYAN,
+                    glassColor = Color(0xAACCFBF1),
+                    handleColor = CODEX_LIGHT,
+                )
             }
 
             MascotToolKind.EditCommand -> {
-                // 提示符急闪 + 角落扳手轻敲配 1px 后坐震动
-                val cycle = if (ambientMotion) (t % 0.72f) else 0.15f
-                val tapPeak = cycle < 0.18f
-                val recoilX = if (ambientMotion && tapPeak) -this.size.width / 16f else 0f
+                val cycle = if (ambientMotion) (t % 0.78f) else 0.15f
+                val tapPeak = cycle < 0.20f
+                val recoilX = if (ambientMotion && tapPeak) -w * 0.025f else 0f
                 val promptFlash = !ambientMotion || ((t * 7f).toInt() % 2 == 0)
                 translate(left = recoilX) {
                     scale(scale = 0.94f * morphScale, pivot = center) {
-                        drawCodexHousing()
-                        drawCodexPromptFace(
+                        drawCodexGlassCard(cache = cache, offline = false)
+                        drawCodexContent(
+                            cache = cache,
+                            offline = false,
                             showCursor = promptFlash,
-                            relaxedBlink = false,
-                            mintColor = if (promptFlash) Color(0xFFB8FFD8) else CODEX_MINT,
+                            promptGlowAlpha = if (promptFlash) 0.45f else 0.20f,
+                            barShift = 0f,
                         )
                     }
                 }
-                val wrenchDeg = if (tapPeak) 18f else -10f
-                rotate(degrees = wrenchDeg, pivot = Offset(this.size.width * 0.78f, this.size.height * 0.36f)) {
-                    drawMiniWrench(
-                        originCol = 10,
-                        originRow = 2,
-                        metal = CODEX_MINT,
-                        shaft = CODEX_HOUSING_HIGHLIGHT,
-                    )
-                }
+                drawVectorWrench(
+                    pivot = Offset(w * 0.80f, h * 0.34f),
+                    scaleSize = w * 0.26f,
+                    angleDeg = if (tapPeak) 18f else -12f,
+                    metalColor = CODEX_MINT_CYAN,
+                    shaftColor = Color(0xFF94A3B8),
+                )
             }
         }
 
         is AgentMascotState.NeedsAttention -> {
-            // 屏幕切为琥珀 `!` 心跳脉冲 + 轻机身轻撞
             val pulse = if (ambientMotion) 0.5f + 0.5f * sin(t * TWO_PI / 0.95f) else 1f
             val nudgeX = if (ambientMotion && (t % 1.4f) < 0.24f) {
-                sin((t % 1.4f) / 0.24f * TWO_PI) * (this.size.width * 0.04f)
+                sin((t % 1.4f) / 0.24f * TWO_PI) * (w * 0.035f)
             } else {
                 0f
             }
             translate(left = nudgeX) {
-                scale(scale = (0.97f + 0.05f * pulse) * morphScale, pivot = center) {
-                    drawCodexHousing()
-                    val alert = attentionColor.copy(alpha = 0.65f + 0.35f * pulse)
-                    // 居中 `!`
-                    drawCell(7, 4, alert)
-                    drawCell(8, 4, alert)
-                    drawCell(7, 5, alert)
-                    drawCell(8, 5, alert)
-                    drawCell(7, 6, alert)
-                    drawCell(8, 6, alert)
-                    drawCell(7, 7, alert)
-                    drawCell(8, 7, alert)
-                    drawCell(7, 9, alert)
-                    drawCell(8, 9, alert)
+                scale(scale = (0.97f + 0.04f * pulse) * morphScale, pivot = center) {
+                    drawCodexGlassCard(cache = cache, offline = false)
+                    val alert = attentionColor.copy(alpha = 0.72f + 0.28f * pulse)
+                    drawLine(
+                        color = alert,
+                        start = Offset(center.x, h * 0.42f),
+                        end = Offset(center.x, h * 0.58f),
+                        strokeWidth = w * 0.075f,
+                        cap = StrokeCap.Round,
+                    )
+                    drawCircle(alert, radius = w * 0.042f, center = Offset(center.x, h * 0.68f))
                 }
             }
         }
 
         is AgentMascotState.Done -> {
-            // 屏幕闪出薄荷像素对勾 `✓` + 小跳 + 顶部薄荷圆点弹出
             val p = doneProgress
             val hop = sin(p * PI.toFloat())
-            translate(top = -this.size.height * 0.11f * hop) {
+            translate(top = -h * 0.10f * hop) {
                 scale(scale = morphScale, pivot = center) {
-                    drawCodexHousing()
-                    // 屏幕内 `✓`
-                    drawCell(5, 7, CODEX_MINT)
-                    drawCell(6, 8, CODEX_MINT)
-                    drawCell(7, 9, CODEX_MINT)
-                    drawCell(8, 8, CODEX_MINT)
-                    drawCell(9, 7, CODEX_MINT)
-                    drawCell(10, 6, CODEX_MINT)
-                    drawCell(11, 5, Color(0xFFD6FFE8))
+                    drawCodexGlassCard(cache = cache, offline = false)
+                    // Soft glow + crisp mint-cyan checkmark
+                    drawPath(
+                        cache.codexCheckPath,
+                        color = CODEX_MINT_GLOW.copy(alpha = 0.30f),
+                        style = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        cache.codexCheckPath,
+                        color = CODEX_MINT_CYAN,
+                        style = Stroke(width = w * 0.062f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
                 }
-            }
-            if (p in 0.15f..0.85f) {
-                val popP = (p - 0.15f) / 0.70f
-                val popAlpha = sin(popP * PI.toFloat()).coerceIn(0f, 1f)
-                drawCell(4, 0, CODEX_MINT.copy(alpha = popAlpha))
-                drawCell(11, 0, Color(0xFFB8FFD8).copy(alpha = popAlpha))
             }
         }
     }
 }
 
-// =================================================== 4. Agy & Generic ==
+private fun DrawScope.drawCodexGlassCard(
+    cache: MascotVectorCache,
+    offline: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val cardLeft = w * 0.11f
+    val cardTop = h * 0.16f
+    val cardW = w * 0.78f
+    val cardH = h * 0.68f
+    val cardR = CornerRadius(w * 0.19f, w * 0.19f)
 
-private fun DrawScope.drawStandardMascot(
+    val fillBrush = (if (offline) cache.codexOfflineFillBrush else cache.codexCardBrush) ?: return
+    val rimBrush = (if (offline) cache.codexOfflineRimBrush else cache.codexRimBrush) ?: return
+
+    drawRoundRect(
+        brush = fillBrush,
+        topLeft = Offset(cardLeft, cardTop),
+        size = Size(cardW, cardH),
+        cornerRadius = cardR,
+    )
+
+    if (!offline) {
+        val sheenBrush = cache.codexSheenBrush
+        if (sheenBrush != null) {
+            clipPath(cache.codexCardClipPath) {
+                drawPath(cache.codexSheenPath, brush = sheenBrush)
+            }
+        }
+    }
+
+    // Crisp silver-white inner rim highlight
+    drawRoundRect(
+        brush = rimBrush,
+        topLeft = Offset(cardLeft + w * 0.01f, cardTop + h * 0.01f),
+        size = Size(cardW - w * 0.02f, cardH - h * 0.02f),
+        cornerRadius = cardR,
+        style = Stroke(width = w * 0.024f),
+    )
+
+    // 3 tiny top-left window dots
+    val dotY = cardTop + h * 0.135f
+    val dotR = w * 0.024f
+    val dotAlpha = if (offline) 0.45f else 0.90f
+    drawCircle(if (offline) OFFLINE_SLATE else CODEX_DOT_RED.copy(alpha = dotAlpha), dotR, Offset(cardLeft + w * 0.125f, dotY))
+    drawCircle(if (offline) OFFLINE_SLATE else CODEX_DOT_AMBER.copy(alpha = dotAlpha), dotR, Offset(cardLeft + w * 0.215f, dotY))
+    drawCircle(if (offline) OFFLINE_SLATE else CODEX_DOT_GREEN.copy(alpha = dotAlpha), dotR, Offset(cardLeft + w * 0.305f, dotY))
+}
+
+private fun DrawScope.drawCodexContent(
+    cache: MascotVectorCache,
+    offline: Boolean,
+    showCursor: Boolean,
+    promptGlowAlpha: Float,
+    barShift: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val promptColor = if (offline) OFFLINE_SLATE.copy(alpha = 0.65f) else CODEX_MINT_CYAN
+    val barColor1 = if (offline) OFFLINE_SLATE.copy(alpha = 0.40f) else CODEX_BAR_PRIMARY.copy(alpha = 0.72f)
+    val barColor2 = if (offline) OFFLINE_SLATE.copy(alpha = 0.32f) else CODEX_BAR_SECONDARY.copy(alpha = 0.56f)
+
+    // Glowing `>` prompt
+    if (!offline && promptGlowAlpha > 0f) {
+        drawPath(
+            path = cache.codexPromptPath,
+            color = CODEX_MINT_GLOW.copy(alpha = promptGlowAlpha),
+            style = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+    drawPath(
+        path = cache.codexPromptPath,
+        color = promptColor,
+        style = Stroke(width = w * 0.048f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+
+    // `_` cursor
+    if (showCursor) {
+        if (!offline && promptGlowAlpha > 0f) {
+            drawLine(
+                color = CODEX_MINT_GLOW.copy(alpha = promptGlowAlpha),
+                start = Offset(w * 0.415f, h * 0.58f),
+                end = Offset(w * 0.555f, h * 0.58f),
+                strokeWidth = w * 0.090f,
+                cap = StrokeCap.Round,
+            )
+        }
+        drawLine(
+            color = promptColor,
+            start = Offset(w * 0.415f, h * 0.58f),
+            end = Offset(w * 0.555f, h * 0.58f),
+            strokeWidth = w * 0.046f,
+            cap = StrokeCap.Round,
+        )
+    }
+
+    // 2 short sleek rounded code bar lines
+    val barH = h * 0.046f
+    val barR = CornerRadius(barH * 0.5f, barH * 0.5f)
+    val b1W = w * (0.20f + barShift).coerceIn(0.12f, 0.26f)
+    drawRoundRect(barColor1, Offset(w * 0.59f, h * 0.487f), Size(b1W, barH), barR)
+    drawRoundRect(barColor2, Offset(w * 0.26f, h * 0.675f), Size(w * (0.34f - barShift).coerceIn(0.22f, 0.42f), barH), barR)
+}
+
+// =================================================== 4. Generic Smooth ==
+
+private fun DrawScope.drawGenericMascot(
     state: AgentMascotState,
     palette: MascotPalette,
+    cache: MascotVectorCache,
     attentionColor: Color,
     runningColor: Color,
     t: Float,
     morphScale: Float,
+    doneProgress: Float,
     ambientMotion: Boolean,
 ) {
-    val floatY = if (ambientMotion && palette.floats) {
-        sin(t * TWO_PI / 2.6f) * (this.size.height * 0.045f)
-    } else {
-        0f
-    }
-    when (state) {
-        is AgentMascotState.Idle -> {
-            val breath = if (ambientMotion) 0.99f + 0.03f * sin(t * TWO_PI / 3.2f) else 1f
-            val blink = ambientMotion && ((t % 4.8f) > 4.62f)
-            translate(top = floatY) {
-                scale(scale = breath * morphScale, pivot = center) {
-                    drawPixelGrid(palette.grid, palette, blink = blink, raisedArms = false)
-                }
-            }
-        }
+    cache.ensureGenericBrushes(size, palette.primary, palette.secondary)
+    val bodyBrush = cache.genericBodyBrush ?: return
+    val sheenBrush = cache.genericSheenBrush ?: return
+    val w = size.width
+    val h = size.height
 
-        is AgentMascotState.Thinking -> {
-            translate(top = floatY * 0.7f) {
-                scale(scale = morphScale, pivot = center) {
-                    drawThoughtBubbleGrid(
-                        primary = palette.primary,
-                        accent = palette.secondary,
-                        dotColor = palette.highlight,
-                        seconds = t,
-                        ambientMotion = ambientMotion,
+    val breath = if (ambientMotion) sin(t * TWO_PI / 3.1f) else 0f
+    val blink = computeBlinkScale(t, ambientMotion)
+    val bobY = if (ambientMotion) -h * 0.018f * breath else 0f
+
+    translate(top = bobY) {
+        scale(scale = (1f + 0.025f * breath) * morphScale, pivot = center) {
+            drawRoundRect(
+                brush = bodyBrush,
+                topLeft = Offset(w * 0.20f, h * 0.20f),
+                size = Size(w * 0.60f, h * 0.60f),
+                cornerRadius = CornerRadius(w * 0.22f, w * 0.22f),
+            )
+            drawRoundRect(
+                brush = sheenBrush,
+                topLeft = Offset(w * 0.23f, h * 0.22f),
+                size = Size(w * 0.54f, h * 0.24f),
+                cornerRadius = CornerRadius(w * 0.18f, w * 0.18f),
+            )
+            when (state) {
+                is AgentMascotState.NeedsAttention -> {
+                    drawAttentionBadge(Offset(w * 0.80f, h * 0.20f), w * 0.105f, attentionColor, 1f)
+                }
+                is AgentMascotState.Done -> {
+                    drawCircle(runningColor, w * 0.11f * (0.85f + 0.2f * sin(doneProgress * PI.toFloat())), Offset(w * 0.78f, h * 0.22f))
+                }
+                else -> Unit
+            }
+            val eyeH = (h * 0.105f * blink).coerceAtLeast(w * 0.022f)
+            val eyeW = w * 0.074f
+            drawRoundRect(palette.eye, Offset(w * 0.37f - eyeW * 0.5f, h * 0.50f - eyeH * 0.5f), Size(eyeW, eyeH), CornerRadius(eyeW * 0.5f, eyeW * 0.5f))
+            drawRoundRect(palette.eye, Offset(w * 0.63f - eyeW * 0.5f, h * 0.50f - eyeH * 0.5f), Size(eyeW, eyeH), CornerRadius(eyeW * 0.5f, eyeW * 0.5f))
+        }
+    }
+}
+
+// ====================================================== Offline States ==
+
+/**
+ * 离线休眠态：无角标、无像素网格，保留柔和通透玻璃拟态轮廓。
+ */
+private fun DrawScope.drawOfflineMascot(
+    species: MascotSpecies,
+    palette: MascotPalette,
+    cache: MascotVectorCache,
+    morphScale: Float,
+) {
+    val w = size.width
+    val h = size.height
+    scale(scale = 0.96f * morphScale, pivot = center) {
+        when (species) {
+            MascotSpecies.Gemini,
+            MascotSpecies.Agy -> {
+                // 安静的空心磨砂四芒星轮廓 + 2 颗微弱空心小星芒
+                drawPath(
+                    path = cache.geminiStarPath,
+                    color = GEMINI_PERIWINKLE.copy(alpha = 0.10f),
+                )
+                drawPath(
+                    path = cache.geminiStarPath,
+                    color = OFFLINE_SLATE.copy(alpha = 0.78f),
+                    style = Stroke(width = w * 0.044f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                translate(left = w * 0.80f, top = h * 0.22f) {
+                    drawPath(
+                        cache.geminiSparkleLargePath,
+                        color = OFFLINE_SLATE.copy(alpha = 0.55f),
+                        style = Stroke(width = w * 0.022f, join = StrokeJoin.Round),
+                    )
+                }
+                translate(left = w * 0.19f, top = h * 0.77f) {
+                    drawPath(
+                        cache.geminiSparkleSmallPath,
+                        color = OFFLINE_SLATE.copy(alpha = 0.45f),
+                        style = Stroke(width = w * 0.020f, join = StrokeJoin.Round),
                     )
                 }
             }
-        }
 
-        is AgentMascotState.Working -> {
-            translate(top = floatY * 0.6f) {
-                scale(scale = morphScale, pivot = center) {
-                    when (state.toolKind) {
-                        MascotToolKind.ReadSearch -> {
-                            val sweepX = if (ambientMotion) {
-                                sin(t * TWO_PI / 1.5f) * (this.size.width * 0.07f)
-                            } else {
-                                0f
-                            }
-                            translate(left = sweepX) {
-                                drawMagnifierGrid(palette.primary, palette.secondary, palette.highlight)
-                            }
-                        }
-                        MascotToolKind.EditCommand -> {
-                            val twistDeg = if (ambientMotion) {
-                                sin(t * TWO_PI / 0.9f) * 14f
-                            } else {
-                                0f
-                            }
-                            rotate(degrees = twistDeg, pivot = center) {
-                                drawWrenchGrid(palette.primary, palette.secondary, palette.highlight)
-                            }
-                        }
-                    }
-                }
+            MascotSpecies.Codex -> {
+                drawCodexGlassCard(cache = cache, offline = true)
+                drawCodexContent(
+                    cache = cache,
+                    offline = true,
+                    showCursor = true,
+                    promptGlowAlpha = 0f,
+                    barShift = 0f,
+                )
             }
-        }
 
-        is AgentMascotState.NeedsAttention -> {
-            val bobY = if (ambientMotion) -abs(sin(t * TWO_PI / 1.1f)) * (this.size.height * 0.05f) else 0f
-            translate(top = bobY) {
-                scale(scale = morphScale, pivot = center) {
-                    drawPixelGrid(palette.grid, palette, blink = false, raisedArms = true, attentionAccent = attentionColor)
+            else -> {
+                // Claude 及通用：低饱和度磨砂珊瑚轮廓 + 闭眼睡颜 `︶ ︶` + 微笑
+                val bodyLeft = w * 0.19f
+                val bodyTop = h * 0.22f
+                val bodyW = w * 0.62f
+                val bodyH = h * 0.48f
+                val cornerR = CornerRadius(w * 0.115f, w * 0.115f)
+                val fill = cache.claudeOfflineFillBrush ?: return
+                val strokeColor = if (species == MascotSpecies.Claude) {
+                    CLAUDE_BODY.copy(alpha = 0.55f)
+                } else {
+                    palette.primary.copy(alpha = 0.45f)
                 }
-            }
-        }
+                // Subtle stubby feet & side arms silhouette
+                val legW = w * 0.088f
+                val legH = h * 0.175f
+                val legTop = h * 0.665f
+                val legR = CornerRadius(w * 0.036f, w * 0.036f)
+                drawRoundRect(fill, Offset(w * 0.245f, legTop), Size(legW, legH), legR)
+                drawRoundRect(fill, Offset(w * 0.365f, legTop), Size(legW, legH), legR)
+                drawRoundRect(fill, Offset(w * 0.547f, legTop), Size(legW, legH), legR)
+                drawRoundRect(fill, Offset(w * 0.667f, legTop), Size(legW, legH), legR)
 
-        is AgentMascotState.Done -> {
-            val bounce = if (ambientMotion) 1f + 0.06f * sin(t * TWO_PI / 0.5f) else 1f
-            scale(scale = bounce * morphScale, pivot = center) {
-                drawCheckmarkGrid(primary = runningColor, highlight = palette.highlight)
+                val armW = w * 0.11f
+                val armH = h * 0.10f
+                val armY = h * 0.435f
+                val armR = CornerRadius(w * 0.05f, w * 0.05f)
+                drawRoundRect(fill, Offset(bodyLeft - armW * 0.64f, armY), Size(armW, armH), armR)
+                drawRoundRect(fill, Offset(bodyLeft + bodyW - armW * 0.36f, armY), Size(armW, armH), armR)
+
+                drawRoundRect(fill, Offset(bodyLeft, bodyTop), Size(bodyW, bodyH), cornerR)
+                drawRoundRect(
+                    color = strokeColor,
+                    topLeft = Offset(bodyLeft, bodyTop),
+                    size = Size(bodyW, bodyH),
+                    cornerRadius = cornerR,
+                    style = Stroke(width = w * 0.032f),
+                )
+                // Sleeping closed eyes `︶ ︶` and subtle smile
+                val eyeColor = if (species == MascotSpecies.Claude) Color(0xFF8C6253).copy(alpha = 0.78f) else OFFLINE_SLATE
+                drawPath(cache.claudeSleepLeftPath, eyeColor, style = Stroke(width = w * 0.032f, cap = StrokeCap.Round))
+                drawPath(cache.claudeSleepRightPath, eyeColor, style = Stroke(width = w * 0.032f, cap = StrokeCap.Round))
+                drawPath(cache.claudeSmilePath, eyeColor.copy(alpha = 0.68f), style = Stroke(width = w * 0.026f, cap = StrokeCap.Round))
             }
         }
     }
@@ -1006,51 +1590,43 @@ private data class MascotPalette(
     val highlight: Color,
     val eye: Color,
     val glowTint: Color,
-    val grid: Array<String>,
-    val floats: Boolean = false,
 )
 
 private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalette {
     val eyeColor = if (isDark) Color(0xFFFDF8F2) else Color(0xFF1F2329)
-    val brightHighlight = Color(0xFFFFFFFF).copy(alpha = if (isDark) 0.90f else 0.78f)
+    val brightHighlight = Color.White.copy(alpha = if (isDark) 0.90f else 0.78f)
     return when (flavor?.trim()?.lowercase().orEmpty()) {
         "claude" -> MascotPalette(
             species = MascotSpecies.Claude,
-            primary = Color(0xFFE07A5F),
-            secondary = Color(0xFFC85D43),
-            highlight = Color(0xFFF6C2B0),
-            eye = Color(0xFF231815),
-            glowTint = Color(0xFFE07A5F),
-            grid = GRID_CLAUDE,
+            primary = CLAUDE_BODY,
+            secondary = CLAUDE_DEPTH,
+            highlight = CLAUDE_HIGHLIGHT,
+            eye = CLAUDE_EYE,
+            glowTint = CLAUDE_BODY,
         )
         "codex" -> MascotPalette(
             species = MascotSpecies.Codex,
-            primary = CODEX_MINT,
-            secondary = CODEX_HOUSING,
-            highlight = Color(0xFF9DEBC0),
-            eye = CODEX_MINT,
-            glowTint = CODEX_MINT,
-            grid = GRID_HELPER,
-            floats = true,
+            primary = CODEX_MINT_CYAN,
+            secondary = CODEX_LIGHT,
+            highlight = brightHighlight,
+            eye = CODEX_MINT_CYAN,
+            glowTint = CODEX_MINT_CYAN,
         )
         "gemini" -> MascotPalette(
             species = MascotSpecies.Gemini,
-            primary = GEMINI_BLUE,
+            primary = GEMINI_PERIWINKLE,
             secondary = GEMINI_VIOLET,
             highlight = brightHighlight,
             eye = brightHighlight,
-            glowTint = GEMINI_BLUE,
-            grid = GRID_GEMINI,
+            glowTint = GEMINI_PERIWINKLE,
         )
         "agy" -> MascotPalette(
             species = MascotSpecies.Agy,
-            primary = Color(0xFF56CCE0),
-            secondary = Color(0xFF8A7CFF),
+            primary = GEMINI_CYAN,
+            secondary = GEMINI_VIOLET,
             highlight = brightHighlight,
-            eye = Color(0xFF1A2833),
-            glowTint = Color(0xFF56CCE0),
-            grid = GRID_AGY,
-            floats = true,
+            eye = brightHighlight,
+            glowTint = GEMINI_CYAN,
         )
         "cursor" -> MascotPalette(
             species = MascotSpecies.Generic,
@@ -1059,7 +1635,6 @@ private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalett
             highlight = brightHighlight,
             eye = eyeColor,
             glowTint = if (isDark) Color(0xFF8FB3FF) else Color(0xFF3E6CE0),
-            grid = GRID_HELPER,
         )
         "grok" -> MascotPalette(
             species = MascotSpecies.Generic,
@@ -1068,7 +1643,6 @@ private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalett
             highlight = brightHighlight,
             eye = if (isDark) Color(0xFF16191D) else Color(0xFFF7F9FC),
             glowTint = if (isDark) Color(0xFFD2D8E0) else Color(0xFF3A414A),
-            grid = GRID_HELPER,
         )
         "kimi" -> MascotPalette(
             species = MascotSpecies.Generic,
@@ -1077,7 +1651,6 @@ private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalett
             highlight = brightHighlight,
             eye = eyeColor,
             glowTint = Color(0xFF4A90E2),
-            grid = GRID_HELPER,
         )
         "opencode" -> MascotPalette(
             species = MascotSpecies.Generic,
@@ -1086,7 +1659,6 @@ private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalett
             highlight = brightHighlight,
             eye = eyeColor,
             glowTint = Color(0xFF4FB3A2),
-            grid = GRID_HELPER,
         )
         "pi" -> MascotPalette(
             species = MascotSpecies.Generic,
@@ -1095,7 +1667,6 @@ private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalett
             highlight = brightHighlight,
             eye = eyeColor,
             glowTint = Color(0xFFB37EE5),
-            grid = GRID_HELPER,
         )
         "copilot" -> MascotPalette(
             species = MascotSpecies.Generic,
@@ -1104,7 +1675,6 @@ private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalett
             highlight = brightHighlight,
             eye = eyeColor,
             glowTint = if (isDark) Color(0xFF79C0FF) else Color(0xFF2F6FE4),
-            grid = GRID_HELPER,
         )
         else -> MascotPalette(
             species = MascotSpecies.Generic,
@@ -1113,312 +1683,273 @@ private fun resolveMascotPalette(flavor: String?, isDark: Boolean): MascotPalett
             highlight = brightHighlight,
             eye = eyeColor,
             glowTint = if (isDark) Color(0xFF9AA8BA) else Color(0xFF667486),
-            grid = GRID_HELPER,
         )
     }
 }
 
-private fun DrawScope.drawCell(col: Int, row: Int, color: Color) {
-    if (col !in 0..15 || row !in 0..15) return
-    val cell = this.size.minDimension / 16f
-    val pad = cell * 0.08f
-    val radius = cell * 0.28f
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(col * cell + pad, row * cell + pad),
-        size = Size(cell - pad * 2f, cell - pad * 2f),
-        cornerRadius = CornerRadius(radius, radius),
-    )
-}
-
-private fun DrawScope.drawMiniMagnifier(
-    originCol: Int,
-    originRow: Int,
+private fun DrawScope.drawVectorMagnifier(
+    center: Offset,
+    radius: Float,
     rimColor: Color,
     glassColor: Color,
     handleColor: Color,
 ) {
-    drawCell(originCol + 1, originRow, rimColor)
-    drawCell(originCol + 2, originRow, rimColor)
-    drawCell(originCol, originRow + 1, rimColor)
-    drawCell(originCol + 1, originRow + 1, glassColor)
-    drawCell(originCol + 2, originRow + 1, glassColor)
-    drawCell(originCol + 3, originRow + 1, rimColor)
-    drawCell(originCol, originRow + 2, rimColor)
-    drawCell(originCol + 1, originRow + 2, glassColor)
-    drawCell(originCol + 2, originRow + 2, glassColor)
-    drawCell(originCol + 3, originRow + 2, rimColor)
-    drawCell(originCol + 1, originRow + 3, rimColor)
-    drawCell(originCol + 2, originRow + 3, rimColor)
-    drawCell(originCol + 3, originRow + 3, handleColor)
-    drawCell(originCol + 4, originRow + 4, handleColor)
-    drawCell(originCol + 5, originRow + 5, handleColor)
+    drawCircle(color = glassColor, radius = radius, center = center)
+    drawCircle(color = rimColor, radius = radius, center = center, style = Stroke(width = radius * 0.34f))
+    drawLine(
+        color = handleColor,
+        start = Offset(center.x + radius * 0.72f, center.y + radius * 0.72f),
+        end = Offset(center.x + radius * 1.48f, center.y + radius * 1.48f),
+        strokeWidth = radius * 0.42f,
+        cap = StrokeCap.Round,
+    )
 }
 
-private fun DrawScope.drawMiniWrench(
-    originCol: Int,
-    originRow: Int,
-    metal: Color,
-    shaft: Color,
+private fun DrawScope.drawVectorWrench(
+    pivot: Offset,
+    scaleSize: Float,
+    angleDeg: Float,
+    metalColor: Color,
+    shaftColor: Color,
 ) {
-    drawCell(originCol + 2, originRow, metal)
-    drawCell(originCol + 4, originRow, metal)
-    drawCell(originCol + 2, originRow + 1, metal)
-    drawCell(originCol + 3, originRow + 1, metal)
-    drawCell(originCol + 4, originRow + 1, metal)
-    drawCell(originCol + 2, originRow + 2, shaft)
-    drawCell(originCol + 1, originRow + 3, shaft)
-    drawCell(originCol, originRow + 4, shaft)
-}
-
-private fun DrawScope.drawPixelGrid(
-    grid: Array<String>,
-    palette: MascotPalette,
-    blink: Boolean,
-    raisedArms: Boolean,
-    attentionAccent: Color? = null,
-) {
-    for (r in 0 until 16) {
-        val line = grid[r]
-        for (c in 0 until 16) {
-            val ch = line[c]
-            if (ch == '.') continue
-            val color = when (ch) {
-                'P' -> palette.primary
-                'S' -> palette.secondary
-                'H' -> palette.highlight
-                'E' -> if (blink) palette.secondary else palette.eye
-                else -> continue
-            }
-            drawCell(c, r, color)
-        }
-    }
-    if (raisedArms) {
-        drawCell(1, 5, palette.primary)
-        drawCell(2, 6, palette.primary)
-        drawCell(14, 5, palette.primary)
-        drawCell(13, 6, palette.primary)
-        val accent = attentionAccent ?: palette.highlight
-        drawCell(13, 1, accent)
-        drawCell(13, 2, accent)
-        drawCell(13, 4, accent)
+    rotate(degrees = angleDeg, pivot = pivot) {
+        drawLine(
+            color = shaftColor,
+            start = Offset(pivot.x - scaleSize * 0.40f, pivot.y + scaleSize * 0.40f),
+            end = Offset(pivot.x + scaleSize * 0.16f, pivot.y - scaleSize * 0.16f),
+            strokeWidth = scaleSize * 0.19f,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(
+            color = metalColor,
+            radius = scaleSize * 0.20f,
+            center = Offset(pivot.x + scaleSize * 0.22f, pivot.y - scaleSize * 0.22f),
+            style = Stroke(width = scaleSize * 0.11f),
+        )
     }
 }
 
-private fun DrawScope.drawThoughtBubbleGrid(
-    primary: Color,
-    accent: Color,
-    dotColor: Color,
-    seconds: Float,
+private fun DrawScope.drawAttentionBadge(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    alpha: Float,
+) {
+    drawCircle(color = color.copy(alpha = alpha), radius = radius, center = center)
+    drawLine(
+        color = Color.White.copy(alpha = alpha),
+        start = Offset(center.x, center.y - radius * 0.42f),
+        end = Offset(center.x, center.y + radius * 0.08f),
+        strokeWidth = radius * 0.34f,
+        cap = StrokeCap.Round,
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = alpha),
+        radius = radius * 0.17f,
+        center = Offset(center.x, center.y + radius * 0.42f),
+    )
+}
+
+// =========================================== V5: Full-Icon Hero Morphs ==
+
+/** 思考中大变身：暖金发亮小灯泡 + 柔和呼吸光芒（32dp 顶栏非舞台模式）。 */
+private fun DrawScope.drawHeroThinkingLightbulb(
+    t: Float,
+    morphScale: Float,
     ambientMotion: Boolean,
 ) {
-    for (r in 0 until 16) {
-        val line = GRID_THOUGHT_BUBBLE[r]
-        for (c in 0 until 16) {
-            when (line[c]) {
-                'P' -> drawCell(c, r, primary)
-                'S' -> drawCell(c, r, accent)
+    val w = size.width
+    val h = size.height
+    val pulse = if (ambientMotion) 0.5f + 0.5f * sin(t * TWO_PI / 1.8f) else 0.7f
+    val bobY = if (ambientMotion) -h * 0.03f * sin(t * TWO_PI / 2.2f) else 0f
+    translate(top = bobY) {
+        scale(scale = morphScale * (0.97f + 0.04f * pulse), pivot = center) {
+            val rayColor = Color(0xFFF6C343).copy(alpha = 0.45f + 0.45f * pulse)
+            val angles = floatArrayOf(-150f, -120f, -90f, -60f, -30f)
+            for (deg in angles) {
+                rotate(degrees = deg, pivot = Offset(center.x, h * 0.42f)) {
+                    drawLine(
+                        color = rayColor,
+                        start = Offset(center.x + w * 0.34f, h * 0.42f),
+                        end = Offset(center.x + w * 0.44f, h * 0.42f),
+                        strokeWidth = w * 0.055f,
+                        cap = StrokeCap.Round,
+                    )
+                }
             }
-        }
-    }
-    val phase = if (ambientMotion) seconds * 5.2f else 0f
-    val dotCols = intArrayOf(5, 8, 11)
-    dotCols.forEachIndexed { idx, col ->
-        val wave = (sin(phase - idx * 1.4f) + 1f) * 0.5f
-        val alpha = 0.30f + 0.70f * wave
-        val rowOffset = if (ambientMotion && wave > 0.75f) 6 else 7
-        drawCell(col, rowOffset, dotColor.copy(alpha = alpha))
-    }
-}
-
-private fun DrawScope.drawMagnifierGrid(primary: Color, secondary: Color, highlight: Color) {
-    for (r in 0 until 16) {
-        val line = GRID_MAGNIFIER[r]
-        for (c in 0 until 16) {
-            when (line[c]) {
-                'P' -> drawCell(c, r, primary)
-                'S' -> drawCell(c, r, secondary)
-                'H' -> drawCell(c, r, highlight)
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawWrenchGrid(primary: Color, secondary: Color, highlight: Color) {
-    for (r in 0 until 16) {
-        val line = GRID_WRENCH[r]
-        for (c in 0 until 16) {
-            when (line[c]) {
-                'P' -> drawCell(c, r, primary)
-                'S' -> drawCell(c, r, secondary)
-                'H' -> drawCell(c, r, highlight)
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawCheckmarkGrid(primary: Color, highlight: Color) {
-    for (r in 0 until 16) {
-        val line = GRID_CHECKMARK[r]
-        for (c in 0 until 16) {
-            when (line[c]) {
-                'P' -> drawCell(c, r, primary)
-                'H' -> drawCell(c, r, highlight)
-            }
+            drawCircle(
+                color = Color(0xFFFFD54F),
+                radius = w * 0.27f,
+                center = Offset(center.x, h * 0.42f),
+            )
+            drawCircle(
+                color = Color(0xFFFFF3B0),
+                radius = w * 0.14f,
+                center = Offset(center.x - w * 0.06f, h * 0.35f),
+            )
+            drawRoundRect(
+                color = Color(0xFF90A4AE),
+                topLeft = Offset(center.x - w * 0.12f, h * 0.66f),
+                size = Size(w * 0.24f, h * 0.14f),
+                cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+            )
+            drawRoundRect(
+                color = Color(0xFF607D8B),
+                topLeft = Offset(center.x - w * 0.08f, h * 0.79f),
+                size = Size(w * 0.16f, h * 0.07f),
+                cornerRadius = CornerRadius(w * 0.035f, w * 0.035f),
+            )
         }
     }
 }
 
-// ------------------------------------------------------ 16×16 像素点阵 --
+/** 读文件/搜索大变身：翻开的蓝皮书 + 左右轻扫的放大镜（32dp 顶栏非舞台模式）。 */
+private fun DrawScope.drawHeroReadingBook(
+    t: Float,
+    morphScale: Float,
+    ambientMotion: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val sweep = if (ambientMotion) sin(t * TWO_PI / 1.6f) else 0.25f
+    scale(scale = morphScale, pivot = center) {
+        drawRoundRect(
+            color = Color(0xFF2F6FDE),
+            topLeft = Offset(w * 0.10f, h * 0.28f),
+            size = Size(w * 0.80f, h * 0.50f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+        )
+        drawRoundRect(
+            color = Color(0xFFFDF8EE),
+            topLeft = Offset(w * 0.15f, h * 0.24f),
+            size = Size(w * 0.33f, h * 0.46f),
+            cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
+        )
+        drawRoundRect(
+            color = Color(0xFFF7F0E2),
+            topLeft = Offset(w * 0.52f, h * 0.24f),
+            size = Size(w * 0.33f, h * 0.46f),
+            cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
+        )
+        val lineCol = Color(0xFF9AA7B8)
+        for (i in 0..2) {
+            val y = h * (0.35f + i * 0.10f)
+            drawLine(lineCol, Offset(w * 0.20f, y), Offset(w * 0.43f, y), strokeWidth = w * 0.035f, cap = StrokeCap.Round)
+            drawLine(lineCol, Offset(w * 0.57f, y), Offset(w * 0.80f, y), strokeWidth = w * 0.035f, cap = StrokeCap.Round)
+        }
+        val lx = center.x + sweep * w * 0.16f
+        val ly = h * 0.42f + (if (ambientMotion) cos(t * TWO_PI / 1.6f) * h * 0.04f else 0f)
+        drawCircle(color = Color(0xAA9ED0FF), radius = w * 0.17f, center = Offset(lx, ly))
+        drawCircle(color = Color(0xFF284B7A), radius = w * 0.17f, center = Offset(lx, ly), style = Stroke(width = w * 0.055f))
+        drawLine(
+            color = Color(0xFF284B7A),
+            start = Offset(lx + w * 0.12f, ly + w * 0.12f),
+            end = Offset(lx + w * 0.25f, ly + w * 0.25f),
+            strokeWidth = w * 0.07f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
 
-private val GRID_CLAUDE = arrayOf(
-    "................",
-    "................",
-    "....PP....PP....",
-    "...PPPPPPPPPP...",
-    "..PPPHPPPPPPPP..",
-    "..PPPPPPPPPPPP..",
-    "..PPPEPPPPEPPP..",
-    "..PPPEPPPPEPPP..",
-    ".PPPPPPPPPPPPPP.",
-    ".PPPPPPPPPPPPPP.",
-    "..PPPPPPPPPPPP..",
-    "...SSSSSSSSSS...",
-    "...PP..PP..PP...",
-    "...PP..PP..PP...",
-    "................",
-    "................",
-)
+/** 改代码/跑命令大变身：倾斜动笔的珊瑚铅笔 + 简洁代码徽章（32dp 顶栏非舞台模式）。 */
+private fun DrawScope.drawHeroCodingPencil(
+    t: Float,
+    morphScale: Float,
+    ambientMotion: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val jiggle = if (ambientMotion) sin(t * TWO_PI / 0.85f) else 0f
+    scale(scale = morphScale, pivot = center) {
+        drawRoundRect(
+            color = Color(0xFFDCE4EE),
+            topLeft = Offset(w * 0.42f, h * 0.54f),
+            size = Size(w * 0.48f, h * 0.30f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+        )
+        drawLine(Color(0xFF475569), Offset(w * 0.56f, h * 0.63f), Offset(w * 0.50f, h * 0.69f), strokeWidth = w * 0.042f, cap = StrokeCap.Round)
+        drawLine(Color(0xFF475569), Offset(w * 0.50f, h * 0.69f), Offset(w * 0.56f, h * 0.75f), strokeWidth = w * 0.042f, cap = StrokeCap.Round)
+        drawLine(Color(0xFF475569), Offset(w * 0.76f, h * 0.63f), Offset(w * 0.82f, h * 0.69f), strokeWidth = w * 0.042f, cap = StrokeCap.Round)
+        drawLine(Color(0xFF475569), Offset(w * 0.82f, h * 0.69f), Offset(w * 0.76f, h * 0.75f), strokeWidth = w * 0.042f, cap = StrokeCap.Round)
+        drawLine(Color(0xFF64748B), Offset(w * 0.69f, h * 0.61f), Offset(w * 0.63f, h * 0.77f), strokeWidth = w * 0.038f, cap = StrokeCap.Round)
 
-private val GRID_GEMINI = arrayOf(
-    "................",
-    ".......PP.......",
-    ".......PP.......",
-    "......PPPP......",
-    ".....PPSSPP.....",
-    "....PPPHHPPP....",
-    "...PPPHEEHPPP...",
-    ".PPPPPHHHHPSPPP.",
-    ".PPPPPHHHHPSPPP.",
-    "...PPPSHHSPPP...",
-    "....PPSSSSPP....",
-    ".....PPSSPP.....",
-    "......SSSS......",
-    ".......SS.......",
-    ".......SS.......",
-    "................",
-)
+        translate(left = jiggle * w * 0.025f, top = abs(jiggle) * -h * 0.03f) {
+            rotate(degrees = 42f + jiggle * 6f, pivot = Offset(w * 0.44f, h * 0.44f)) {
+                drawRoundRect(
+                    color = Color(0xFFF27850),
+                    topLeft = Offset(w * 0.34f, h * 0.16f),
+                    size = Size(w * 0.20f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.03f, w * 0.03f),
+                )
+                drawRoundRect(
+                    color = Color(0xFFF4B6A8),
+                    topLeft = Offset(w * 0.34f, h * 0.10f),
+                    size = Size(w * 0.20f, h * 0.09f),
+                    cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
+                )
+                drawCircle(color = Color(0xFF334155), radius = w * 0.055f, center = Offset(w * 0.44f, h * 0.66f))
+            }
+        }
+    }
+}
 
-private val GRID_AGY = arrayOf(
-    "................",
-    ".....PPPPPP.....",
-    "....PPHHHHPP....",
-    "...PPSSSSSSPP...",
-    "...PSSEESSEEP...",
-    "...PSSSSSSSSP...",
-    "....PPPPPPPP....",
-    "...SSPPPPPPSS...",
-    "..SS.PPPPPP.SS..",
-    ".....PPHHPP.....",
-    ".....PPPPPP.....",
-    ".....PP..PP.....",
-    "....SPP..PPS....",
-    "................",
-    "................",
-    "................",
-)
+/** 等你确认大变身：暖琥珀摇摆铃铛 + 声波（32dp 顶栏非舞台模式）。 */
+private fun DrawScope.drawHeroAttentionBell(
+    attentionColor: Color,
+    t: Float,
+    morphScale: Float,
+    ambientMotion: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val swing = if (ambientMotion) sin(t * TWO_PI / 1.15f) * 14f else 10f
+    rotate(degrees = swing, pivot = Offset(center.x, h * 0.18f)) {
+        scale(scale = morphScale, pivot = center) {
+            val waveAlpha = if (ambientMotion) 0.4f + 0.5f * abs(sin(t * TWO_PI / 1.15f)) else 0.7f
+            drawArc(
+                color = attentionColor.copy(alpha = waveAlpha),
+                startAngle = -35f,
+                sweepAngle = 70f,
+                useCenter = false,
+                topLeft = Offset(w * 0.08f, h * 0.24f),
+                size = Size(w * 0.84f, h * 0.52f),
+                style = Stroke(width = w * 0.055f, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = attentionColor.copy(alpha = waveAlpha),
+                startAngle = 145f,
+                sweepAngle = 70f,
+                useCenter = false,
+                topLeft = Offset(w * 0.08f, h * 0.24f),
+                size = Size(w * 0.84f, h * 0.52f),
+                style = Stroke(width = w * 0.055f, cap = StrokeCap.Round),
+            )
+            drawCircle(color = attentionColor, radius = w * 0.06f, center = Offset(center.x, h * 0.18f))
+            drawCircle(color = Color(0xFFFFB74D), radius = w * 0.22f, center = Offset(center.x, h * 0.43f))
+            drawRoundRect(
+                color = attentionColor,
+                topLeft = Offset(center.x - w * 0.27f, h * 0.46f),
+                size = Size(w * 0.54f, h * 0.22f),
+                cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+            )
+            drawCircle(color = Color(0xFFE68A00), radius = w * 0.075f, center = Offset(center.x, h * 0.73f))
+        }
+    }
+}
 
-private val GRID_HELPER = arrayOf(
-    "................",
-    "................",
-    ".....PPPPPP.....",
-    "...PPPHHPPPPP...",
-    "..PPPPPPPPPPPP..",
-    "..PPPEPPPPEPPP..",
-    "..PPPEPPPPEPPP..",
-    "..PPPPPPPPPPPP..",
-    "...PPPPPPPPPP...",
-    "....SSSSSSSS....",
-    "...PPPPPPPPPP...",
-    "...PP..PP..PP...",
-    "....PP....PP....",
-    "................",
-    "................",
-    "................",
-)
-
-private val GRID_THOUGHT_BUBBLE = arrayOf(
-    "................",
-    "................",
-    "....PPPPPPPP....",
-    "..PPPPPPPPPPPP..",
-    ".PPSSSSSSSSSSPP.",
-    ".PPSSSSSSSSSSPP.",
-    ".PPSSSSSSSSSSPP.",
-    ".PPSSSSSSSSSSPP.",
-    ".PPSSSSSSSSSSPP.",
-    "..PPPPPPPPPPPP..",
-    "....PPPPPPPP....",
-    ".....PP.........",
-    "....PP..........",
-    "...P............",
-    "................",
-    "................",
-)
-
-private val GRID_MAGNIFIER = arrayOf(
-    "................",
-    "....PPPPPP......",
-    "...PPHHHHPP.....",
-    "..PPH....PPP....",
-    "..PP......PP....",
-    "..PP......PP....",
-    "..PP......PP....",
-    "...PP....PP.....",
-    "....PPPPPP......",
-    "........PSS.....",
-    ".........PSS....",
-    "..........PSS...",
-    "...........PSS..",
-    "............SS..",
-    "................",
-    "................",
-)
-
-private val GRID_WRENCH = arrayOf(
-    "................",
-    ".........PP..PP.",
-    "........PPP..PP.",
-    "........PPP.PPP.",
-    "........PPPHPPP.",
-    ".........PPPPP..",
-    "........PPPP....",
-    ".......PPPP.....",
-    "......PPPP......",
-    ".....PPPP.......",
-    "....PPPP........",
-    "...PPSS.........",
-    "..PPSS..........",
-    "..PSS...........",
-    "................",
-    "................",
-)
-
-private val GRID_CHECKMARK = arrayOf(
-    "................",
-    "................",
-    ".............PP.",
-    "............PPP.",
-    "...........PPPH.",
-    "..........PPPP..",
-    "..PP.....PPPP...",
-    "..PPP...PPPP....",
-    "...PPP.PPPP.....",
-    "....PPPPPP......",
-    ".....PPPP.......",
-    "......PP........",
-    "................",
-    "................",
-    "................",
-    "................",
-)
+/** 刚完成大变身：清爽绿勾徽章 + 轻快弹跳（32dp 顶栏非舞台模式）。 */
+private fun DrawScope.drawHeroDoneBadge(
+    doneProgress: Float,
+    morphScale: Float,
+    ambientMotion: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val pop = if (ambientMotion) 1f + 0.12f * sin(doneProgress.coerceIn(0f, 1f) * PI.toFloat()) else 1f
+    scale(scale = morphScale * pop, pivot = center) {
+        drawCircle(color = Color(0xFF34C759), radius = w * 0.36f, center = center)
+        drawCircle(color = Color(0xFF28A745), radius = w * 0.36f, center = center, style = Stroke(width = w * 0.04f))
+        drawLine(Color.White, Offset(w * 0.34f, h * 0.51f), Offset(w * 0.45f, h * 0.62f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(w * 0.45f, h * 0.62f), Offset(w * 0.67f, h * 0.39f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+    }
+}

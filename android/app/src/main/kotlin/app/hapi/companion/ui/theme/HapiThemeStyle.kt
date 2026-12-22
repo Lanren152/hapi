@@ -395,6 +395,174 @@ internal class RimBoundsHolder {
 }
 
 /**
+ * 绘制期对象缓存：缓存玻璃沿口 Outline、沿口渐变 Brush、受光薄雾与背光内阴影 Brush。
+ * 尺寸/方向/颜色未变时直接复用，消除 120Hz 滚动与静止帧的重复分配。
+ */
+internal class RimDrawCache {
+    private var outlineShape: Shape? = null
+    private var outlineSize: androidx.compose.ui.geometry.Size = androidx.compose.ui.geometry.Size.Unspecified
+    private var outlineDir: androidx.compose.ui.unit.LayoutDirection? = null
+    private var cachedOutline: androidx.compose.ui.graphics.Outline? = null
+
+    private var rimSize: androidx.compose.ui.geometry.Size = androidx.compose.ui.geometry.Size.Unspecified
+    private var rimUx: Float = Float.NaN
+    private var rimUy: Float = Float.NaN
+    private var rimLit: Color = Color.Unspecified
+    private var rimMid: Color = Color.Unspecified
+    private var rimBot: Color = Color.Unspecified
+    private var cachedRimBrush: Brush? = null
+
+    private var sheenSize: androidx.compose.ui.geometry.Size = androidx.compose.ui.geometry.Size.Unspecified
+    private var sheenUx: Float = Float.NaN
+    private var sheenUy: Float = Float.NaN
+    private var sheenHeight: Float = Float.NaN
+    private var sheenColor: Color = Color.Unspecified
+    private var sheenAlpha: Float = Float.NaN
+    private var cachedSheenBrush: Brush? = null
+
+    private var shadeSize: androidx.compose.ui.geometry.Size = androidx.compose.ui.geometry.Size.Unspecified
+    private var shadeUx: Float = Float.NaN
+    private var shadeUy: Float = Float.NaN
+    private var shadeHeight: Float = Float.NaN
+    private var shadeAlpha: Float = Float.NaN
+    private var cachedShadeBrush: Brush? = null
+
+    fun outline(
+        shape: Shape,
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val current = cachedOutline
+        if (current != null && outlineShape == shape && outlineSize == size && outlineDir == layoutDirection) {
+            return current
+        }
+        val created = shape.createOutline(size, layoutDirection, density)
+        outlineShape = shape
+        outlineSize = size
+        outlineDir = layoutDirection
+        cachedOutline = created
+        return created
+    }
+
+    fun rimBrush(
+        size: androidx.compose.ui.geometry.Size,
+        ux: Float,
+        uy: Float,
+        lit: Color,
+        middle: Color,
+        bottom: Color,
+    ): Brush {
+        val current = cachedRimBrush
+        if (
+            current != null &&
+            rimSize == size &&
+            abs(rimUx - ux) < 0.0005f &&
+            abs(rimUy - uy) < 0.0005f &&
+            rimLit == lit &&
+            rimMid == middle &&
+            rimBot == bottom
+        ) {
+            return current
+        }
+        val half = Offset(size.width / 2f, size.height / 2f)
+        val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
+        val start = Offset(half.x + ux * projection, half.y + uy * projection)
+        val end = Offset(half.x - ux * projection, half.y - uy * projection)
+        val created = Brush.linearGradient(
+            0f to lit,
+            0.45f to middle,
+            1f to bottom,
+            start = start,
+            end = end,
+        )
+        rimSize = size
+        rimUx = ux
+        rimUy = uy
+        rimLit = lit
+        rimMid = middle
+        rimBot = bottom
+        cachedRimBrush = created
+        return created
+    }
+
+    fun sheenBrush(
+        size: androidx.compose.ui.geometry.Size,
+        ux: Float,
+        uy: Float,
+        height: Float,
+        color: Color,
+        alpha: Float,
+    ): Brush {
+        val current = cachedSheenBrush
+        if (
+            current != null &&
+            sheenSize == size &&
+            abs(sheenUx - ux) < 0.0005f &&
+            abs(sheenUy - uy) < 0.0005f &&
+            sheenHeight == height &&
+            sheenColor == color &&
+            sheenAlpha == alpha
+        ) {
+            return current
+        }
+        val half = Offset(size.width / 2f, size.height / 2f)
+        val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
+        val lit = Offset(half.x + ux * projection, half.y + uy * projection)
+        val inward = Offset(lit.x - ux * height, lit.y - uy * height)
+        val created = Brush.linearGradient(
+            colors = listOf(color.copy(alpha = alpha), Color.Transparent),
+            start = lit,
+            end = inward,
+        )
+        sheenSize = size
+        sheenUx = ux
+        sheenUy = uy
+        sheenHeight = height
+        sheenColor = color
+        sheenAlpha = alpha
+        cachedSheenBrush = created
+        return created
+    }
+
+    fun shadeBrush(
+        size: androidx.compose.ui.geometry.Size,
+        ux: Float,
+        uy: Float,
+        height: Float,
+        alpha: Float,
+    ): Brush {
+        val current = cachedShadeBrush
+        if (
+            current != null &&
+            shadeSize == size &&
+            abs(shadeUx - ux) < 0.0005f &&
+            abs(shadeUy - uy) < 0.0005f &&
+            shadeHeight == height &&
+            shadeAlpha == alpha
+        ) {
+            return current
+        }
+        val half = Offset(size.width / 2f, size.height / 2f)
+        val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
+        val far = Offset(half.x - ux * projection, half.y - uy * projection)
+        val inward = Offset(far.x + ux * height, far.y + uy * height)
+        val created = Brush.linearGradient(
+            colors = listOf(Color.Black.copy(alpha = alpha), Color.Transparent),
+            start = far,
+            end = inward,
+        )
+        shadeSize = size
+        shadeUx = ux
+        shadeUy = uy
+        shadeHeight = height
+        shadeAlpha = alpha
+        cachedShadeBrush = created
+        return created
+    }
+}
+
+/**
  * 一段玻璃的整套光照：把受光方向、沿口渐变和薄雾计算全部延迟到绘制阶段，
  * 避免聊天页气泡/文件卡在滚动中因为屏幕坐标变化每帧重组（P0-1，2026-12-14）。
  */
@@ -408,6 +576,7 @@ internal class GlassLighting(
     private val screenWidth: Float,
     private val screenHeight: Float,
     private val bounds: RimBoundsHolder,
+    private val cache: RimDrawCache,
     val tracker: Modifier,
 ) {
     private fun resolveDirection(): Pair<Float, Float>? {
@@ -420,6 +589,40 @@ internal class GlassLighting(
         return (dx / distance) to (dy / distance)
     }
 
+    var refractionDirX: Float = 0f
+        private set
+    var refractionDirY: Float = -1f
+        private set
+
+    /** 供 AGSL 折射层在绘制期零分配读取逐块真实光向；首帧未量到坐标时退化到屏幕中心近似。 */
+    fun updateRefractionDirection() {
+        val center = bounds.center
+        if (center != Offset.Unspecified) {
+            val dx = light.x * screenWidth - center.x
+            val dy = light.y * screenHeight - center.y
+            val distance = hypot(dx, dy).coerceAtLeast(1f)
+            refractionDirX = dx / distance
+            refractionDirY = dy / distance
+            return
+        }
+        val rx = light.x - 0.5f
+        val ry = light.y - 0.5f
+        val len = hypot(rx, ry)
+        if (len > 0.0001f) {
+            refractionDirX = rx / len
+            refractionDirY = ry / len
+        } else {
+            refractionDirX = 0f
+            refractionDirY = -1f
+        }
+    }
+
+    /** 供 AGSL 折射层吃进当前时辰与星云色温（不带透明度衰减）。 */
+    fun refractionTint(): Color {
+        val base = lerp(Color.White, light.color, if (dark) 0.30f else 0.38f)
+        return if (nebulaTint != null) lerp(base, nebulaTint, 0.10f) else base
+    }
+
     private fun litColor(): Color {
         val boost = (0.72f + 0.55f * light.intensity) * if (focused) 1.5f else 1f
         val litAlpha = (material.rimTop.alpha * boost * reveal).coerceAtMost(1f)
@@ -430,38 +633,54 @@ internal class GlassLighting(
 
     fun drawEdgeLight(scope: DrawScope, sheenHeight: Float, alphaScale: Float = 1f) {
         val dir = resolveDirection()
-        val sheen = if (dir != null) {
-            val sheenAlpha = (
+        val ux = dir?.first ?: 0f
+        val uy = dir?.second ?: -1f
+        val sheenColor = if (dir != null) litColor() else Color.White
+        val sheenAlpha = if (dir != null) {
+            (
                 material.sheenAlpha * (0.30f + 0.80f * light.intensity) *
                     (if (focused) 1.35f else 1f) * alphaScale
                 ).coerceIn(0f, 0.92f) * reveal
-            GlassSheen(ux = dir.first, uy = dir.second, color = litColor(), alpha = sheenAlpha)
         } else {
-            null
+            material.sheenAlpha
         }
-        scope.drawGlassEdgeLight(material = material, sheenHeight = sheenHeight, sheen = sheen)
+        if (sheenAlpha > 0f) {
+            scope.drawRect(
+                brush = cache.sheenBrush(scope.size, ux, uy, sheenHeight, sheenColor, sheenAlpha),
+            )
+        }
+        if (material.innerShadeAlpha > 0f) {
+            val shadeHeight = with(scope) {
+                (size.height * 0.10f).coerceAtMost(2.dp.toPx()).coerceAtLeast(1.dp.toPx())
+            }
+            scope.drawRect(
+                brush = cache.shadeBrush(scope.size, ux, uy, shadeHeight, material.innerShadeAlpha),
+            )
+        }
     }
 
     fun drawRimBorder(scope: DrawScope, shape: Shape, widthPx: Float) {
         val dir = resolveDirection()
         val brush = if (dir != null) {
-            val half = Offset(scope.size.width / 2f, scope.size.height / 2f)
-            val ux = dir.first
-            val uy = dir.second
-            val projection = (abs(ux) * half.x + abs(uy) * half.y).coerceAtLeast(1f)
-            val start = Offset(half.x + ux * projection, half.y + uy * projection)
-            val end = Offset(half.x - ux * projection, half.y - uy * projection)
-            Brush.linearGradient(
-                0f to litColor(),
-                0.45f to material.rimMiddle,
-                1f to material.rimBottom,
-                start = start,
-                end = end,
+            cache.rimBrush(
+                size = scope.size,
+                ux = dir.first,
+                uy = dir.second,
+                lit = litColor(),
+                middle = material.rimMiddle,
+                bottom = material.rimBottom,
             )
         } else {
-            material.rimBrush()
+            cache.rimBrush(
+                size = scope.size,
+                ux = 0f,
+                uy = -1f,
+                lit = material.rimTop,
+                middle = material.rimMiddle,
+                bottom = material.rimBottom,
+            )
         }
-        val outline = shape.createOutline(scope.size, scope.layoutDirection, scope)
+        val outline = cache.outline(shape, scope.size, scope.layoutDirection, scope)
         scope.drawOutline(outline = outline, brush = brush, style = Stroke(width = widthPx))
     }
 }
@@ -501,6 +720,7 @@ internal fun rememberLitRim(
         null
     }
     val bounds = remember { RimBoundsHolder() }
+    val drawCache = remember { RimDrawCache() }
     val tracker = remember(bounds) {
         Modifier.onGloballyPositioned { coordinates ->
             val origin = coordinates.positionOnScreen()
@@ -523,6 +743,7 @@ internal fun rememberLitRim(
         screenWidth = screenWidth,
         screenHeight = screenHeight,
         bounds = bounds,
+        cache = drawCache,
         tracker = tracker,
     )
 }
@@ -638,7 +859,9 @@ fun Modifier.hapiLiquidGlass(
     if (revealFraction <= 0.01f) return this
     val material = hapiGlassMaterial()
     val refraction = remember { GlassRefraction() }
-    val light = LocalHapiLight.current
+    val darkFill = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // 沿口、薄雾、内阴影与 AGSL 折射共用同一份逐块光照实例（2026-12-20 统一光场升级）。
+    val lighting = rememberLitRim(material, focused, revealFraction)
     // 页面转场期间挂起「采样类」特效（2026-12-14 录屏定位）：
     // 两页同时在屏，Haze 每帧重采、AGSL 按位移后的坐标采样，旧页文字会被
     // 横向拉花；同时两页各建一套采样层，首帧直接掉帧。
@@ -659,14 +882,17 @@ fun Modifier.hapiLiquidGlass(
     val effectiveRefract = refract && !transitionRunning && glassActiveProgress > 0.02f
     val refractLayer = when {
         effectiveRefract && Build.VERSION.SDK_INT >= 33 -> Modifier.graphicsLayer {
+            lighting.updateRefractionDirection()
             renderEffect = refraction.effect(
                 widthPx = size.width,
                 heightPx = size.height,
                 radiusPx = lensRadius.toPx() * revealFraction,
                 bandPx = lensEdge.toPx() * revealFraction * glassActiveProgress,
                 density = this,
-                lightX = light.x,
-                lightY = light.y,
+                dirX = lighting.refractionDirX,
+                dirY = lighting.refractionDirY,
+                lightColor = lighting.refractionTint(),
+                causticStrength = if (darkFill) 0.14f else 0.10f,
                 hasHaze = effectiveHaze != null,
                 strength = glassActiveProgress,
             )?.asComposeRenderEffect()
@@ -707,7 +933,6 @@ fun Modifier.hapiLiquidGlass(
     // 再淡文字就散了）。这一档是 1009 装机后按「看得出背后」定的。
     // 2026-12-14 闪烁修复：只要该控件开启了 refract，无论当前是否处于转场挂起态，
     // 罩色统一沿用同一套缩放系数（深色 0.62 / 浅色 0.78），避免转场起止瞬间胶囊亮度跳变。
-    val darkFill = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val fill = if (refract) {
         val scale = fillScale ?: if (darkFill) 0.62f else 0.78f
         baseFill.copy(alpha = (baseFill.alpha * scale * revealFraction).coerceIn(0f, 1f))
@@ -745,10 +970,6 @@ fun Modifier.hapiLiquidGlass(
     } else {
         Modifier.background(backdropFill, shape)
     }
-    // 沿口跟着 24 小时主光源转：迎光面混时段色温，背光面收到极淡；
-    // 聚焦仍是「沿口提亮」这条状态（V-01），由 helper 里的 boost 承担。
-    // 薄雾和内阴影用同一份方向（2026-12-14），三件反光不再各说各话。
-    val lighting = rememberLitRim(material, focused, revealFraction)
     return this
         .clip(shape)
         // 探针层必须包在 Haze 外面：它要读的正是 Haze 画完的那一版像素。

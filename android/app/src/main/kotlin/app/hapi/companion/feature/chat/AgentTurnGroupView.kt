@@ -1,11 +1,19 @@
 package app.hapi.companion.feature.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,68 +93,86 @@ internal fun TurnPieceView(
         ) {
             val block = item.block
             val piece = item.markdownPiece
-            when {
-                item.waitingDots -> {
-                    val waitingLabel = if (turnProcessStepCount > 0) {
-                        stringResource(R.string.process_tail_steps, turnProcessStepCount)
-                    } else {
-                        stringResource(R.string.mascot_status_working)
-                    }
-                    val pillShape = RoundedCornerShape(18.dp)
-                    val bubbleFill = hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(pillShape)
-                            .then(
-                                if (onOpenProcess != null) {
-                                    Modifier.clickable(role = Role.Button, onClick = onOpenProcess)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = waitingLabel
-                            }
-                            .testTag("chat-turn-waiting-" + item.turnId),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Row(
+            AnimatedContent(
+                targetState = item.waitingDots,
+                transitionSpec = {
+                    val enter = fadeIn(tween(Motion.Standard, easing = Motion.Effects)) +
+                        if (!targetState) {
+                            slideInVertically(tween(Motion.Standard, easing = Motion.Effects)) { (it / 5).coerceAtMost(24) }
+                        } else {
+                            scaleIn(initialScale = 0.92f, animationSpec = tween(Motion.Quick, easing = Motion.Effects))
+                        }
+                    val exit = fadeOut(tween(Motion.Micro, easing = Motion.Effects)) +
+                        scaleOut(targetScale = 0.94f, animationSpec = tween(Motion.Micro, easing = Motion.Effects))
+                    (enter togetherWith exit).using(
+                        SizeTransform(clip = false) { _, _ -> tween(Motion.Standard, easing = Motion.Effects) },
+                    )
+                },
+                label = "turn-waiting-morph",
+            ) { isWaiting ->
+                when {
+                    isWaiting -> {
+                        val waitingLabel = if (turnProcessStepCount > 0) {
+                            stringResource(R.string.process_tail_steps, turnProcessStepCount)
+                        } else {
+                            stringResource(R.string.mascot_status_working)
+                        }
+                        val pillShape = RoundedCornerShape(18.dp)
+                        val bubbleFill = hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(pillShape)
-                                .background(bubbleFill, pillShape)
-                                .border(
-                                    BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                                    pillShape,
+                                .then(
+                                    if (onOpenProcess != null) {
+                                        Modifier.clickable(role = Role.Button, onClick = onOpenProcess)
+                                    } else {
+                                        Modifier
+                                    },
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = waitingLabel
+                                }
+                                .testTag("chat-turn-waiting-" + item.turnId),
+                            contentAlignment = Alignment.CenterStart,
                         ) {
-                            WaitingWaveDots()
+                            Row(
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .background(bubbleFill, pillShape)
+                                    .border(
+                                        BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                                        pillShape,
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                WaitingWaveDots()
+                            }
                         }
                     }
-                }
-                item.processOnly -> {
-                    // 纯过程回合（无正文、无交互卡）在尾行展示「过程 · N 步」，正文区域留空。
-                }
-                piece != null && block is AgentTextBlock -> {
-                    MarkdownPiece(
-                        text = block.text,
-                        index = piece,
+                    item.processOnly -> {
+                        // 纯过程回合（无正文、无交互卡）在尾行展示「过程 · N 步」，正文区域留空。
+                    }
+                    piece != null && block is AgentTextBlock -> {
+                        MarkdownPiece(
+                            text = block.text,
+                            index = piece,
+                            modifier = Modifier.fillMaxWidth().padding(6.dp),
+                        )
+                    }
+                    item.imageStack != null -> ImageStackView(
+                        images = item.imageStack,
                         modifier = Modifier.fillMaxWidth().padding(6.dp),
                     )
+                    block is AgentEventBlock -> AgentEventBlockView(block)
+                    else -> ChatBlockCard(
+                        block = block,
+                        basePath = basePath,
+                        processSteps = processSteps,
+                        flat = true,
+                    )
                 }
-                item.imageStack != null -> ImageStackView(
-                    images = item.imageStack,
-                    modifier = Modifier.fillMaxWidth().padding(6.dp),
-                )
-                block is AgentEventBlock -> AgentEventBlockView(block)
-                else -> ChatBlockCard(
-                    block = block,
-                    basePath = basePath,
-                    processSteps = processSteps,
-                    flat = true,
-                )
             }
         }
     }

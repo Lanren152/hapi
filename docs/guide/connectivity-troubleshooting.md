@@ -170,8 +170,10 @@ When using Caddy or Nginx in front of a home hub:
 
 ## 10. Android attachment and permission notes
 
-- Ordinary attachments default to 100 MiB. Files above 8 MiB use the streaming
-  upload path; smaller payloads still use the base64 JSON envelope.
+- The Hub defaults ordinary attachments to 100 MiB; raise `HAPI_MAX_UPLOAD_BYTES`
+  on the Hub to match the client (the Android client accepts up to 300 MiB) and
+  any proxy limit. Files above 8 MiB use the streaming upload path; smaller
+  payloads still use the base64 JSON envelope.
 - A phone VPN can make a LAN upload slow even when the hub is local. Check the
   active hub and the VPN bypass rules first.
 - Permission modes are per agent. `yolo` is a Codex-family mode; Claude uses

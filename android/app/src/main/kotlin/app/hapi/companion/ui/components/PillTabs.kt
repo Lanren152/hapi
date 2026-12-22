@@ -3,6 +3,7 @@ package app.hapi.companion.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,10 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -69,7 +70,7 @@ fun PillTabs(
     // V2.1（3.4）：三颗胶囊放进同一条第二档液态玻璃分段槽；纸张家族退回实色轨道。
     // 底板和内容分两层：折射只作用在底板上，页签文字保持平直。
     val glassTrack = MaterialTheme.hapi.glassSurface != null
-    val trackShape = RoundedCornerShape(percent = 50)
+    val trackShape = remember { RoundedCornerShape(percent = 50) }
     Box(modifier = modifier.fillMaxWidth()) {
         if (glassTrack) {
             HapiGlassBackdrop(
@@ -99,8 +100,10 @@ fun PillTabs(
         ) {
             labels.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
+                val interactionSource = remember { MutableInteractionSource() }
+                // 未选中态使用同色 0 透明度，避免纯白与透明黑（0x00000000）插值发灰。
                 val background by animateColorAsState(
-                    targetValue = if (selected) thumb else Color.Transparent,
+                    targetValue = if (selected) thumb else thumb.copy(alpha = 0f),
                     animationSpec = tween(Motion.Quick),
                     label = "pill-tab-bg-$index",
                 )
@@ -115,6 +118,8 @@ fun PillTabs(
                         .heightIn(min = itemTouchHeight)
                         .selectable(
                             selected = selected,
+                            interactionSource = interactionSource,
+                            indication = null,
                             role = Role.Tab,
                             onClick = { if (!selected) onSelect(index) },
                         )
@@ -126,7 +131,8 @@ fun PillTabs(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = itemMinHeight)
-                            .clip(RoundedCornerShape(percent = 50))
+                            .hapiPressScale(interactionSource, glowShape = trackShape)
+                            .clip(trackShape)
                             .background(background)
                             .padding(horizontal = 8.dp, vertical = itemVerticalPadding),
                         contentAlignment = Alignment.Center,

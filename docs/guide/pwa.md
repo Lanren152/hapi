@@ -88,7 +88,7 @@ Companions that cannot use Web Share Target (for example a native app on a heads
 {hapiOrigin}/share#url=…&text=…&title=…
 ```
 
-- Fragment params: `url`, `text`, `title` (all optional; omit empty). Optional companion file hand-off: `fileUrl`, `fileName`, `fileType` — the page fetches `fileUrl` (CORS) into the same IndexedDB `files[]` as Web Share Target (capped at the same 100 MiB default upload limit; Hub can override it with `HAPI_MAX_UPLOAD_BYTES`). The fragment is **not** sent on the HTTP request, so shared content does not appear in hub access logs.
+- Fragment params: `url`, `text`, `title` (all optional; omit empty). Optional companion file hand-off: `fileUrl`, `fileName`, `fileType` — the page fetches `fileUrl` (CORS) into the same IndexedDB `files[]` as Web Share Target (capped at the browser client's fixed 100 MiB upload limit). The fragment is **not** sent on the HTTP request, so shared content does not appear in hub access logs.
 - When any are present and query `id` is absent, the web app synthesizes the same IndexedDB transfer used by the POST path, scrubs the fragment, then continues with the session picker / create-new flow (`?id=`).
 - When query `id` is present (Web Share Target redirect), that path wins; fragment content is ignored for ingest.
 - Deep links cannot embed binaries in the fragment; a companion may hand off one file with `fileUrl`. Use Web Share Target POST for direct or multi-file payloads.

@@ -1,8 +1,9 @@
 # Rich structured output
 
-This fork renders structured agent output natively on Android. Upstream chat is
-mostly Markdown; here the agent can emit `hapi-block/v1` fences that become real
-cards, charts, tables and controls instead of code blocks.
+This fork renders 22 structured `hapi-block/v1` types natively on Android.
+Upstream chat is mostly Markdown; here the agent can emit `hapi-block/v1`
+fences that become real cards, charts, tables and controls instead of code
+blocks.
 
 > For data answers — comparisons, trends, rankings, splits, figures, steps —
 > prefer the [`openui`](./openui.md) channel: the client picks and switches the
@@ -92,7 +93,7 @@ code blocks and `render_block` rejects with a field path error.
   - `series` 1–4 with unique `key`s (`!== xKey`); `data` 1–12 row objects allowing only `xKey` + declared `series[].key`.
   - `series` values must be `number | null`; `pie` / `donut` require exactly 1 series; `pie` / `donut` / `stackedBar` forbid negative numbers; `scatter` requires numeric `xKey`. Optional `unit` (≤20), `compact`, `min`, `max`, `annotations` (≤6 `{x, label}`).
 
-### Remaining 12 block shapes (single-line contracts)
+### Remaining 13 block shapes (single-line contracts)
 
 - `progress`: `{"v":1,"type":"progress","percent":60,"steps":[{"label":"Step 1","status":"done"}]}` — requires `percent` (0–100) or non-empty `steps` (≤8, `status`: `pending` | `active` | `done` | `error`); optional `label`, `detail`.
 - `timeline`: `{"v":1,"type":"timeline","items":[{"time":"10:00","title":"...","body":"...","tone":"info"}]}` — 1–12 items; `title` ≤200 required, optional `time` ≤80, `body`, `tone`.

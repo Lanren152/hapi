@@ -15,8 +15,7 @@ attachments, long-conversation ergonomics and accessibility.
 
 ## Download
 
-- [Android 0.30.7-local.442](https://github.com/Lanren152/hapi/releases/tag/local-0.30.7-local.442) — local debug-signed sideload build, not a Play Store package.
-- [All releases](https://github.com/Lanren152/hapi/releases)
+- [Releases](https://github.com/Lanren152/hapi/releases) — local-signed sideload builds, not Play Store packages.
 
 The APK keeps the same local signing certificate as the previous sideload builds,
 so installing over an existing copy should preserve app data. Uninstall first if
@@ -26,7 +25,7 @@ Android reports a signature mismatch.
 
 这个分支把 Android 伴侣端作为主要产品面，重点补强手机上的会话编排、子窗口追溯、媒体离线、长会话交互和无障碍。Hub、CLI 和 Agent 仍然跑在用户自己的电脑上，数据不经过第三方账号服务器。
 
-富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 19 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换；聊天表面统一按阅读排版，Agent 回复直接铺在页面上，只有用户消息用气泡；非法块自动回退普通代码块；生成式界面（`openui`）再补一张按数据换形态的卡。聊天表面按手机习惯收过一轮：过程区的碎嘴子与图片按时间顺序留在原位，思考与工具收成一行；连续生成的图片叠成微信式的一张卡（当前这张居中、两侧露邻居边，左右滑翻页，点开看全图）；等待授权时状态条直接打开审批面板，逐条允许或拒绝。会话列表支持多选与按子树批量归档、清理。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md) 与 [`docs/guide/openui.md`](docs/guide/openui.md)。
+富表达渲染是这个分支和上游的主要差异之一：Agent 输出的结构化块（图表、表格、指标、时间线等 22 种）在 Android 端原生渲染，支持逐柱读屏、表格横滑与全屏预览、图例切换；聊天表面统一按阅读排版，Agent 回复直接铺在页面上，只有用户消息用气泡；非法块自动回退普通代码块；生成式界面（`openui`）再补一张按数据换形态的卡。聊天主时间线保留正文、图片与交互卡，思考、工具与终端收进会话级过程总览和单轮步骤详情（尾行「过程 · N 步」直达）；连续生成的图片叠成微信式的一张卡（当前这张居中、两侧露邻居边，左右滑翻页，点开看全图）；等待授权时状态条直接打开审批面板，逐条允许或拒绝。会话列表支持多选与按子树批量归档、清理。详见 [`docs/guide/rich-blocks.md`](docs/guide/rich-blocks.md) 与 [`docs/guide/openui.md`](docs/guide/openui.md)。
 
 当前源码已经公开，默认分支为 `release/0.30.7-local`。这个分支保留上游 AGPL-3.0 许可证、作者署名和修改说明。
 
@@ -43,10 +42,11 @@ workflows that are awkward or missing in a browser:
   checkboxes; picking a parent takes its whole subtree, and the bottom bar
   archives or deletes the selection. Archived sessions have a cleanup sheet
   with an inactivity window, select-all and the same subtree rule.
-- **Phone-sized attachment workflow** — 300 MiB ordinary attachments, streaming
-  upload above 8 MiB, image compression before upload (PNG/APNG keep their
-  original bytes — the picker's "original" option now really arrives lossless),
-  and a clear failure path instead of holding a whole file in memory.
+- **Phone-sized attachment workflow** — Android accepts up to 300 MiB ordinary
+  attachments when the Hub's `HAPI_MAX_UPLOAD_BYTES` is raised to match (Hub
+  default 100 MiB); sources above 8 MiB stream, images are compressed before
+  upload (PNG/APNG keep their original bytes), and failures surface without
+  holding a whole file in memory.
 - **Offline media** — WorkManager prefetch on agent-ready and a 15-minute
   reconciliation pass. Generated images, video, audio and documents share one
   download progress model with determinate and indeterminate states. File cards
@@ -55,13 +55,19 @@ workflows that are awkward or missing in a browser:
   leaving the chat, backgrounding the app or switching routes does not cancel
   it, and a failed attempt retries through whichever route is active next.
   Saving copies the local file into system Downloads; Settings › Files lists
-  everything with live progress.
-- **A chat surface built for the phone** — process and thinking lines fold into
-  one row at the bottom of the process area, consecutive generated photos stack
-  into one WeChat-style card (current photo centred, neighbours peeking 7 dp,
-  swipe to page, tap for the full-screen viewer at that photo), and the
-  status-bar permission entry opens an Allow/Deny sheet that stays usable when
-  the approval card is off-screen.
+  everything with live progress, and Settings › Storage counts and clears both
+  downloaded media and shared-file copies alongside cache, history index and
+  diagnostics.
+- **A chat surface built for the phone** — the main timeline keeps prose, image
+  stacks, rich/file cards and interactive cards; reasoning, ordinary tools, tool
+  groups and terminal output open from the tail「过程 · N 步」entry into a
+  session-wide process overview and per-turn step detail, with live
+  heartbeat/activity shown separately from cumulative tool totals. Interactive
+  cards pin below trailing prose. Consecutive generated photos stack into one
+  WeChat-style card (current photo centred, neighbours peeking 7 dp, swipe to
+  page, tap for the full-screen viewer at that photo), and the status-bar
+  permission entry opens an Allow/Deny sheet that stays usable when the approval
+  card is off-screen.
 - **Long-conversation ergonomics** — observer-only long-press handling,
   cursor-drag protection, bare-URL linkification, single-URL code-block cards,
   prose file paths and inline code stay plain text (a linked span turns the
@@ -85,7 +91,7 @@ workflows that are awkward or missing in a browser:
   button. Snapshots, drafts and downloads are shared across a hub's routes —
   the group key stays the first-paired origin, so adding a route never moves
   local data.
-- **Rich structured output** — 19 `hapi-block` types render natively instead of
+- **Rich structured output** — 22 `hapi-block` types render natively instead of
   falling back to code blocks: content-sized tables with full-screen preview,
   charts with a Y axis and luminance-stepped series, per-bar TalkBack focus,
   legend toggles, and thin-bordered cards on a full-width reading layout
@@ -110,8 +116,10 @@ workflows that are awkward or missing in a browser:
 - **Options instead of prose** — Claude and Codex are told to use the question
   tool with 2–4 concrete options when a request is ambiguous, matching the
   option cards Antigravity already produced.
-- **A real Android design system** — Material 3, light/dark/system themes,
-  shared spacing and motion tokens, and a documented component map in
+- **A real Android design system** — Material 3, four palette families with
+  light/dark/system modes, a daylight-aware sky backdrop and liquid-glass
+  surfaces, shared spacing and motion tokens, reduced-motion support and 120 Hz
+  draw budgets, documented in
   [`android/HAPI_UI_CONSTITUTION.md`](android/HAPI_UI_CONSTITUTION.md).
 
 Known web/Android gaps are listed under
@@ -150,15 +158,9 @@ local paths are cropped out.
 ## Verification
 
 The `release/0.30.7-local` branch is checked by GitHub Actions; the badge above
-links to the latest run, which is the release gate. The checks below were run
-locally for this release:
-
-| Check | Result |
-|---|---|
-| TypeScript typecheck (cli, hub, web, relay) | passed |
-| Android debug build | passed (0.30.7-local.442) |
-| Android unit tests | 653 passed, 7 environment failures (DataStore temp files, one order-dependent coroutine leak) |
-| CLI/hub suites touching live agents | not a gate locally — cursor, opencode and kimi cases need those CLIs installed; CI covers them |
+links to the latest run, which is the release gate. Android sideload builds use
+the `profile` variant: non-debuggable, R8 minification and resource shrinking
+enabled, signed with the local debug key for installation.
 
 Reproduce the main checks:
 
@@ -170,10 +172,13 @@ bun run test
 
 # Android
 cd android
-./gradlew :core:protocol:test :core:data:testDebugUnitTest
-./gradlew :app:lintDebug :app:assembleDebug
+./gradlew :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest --no-configuration-cache --no-build-cache
+./gradlew :app:clean :app:assembleProfile -PhapiVersionCode=1001054 -PhapiVersionName=0.30.7-local.1054 --no-configuration-cache --no-build-cache
 ```
 
+Replace the Android example version with your own positive `1000000 + N`
+version code and `0.30.7-local.N` version name. CLI/hub suites that exercise
+live agents (cursor, opencode, kimi) need those CLIs installed; CI covers them.
 The full E2E suite also runs in GitHub Actions. Local Android and desktop
 results can differ by SDK, browser channel and OS; the CI run is the release
 gate.
@@ -191,14 +196,20 @@ The hub prints a URL and pairing QR codes. `hapi server` remains an alias.
 
 ### Android
 
+Distributable sideload builds use the `profile` variant: non-debuggable, R8
+minification and resource shrinking enabled, signed with the local debug key.
+
 ```bash
 cd android
-./gradlew :app:assembleDebug
+./gradlew :app:clean :app:assembleProfile \
+  -PhapiVersionCode=1001054 -PhapiVersionName=0.30.7-local.1054 \
+  --no-configuration-cache --no-build-cache
 ```
 
-Install on a connected device with `./gradlew :app:installDebug`. Pairing,
-notification setup and release signing are documented in
-[`android/README.md`](android/README.md).
+The APK is written to `app/build/outputs/apk/profile/app-profile.apk`. Replace
+the version flags with your own `1000000 + N` code and `0.30.7-local.N` name.
+Pairing, notification setup, local-install commands and release signing are
+documented in [`android/README.md`](android/README.md).
 
 ## Upstream features
 

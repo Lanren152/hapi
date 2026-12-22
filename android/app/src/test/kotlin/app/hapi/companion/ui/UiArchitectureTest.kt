@@ -294,7 +294,6 @@ class UiArchitectureTest {
             "LocalStoragePage.kt",
             "OpenUiView.kt",
             "RichBlockView.kt",
-            "ScheduleScreen.kt",
         )
         val pattern = Regex("Toast\\.makeText\\s*\\(")
         val violations = mutableListOf<String>()

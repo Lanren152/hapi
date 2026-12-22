@@ -13,8 +13,8 @@ where they already exist.
 | Computer status | CPU and memory bars; session running/background/permission/unread state |
 | Child sessions | Hierarchy, counts, unread, archived children, parent jump, routine workspaces |
 | Conversation passing | Local/remote handoff, queue/steer, draft preservation, parent/child context |
-| Media and attachments | 100 MiB attachments, streaming upload, background media prefetch, offline cache |
-| Phone UX | Themes, reduced motion, TalkBack semantics, 48 dp targets, schedules, notification controls |
+| Media and attachments | Up to 300 MiB Android attachments when Hub `HAPI_MAX_UPLOAD_BYTES` matches (100 MiB default), streaming >8 MiB, background prefetch, offline media and shared-file cache |
+| Phone UX | Four palette families, daylight-aware sky and liquid glass, reduced motion, TalkBack semantics, 48 dp targets, process timeline, schedules, notification controls |
 
 GPU status is not implemented. The machine health card reports CPU and memory
 only. A machine without a discrete GPU is therefore not a missing-data case.
@@ -133,27 +133,43 @@ the schedule identity is not lost while scrolling.
 
 ## 5. Other Android additions
 
-- 300 MiB ordinary attachments; sources above 8 MiB stream instead of being held
-  in memory.
+- Up to 300 MiB ordinary attachments on Android when the Hub's
+  `HAPI_MAX_UPLOAD_BYTES` is raised to match (Hub default 100 MiB); sources
+  above 8 MiB stream instead of being held in memory. PNG/APNG keep their
+  original bytes; other images above 4 MiB are downscaled and JPEG-compressed.
 - Background media prefetch on agent-ready and a 15-minute reconciliation pass.
-- Shared download progress with determinate and indeterminate states.
-- Process and thinking lines fold into one row after the last reasoning/tool
-  block; chatter and generated photos keep their order. Consecutive photos
-  stack into one WeChat-style card — current photo centred with its own aspect
-  ratio (clamped 3:4–4:3), neighbours peeking 7 dp as straight edges, swipe to
-  page, tap for the full-screen viewer at that photo.
+  Shared file cards (`hapi-block` `file`) join the same offline library, and
+  Settings › Storage counts and clears both media and shared-file copies
+  alongside cache, per-session history index and diagnostics.
+- Shared download progress with determinate and indeterminate states; transfers
+  survive leaving the chat, backgrounding the app and route changes, retrying
+  through the active route.
+- The main chat timeline keeps prose, image stacks, rich/file cards and
+  interactive cards. Reasoning, ordinary tools, tool groups and terminal
+  output move to a session-wide process overview (level 2) and per-turn step
+  detail (level 3), opened from the tail entry「过程 · N 步」. Live
+  heartbeat/activity is shown separately from cumulative tool totals, and
+  interaction cards pin below trailing prose.
+- Consecutive generated photos stack into one WeChat-style card — current photo
+  centred with its own aspect ratio (clamped 3:4–4:3), neighbours peeking 7 dp
+  as straight edges, swipe to page, tap for the full-screen viewer at that
+  photo.
+- 22 native `hapi-block` card types and 15 `openui` generative-UI components;
+  file/link cards open in-app previews (HTML artifacts use a full WebView),
+  and video playback continues when the list scrolls.
 - The status-bar permission entry opens an Allow/Deny sheet backed by
   `agentState.requests`, so pending requests stay actionable when their card
   is not rendered in the chat (agy/MCP requests, window trimming).
 - Bare file paths and inline code stay plain text (a linked span turns the
   whole block into one TalkBack stop); only explicit markdown links open the
   file viewer.
-- Relative and custom schedule times, routine detail screens and direct child
-  task lists.
-- Notification categories, background Allow/Deny/Reply, encrypted relay or
-  direct FCM.
-- Material 3 themes, light/dark/system mode, background motion and reduced
-  motion support.
+- Long user prompts over five lines collapse by default with an inline
+  「展开更多 / 收起」 toggle; expanded paragraphs keep one focus per paragraph.
+- Automatic route selection across LAN / Tailscale / VPS origins with shared
+  snapshots, drafts and downloads; scheduled messages and routines; notification
+  categories, background Allow/Deny/Reply, encrypted relay or direct FCM.
+- Material 3 themes, four palette families, light/dark/system mode, daylight and
+  sky backdrop, liquid glass, background motion and reduced-motion support.
 - TalkBack labels, semantic grouping, 48 dp targets and explicit result
   announcements.
 

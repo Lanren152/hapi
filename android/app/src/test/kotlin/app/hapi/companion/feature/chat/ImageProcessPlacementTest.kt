@@ -116,6 +116,6 @@ class ImageProcessPlacementTest {
             permission = ToolPermission(id = "perm", status = "pending", presence = setOf("id", "status")),
         )
         val items = pieces(listOf(reasoning("r1"), pending, image("i1")))
-        assertEquals(listOf("p1", "i1"), items.map { it.block.stableId })
+        assertEquals(listOf("i1", "p1"), items.map { it.block.stableId })
     }
 }

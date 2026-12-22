@@ -310,6 +310,18 @@ fun ChatComposer(
             ) {
                 Column(modifier = Modifier.animateContentSize(Motion.Springs.smooth<IntSize>())) {
                     if (attachments.isNotEmpty()) {
+                        var previewAttachmentId by remember { mutableStateOf<String?>(null) }
+                        val previewableImages = remember(attachments) {
+                            attachments
+                                .filter { it.mimeType.startsWith("image/") && it.previewBytes != null }
+                                .map {
+                                    app.hapi.companion.feature.chat.blocks.PreviewableImage(
+                                        id = it.id,
+                                        fileName = it.filename,
+                                        bytes = it.previewBytes,
+                                    )
+                                }
+                        }
                         LazyRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -317,6 +329,7 @@ fun ChatComposer(
                             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
                         ) {
                             items(attachments, key = { it.id }) { attachment ->
+                                val canPreview = attachment.mimeType.startsWith("image/") && attachment.previewBytes != null
                                 // 附件进出加位移动画（2026-11-11）：删一张时右边
                                 // 的缩略图连续让位，不再一帧重排。
                                 Box(
@@ -328,10 +341,27 @@ fun ChatComposer(
                                 ) {
                                     ComposerAttachmentChip(
                                         attachment = attachment,
+                                        onPreview = if (canPreview) {
+                                            { previewAttachmentId = attachment.id }
+                                        } else {
+                                            null
+                                        },
                                         onRetry = { onAttachmentRetry(attachment.id) },
                                         onRemove = { onAttachmentRemove(attachment.id) },
                                     )
                                 }
+                            }
+                        }
+                        previewAttachmentId?.let { activeId ->
+                            val startIndex = previewableImages.indexOfFirst { it.id == activeId }
+                            if (startIndex >= 0) {
+                                app.hapi.companion.feature.chat.blocks.AttachmentImagePreviewDialog(
+                                    items = previewableImages,
+                                    startIndex = startIndex,
+                                    onDismiss = { previewAttachmentId = null },
+                                )
+                            } else {
+                                previewAttachmentId = null
                             }
                         }
                         Text(
@@ -549,11 +579,17 @@ fun ChatComposer(
 @Composable
 private fun ComposerAttachmentChip(
     attachment: ComposerAttachmentUi,
+    onPreview: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val failed = attachment.status == ComposerAttachmentStatus.Failed
     val removeAttachmentLabel = stringResource(R.string.chat_attachment_remove)
+    val chipClick: (() -> Unit)? = when {
+        failed -> onRetry
+        onPreview != null -> onPreview
+        else -> null
+    }
     app.hapi.companion.ui.components.PlainSurface(
         color = if (failed) {
             MaterialTheme.colorScheme.errorContainer
@@ -566,7 +602,7 @@ private fun ComposerAttachmentChip(
             MaterialTheme.colorScheme.onSurface
         },
         shape = RoundedCornerShape(MaterialTheme.radii.small),
-        modifier = if (failed) Modifier.clickable(onClick = onRetry) else Modifier,
+        modifier = if (chipClick != null) Modifier.clickable(onClick = chipClick) else Modifier,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -977,7 +1013,7 @@ private fun SessionMentionDropdown(
                     Text(
                         text = "@${mention.title}",
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1043,7 +1079,7 @@ private fun SlashCommandDropdown(
                     Text(
                         text = "/${command.name}",
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1106,7 +1142,7 @@ private fun SkillDropdown(
                     Text(
                         text = "\$" + suggestion.skill.name,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

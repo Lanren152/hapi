@@ -1,29 +1,33 @@
 package app.hapi.companion.feature.schedule
 
 import app.hapi.companion.ui.components.HapiSnackbarHost
+import app.hapi.companion.ui.components.HAPI_PRESS_SCALE_LARGE
+import app.hapi.companion.ui.components.hapiPressScale
 import android.content.Context
-import android.widget.Toast
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -122,15 +126,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
@@ -210,6 +218,8 @@ import app.hapi.companion.ui.theme.hapi
 import app.hapi.companion.ui.theme.hapiSemantic
 import app.hapi.companion.ui.theme.hapiCardBorder
 import app.hapi.companion.ui.theme.hapiCardColor
+import app.hapi.companion.ui.theme.hapiGlassMaterial
+import app.hapi.companion.ui.theme.hapiLightGlassCard
 import app.hapi.companion.ui.theme.hapiRimSweep
 import app.hapi.companion.ui.theme.hapiTopBarColors
 import app.hapi.companion.ui.theme.radii
@@ -268,12 +278,32 @@ private const val TAB_ROUTINES = 1
 /** 链式模板默认上游的 Windows 任务名。 */
 private const val CHAIN_UPSTREAM_TITLE = "CoverAIDaily"
 
-/** 日程页背景/卡片跟当前主题纸面走：书斋是暖纸、晴空是冷白，曜夜浅色是象牙。 */
+/** 列表分组头文字柔光用背景基准色；不再用于铺满页面实色底。 */
 @Composable
 private fun schedulePageSurface(): Color = MaterialTheme.colorScheme.background
 
 @Composable
-private fun scheduleCardSurface(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+private fun scheduleCardSurface(): Color = hapiCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+
+/**
+ * 例程页统一 Level 1 卡片容器：琉璃玻璃家族走 [hapiLightGlassCard] 随 24 小时天光受色，
+ * 纸张家族退回 [scheduleCardSurface] + [hapiCardBorder]。
+ */
+@Composable
+private fun ScheduleGlassSurface(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(MaterialTheme.radii.bubble),
+    content: @Composable () -> Unit,
+) {
+    val isGlass = MaterialTheme.hapi.glassSurface != null
+    PlainSurface(
+        color = if (isGlass) Color.Transparent else scheduleCardSurface(),
+        border = if (isGlass) null else hapiCardBorder(),
+        shape = shape,
+        modifier = if (isGlass) modifier.hapiLightGlassCard(shape) else modifier,
+        content = content,
+    )
+}
 
 /** 列表顶部筛选（2026-11-24）：纯本地，离开页面复位。 */
 private enum class ScheduleFilter {
@@ -719,14 +749,14 @@ fun ScheduleScreen(
                 }
                 is ScheduleMessage.SentToSession -> {
                     detailId = null
-                    onOpenSession(message.sessionId)
                     val toastRes = when (message.kind) {
                         ScheduleSendKind.DIAGNOSE -> R.string.schedule_diagnose_sent
                         ScheduleSendKind.MODIFY -> R.string.schedule_chat_sent_modify
                         ScheduleSendKind.FOLLOWUP -> R.string.schedule_followup_sent
                         ScheduleSendKind.CREATE -> R.string.schedule_chat_sent_create
                     }
-                    Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
+                    launch { snackbarHostState.showSnackbar(context.getString(toastRes)) }
+                    onOpenSession(message.sessionId)
                 }
                 is ScheduleMessage.CommandFailed -> {
                     val retimeUnsupported = message.action == ScheduleCommand.ACTION_RETIME &&
@@ -949,13 +979,19 @@ fun ScheduleScreen(
             )
         },
         floatingActionButton = {
-            if (!selecting && !batch.running) {
-                // 撤销条出现时 FAB 上移，避免压住 Snackbar 的动作按钮（205）。
-                val lift by animateDpAsState(
-                    targetValue = if (snackbarVisible) 56.dp else 0.dp,
-                    animationSpec = Motion.spec(Motion.Quick),
-                    label = "schedule-fab-lift",
-                )
+            // 撤销条出现时 FAB 上移，避免压住 Snackbar 的动作按钮（205）。
+            val lift by animateDpAsState(
+                targetValue = if (snackbarVisible) 56.dp else 0.dp,
+                animationSpec = Motion.Springs.smooth(),
+                label = "schedule-fab-lift",
+            )
+            AnimatedVisibility(
+                visible = !selecting && !batch.running,
+                enter = fadeIn(Motion.effects(Motion.Quick)) +
+                    slideInVertically(Motion.Springs.snappy()) { it / 2 },
+                exit = fadeOut(Motion.effects(Motion.Micro)) +
+                    slideOutVertically(Motion.effects(Motion.Quick)) { it / 2 },
+            ) {
                 // 与首页同材质的 FAB；需要文字时用同材质扩展胶囊（审计 §1）。
                 Box(
                     Modifier
@@ -981,219 +1017,291 @@ fun ScheduleScreen(
         },
     ) { padding ->
         val groups = state.groups
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .hapiPageHazeSource()
-                .background(schedulePageSurface())
-                .padding(top = padding.calculateTopPadding()),
-        ) {
-            ConnectionBanner(notice = connectionNotice)
-            if (!selecting) {
-                // 两层控件压成紧凑尺寸（210）：胶囊视觉 36；审计后触点守 48（A-03）。
-                ScheduleTopTabs(
-                    labels = listOf(
-                        stringResource(R.string.schedule_tab_day),
-                        stringResource(R.string.schedule_tab_routines),
-                    ),
-                    selectedIndex = tabIndex,
-                    onSelect = { index ->
-                        tabIndex = index
-                        if (index != TAB_ROUTINES) {
-                            searchOpen = false
-                            query = ""
+        val density = LocalDensity.current
+        // 顶栏下方悬浮工具簇（页签 + 搜索/提示条）的动态高度；初始按单行页签高度估算防首帧跳位。
+        val initialTopChromePx = with(density) { 60.dp.roundToPx() }
+        var topChromeHeightPx by remember { mutableIntStateOf(initialTopChromePx) }
+        val topChromeHeight = with(density) { topChromeHeightPx.toDp() }
+        val contentTopPadding = padding.calculateTopPadding() + topChromeHeight
+        val showNeedsBanner = tabIndex == TAB_ROUTINES && scope == ScheduleScope.ACTIVE && !selecting && needsCount > 0
+        val showHiddenHint = tabIndex == TAB_ROUTINES && scope == ScheduleScope.ACTIVE && !selecting && hiddenCount > 0
+        val showSearch = tabIndex == TAB_ROUTINES && searchOpen && !selecting
+        val showStaleHint = tabIndex == TAB_ROUTINES &&
+            !selecting &&
+            scope == ScheduleScope.ACTIVE &&
+            !needsOnly &&
+            query.isBlank() &&
+            staleItems.size >= STALE_MIN_SUGGESTIONS
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            // 底层滚动内容占满全屏，穿透悬浮顶栏与液态玻璃 PillTabs；唯一 hapiPageHazeSource 挂在此处。
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hapiPageHazeSource(),
+            ) {
+                // 页签内容过渡（2026-11-29）：统一使用 HapiTabContent 淡入淡出 + 8dp 横向位移；
+                // 滚动状态按页签保存，来回切不回到顶部。
+                val tabStateHolder = rememberSaveableStateHolder()
+                HapiTabContent(
+                    targetState = if (tabIndex == TAB_ROUTINES || selecting) TAB_ROUTINES else 0,
+                    indexOf = { it },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "schedule-tab",
+                ) { targetTab ->
+                    tabStateHolder.SaveableStateProvider(targetTab) {
+                        if (targetTab == TAB_ROUTINES) {
+                            PullToRefreshBox(
+                                isRefreshing = refreshing,
+                                onRefresh = { viewModel.refresh() },
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                InlineLoading(
+                                    loading = state.loading && groups.isEmpty,
+                                    label = stringResource(
+                                        if (isOffline) R.string.components_loading_connecting
+                                        else R.string.components_loading_reading,
+                                    ),
+                                    slowLabel = stringResource(R.string.schedule_loading_slow),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = contentTopPadding + MaterialTheme.spacing.xxl),
+                                )
+                                when {
+                                    state.loading && groups.isEmpty -> Unit
+
+                                    state.error && groups.isEmpty -> Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(top = contentTopPadding),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        EmptyView(
+                                            icon = Icons.Filled.Warning,
+                                            title = stringResource(R.string.schedule_load_error),
+                                            actionLabel = stringResource(R.string.schedule_retry),
+                                            onAction = viewModel::refresh,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+
+                                    groups.isEmpty -> Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(top = contentTopPadding),
+                                    ) {
+                                        EmptyView(
+                                            icon = Icons.Filled.DateRange,
+                                            title = stringResource(R.string.schedule_empty_title),
+                                            message = stringResource(R.string.schedule_empty_hint),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+
+                                    else -> ScheduleList(
+                                        groups = groups,
+                                        scope = scope,
+                                        needsOnly = needsOnly,
+                                        query = query,
+                                        serverNow = state.serverNow,
+                                        nowTick = nowTick,
+                                        runningSince = runningSince,
+                                        optimisticEnabled = optimisticEnabled,
+                                        commandPending = commandPending,
+                                        showBackgroundServices = showBackgroundServices,
+                                        actionsEnabled = !isOffline,
+                                        backgroundExpanded = backgroundExpanded,
+                                        onToggleBackground = { backgroundExpanded = !backgroundExpanded },
+                                        scrollToHiddenSignal = hiddenJumpSignal,
+                                        onOpen = { schedule, focusReason, origin ->
+                                            openDetail(schedule, focusReason, origin)
+                                        },
+                                        onPrimary = { schedule, rowState ->
+                                            if (isOffline) return@ScheduleList
+                                            when (rowState) {
+                                                ScheduleRowState.IGNORED -> viewModel.setIgnored(schedule, false)
+                                                ScheduleRowState.FAILED -> openDetail(schedule, true, null)
+                                                ScheduleRowState.DISABLED -> {
+                                                    if (schedule.isWindows) {
+                                                        viewModel.sendWindowsCommand(
+                                                            schedule,
+                                                            ScheduleCommand.ACTION_ENABLE,
+                                                        )
+                                                    } else {
+                                                        viewModel.setEnabled(schedule, true)
+                                                    }
+                                                }
+                                                ScheduleRowState.RUNNING,
+                                                ScheduleRowState.NORMAL,
+                                                -> openDetail(schedule, false, null)
+                                            }
+                                        },
+                                        onMore = { actionTarget = it },
+                                        onOpenOutput = { viewModel.openOutputBrowser(it) },
+                                        onRun = { schedule ->
+                                            if (isOffline) return@ScheduleList
+                                            if (schedule.isWindows) {
+                                                runConfirmTarget = schedule
+                                            } else {
+                                                viewModel.runNow(schedule)
+                                            }
+                                        },
+                                        onToggleIgnored = { schedule ->
+                                            if (schedule.ignored) {
+                                                viewModel.setIgnored(schedule, false)
+                                            } else {
+                                                ignoreTarget = schedule
+                                            }
+                                        },
+                                        selectionMode = selecting,
+                                        selectedIds = selectedIds,
+                                        onToggleSelected = { schedule ->
+                                            selectedIds = if (schedule.id in selectedIds) {
+                                                selectedIds - schedule.id
+                                            } else {
+                                                selectedIds + schedule.id
+                                            }
+                                        },
+                                        onSwipeArchive = { schedule ->
+                                            if (schedule.ignored) {
+                                                viewModel.swipeRestore(schedule)
+                                            } else {
+                                                viewModel.swipeArchive(schedule)
+                                            }
+                                        },
+                                        onClearQuery = { query = "" },
+                                        onCreate = { createChoiceOpen = true },
+                                        onShowActive = { viewModel.setListScope(ScheduleScope.ACTIVE) },
+                                        onShowAll = { needsOnly = false },
+                                        topContentPadding = contentTopPadding,
+                                        bottomContentPadding = if (snackbarVisible) 224.dp else 160.dp,
+                                    )
+                                }
+                            }
+                        } else {
+                            ScheduleDayPage(
+                                schedules = allSchedules,
+                                showBackgroundServices = showBackgroundServices,
+                                serverNow = state.serverNow,
+                                zone = ZoneId.systemDefault(),
+                                onOpen = { schedule -> openDetail(schedule, false, null) },
+                                onMore = { actionTarget = it },
+                                onGoRoutines = { tabIndex = TAB_ROUTINES },
+                                topContentPadding = contentTopPadding,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
-                    },
-                    animationsEnabled = animationsEnabled,
-                    modifier = Modifier.padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, top = MaterialTheme.spacing.md),
-                )
+                    }
+                }
             }
-            // 页签内容过渡（2026-11-29）：统一使用 HapiTabContent 淡入淡出 + 8dp 横向位移；
-            // 滚动状态按页签保存，来回切不回到顶部。
-            val tabStateHolder = rememberSaveableStateHolder()
-            HapiTabContent(
-                targetState = if (tabIndex == TAB_ROUTINES || selecting) TAB_ROUTINES else 0,
-                indexOf = { it },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                label = "schedule-tab",
-            ) { targetTab ->
-                tabStateHolder.SaveableStateProvider(targetTab) {
-            if (targetTab == TAB_ROUTINES) {
+            // 上层悬浮工具簇（hapiPageHazeSource 兄弟叠层，避免 PillTabs 液态玻璃自模糊）。
             Column(
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .fillMaxHeight(),
+                    .padding(top = padding.calculateTopPadding())
+                    .onSizeChanged { topChromeHeightPx = it.height },
             ) {
-            if (tabIndex == TAB_ROUTINES && scope == ScheduleScope.ACTIVE && !selecting && needsCount > 0) {                NeedsBanner(
-                    count = needsCount,
-                    showing = needsOnly,
-                    onClick = { needsOnly = !needsOnly },
-                )
-            }
-            // 隐藏任务找回来的入口：右滑隐藏后主列表看不到，点这里切到已停用档（209）。
-            if (tabIndex == TAB_ROUTINES && scope == ScheduleScope.ACTIVE && !selecting && hiddenCount > 0) {
-                HiddenHintRow(
-                    count = hiddenCount,
-                    onClick = {
-                        needsOnly = false
-                        viewModel.setListScope(ScheduleScope.PAUSED)
-                        hiddenJumpSignal++
-                    },
-                )
-            }
-            if (searchOpen && !selecting) {
-                HapiSearchField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = stringResource(R.string.components_search_tasks_label),
-                    placeholder = stringResource(R.string.schedule_search_hint),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, bottom = MaterialTheme.spacing.xs),
-                )
-            }
-            if (
-                !selecting &&
-                scope == ScheduleScope.ACTIVE &&
-                !needsOnly &&
-                query.isBlank() &&
-                staleItems.size >= STALE_MIN_SUGGESTIONS
-            ) {
-                StaleHintRow(
-                    count = staleItems.size,
-                    onClick = {
-                        staleSelected = staleItems.map { it.schedule.id }.toSet()
-                        staleReviewOpen = true
-                    },
-                )
-            }
-            PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = { viewModel.refresh() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                InlineLoading(
-                    loading = state.loading && groups.isEmpty,
-                    label = stringResource(
-                        if (isOffline) R.string.components_loading_connecting
-                        else R.string.components_loading_reading,
-                    ),
-                    slowLabel = stringResource(R.string.schedule_loading_slow),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = MaterialTheme.spacing.xxl),
-                )
-                when {
-                    state.loading && groups.isEmpty -> Unit
-
-                    state.error && groups.isEmpty -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        EmptyView(
-                            icon = Icons.Filled.Warning,
-                            title = stringResource(R.string.schedule_load_error),
-                            actionLabel = stringResource(R.string.schedule_retry),
-                            onAction = viewModel::refresh,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    groups.isEmpty -> Column(
+                ConnectionBanner(notice = connectionNotice)
+                AnimatedVisibility(
+                    visible = !selecting,
+                    enter = Motion.bannerEnter,
+                    exit = Motion.bannerExit,
+                ) {
+                    // 收口至全站统一 PillTabs：液态玻璃分段槽，视觉 36dp、触点守 48dp（A-03）。
+                    PillTabs(
+                        labels = listOf(
+                            stringResource(R.string.schedule_tab_day),
+                            stringResource(R.string.schedule_tab_routines),
+                        ),
+                        selectedIndex = tabIndex,
+                        onSelect = { index ->
+                            tabIndex = index
+                            if (index != TAB_ROUTINES) {
+                                searchOpen = false
+                                query = ""
+                            }
+                        },
+                        itemMinHeight = 36.dp,
+                        itemTouchHeight = 48.dp,
+                        itemVerticalPadding = 6.dp,
+                        trackVerticalPadding = 4.dp,
+                        modifier = Modifier.padding(
+                            start = MaterialTheme.spacing.xxl,
+                            end = MaterialTheme.spacing.xxl,
+                            top = MaterialTheme.spacing.sm,
+                            bottom = MaterialTheme.spacing.xs,
+                        ),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showNeedsBanner,
+                    enter = Motion.bannerEnter,
+                    exit = Motion.bannerExit,
+                ) {
+                    NeedsBanner(
+                        count = needsCount,
+                        showing = needsOnly,
+                        onClick = { needsOnly = !needsOnly },
+                    )
+                }
+                // 隐藏任务找回来的入口：右滑隐藏后主列表看不到，点这里切到已停用档（209）。
+                AnimatedVisibility(
+                    visible = showHiddenHint,
+                    enter = Motion.bannerEnter,
+                    exit = Motion.bannerExit,
+                ) {
+                    HiddenHintRow(
+                        count = hiddenCount,
+                        onClick = {
+                            needsOnly = false
+                            viewModel.setListScope(ScheduleScope.PAUSED)
+                            hiddenJumpSignal++
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showSearch,
+                    enter = Motion.bannerEnter,
+                    exit = Motion.bannerExit,
+                ) {
+                    HapiSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = stringResource(R.string.components_search_tasks_label),
+                        placeholder = stringResource(R.string.schedule_search_hint),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        EmptyView(
-                            icon = Icons.Filled.DateRange,
-                            title = stringResource(R.string.schedule_empty_title),
-                            message = stringResource(R.string.schedule_empty_hint),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    else -> ScheduleList(
-                        groups = groups,
-                        scope = scope,
-                        needsOnly = needsOnly,
-                        query = query,
-                        serverNow = state.serverNow,
-                        nowTick = nowTick,
-                        runningSince = runningSince,
-                        optimisticEnabled = optimisticEnabled,
-                        commandPending = commandPending,
-                        showBackgroundServices = showBackgroundServices,
-                        actionsEnabled = !isOffline,
-                        backgroundExpanded = backgroundExpanded,
-                        onToggleBackground = { backgroundExpanded = !backgroundExpanded },
-                        scrollToHiddenSignal = hiddenJumpSignal,
-                        onOpen = { schedule, focusReason, origin ->
-                            openDetail(schedule, focusReason, origin)
+                            .fillMaxWidth()
+                            .padding(
+                                start = MaterialTheme.spacing.xxl,
+                                end = MaterialTheme.spacing.xxl,
+                                bottom = MaterialTheme.spacing.xs,
+                            ),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showStaleHint,
+                    enter = Motion.bannerEnter,
+                    exit = Motion.bannerExit,
+                ) {
+                    StaleHintRow(
+                        count = staleItems.size,
+                        onClick = {
+                            staleSelected = staleItems.map { it.schedule.id }.toSet()
+                            staleReviewOpen = true
                         },
-                        onPrimary = { schedule, rowState ->
-                            if (isOffline) return@ScheduleList
-                            when (rowState) {
-                                ScheduleRowState.IGNORED -> viewModel.setIgnored(schedule, false)
-                                ScheduleRowState.FAILED -> openDetail(schedule, true, null)
-                                ScheduleRowState.DISABLED -> {
-                                    if (schedule.isWindows) {
-                                        viewModel.sendWindowsCommand(
-                                            schedule,
-                                            ScheduleCommand.ACTION_ENABLE,
-                                        )
-                                    } else {
-                                        viewModel.setEnabled(schedule, true)
-                                    }
-                                }
-                                ScheduleRowState.RUNNING,
-                                ScheduleRowState.NORMAL,
-                                -> openDetail(schedule, false, null)
-                            }
-                        },
-                        onMore = { actionTarget = it },
-                        onOpenOutput = { viewModel.openOutputBrowser(it) },
-                        onRun = { schedule ->
-                            if (isOffline) return@ScheduleList
-                            if (schedule.isWindows) {
-                                runConfirmTarget = schedule
-                            } else {
-                                viewModel.runNow(schedule)
-                            }
-                        },
-                        onToggleIgnored = { schedule ->
-                            if (schedule.ignored) {
-                                viewModel.setIgnored(schedule, false)
-                            } else {
-                                ignoreTarget = schedule
-                            }
-                        },
-                        selectionMode = selecting,
-                        selectedIds = selectedIds,
-                        onToggleSelected = { schedule ->
-                            selectedIds = if (schedule.id in selectedIds) {
-                                selectedIds - schedule.id
-                            } else {
-                                selectedIds + schedule.id
-                            }
-                        },
-                        onSwipeArchive = { schedule ->
-                            if (schedule.ignored) {
-                                viewModel.swipeRestore(schedule)
-                            } else {
-                                viewModel.swipeArchive(schedule)
-                            }
-                        },
-                        onClearQuery = { query = "" },
-                        onCreate = { createChoiceOpen = true },
-                        onShowActive = { viewModel.setListScope(ScheduleScope.ACTIVE) },
-                        onShowAll = { needsOnly = false },
-                        bottomContentPadding = if (snackbarVisible) 224.dp else 160.dp,
                     )
                 }
             }
-            if (selecting || batch.running) {
+            AnimatedVisibility(
+                visible = selecting || batch.running,
+                enter = fadeIn(Motion.effects(Motion.Quick)) +
+                    slideInVertically(Motion.Springs.smooth()) { it },
+                exit = fadeOut(Motion.effects(Motion.Micro)) +
+                    slideOutVertically(Motion.effects(Motion.Quick)) { it },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
                 BatchActionBar(
                     batch = batch,
                     selected = selectedSchedules,
@@ -1215,21 +1323,6 @@ fun ScheduleScreen(
                         }
                     },
                 )
-            }
-            }
-            } else {
-                ScheduleDayPage(
-                    schedules = allSchedules,
-                    showBackgroundServices = showBackgroundServices,
-                    serverNow = state.serverNow,
-                    zone = ZoneId.systemDefault(),
-                    onOpen = { schedule -> openDetail(schedule, false, null) },
-                    onMore = { actionTarget = it },
-                    onGoRoutines = { tabIndex = TAB_ROUTINES },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-                }
             }
         }
     }
@@ -1623,7 +1716,7 @@ fun ScheduleScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = MaterialTheme.spacing.xxxl, end = MaterialTheme.spacing.xxxl, top = MaterialTheme.spacing.md),
                 )
-                ScheduleTopTabs(
+                PillTabs(
                     labels = listOf(
                         stringResource(R.string.schedule_scope_active),
                         stringResource(R.string.schedule_scope_paused),
@@ -1635,7 +1728,10 @@ fun ScheduleScreen(
                             if (index == 0) ScheduleScope.ACTIVE else ScheduleScope.PAUSED,
                         )
                     },
-                    animationsEnabled = animationsEnabled,
+                    itemMinHeight = 36.dp,
+                    itemTouchHeight = 48.dp,
+                    itemVerticalPadding = 6.dp,
+                    trackVerticalPadding = 4.dp,
                     modifier = Modifier.padding(start = MaterialTheme.spacing.xxxl, end = MaterialTheme.spacing.xxxl, top = MaterialTheme.spacing.md),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -1821,6 +1917,7 @@ private fun ScheduleDayPage(
     onOpen: (Schedule) -> Unit,
     onMore: (Schedule) -> Unit,
     onGoRoutines: () -> Unit,
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     // 后台服务默认不进时间页（206）；开关打开后才参与时间轴、周点与「接下来」。
@@ -1856,7 +1953,7 @@ private fun ScheduleDayPage(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = MaterialTheme.spacing.xxl)
-            .padding(top = MaterialTheme.spacing.xs, bottom = 96.dp),
+            .padding(top = topContentPadding + MaterialTheme.spacing.xs, bottom = 96.dp),
     ) {
         nextUp?.let { upcoming ->
             NextUpCard(
@@ -1912,16 +2009,21 @@ private fun NextUpCard(
     val relative = nextUpRelativeText(nextUp, serverNow)
     val whenText = scheduleDateTimeLabel(nextUp.nextAt, serverNow, zone)
     val text = "$label · $whenText · ${nextUp.schedule.displayTitle()} · $relative"
-    PlainSurface(
-        color = scheduleCardSurface(),
-        border = hapiCardBorder(),
-        shape = RoundedCornerShape(MaterialTheme.radii.bubble),
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(MaterialTheme.radii.bubble)
+    ScheduleGlassSurface(
+        shape = shape,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button) { onClick() }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                ) { onClick() }
+                .hapiPressScale(interaction, pressedScale = HAPI_PRESS_SCALE_LARGE, glowShape = shape)
                 .heightIn(min = 64.dp)
                 .padding(horizontal = MaterialTheme.spacing.xxl, vertical = MaterialTheme.spacing.xl)
                 .clearAndSetSemantics {
@@ -2329,9 +2431,7 @@ private fun TimelineRow(
         if (showSource) append("，").append(sourceLabel)
         append("，").append(statusLabel)
     }
-    PlainSurface(
-        color = scheduleCardSurface(),
-        border = hapiCardBorder(),
+    ScheduleGlassSurface(
         shape = RoundedCornerShape(MaterialTheme.radii.bubble),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -2484,6 +2584,7 @@ private fun ScheduleList(
     onCreate: () -> Unit = {},
     onShowActive: () -> Unit = {},
     onShowAll: () -> Unit = {},
+    topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 160.dp,
 ) {
     val zone = ZoneId.systemDefault()
@@ -2534,7 +2635,7 @@ private fun ScheduleList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = bottomContentPadding),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
     ) {
         if (
             query.isNotBlank() &&
@@ -2977,9 +3078,7 @@ private fun ScheduleGroupCard(
         slots.clear()
         slots.addAll(next)
     }
-    PlainSurface(
-        color = scheduleCardSurface(),
-        border = hapiCardBorder(),
+    ScheduleGlassSurface(
         shape = shape,
         modifier = Modifier
             .fillMaxWidth()
@@ -3070,11 +3169,22 @@ private fun SectionHeaderRow(
     onClick: () -> Unit,
     topPadding: Dp = 20.dp,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = Motion.Springs.smooth<Float>(),
+        label = "schedule-section-chevron",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(schedulePageSurface())
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .hapiPressScale(interaction, pressedScale = HAPI_PRESS_SCALE_LARGE)
             .heightIn(min = 48.dp)
             .padding(start = MaterialTheme.spacing.xxl, end = MaterialTheme.spacing.xxl, top = topPadding, bottom = MaterialTheme.spacing.md)
             .semantics(mergeDescendants = true) {
@@ -3094,9 +3204,10 @@ private fun SectionHeaderRow(
                 .semantics { heading() },
         )
         Icon(
-            imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            imageVector = Icons.Filled.KeyboardArrowDown,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.rotate(chevronRotation),
         )
     }
 }
@@ -3254,19 +3365,24 @@ internal fun ScheduleRow(
                 )
             }
         }
+        val isGlass = MaterialTheme.hapi.glassSurface != null
+        val rowShape = if (embedded) RectangleShape else RoundedCornerShape(MaterialTheme.radii.bubble)
+        // 组内行静止时透明，透出外层 ScheduleGroupCard 的轻玻璃面；
+        // 向右拖动时铺不透明底色，避免右滑显现层从半透明行里透出来。
+        val dragging = swipeOffset.value > 0f
+        val rowColor = when {
+            embedded && !dragging -> Color.Transparent
+            embedded && isGlass -> hapiGlassMaterial().fill.compositeOver(MaterialTheme.colorScheme.background)
+            !embedded && isGlass -> Color.Transparent
+            else -> scheduleCardSurface()
+        }
         PlainSurface(
-            // 组内行必须自带不透明底色，否则右滑显现层（primaryContainer + 「隐藏」字）
-            // 会从透明行里透出来（210 实测）。
-            color = scheduleCardSurface(),
-            border = if (embedded) null else hapiCardBorder(),
-            // 组内行用直角底：行背景若带圆角，四角会漏出下面的右滑显现层（210 实测）。
-            shape = if (embedded) {
-                RectangleShape
-            } else {
-                RoundedCornerShape(MaterialTheme.radii.bubble)
-            },
+            color = rowColor,
+            border = if (embedded || isGlass) null else hapiCardBorder(),
+            shape = rowShape,
             modifier = Modifier
                 .fillMaxWidth()
+                .let { mod -> if (!embedded && isGlass) mod.hapiLightGlassCard(rowShape) else mod }
                 .alpha(if (ignored) 0.72f else 1f)
                 .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
                 .pointerInput(schedule.id, selectionMode, ignored) {
@@ -4553,9 +4669,7 @@ private fun ConversationCreateCard(
 ) {
     var text by rememberSaveable { mutableStateOf("") }
 
-    PlainSurface(
-        color = scheduleCardSurface(),
-        border = hapiCardBorder(),
+    ScheduleGlassSurface(
         shape = RoundedCornerShape(MaterialTheme.radii.bubble),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -4728,75 +4842,6 @@ private fun outputText(schedule: Schedule, zone: ZoneId): String {
  * 「例程管家」固定卡片（2026-11-24）：未设置显示创建入口；已设置点开聊天。
  * 在线 = 管家会话的 CLI 进程还活着。
  */
-/** 时间/任务页签：无大底，选中浅中性底 + 主色字；视觉 36，触点 48。 */
-@Composable
-private fun ScheduleTopTabs(
-    labels: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    animationsEnabled: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val selectedBackground = MaterialTheme.colorScheme.onSurface.copy(
-        alpha = if (MaterialTheme.hapi.isDark) 0.12f else 0.06f,
-    )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.xs),
-    ) {
-        labels.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            // 选中底色/文字色跟页签一起过渡，不再瞬变（Motion.effects = 颜色专用曲线）。
-            val tabBackground by animateColorAsState(
-                targetValue = if (selected) selectedBackground else Color.Transparent,
-                animationSpec = if (animationsEnabled) Motion.effects(Motion.Quick) else snap(),
-                label = "schedule-tab-bg-$index",
-            )
-            val tabContentColor by animateColorAsState(
-                targetValue = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                animationSpec = if (animationsEnabled) Motion.effects(Motion.Quick) else snap(),
-                label = "schedule-tab-fg-$index",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .selectable(
-                        selected = selected,
-                        role = Role.Tab,
-                        onClick = { if (!selected) onSelect(index) },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 36.dp)
-                        .clip(RoundedCornerShape(MaterialTheme.radii.small))
-                        .background(tabBackground)
-                        .padding(horizontal = MaterialTheme.spacing.xl),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else null,
-                        color = tabContentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
 // --------------------------------------------------------------- detail --
 
 @OptIn(ExperimentalMaterial3Api::class)

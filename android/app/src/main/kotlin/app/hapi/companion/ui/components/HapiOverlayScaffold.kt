@@ -38,6 +38,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -354,19 +355,16 @@ fun HapiOverlayScaffold(
                     Modifier
                         .fillMaxWidth()
                         .height(total)
-                        .background(
-                            Brush.verticalGradient(
-                                // 标题那一带必须压住下面的正文：0.62 时消息会
-                                // 透过标题（2026-12-12 浅色真机截图确认）；抬到
-                                // 0.82 后深色下仍能看出字的轮廓（同日复查），
-                                // 再抬到 0.93——只在羽化段化开，仍不是一块实心板。
+                        .drawWithCache {
+                            val brush = Brush.verticalGradient(
                                 0f to background.copy(alpha = topAlpha),
                                 statusStop to background.copy(alpha = statusAlpha),
                                 barStop to background.copy(alpha = barAlpha),
                                 midStop to background.copy(alpha = midAlpha),
                                 1f to background.copy(alpha = 0f),
-                            ),
-                        ),
+                            )
+                            onDrawBehind { drawRect(brush = brush) }
+                        },
                 )
             } else {
                 Box(Modifier.fillMaxWidth().height(barHeight).background(background))
@@ -385,23 +383,24 @@ fun HapiOverlayScaffold(
             val barStop = (barHeight.value / maskTotal.value).coerceIn(statusStop, 1f)
             val featherMidStop = ((barHeight.value + 14.dp.value) / maskTotal.value)
                 .coerceIn(barStop, 1f)
-            val topAlpha = if (debugTint) 0.96f else if (isDark) 0.92f else 0.94f
-            val statusAlpha = if (debugTint) 0.96f else if (isDark) 0.84f else 0.86f
-            val barAlpha = if (debugTint) 0.96f else if (isDark) 0.72f else 0.72f
-            val midAlpha = if (debugTint) 0.96f else if (isDark) 0.30f else 0.32f
+            val topAlpha = if (debugTint) 0.96f else if (isDark) 0.98f else 0.98f
+            val statusAlpha = if (debugTint) 0.96f else if (isDark) 0.94f else 0.95f
+            val barAlpha = if (debugTint) 0.96f else if (isDark) 0.86f else 0.88f
+            val midAlpha = if (debugTint) 0.96f else if (isDark) 0.42f else 0.45f
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(maskTotal)
-                    .background(
-                        Brush.verticalGradient(
+                    .drawWithCache {
+                        val brush = Brush.verticalGradient(
                             0f to maskColor.copy(alpha = topAlpha),
                             statusStop to maskColor.copy(alpha = statusAlpha),
                             barStop to maskColor.copy(alpha = barAlpha),
                             featherMidStop to maskColor.copy(alpha = midAlpha),
                             1f to Color.Transparent,
-                        ),
-                    ),
+                        )
+                        onDrawBehind { drawRect(brush = brush) }
+                    },
             )
         }
 

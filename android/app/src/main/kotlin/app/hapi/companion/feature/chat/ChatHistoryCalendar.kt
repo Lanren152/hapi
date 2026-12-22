@@ -237,7 +237,7 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(day: CalendarDay
                 Text(
                     text = day.dayOfMonth.toString(),
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (day.hasMessages || day.isToday) FontWeight.Medium else FontWeight.Normal,
+                    fontWeight = if (day.hasMessages || day.isToday) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
                         // 今天压在实心主色圆上，用 onPrimary（深色主题是深绿字），
                         // 白色在深色主题的 #46B87A 上只有约 2.5:1（2026-11-06）。

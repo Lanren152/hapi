@@ -822,8 +822,11 @@ class HapiApi internal constructor(
         request("GET", url("api", "machines", machineId, "claude-models").build())
 
     /** `GET /api/machines/:id/agy-models` — Antigravity model catalog (RPC-wrapped). */
-    override suspend fun getMachineAgyModels(machineId: String): AgyModelsResponse =
-        request("GET", url("api", "machines", machineId, "agy-models").build())
+    override suspend fun getMachineAgyModels(machineId: String, refresh: Boolean): AgyModelsResponse {
+        val builder = url("api", "machines", machineId, "agy-models")
+        if (refresh) builder.addQueryParameter("refresh", "true")
+        return request("GET", builder.build())
+    }
 
     /** `GET /api/machines/:id/provider-usage` — remaining quota windows (RPC-wrapped). */
     override suspend fun getMachineProviderUsage(

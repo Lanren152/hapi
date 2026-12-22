@@ -668,7 +668,7 @@ describe('SDKToLogConverter', () => {
             expect(turn1?.message?.usage?.context_window).toBe(1_000_000)
         })
 
-        it('uses get_context_usage over the alias seed and over a later result (1M disabled / autoCompactWindow)', () => {
+        it('uses get_context_usage over the alias seed, but prefers a later result.modelUsage contextWindow', () => {
             const seededConverter = new SDKToLogConverter({
                 ...context,
                 selectedModel: 'fable'
@@ -685,9 +685,9 @@ describe('SDKToLogConverter', () => {
             expect((seededConverter.convert(makeAssistantMessage()) as any)?.message?.usage?.context_window).toBe(1_000_000)
             expect(seededConverter.currentContextWindow()).toBe(1_000_000)
 
-            seededConverter.applyContextUsage('claude-fable-5-1', 200_000)
-            expect((seededConverter.convert(makeAssistantMessage()) as any)?.message?.usage?.context_window).toBe(200_000)
-            expect(seededConverter.currentContextWindow()).toBe(200_000)
+            seededConverter.applyContextUsage('claude-fable-5-1', 400_000)
+            expect((seededConverter.convert(makeAssistantMessage()) as any)?.message?.usage?.context_window).toBe(400_000)
+            expect(seededConverter.currentContextWindow()).toBe(400_000)
 
             seededConverter.convert({
                 type: 'result',
@@ -700,8 +700,8 @@ describe('SDKToLogConverter', () => {
                 session_id: 'session-7c',
                 modelUsage: { 'claude-fable-5-1': { contextWindow: 1_000_000 } }
             } as SDKResultMessage)
-            expect((seededConverter.convert(makeAssistantMessage()) as any)?.message?.usage?.context_window).toBe(200_000)
-            expect(seededConverter.currentContextWindow()).toBe(200_000)
+            expect((seededConverter.convert(makeAssistantMessage()) as any)?.message?.usage?.context_window).toBe(1_000_000)
+            expect(seededConverter.currentContextWindow()).toBe(1_000_000)
         })
 
         it('seeds a conservative 200k when neither the bare init model nor a selectedModel hint indicates 1M, until result confirms it', () => {
