@@ -122,7 +122,7 @@
 | F45 | 公式与 Mermaid | 数学公式、流程图/时序图渲染 | `MathMermaidView.kt` |
 | F46 | 图片 | 内联图片、点击放大；连续生成的图片叠成微信式叠放卡：当前这张居中、邻居各露 7dp 直边、左右滑翻页、点开全屏从当前这张起翻；两张以上时正面图右上角显示 `x / N` 页码 | `GeneratedImageBlockView.kt`、`HapiPageFraction.kt`、`Markdown.kt`、`media_*` |
 | F47 | 生成媒体 | 生成的图/视频/音频内联预览、播放、下载、分享；音频卡与卡内播放键同一状态，多张卡同一时刻只放一条（起播第二张自动暂停第一张），读屏播报播放/暂停/加载中 | `GeneratedMediaViews.kt` |
-| F48 | 富卡片（rich block） | metrics / 图表 / 表格 / 对比 / 时间线 / 排名 / 行动按钮 / 引用 / 二维码 / 产物卡 | `RichBlockView.kt`、`shared/src/richBlock.ts` |
+| F48 | 富卡片（rich block） | metrics / 图表 / 表格 / 对比 / 时间线 / 排名 / 行动按钮 / 引用 / 二维码 / 产物卡；一次性 choice / confirm 卡发送后锁定，并按聊天历史保持已发送状态（滚出屏幕、切会话、重进都不再可点） | `RichBlockView.kt`、`RichBlock.kt`、`shared/src/richBlock.ts` |
 | F49 | 文件下载卡 | 大文件生成 https 链接卡；卡片出现即自动下载到本地副本（默认仅 Wi-Fi），退聊天页/换线路不中断，换线路失败自动重试新线路；整行点按打开，图标保存到系统下载（从本地副本复制）或分享 | `cli` send_file + `/api/shared-files`、`SharedFileStore.kt` |
 | F50 | Artifact HTML | 沙箱内预览 HTML 产物，脚本/外链默认关闭 | `HtmlSandbox.kt` |
 | F51 | 工具卡 | 工具调用分组、状态（运行/完成/失败）、输入输出折叠、diff 展示 | `ToolCallBlockView.kt`、`DiffView.kt` |

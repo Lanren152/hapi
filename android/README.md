@@ -78,7 +78,10 @@ pairing and features currently available through the web.
   when a format has no preview), link cards open the URL, and HTML artifacts
   render as a full WebView page. Copying assistant text strips Markdown/HTML
   images, linked or reference images and `gallery` cards while keeping prose,
-  data-card summaries, inline code and fenced code.
+  data-card summaries, inline code and fenced code. One-shot `choice` / `confirm`
+  cards lock after sending and stay locked from transcript history (the next
+  real user reply after the carrying agent turn) when the list recycles or the
+  session is reopened.
 - **Routing and schedules:** automatic route selection across LAN / Tailscale /
   VPS origins ranks by measured health and latency, fails over on consecutive
   misses, and pauses speed switches during active generation or transfers.

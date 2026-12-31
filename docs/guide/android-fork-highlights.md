@@ -189,7 +189,10 @@ Steering works end to end:
   after uploads settle.
 - 22 native `hapi-block` card types and 15 `openui` generative-UI components;
   file/link cards open in-app previews (HTML artifacts use a full WebView),
-  and video playback continues when the list scrolls.
+  and video playback continues when the list scrolls. One-shot `choice` /
+  `confirm` cards lock after sending and derive that locked state from the
+  next real user reply in transcript history, so an answered card stays
+  disabled after list recycling, session switches or reopening the chat.
 - The status-bar permission entry opens an Allow/Deny sheet backed by
   `agentState.requests`, so pending requests stay actionable when their card
   is not rendered in the chat (agy/MCP requests, window trimming).

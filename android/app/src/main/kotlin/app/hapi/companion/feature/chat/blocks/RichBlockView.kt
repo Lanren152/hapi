@@ -45,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -130,6 +132,13 @@ import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+
+/**
+ * 当前 Agent 回合之后的下一条真实用户回复（由转录分组按历史算出）。
+ * 非空时一次性 `choice` / `confirm` 卡片按已发送锁定，避免列表回收、切会话或
+ * 重进后本地 remember 状态丢失，已经选过的卡片又变回可点。
+ */
+val LocalRichBlockResolvedMessage = compositionLocalOf<String?> { null }
 
 /** Active hub origin, used to keep shared-file downloads on LAN / Tailscale. */
 internal val LocalChatHubUrl = staticCompositionLocalOf<String?> { null }
@@ -2455,9 +2464,11 @@ private fun RichActions(block: RichBlock.Actions, onAction: ((String) -> Unit)?)
  */
 @Composable
 private fun RichChoice(block: RichBlock.Choice, onAction: ((String) -> Unit)?) {
-    var sent by remember(block) { mutableStateOf<String?>(null) }
-    var draft by remember(block) { mutableStateOf("") }
-    val canSend = onAction != null && sent == null
+    val resolvedMessage = LocalRichBlockResolvedMessage.current
+    var sent by rememberSaveable(block) { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable(block) { mutableStateOf("") }
+    val sentMessage = sent ?: resolvedMessage
+    val canSend = onAction != null && sentMessage == null
     RichCard {
         block.title?.let {
             Text(
@@ -2491,14 +2502,14 @@ private fun RichChoice(block: RichBlock.Choice, onAction: ((String) -> Unit)?) {
                     text = option.label,
                     onClick = send,
                     enabled = canSend,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("rich-choice-option-${option.id}"),
                 )
             } else {
                 HapiSecondaryButton(
                     text = option.label,
                     onClick = send,
                     enabled = canSend,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("rich-choice-option-${option.id}"),
                 )
             }
             option.description?.let {
@@ -2533,10 +2544,10 @@ private fun RichChoice(block: RichBlock.Choice, onAction: ((String) -> Unit)?) {
                     }
                 },
                 enabled = canSend && draft.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("rich-choice-send"),
             )
         }
-        sent?.let { message ->
+        sentMessage?.let { message ->
             Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.rich_choice_sent, message),
@@ -2544,6 +2555,7 @@ private fun RichChoice(block: RichBlock.Choice, onAction: ((String) -> Unit)?) {
                 color = MaterialTheme.hapi.hint,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag("rich-choice-sent")
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -2553,8 +2565,10 @@ private fun RichChoice(block: RichBlock.Choice, onAction: ((String) -> Unit)?) {
 /** 危险动作确认：取消在左、先落焦点；确认默认危险色。 */
 @Composable
 private fun RichConfirm(block: RichBlock.Confirm, onAction: ((String) -> Unit)?) {
-    var sent by remember(block) { mutableStateOf<String?>(null) }
-    val canSend = onAction != null && sent == null
+    val resolvedMessage = LocalRichBlockResolvedMessage.current
+    var sent by rememberSaveable(block) { mutableStateOf<String?>(null) }
+    val sentMessage = sent ?: resolvedMessage
+    val canSend = onAction != null && sentMessage == null
     val cancelLabel = block.cancelLabel ?: stringResource(R.string.rich_confirm_cancel)
     fun fire(message: String) {
         if (!canSend) return
@@ -2598,7 +2612,7 @@ private fun RichConfirm(block: RichBlock.Confirm, onAction: ((String) -> Unit)?)
             text = cancelLabel,
             onClick = { fire(block.cancelMessage ?: cancelLabel) },
             enabled = canSend,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("rich-confirm-cancel"),
         )
         Spacer(Modifier.height(8.dp))
         val confirm = { fire(block.confirmMessage) }
@@ -2608,17 +2622,17 @@ private fun RichConfirm(block: RichBlock.Confirm, onAction: ((String) -> Unit)?)
                 onClick = confirm,
                 enabled = canSend,
                 contentColor = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("rich-confirm-confirm"),
             )
         } else {
             HapiPrimaryButton(
                 text = block.confirmLabel,
                 onClick = confirm,
                 enabled = canSend,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("rich-confirm-confirm"),
             )
         }
-        sent?.let { message ->
+        sentMessage?.let { message ->
             Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.rich_choice_sent, message),
@@ -2626,6 +2640,7 @@ private fun RichConfirm(block: RichBlock.Confirm, onAction: ((String) -> Unit)?)
                 color = MaterialTheme.hapi.hint,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag("rich-confirm-sent")
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }

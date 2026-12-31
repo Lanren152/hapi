@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import kotlin.math.sin
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.blocks.AgentEventBlockView
 import app.hapi.companion.feature.chat.blocks.ImageStackView
+import app.hapi.companion.feature.chat.blocks.LocalRichBlockResolvedMessage
 import app.hapi.companion.feature.chat.blocks.OrchestratorNoticeDeck
 import app.hapi.companion.ui.markdown.MarkdownPiece
 import app.hapi.companion.ui.theme.Motion
@@ -156,11 +158,13 @@ internal fun TurnPieceView(
                         // 纯过程回合（无正文、无交互卡）在尾行展示「过程 · N 步」，正文区域留空。
                     }
                     piece != null && block is AgentTextBlock -> {
-                        MarkdownPiece(
-                            text = block.text,
-                            index = piece,
-                            modifier = Modifier.fillMaxWidth().padding(6.dp),
-                        )
+                        CompositionLocalProvider(LocalRichBlockResolvedMessage provides item.resolvedActionMessage) {
+                            MarkdownPiece(
+                                text = block.text,
+                                index = piece,
+                                modifier = Modifier.fillMaxWidth().padding(6.dp),
+                            )
+                        }
                     }
                     item.imageStack != null -> ImageStackView(
                         images = item.imageStack,

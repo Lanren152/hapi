@@ -101,6 +101,7 @@ import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.companion.ui.components.HapiTextButton
 import app.hapi.companion.feature.chat.blocks.OrchestratorNoticeDeck
 import app.hapi.companion.feature.chat.blocks.isDeckableOrchestratorNotice
+import app.hapi.companion.feature.chat.blocks.isOrchestratorNote
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.ToolCallBlock
@@ -149,6 +150,30 @@ data class SingleItem(val block: VisibleChatBlock) : TranscriptItem {
 }
 
 /**
+ * 为每个 Agent 正文块找它之后的下一条真实用户回复，供 hapi-block 的一次性
+ * `choice` / `confirm` 卡片按历史锁定。子会话回执、同级窗口消息不算用户回复；
+ * 失败或排队中的本机用户消息也算（气泡还在，卡片不应重新可点）。
+ */
+internal fun resolvedRichActionOutcomes(blocks: List<VisibleChatBlock>): Map<String, String> {
+    val pending = mutableListOf<String>()
+    val outcomes = HashMap<String, String>()
+    for (block in blocks) {
+        when (block) {
+            is AgentTextBlock -> pending += block.id
+            is UserTextBlock -> {
+                val reply = block.text.trim()
+                if (reply.isNotEmpty() && !block.meta.isOrchestratorNote() && parsePeerStamp(block.meta) == null) {
+                    pending.forEach { outcomes[it] = reply }
+                    pending.clear()
+                }
+            }
+            else -> Unit
+        }
+    }
+    return outcomes
+}
+
+/**
  * 连续多条子会话终态回执和同级窗口消息收成一册（2026-12-30）。
  * 只有两条以上才成册；单条仍走 [SingleItem]，等待授权、未知通知和带附件消息不参与合并。
  */
@@ -186,6 +211,11 @@ data class TurnPieceItem(
     val imageStack: List<GeneratedImageBlock>? = null,
     /** 非空 = 插入当前回合的连续回执/同级消息；block 是其中最新的一条。 */
     val noticeDeck: List<UserTextBlock>? = null,
+    /**
+     * 该回合之后下一条真实用户回复的文本。非空时 choice / confirm 富卡片按已发送锁定，
+     * 翻出屏幕再滚回来、切会话重进也不会重新变成可点。
+     */
+    val resolvedActionMessage: String? = null,
     /** 本回合被收进二/三级的总过程步数（>0 时尾行显示「过程 · N 步」）。 */
     val processStepCount: Int = 0,
     /** true = 正在运行的纯过程回合，展示轻量跳动三点等待态。 */
@@ -313,6 +343,7 @@ internal fun groupTranscriptItems(
 ): List<TranscriptItem> {
     // 行 id 就是 key：重复 id 会让 LazyColumn 直接抛异常闪退（重放/窗口合并会重复投递）。
     val unique = blocks.distinctById { it.stableId }
+    val actionOutcomes = resolvedRichActionOutcomes(unique)
     val result = mutableListOf<TranscriptItem>()
     val turn = mutableListOf<TurnUnit>()
     val noticeDeck = mutableListOf<UserTextBlock>()
@@ -388,6 +419,7 @@ internal fun groupTranscriptItems(
                 lastActivityAt = latestActivity,
                 imageStack = unit.imageStack,
                 noticeDeck = visibleDeck,
+                resolvedActionMessage = (unit.block as? AgentTextBlock)?.id?.let(actionOutcomes::get),
                 processStepCount = processStepCount,
                 waitingDots = unit.waitingDots,
                 processOnly = unit.processOnly,
