@@ -139,6 +139,7 @@ describe('richBlockSummary', () => {
             '2024 | 160 | +33.3%',
             '2025 | 210 | +31.3%',
         ].join('\n'))
+        expect(richBlockSummary(parse(readFixture('gallery.json')))).toBe('')
     })
 })
 
@@ -171,6 +172,61 @@ describe('richBlockCopyText', () => {
         const parts = splitRichBlockMarkdown(plain)
         expect(parts).toHaveLength(1)
         expect(parts[0]?.kind).toBe('markdown')
+    })
+
+    it('strips markdown images and html img tags but keeps code spans and fenced code', () => {
+        const markdown = [
+            '看这两张图：',
+            '',
+            '![现场照片](https://example.com/site-1.jpg "上午")',
+            '',
+            '<img src="https://example.com/site-2.jpg" alt="配电间" />',
+            '',
+            '这里是[年报](https://example.com/report)链接，`![保留](url)` 保持原样。',
+            '',
+            '```md',
+            '![代码里的图片](https://example.com/in-code.png)',
+            '```',
+        ].join('\n')
+        expect(richBlockCopyText(markdown)).toBe([
+            '看这两张图：',
+            '',
+            '这里是[年报](https://example.com/report)链接，`![保留](url)` 保持原样。',
+            '',
+            '```md',
+            '![代码里的图片](https://example.com/in-code.png)',
+            '```',
+        ].join('\n'))
+    })
+
+    it('drops inline, reference and html images without leaving stray spacing', () => {
+        expect(richBlockCopyText('请看 ![示意图](https://example.com/a.png) 后面。')).toBe('请看后面。')
+        expect(richBlockCopyText('A ![img](a.png) B')).toBe('A B')
+        expect(richBlockCopyText('前文\n![图](https://example.com/a.png)\n后文')).toBe('前文\n后文')
+        expect(richBlockCopyText('查看 <img src="a.png" alt="图" /> 详情')).toBe('查看详情')
+        expect(richBlockCopyText('点击[![现场照片](https://example.com/a.jpg)](https://example.com/photo)查看')).toBe('点击查看')
+        expect(richBlockCopyText('> ![引用图](https://example.com/quote.png)\n\n正文')).toBe('正文')
+        expect(richBlockCopyText('- ![列表图](https://example.com/list.png)\n- 保留条目')).toBe('- 保留条目')
+
+        const reference = [
+            '参考图：',
+            '',
+            '![街景][street]',
+            '',
+            '[street]: https://example.com/street.jpg "街景标题"',
+            '',
+            '继续。',
+        ].join('\n')
+        expect(richBlockCopyText(reference)).toBe('参考图：\n\n继续。')
+    })
+
+    it('omits gallery cards from copy text', () => {
+        const markdown = `前面的说明。\n\n${fence(readFixture('gallery.json'))}\n\n后面的结论。`
+        const copy = richBlockCopyText(markdown)
+        expect(copy).toBe('前面的说明。\n\n后面的结论。')
+        expect(copy).not.toContain('现场照片')
+        expect(copy).not.toContain('东侧入口')
+        expect(copy).not.toContain('example.com')
     })
 })
 

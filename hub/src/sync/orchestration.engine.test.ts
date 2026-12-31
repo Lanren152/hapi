@@ -115,6 +115,53 @@ describe('SyncEngine orchestration notifications', () => {
         }
     })
 
+    it('steers a child receipt into an actively steerable parent turn', async () => {
+        const store = new Store(':memory:')
+        const io = { of: () => ({ to: () => ({ emit() {} }) }) }
+        const engine = new SyncEngine(store, io as never, new RpcRegistry(), { broadcast() {} } as never)
+
+        try {
+            const parent = engine.getOrCreateSession(
+                'parent-steer-tag',
+                { path: '/work/parent', host: 'localhost', flavor: 'claude', machineId: 'machine-1' },
+                null,
+                'default'
+            )
+            const live = engine.getSession(parent.id)!
+            live.active = true
+            live.thinking = true
+            live.agentState = { steeringActive: true } as never
+
+            const deliveries: Array<{ text: string; localId?: string | null }> = []
+            const steered: string[] = []
+            ;(engine as unknown as {
+                sendMessage: (sessionId: string, payload: { text: string; localId?: string | null }) => Promise<void>
+            }).sendMessage = async (_sessionId, payload) => {
+                deliveries.push(payload)
+            }
+            ;(engine as unknown as {
+                steerQueuedMessage: (sessionId: string, messageId: string) => Promise<unknown>
+            }).steerQueuedMessage = async (_sessionId, messageId) => {
+                steered.push(messageId)
+                return { status: 'steered', localId: messageId }
+            }
+
+            ;(engine as unknown as {
+                deliverChildNotification: (notice: { parentSessionId: string; text: string }) => void
+            }).deliverChildNotification({
+                parentSessionId: parent.id,
+                text: '[子会话完成] 「甲」(child-1) 完成了一轮工作。\n摘要：完成。'
+            })
+            await new Promise((resolve) => setTimeout(resolve, 0))
+
+            expect(deliveries).toHaveLength(1)
+            expect(deliveries[0]?.localId).toMatch(/^orchestrator-/)
+            expect(steered).toEqual([deliveries[0]?.localId ?? ''])
+        } finally {
+            engine.stop()
+        }
+    })
+
     it('does not notify for sessions without a parent', () => {
         const store = new Store(':memory:')
         const io = { of: () => ({ to: () => ({ emit() {} }) }) }

@@ -50,6 +50,7 @@ import kotlin.math.sin
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.blocks.AgentEventBlockView
 import app.hapi.companion.feature.chat.blocks.ImageStackView
+import app.hapi.companion.feature.chat.blocks.OrchestratorNoticeDeck
 import app.hapi.companion.ui.markdown.MarkdownPiece
 import app.hapi.companion.ui.theme.Motion
 import app.hapi.companion.ui.theme.hapi
@@ -165,12 +166,17 @@ internal fun TurnPieceView(
                         images = item.imageStack,
                         modifier = Modifier.fillMaxWidth().padding(6.dp),
                     )
+                    item.noticeDeck != null -> OrchestratorNoticeDeck(
+                        blocks = item.noticeDeck,
+                        modifier = Modifier.fillMaxWidth().padding(6.dp),
+                    )
                     block is AgentEventBlock -> AgentEventBlockView(block)
                     else -> ChatBlockCard(
                         block = block,
                         basePath = basePath,
                         processSteps = processSteps,
                         flat = true,
+                        onMore = onMore,
                     )
                 }
             }

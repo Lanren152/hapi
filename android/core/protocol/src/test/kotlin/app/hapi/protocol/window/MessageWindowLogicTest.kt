@@ -5,6 +5,7 @@ import app.hapi.protocol.wire.MessagesPage
 import app.hapi.protocol.wire.OptionalField
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -33,6 +34,37 @@ class MessageWindowLogicTest {
             },
         ),
     )
+
+    @Test
+    fun `markConsumed records live steered marker and later echoes preserve it`() {
+        val local = WindowMessage(
+            wire = DecryptedMessage(
+                id = "srv-1",
+                seq = 1,
+                localId = "local-1",
+                createdAt = 1000,
+                invokedAt = OptionalField.Present(null),
+                content = buildJsonObject {
+                    put("role", "user")
+                    put("content", buildJsonObject {
+                        put("type", "text")
+                        put("text", "插入当前回合")
+                    })
+                },
+            ),
+        )
+        val previous = MessageWindowLogic.createState("s").copy(messages = listOf(local))
+
+        val next = MessageWindowLogic.markConsumed(previous, listOf("local-1"), 2000, steered = true)
+        val consumed = next.messages.single()
+        assertEquals(2000L, consumed.invokedAtOrNull)
+        assertTrue(consumed.steered)
+
+        // A later refetch/echo omits the live-only marker; the in-window row keeps it.
+        val echo = WindowMessage(consumed.wire)
+        val merged = MessageMerge.mergeMessages(next.messages, listOf(echo))
+        assertTrue(merged.single().steered)
+    }
 
     @Test
     fun `mergeRefreshedRow swaps content in place and keeps order`() {

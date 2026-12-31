@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat
 
+import app.hapi.companion.ui.markdown.richBlockCopyText
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.ChatBlock
 import app.hapi.protocol.chat.CliOutputBlock
@@ -27,7 +28,8 @@ internal fun responseCopyText(blocks: List<VisibleChatBlock>): String =
         .joinToString("\n\n")
 
 private fun copyablePart(block: VisibleChatBlock): String? = when (block) {
-    is AgentTextBlock -> block.text
+    // 对齐网页 getAssistantCopyText：卡片转摘要，图片卡与 Markdown 图片语法不进复制文本。
+    is AgentTextBlock -> richBlockCopyText(block.text)
     // 终端输出只有 assistant 来源算回复正文；user 来源是读者自己贴进去的命令。
     is CliOutputBlock -> block.text.takeIf { block.source != "user" }
     is CodexReviewBlock -> formatCodexReviewText(block.review)

@@ -51,6 +51,8 @@ enum class MessageStatus(val wire: String) {
 data class WindowMessage(
     val wire: DecryptedMessage,
     val status: MessageStatus? = null,
+    /** Live-only marker: this row was steered into an active turn (web `steered`). */
+    val steered: Boolean = false,
 ) {
     val id: String get() = wire.id
     val seq: Long? get() = wire.seq
@@ -77,6 +79,8 @@ data class WindowMessage(
     /** Copy with `invokedAt` stamped to an explicit number. */
     fun withInvokedAt(invokedAt: Long): WindowMessage =
         copy(wire = wire.copy(invokedAt = OptionalField.Present(invokedAt)))
+
+    fun withSteered(): WindowMessage = if (steered) this else copy(steered = true)
 }
 
 fun DecryptedMessage.asWindowMessage(status: MessageStatus? = null): WindowMessage =

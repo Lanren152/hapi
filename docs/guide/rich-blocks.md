@@ -134,6 +134,11 @@ code blocks and `render_block` rejects with a field path error.
   sit side by side (secondary left, primary/danger right), three or more stack
   full width. Labels longer than about six Chinese characters (or twelve other
   characters) fall back to the stacked layout instead of clipping.
+- **Copy text** keeps prose, text summaries of data cards, inline code and
+  fenced code. It drops Markdown images (`![...]`, reference and linked
+  images), HTML `<img>` tags and `gallery` cards, collapses blank-line runs
+  left by removed images, and leaves code fences unchanged. Android
+  (`richBlockCopyText`) and web share the same rules.
 - **Fallback** is deliberate: unknown, oversized or malformed blocks stay in the
   original Markdown stream and render as ordinary code blocks. Raw messages are
   never rewritten, so copy, quote and fork keep working.

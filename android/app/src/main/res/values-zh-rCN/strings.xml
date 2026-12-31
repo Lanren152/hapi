@@ -470,6 +470,7 @@
     <string name="chat_composer_send">发送</string>
     <string name="chat_composer_abort">中止当前回合</string>
     <string name="chat_send_steer">发送并插入当前回合</string>
+    <string name="chat_steered_into_turn">↳ 已插入当前回合</string>
     <string name="chat_queued_one">1 条队列消息</string>
     <string name="chat_queued_many">%1$d 条队列消息</string>
     <string name="chat_queued_scheduled">定时发送 · %1$s</string>
@@ -921,6 +922,7 @@
     <string name="chat_image_stack_action_previous">上一张</string>
     <string name="image_load_failed">这张图片加载失败</string>
     <string name="image_page_indicator">%1$d / %2$d</string>
+    <string name="chat_page_fraction_total">/ %1$d</string>
     <string name="image_close">关闭</string>
     <string name="chat_markdown_image_open">查看大图</string>
     <string name="chat_markdown_image_alt_default">图片</string>
@@ -1168,6 +1170,20 @@
     <string name="chat_orchestrator_status_ended">已结束</string>
     <string name="chat_orchestrator_status_waiting">等待授权</string>
     <string name="chat_orchestrator_raw_toggle">查看原始通知</string>
+    <string name="chat_orchestrator_deck_action_next">下一张</string>
+    <string name="chat_orchestrator_deck_action_previous">上一张</string>
+    <string name="chat_orchestrator_deck_raw_expand">展开全文</string>
+    <string name="chat_orchestrator_deck_raw_collapse">收起全文</string>
+    <string name="chat_orchestrator_deck_collapse">收起消息册</string>
+    <string name="chat_orchestrator_deck_expand">展开消息册</string>
+    <string name="chat_orchestrator_deck_show_all">第 %1$d 张，共 %2$d 张，点按查看全部消息</string>
+    <string name="chat_orchestrator_deck_a11y_page">第 %1$d 张，共 %2$d 张</string>
+    <string name="chat_orchestrator_deck_collapsed">%1$d 条窗口消息 · %2$s</string>
+    <string name="chat_orchestrator_deck_collapsed_a11y">窗口消息 %1$d 条，第 %2$d 张，共 %3$d 张，%4$s，%5$s，点按展开</string>
+    <string name="chat_orchestrator_deck_sheet_title">窗口消息</string>
+    <string name="chat_orchestrator_deck_sheet_subtitle">共 %1$d 条 · 点一条跳到那一页</string>
+    <string name="chat_orchestrator_deck_current_page">当前页</string>
+    <string name="chat_peer_message_kind">同级消息</string>
     <string name="chat_peer_message_from">来自 %1$s</string>
     <string name="chat_peer_open">打开来源会话</string>
     <string name="settings_orchestration_permission">子会话权限</string>

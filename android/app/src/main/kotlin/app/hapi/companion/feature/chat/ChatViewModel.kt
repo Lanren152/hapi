@@ -1869,6 +1869,9 @@ class ChatViewModel(
             try {
                 api.sendMessage(sessionId, request)
                 store.updateStatus(localId, successStatus())
+                if (deliveryMode == "steer") {
+                    steerSubmittedMessage(localId)
+                }
                 true
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -2302,6 +2305,49 @@ class ChatViewModel(
             }
             setComposerText(merged.joinToString("\n\n"))
             composerFocusRequest.update { it + 1 }
+        }
+    }
+
+    /**
+     * After a composer "send & steer" submit, ask the CLI to fold the row into
+     * the active turn through the same RPC as the queued-bar Steer action.
+     * The hub stores non-Pi rows as durable queue rows first, so retry briefly
+     * while the CLI enqueues the just-emitted new-message update. Failure
+     * leaves the row queued and surfaces the steer error.
+     */
+    private suspend fun steerSubmittedMessage(localId: String) {
+        var lastError: String? = null
+        repeat(5) { attempt ->
+            val response = try {
+                api.steerMessage(sessionId, localId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                lastError = error.message
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.SteerFailed(lastError)))
+                return
+            }
+            when (response.status) {
+                "steered" -> return
+                "invoked" -> {
+                    val message = response.message
+                    val invokedLocalId = message?.localId
+                    val invokedAt = message?.invokedAtOrNull
+                    if (invokedLocalId != null && invokedAt != null) {
+                        awaitWindowStore().markConsumed(listOf(invokedLocalId), invokedAt)
+                    }
+                    return
+                }
+                else -> {
+                    lastError = response.error
+                    val retryable = response.error?.contains("Message not in queue", ignoreCase = true) == true
+                    if (!retryable || attempt == 4) {
+                        _events.tryEmit(ChatEvent.Notice(ChatNotice.SteerFailed(lastError)))
+                        return
+                    }
+                    delay(60L * (attempt + 1))
+                }
+            }
         }
     }
 
@@ -3299,8 +3345,11 @@ class ChatViewModel(
             // changes always allocate a new row instance (B-M2c contract).
             val bare = normalizeDecryptedMessage(message.wire)
             val rowStatus = message.status
-            val next = if (bare is NormalizedMessage.User && rowStatus != null) {
-                bare.copy(status = rowStatus.wire)
+            val next = if (bare is NormalizedMessage.User && (rowStatus != null || message.steered)) {
+                bare.copy(
+                    status = rowStatus?.wire ?: bare.status,
+                    steered = bare.steered || message.steered,
+                )
             } else {
                 bare
             }

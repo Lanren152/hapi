@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import kotlinx.serialization.json.contentOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -146,6 +145,14 @@ fun UserTextBlockView(
         probeId = block.id,
         onMore = onMore,
     ) {
+        if (block.steered) {
+            Text(
+                text = stringResource(R.string.chat_steered_into_turn),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+        }
         parentStamp?.let { stamp ->
             val open = app.hapi.companion.di.LocalSessionLinkOpener.current
             ParentChip(
@@ -468,13 +475,6 @@ private fun UserTextBlockPreview() {
             }
         }
     }
-}
-
-/** `meta.sentFrom == "orchestrator"` 判定；meta 是原始 wire JSON。 */
-private fun kotlinx.serialization.json.JsonElement?.isOrchestratorNote(): Boolean {
-    val obj = this as? kotlinx.serialization.json.JsonObject ?: return false
-    val value = obj["sentFrom"] as? kotlinx.serialization.json.JsonPrimitive ?: return false
-    return value.contentOrNull == "orchestrator"
 }
 
 /**

@@ -382,15 +382,17 @@ fun parseRichBlockFence(language: String?, code: String): RichBlockParseResult.S
  * existing Markdown pipeline renders them as ordinary fenced code blocks.
  * A fence without a closing line stays Markdown too.
  */
-/** Human-readable text for copy/share; strips raw hapi-block JSON. */
-fun richBlockCopyText(text: String): String =
-    splitRichBlockMarkdown(text).joinToString("") { part ->
+/** Human-readable text for copy/share; strips raw hapi-block JSON and image markup. */
+fun richBlockCopyText(text: String): String {
+    val pieces = splitRichBlockMarkdown(text).map { part ->
         when (part) {
-            is RichBlockDocumentPart.Markdown -> part.text
-            is RichBlockDocumentPart.Rich -> richBlockSummary(part.block)
-            is RichBlockDocumentPart.Ui -> openUiCopyText(part.source)
+            is RichBlockDocumentPart.Markdown -> stripMarkdownImages(part.text)
+            is RichBlockDocumentPart.Rich -> richBlockSummary(part.block).let { if (it.isEmpty()) "" else "$it\n" }
+            is RichBlockDocumentPart.Ui -> openUiCopyText(part.source).let { if (it.isEmpty()) "" else "$it\n" }
         }
-    }.trimEnd()
+    }
+    return normalizeCopySpacing(pieces.joinToString(""))
+}
 
 private fun richBlockSummary(block: RichBlock): String = when (block) {
     is RichBlock.Metric -> listOfNotNull(
@@ -494,10 +496,7 @@ private fun richBlockSummary(block: RichBlock): String = when (block) {
             append('\n')
         }
     }.trimEnd()
-    is RichBlock.Gallery -> listOfNotNull(
-        block.title,
-        block.items.joinToString(" / ") { it.caption ?: it.alt.orEmpty() },
-    ).joinToString("：")
+    is RichBlock.Gallery -> ""
     is RichBlock.Tags -> listOfNotNull(
         block.title,
         block.items.joinToString(" / ") { it.label },
@@ -598,6 +597,310 @@ private data class Fence(
 
 private val OPENING_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
 private val CLOSING_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})[ \t]*$""")
+
+private const val IMAGE_MARKER = '\u0000'
+private val IMAGE_GAP = Regex("[ \\t]*\u0000(?:[ \\t]*\u0000)*[ \\t]*")
+private val IMAGE_REFERENCE_DEFINITION = Regex("""^ {0,3}\[([^\]]+)\]:""")
+private val HTML_IMAGE_OPEN = Regex("""^<img(?=[\s/>])""", RegexOption.IGNORE_CASE)
+private val CJK_CHAR = Regex("[\\u3400-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af]")
+private val CLOSING_PUNCTUATION = Regex("""^[，。；：！？、,.;:!?)\]}>》」』】]""")
+private val OPENING_PUNCTUATION = Regex("""[（(\[【《「『<]$""")
+private val IMAGE_ONLY_PREFIX = Regex("""^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s*)?$""")
+private val WHITESPACE_RUN = Regex("""\s+""")
+
+private data class ParsedMarkdownImage(val end: Int, val referenceLabel: String? = null)
+
+private data class StrippedLine(
+    val text: String,
+    val referenceLabels: List<String>,
+    val changed: Boolean,
+)
+
+private data class ImageScanEntry(
+    val text: String,
+    val imageOnly: Boolean,
+    val referenceDefinition: String?,
+)
+
+private fun normalizeReferenceLabel(label: String): String =
+    label.trim().replace(WHITESPACE_RUN, " ").lowercase()
+
+private fun parseParenthesizedEnd(line: String, openParen: Int): Int {
+    var cursor = openParen + 1
+    var parens = 1
+    var quote: Char? = null
+    while (cursor < line.length) {
+        val char = line[cursor]
+        if (char == '\\') {
+            cursor += 2
+            continue
+        }
+        if (quote != null) {
+            if (char == quote) quote = null
+        } else if (char == '"' || char == '\'') {
+            quote = char
+        } else if (char == '(') {
+            parens += 1
+        } else if (char == ')') {
+            parens -= 1
+            if (parens == 0) return cursor + 1
+        }
+        cursor += 1
+    }
+    return -1
+}
+
+private fun findClosingBackticks(line: String, from: Int, runLength: Int): Int {
+    var index = from
+    while (index < line.length) {
+        if (line[index] != '`') {
+            index += 1
+            continue
+        }
+        var length = 1
+        while (line.getOrNull(index + length) == '`') length += 1
+        if (length == runLength) return index
+        index += length
+    }
+    return -1
+}
+
+private fun parseMarkdownImageAt(line: String, start: Int): ParsedMarkdownImage? {
+    // line[start] == '!' && line[start + 1] == '['
+    var index = start + 2
+    var depth = 1
+    while (index < line.length) {
+        val char = line[index]
+        if (char == '\\') {
+            index += 2
+            continue
+        }
+        if (char == '[') depth += 1
+        if (char == ']') {
+            depth -= 1
+            if (depth == 0) break
+        }
+        index += 1
+    }
+    if (depth != 0) return null
+    val alt = line.substring(start + 2, index)
+    val next = line.getOrNull(index + 1)
+    if (next == '(') {
+        val end = parseParenthesizedEnd(line, index + 1)
+        return if (end == -1) null else ParsedMarkdownImage(end)
+    }
+    if (next == '[') {
+        var cursor = index + 2
+        while (cursor < line.length) {
+            val char = line[cursor]
+            if (char == '\\') {
+                cursor += 2
+                continue
+            }
+            if (char == ']') {
+                val reference = line.substring(index + 2, cursor).trim()
+                return ParsedMarkdownImage(cursor + 1, reference.ifEmpty { alt })
+            }
+            cursor += 1
+        }
+        return null
+    }
+    return null
+}
+
+private fun findHtmlTagEnd(line: String, start: Int): Int {
+    var index = start + 1
+    var quote: Char? = null
+    while (index < line.length) {
+        val char = line[index]
+        if (quote != null) {
+            if (char == quote) quote = null
+        } else if (char == '"' || char == '\'') {
+            quote = char
+        } else if (char == '>') {
+            return index + 1
+        }
+        index += 1
+    }
+    return -1
+}
+
+private fun tidyImageMarkers(line: String): String {
+    val tidied = IMAGE_GAP.replace(line) { match ->
+        val range = match.range
+        val before = line.getOrNull(range.first - 1)
+        val after = line.getOrNull(range.last + 1)
+        if (before == null || after == null || before.isWhitespace() || after.isWhitespace()) {
+            ""
+        } else if (CLOSING_PUNCTUATION.containsMatchIn(after.toString()) ||
+            OPENING_PUNCTUATION.containsMatchIn(before.toString())
+        ) {
+            ""
+        } else if (CJK_CHAR.containsMatchIn(before.toString()) && CJK_CHAR.containsMatchIn(after.toString())) {
+            ""
+        } else {
+            " "
+        }
+    }
+    return tidied.trimEnd()
+}
+
+private fun stripImagesFromLine(line: String): StrippedLine {
+    val referenceLabels = mutableListOf<String>()
+    val output = StringBuilder()
+    var changed = false
+    var index = 0
+    while (index < line.length) {
+        val char = line[index]
+        if (char == '\\' && index + 1 < line.length) {
+            output.append(line[index]).append(line[index + 1])
+            index += 2
+            continue
+        }
+        if (char == '`') {
+            var runLength = 1
+            while (line.getOrNull(index + runLength) == '`') runLength += 1
+            val closing = findClosingBackticks(line, index + runLength, runLength)
+            if (closing == -1) {
+                output.append(line.substring(index, index + runLength))
+                index += runLength
+            } else {
+                output.append(line.substring(index, closing + runLength))
+                index = closing + runLength
+            }
+            continue
+        }
+        // Linked image: [![alt](src)](href) or [![alt][ref]][link]
+        if (char == '[' && line.getOrNull(index + 1) == '!' && line.getOrNull(index + 2) == '[') {
+            val image = parseMarkdownImageAt(line, index + 1)
+            if (image != null && line.getOrNull(image.end) == ']') {
+                val after = image.end + 1
+                var linkEnd = -1
+                if (line.getOrNull(after) == '(') {
+                    val end = parseParenthesizedEnd(line, after)
+                    if (end != -1) linkEnd = end
+                } else if (line.getOrNull(after) == '[') {
+                    var cursor = after + 1
+                    while (cursor < line.length) {
+                        val linkChar = line[cursor]
+                        if (linkChar == '\\') {
+                            cursor += 2
+                            continue
+                        }
+                        if (linkChar == ']') {
+                            linkEnd = cursor + 1
+                            break
+                        }
+                        cursor += 1
+                    }
+                }
+                if (linkEnd != -1) {
+                    changed = true
+                    image.referenceLabel?.let { referenceLabels += it }
+                    output.append(IMAGE_MARKER)
+                    index = linkEnd
+                    continue
+                }
+            }
+        }
+        if (char == '!' && line.getOrNull(index + 1) == '[') {
+            val image = parseMarkdownImageAt(line, index)
+            if (image != null) {
+                changed = true
+                image.referenceLabel?.let { referenceLabels += it }
+                output.append(IMAGE_MARKER)
+                index = image.end
+                continue
+            }
+        }
+        if (char == '<' && HTML_IMAGE_OPEN.containsMatchIn(line.substring(index))) {
+            val end = findHtmlTagEnd(line, index)
+            if (end != -1) {
+                changed = true
+                output.append(IMAGE_MARKER)
+                index = end
+                continue
+            }
+        }
+        output.append(char)
+        index += 1
+    }
+    if (!changed) return StrippedLine(line, referenceLabels, false)
+    return StrippedLine(tidyImageMarkers(output.toString()), referenceLabels, true)
+}
+
+/**
+ * Drop Markdown image syntax and HTML `<img>` tags from copy text, while
+ * leaving fenced code blocks and inline code spans untouched.
+ */
+private fun stripMarkdownImages(text: String): String {
+    val entries = mutableListOf<ImageScanEntry>()
+    val imageReferenceLabels = mutableSetOf<String>()
+    var fence: Fence? = null
+    for (rawLine in text.split('\n')) {
+        val line = rawLine.trimEnd('\r')
+        if (fence != null) {
+            entries += ImageScanEntry(line, false, null)
+            if (isClosingFence(line, fence)) fence = null
+            continue
+        }
+        val opening = openingFence(line)
+        if (opening != null) {
+            fence = opening
+            entries += ImageScanEntry(line, false, null)
+            continue
+        }
+        val stripped = stripImagesFromLine(line)
+        for (label in stripped.referenceLabels) {
+            val normalized = normalizeReferenceLabel(label)
+            if (normalized.isNotEmpty()) imageReferenceLabels += normalized
+        }
+        val definition = IMAGE_REFERENCE_DEFINITION.find(stripped.text)?.groupValues?.get(1)
+        entries += ImageScanEntry(
+            text = stripped.text,
+            imageOnly = stripped.changed && IMAGE_ONLY_PREFIX.matches(stripped.text),
+            referenceDefinition = definition,
+        )
+    }
+    val kept = mutableListOf<String>()
+    for (entry in entries) {
+        if (entry.imageOnly) continue
+        if (entry.referenceDefinition != null &&
+            normalizeReferenceLabel(entry.referenceDefinition) in imageReferenceLabels
+        ) {
+            continue
+        }
+        kept += entry.text
+    }
+    return kept.joinToString("\n")
+}
+
+/** Collapse blank-line runs outside code fences and trim outer blank lines. */
+private fun normalizeCopySpacing(text: String): String {
+    val output = mutableListOf<String>()
+    var fence: Fence? = null
+    for (rawLine in text.split('\n')) {
+        val line = rawLine.trimEnd('\r')
+        if (fence != null) {
+            output += line
+            if (isClosingFence(line, fence)) fence = null
+            continue
+        }
+        val opening = openingFence(line)
+        if (opening != null) {
+            fence = opening
+            output += line
+            continue
+        }
+        if (line.trim().isEmpty()) {
+            if (output.isEmpty() || output.last().trim().isEmpty()) continue
+            output += ""
+            continue
+        }
+        output += line
+    }
+    return output.joinToString("\n").trim()
+}
 
 private fun openingFence(line: String): Fence? {
     val match = OPENING_FENCE.matchEntire(line.trimEnd('\r')) ?: return null

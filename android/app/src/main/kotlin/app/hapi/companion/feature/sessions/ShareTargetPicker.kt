@@ -1,7 +1,15 @@
 package app.hapi.companion.feature.sessions
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,15 +17,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,25 +35,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.components.A11yCacheRepair
 import app.hapi.companion.ui.components.HapiFullscreenOverlay
-import app.hapi.companion.ui.components.PlainSurface
 import app.hapi.companion.ui.components.HapiPrimaryButton
-import app.hapi.companion.ui.theme.hapi
-import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.ui.components.PlainSurface
+import app.hapi.companion.ui.theme.Motion
+import app.hapi.companion.ui.theme.hapi
+import app.hapi.companion.ui.theme.hapiCardBorder
+import app.hapi.companion.ui.theme.radii
 
 /**
  * 系统分享的「选择会话」页（2026-10-25，照微信那套）：
@@ -74,15 +93,36 @@ internal fun ShareTargetPicker(
             (row.subtitle?.contains(query, ignoreCase = true) == true)
     }
     val selectedRow = rows.firstOrNull { it.id == selected }
+    val confirmTitle = selectedRow?.let {
+        stringResource(R.string.sessions_share_send_to, it.title)
+    } ?: stringResource(R.string.sessions_share_new_session)
+    val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(confirmOpen) {
+        if (!confirmOpen) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        runCatching { confirmFocus.requestFocus() }
+    }
+    val submitShare: () -> Unit = {
+        confirmOpen = false
+        val text = draft.takeIf { it.isNotBlank() }
+        val target = selected
+        if (target != null) onSend(target, text) else onNewSession(text)
+    }
 
     HapiFullscreenOverlay(
-        onDismissRequest = onCancel,
+        onDismissRequest = {
+            if (confirmOpen) confirmOpen = false else onCancel()
+        },
     ) {
         A11yCacheRepair()
+        Box(Modifier.fillMaxSize()) {
         PlainSurface(
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (confirmOpen) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             Column(
                 modifier = Modifier
@@ -200,53 +240,100 @@ internal fun ShareTargetPicker(
                 }
             }
         }
-    }
 
-    // 选好之后先确认：能补一句话，也能看清到底发给谁（WeChat 那套）。
-    if (confirmOpen) {
-        HapiAlertDialog(
-            onDismissRequest = { confirmOpen = false },
-            title = {
-                Text(
-                    selectedRow?.let { stringResource(R.string.sessions_share_send_to, it.title) }
-                        ?: stringResource(R.string.sessions_share_new_session),
-                )
-            },
-            text = {
-                Column {
-                    if (sharedFileCount > 0) {
-                        Text(
-                            text = stringResource(R.string.sessions_share_files, sharedFileCount),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.hapi.hint,
+        // 确认弹层必须画在同一个全屏 Dialog 窗口里：HapiAlertDialog 挂在
+        // HapiOverlayHost，会落到后面的 Activity 窗口，被全屏选择页盖住，
+        // 表现为「点发送没反应、返回时弹窗闪一下」。
+        AnimatedVisibility(
+            visible = confirmOpen,
+            enter = fadeIn(tween(Motion.Quick, easing = Motion.Effects)) +
+                scaleIn(
+                    initialScale = 0.92f,
+                    animationSpec = tween(Motion.Quick, easing = Motion.Effects),
+                ),
+            exit = fadeOut(tween(Motion.Micro, easing = Motion.Effects)) +
+                scaleOut(
+                    targetScale = 0.94f,
+                    animationSpec = tween(Motion.Micro, easing = Motion.Effects),
+                ),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            MaterialTheme.colorScheme.scrim.copy(
+                                alpha = if (MaterialTheme.hapi.isDark) 0.26f else 0.32f,
+                            ),
                         )
+                        .pointerInput(Unit) {
+                            detectTapGestures { confirmOpen = false }
+                        },
+                )
+                PlainSurface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = RoundedCornerShape(MaterialTheme.radii.card),
+                    border = hapiCardBorder(),
+                    modifier = Modifier
+                        .padding(horizontal = 28.dp, vertical = 24.dp)
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth()
+                        .focusRequester(confirmFocus)
+                        .focusable(),
+                ) {
+                    Column(modifier = Modifier.padding(24.dp)) {
+                        Text(
+                            text = confirmTitle,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (sharedFileCount > 0) {
+                            Text(
+                                text = stringResource(R.string.sessions_share_files, sharedFileCount),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.hapi.hint,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = draft,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                                .testTag("share-message"),
+                            onValueChange = { draft = it },
+                            placeholder = { Text(stringResource(R.string.sessions_share_message_hint)) },
+                            minLines = 2,
+                            maxLines = 4,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HapiTextButton(onClick = { confirmOpen = false }) {
+                                Text(stringResource(R.string.sessions_share_cancel))
+                            }
+                            HapiTextButton(
+                                modifier = Modifier.testTag("share-send"),
+                                onClick = submitShare,
+                            ) {
+                                Text(stringResource(R.string.sessions_share_send))
+                            }
+                        }
                     }
-                    OutlinedTextField(
-                        value = draft,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("share-message"),
-                        onValueChange = { draft = it },
-                        placeholder = { Text(stringResource(R.string.sessions_share_message_hint)) },
-                        minLines = 2,
-                        maxLines = 4,
-                    )
                 }
-            },
-            confirmButton = {
-                HapiTextButton(modifier = Modifier.testTag("share-send"), onClick = {
-                    confirmOpen = false
-                    val text = draft.takeIf { it.isNotBlank() }
-                    val target = selected
-                    if (target != null) onSend(target, text) else onNewSession(text)
-                }) {
-                    Text(stringResource(R.string.sessions_share_send))
-                }
-            },
-            dismissButton = {
-                HapiTextButton(onClick = { confirmOpen = false }) {
-                    Text(stringResource(R.string.sessions_share_cancel))
-                }
-            },
-        )
+            }
+        }
+        }
     }
 }
 

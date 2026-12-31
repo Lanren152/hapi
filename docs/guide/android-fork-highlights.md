@@ -11,10 +11,10 @@ where they already exist.
 |---|---|
 | Claude session | Context meter, compaction summaries, model/effort/permission controls, token usage |
 | Computer status | CPU and memory bars; session running/background/permission/unread state |
-| Child sessions | Hierarchy, counts, unread, archived children, parent jump, routine workspaces |
-| Conversation passing | Local/remote handoff, queue/steer, draft preservation, parent/child context |
-| Media and attachments | Up to 300 MiB Android attachments when Hub `HAPI_MAX_UPLOAD_BYTES` matches (100 MiB default), streaming >8 MiB, background prefetch, offline media and shared-file cache |
-| Phone UX | Four palette families, daylight-aware sky and liquid glass, reduced motion, TalkBack semantics, 48 dp targets, process timeline, schedules, notification controls |
+| Child sessions | Hierarchy, counts, unread, archived children, parent jump, routine workspaces; consecutive final receipts and attachment-free peer messages fold into a swipeable receipt deck |
+| Conversation passing | Local/remote handoff, queue/steer, automatic steer of child receipts into an active steerable parent turn, draft preservation, parent/child context |
+| Media and attachments | Up to 300 MiB Android attachments when Hub `HAPI_MAX_UPLOAD_BYTES` matches (100 MiB default), streaming >8 MiB, background prefetch, offline media and shared-file cache; copy text omits images and galleries |
+| Phone UX | Four palette families, daylight-aware sky and liquid glass, reduced motion, TalkBack semantics, 48 dp targets, process timeline, receipt deck, image page badges, schedules, notification controls |
 
 GPU status is not implemented. The machine health card reports CPU and memory
 only. A machine without a discrete GPU is therefore not a missing-data case.
@@ -116,6 +116,14 @@ Child sessions are first-class in the Android list:
 Opening a parent or routine window never wakes it or sends a message. It is
 navigation only.
 
+In the parent transcript, two or more consecutive terminal child receipts
+(complete / ended) and attachment-free peer-window messages merge into one
+swipeable receipt deck: stacked page edges on the left, a large `x / N` folio
+on the right, and a sheet listing every page. Waiting-for-approval notices,
+unknown notice formats and messages with attachments stay as full-width cards.
+Steered receipts still merge across hidden process blocks inside the active
+turn.
+
 ## 4. Conversation passing
 
 Conversation passing happens at three levels:
@@ -130,6 +138,21 @@ Conversation passing happens at three levels:
 
 Routine chats also show a fixed routine context card above the message list, so
 the schedule identity is not lost while scrolling.
+
+Steering works end to end:
+
+- Sending with「发送并插入当前回合」calls the hub `steer-queued-message` RPC
+  right after the message is accepted, retrying briefly while the CLI registers
+  the queued row. Success marks the live-only `steered` flag; a failure leaves
+  the row queued and shows the steer error.
+- Hub child notifications posted to a parent whose turn is active and steerable
+  are steered into that turn automatically with the same RPC. Any failure keeps
+  the durable queued row, so the notice is delivered normally when the turn
+  ends.
+- Android applies `messages-consumed (steered:true)` to the window store and
+  keeps the flag across SSE echoes and refetches. Steered user messages and
+  receipt decks stay inside the running turn, and the user message shows
+  「↳ 已插入当前回合」.
 
 ## 5. Other Android additions
 
@@ -153,7 +176,17 @@ the schedule identity is not lost while scrolling.
 - Consecutive generated photos stack into one WeChat-style card — current photo
   centred with its own aspect ratio (clamped 3:4–4:3), neighbours peeking 7 dp
   as straight edges, swipe to page, tap for the full-screen viewer at that
-  photo.
+  photo. With two or more photos the front photo carries a compact `x / N`
+  page badge in its top-right corner.
+- Copying assistant text strips Markdown images (`![...]`, reference and linked
+  images), HTML `<img>` tags and `gallery` cards; inline code and fenced code
+  blocks stay verbatim. Android (`richBlockCopyText`) and web share the same
+  behavior, including collapsed blank-line runs around removed images.
+- Incoming system shares use a full-screen session picker. The send
+  confirmation card renders inside that same overlay window (selected session,
+  attachment count, optional text), Back closes the confirmation before the
+  picker, and confirming opens the session, imports the content and sends it
+  after uploads settle.
 - 22 native `hapi-block` card types and 15 `openui` generative-UI components;
   file/link cards open in-app previews (HTML artifacts use a full WebView),
   and video playback continues when the list scrolls.

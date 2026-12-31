@@ -103,6 +103,8 @@ sealed interface SyncEvent {
         val sessionId: String,
         val localIds: List<String>,
         val invokedAt: Long,
+        /** Live-only marker: the CLI folded this row into an active turn (web `steered`). */
+        val steered: Boolean = false,
     ) : SyncEvent
 
     @Serializable

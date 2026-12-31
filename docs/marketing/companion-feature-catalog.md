@@ -1,8 +1,8 @@
 # HAPI 伴侣 App：功能全清单与素材需求
 
-日期：2026-12-10（更新到 `0.30.7-local.442`）
+日期：2026-12-31（更新到 `0.30.7-local.1068`）
 用途：交给反重力（agy）据此准备截图、落地页/商店文案与介绍视频脚本。
-范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.442` 为准。
+范围：Android 伴侣 App（`C:\hapi-pub\android`），以本地构建 `0.30.7-local.1068` 为准。
 
 ---
 
@@ -23,10 +23,10 @@
 |---|---|
 | 上游仓库 | `github.com/tiann/hapi`（origin） |
 | 上游最新 | `dc411fd8` Release 0.37.2，2026-12-04（tag v0.37.2） |
-| 本地分支 | `release/0.30.7-local`，tag `local-0.30.7-local.442` |
-| 本地与上游关系 | 本地领先 192 个提交，落后 369 个提交（对照 origin/main，2026-12-10） |
-| 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-89.exe`（0.34.2 + 本地补丁） |
-| Android 版本名 | `0.30.7-local.442`（versionCode 1000442） |
+| 本地分支 | `release/0.30.7-local` |
+| 本地与上游关系 | 本地分支累计 2056 个提交（2026-12-31 检查）；与 upstream 的领先/落后差异以实际 fetch 后统计为准 |
+| 本地 CLI/Hub | `cli/package.json` 0.34.2；线上 hub 为 `hapi-96.exe`（0.34.2 + 本地补丁，2026-12-30 部署回执自动插入） |
+| Android 版本名 | `0.30.7-local.1068`（versionCode 1001068） |
 | 依赖关系 | 手机 App 只是遥控器；真正干活的 CLI 跑在电脑上，Hub 负责会话、SSE、文件与调度 |
 
 结论：本地是「0.34 基线 + 自有增强」，谈不上全面更新。截图会呈现本地这套界面，与上游 0.37 的视觉改版不同；文案不要引用上游 README 的截图。
@@ -76,7 +76,7 @@
 | F19 | 按天龄清理 | 手动触发，只清已归档、无子会话、无任务与例程的旧会话，保护/置顶自动排除 | `sessions_cleanup_*` |
 | F20 | 批量操作 | 多选归档/删除，带进度与失败清单 | `sessions_batch_*` |
 | F21 | 后台任务进度 | 会话行显示 job 剩余时间与心跳 | `sessions_job_left` |
-| F22 | 分享内容到会话 | 系统分享文本/文件 → 选会话或新建会话 | `ShareTargetPicker.kt`、`ShareIntake.kt` |
+| F22 | 分享内容到会话 | 系统分享文本/文件 → 选会话或新建会话；发送确认卡在选会话全屏页内展开（附件数 + 可补充文字），返回键先收确认卡；确认后进入会话导入并自动发送 | `ShareTargetPicker.kt`、`ShareTargetPickerUiTest.kt`、`ChatScreen.kt` |
 
 ### C. 新建会话
 
@@ -99,7 +99,7 @@
 | F32 | 语音输入 | 录音后交给 Hub 转写再发送；不可用时按钮隐藏并说明 | `MediaRecorderDictation.kt` |
 | F33 | 斜杠命令 | `/compact`、`/model`、`/cost` 等，带中文说明，含项目/用户/插件命令 | `SlashCommands.kt` |
 | F34 | 会话提及 | `@` 提另一个会话/子会话 | `SessionMentions.kt` |
-| F35 | 排队与插话 | 运行中先排队，或 steer 立即插话 | `QueuedMessagesBar.kt`、`chat_send_steer` |
+| F35 | 排队与插话 | 运行中先排队，或「发送并插入当前回合」立即插话：提交后主动调用 steer RPC 并短暂重试，已插入的消息标「↳ 已插入当前回合」；父会话运行且可插入时，子会话回执也自动插入，失败保留排队 | `QueuedMessagesBar.kt`、`ChatViewModel.kt`、`UserTextBlockView.kt`、`hub/src/sync/syncEngine.ts` |
 | F36 | 定时发送 | 10 分钟/30 分钟/1 小时/今晚/明天/自定义 | `ScheduleSendSheet.kt` |
 | F37 | 草稿保护 | 切换会话草稿不丢，回来自动恢复 | `chat_notice_draft_parked` |
 | F38 | 全屏编辑 | 长文进全屏编辑器 | `ExpandedComposerDialog.kt` |
@@ -120,7 +120,7 @@
 |---|---|---|---|
 | F44 | Markdown | 标题、列表、表格、引用、代码块高亮、复制、行号；裸文件路径与行内代码保持纯文本（蓝色链接会让读屏整块停一站），只有显式 markdown 链接可点开 | `ui/markdown/*` |
 | F45 | 公式与 Mermaid | 数学公式、流程图/时序图渲染 | `MathMermaidView.kt` |
-| F46 | 图片 | 内联图片、点击放大；连续生成的图片叠成微信式叠放卡：当前这张居中、邻居各露 7dp 直边、左右滑翻页、点开全屏从当前这张起翻 | `GeneratedImageBlockView.kt`、`Markdown.kt`、`media_*` |
+| F46 | 图片 | 内联图片、点击放大；连续生成的图片叠成微信式叠放卡：当前这张居中、邻居各露 7dp 直边、左右滑翻页、点开全屏从当前这张起翻；两张以上时正面图右上角显示 `x / N` 页码 | `GeneratedImageBlockView.kt`、`HapiPageFraction.kt`、`Markdown.kt`、`media_*` |
 | F47 | 生成媒体 | 生成的图/视频/音频内联预览、播放、下载、分享；音频卡与卡内播放键同一状态，多张卡同一时刻只放一条（起播第二张自动暂停第一张），读屏播报播放/暂停/加载中 | `GeneratedMediaViews.kt` |
 | F48 | 富卡片（rich block） | metrics / 图表 / 表格 / 对比 / 时间线 / 排名 / 行动按钮 / 引用 / 二维码 / 产物卡 | `RichBlockView.kt`、`shared/src/richBlock.ts` |
 | F49 | 文件下载卡 | 大文件生成 https 链接卡；卡片出现即自动下载到本地副本（默认仅 Wi-Fi），退聊天页/换线路不中断，换线路失败自动重试新线路；整行点按打开，图标保存到系统下载（从本地副本复制）或分享 | `cli` send_file + `/api/shared-files`、`SharedFileStore.kt` |
@@ -129,7 +129,7 @@
 | F52 | Codex 审查卡 | review findings 列表，显示文件与行号区间 | `CodexReviewBlockView.kt` |
 | F53 | 推理折叠 | 思考段可展开/收起，按设置默认 | `AgentReplyDetails.kt` |
 | F54 | 阅读排版 | Agent 回复直接铺在页面上（无气泡），用户消息仍是气泡；富卡浅底细框、表格透明细框 | `AgentTurnGroupView.kt`、`RichBlockView.kt` |
-| F55 | 复制 / 引用 / 分享文本 | 长按选字、复制段落、引用到输入框、系统分享 | `ChatInteractions.kt` |
+| F55 | 复制 / 引用 / 分享文本 | 长按选字、复制段落、引用到输入框、系统分享；复制文本剥离 Markdown/HTML 图片、gallery 卡与 hapi-block 原文，保留代码块与行内代码 | `ChatInteractions.kt`、`ResponseFooters.kt`、`RichBlock.kt`、`web/src/lib/rich-block.ts` |
 | F56 | 导出完整内容 | 长回复分段加载、导出全文 | `chat_export_full_content` |
 
 ### G. 交互与控制
@@ -221,6 +221,7 @@
 | F104 | 子会话 | 会话来派生子会话，列表里成树展示，可折叠 | `SessionListScreen.kt` |
 | F105 | 父子凭证 | 子会话首条消息显示「父会话」chip，可跳转 | `ParentStamp.kt`、`PeerStamp.kt` |
 | F106 | 派发模式 | 设置里开调度器模式与权限策略 | `settings_orchestration_dispatcher` |
+| F113 | 回执册 / 消息册 | 连续两条以上子会话终态回执与无附件同级窗口消息合成一本可左右滑动的书页册：左侧书页叠层、右侧大号 `x / N` 页码，点页码开全部清单；单条、等待授权、未知格式与带附件消息保持原卡；插入当前回合的回执仍按册显示 | `OrchestratorNoticeDeck.kt`、`HapiPageFraction.kt`、`ChatTranscript.kt`、`OrchestratorNoticeParser.kt`、`PeerStamp.kt` |
 
 ### O. 无障碍与隐私
 
@@ -237,7 +238,7 @@
 | F110 | 系统分享入口 | 别的 App 分享文本/图片/文件给 HAPI | `AndroidManifest.xml`、`ShareIntake.kt` |
 | F111 | 文件保存 | 大文件从本地副本复制到系统下载目录，不再重新下载 | `DownloadsSink.kt`、`SharedFileFetch.saveLocalToDownloads` |
 
-总计 112 项。演示时至少覆盖：F09/F10、F30/F31、F48、F57、F66/F69、F75/F77/F79、F88/F89、F101/F102、F93/F94、F01。
+总计 113 项。演示时至少覆盖：F09/F10、F30/F31、F48、F57、F66/F69、F75/F77/F79、F88/F89、F101/F102、F93/F94、F22/F35/F55/F113、F01。
 
 ---
 

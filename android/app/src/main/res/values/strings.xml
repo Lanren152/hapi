@@ -465,6 +465,7 @@
     <string name="chat_composer_send">Send</string>
     <string name="chat_composer_abort">Stop the current turn</string>
     <string name="chat_send_steer">Send &amp; steer into current turn</string>
+    <string name="chat_steered_into_turn">↳ Inserted into this turn</string>
     <string name="chat_queued_one">1 queued message</string>
     <string name="chat_queued_many">%1$d queued messages</string>
     <string name="chat_queued_scheduled">Scheduled · %1$s</string>
@@ -950,6 +951,7 @@
     <string name="chat_image_stack_action_previous">Previous photo</string>
     <string name="image_load_failed">Could not load this image</string>
     <string name="image_page_indicator">%1$d / %2$d</string>
+    <string name="chat_page_fraction_total">/ %1$d</string>
     <string name="image_close">Close</string>
     <string name="chat_markdown_image_open">Open image</string>
     <string name="chat_markdown_image_alt_default">Image</string>
@@ -1170,6 +1172,20 @@
     <string name="chat_orchestrator_status_ended">Ended</string>
     <string name="chat_orchestrator_status_waiting">Awaiting approval</string>
     <string name="chat_orchestrator_raw_toggle">Raw notice</string>
+    <string name="chat_orchestrator_deck_action_next">Next receipt</string>
+    <string name="chat_orchestrator_deck_action_previous">Previous receipt</string>
+    <string name="chat_orchestrator_deck_raw_expand">Show full text</string>
+    <string name="chat_orchestrator_deck_raw_collapse">Collapse text</string>
+    <string name="chat_orchestrator_deck_collapse">Collapse messages</string>
+    <string name="chat_orchestrator_deck_expand">Expand messages</string>
+    <string name="chat_orchestrator_deck_show_all">Item %1$d of %2$d, tap to view all messages</string>
+    <string name="chat_orchestrator_deck_a11y_page">Item %1$d of %2$d</string>
+    <string name="chat_orchestrator_deck_collapsed">%1$d window messages · %2$s</string>
+    <string name="chat_orchestrator_deck_collapsed_a11y">%1$d window messages, item %2$d of %3$d, %4$s, %5$s, tap to expand</string>
+    <string name="chat_orchestrator_deck_sheet_title">Window messages</string>
+    <string name="chat_orchestrator_deck_sheet_subtitle">%1$d total · tap one to jump to its page</string>
+    <string name="chat_orchestrator_deck_current_page">Current page</string>
+    <string name="chat_peer_message_kind">Peer message</string>
     <string name="chat_peer_message_from">From %1$s</string>
     <string name="chat_peer_open">Open source session</string>
     <string name="settings_orchestration_permission">Sub-session permissions</string>

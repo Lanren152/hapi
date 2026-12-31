@@ -20,6 +20,7 @@
 - **Level 1 内容卡面**：普通卡片、设置分组、列表分组卡与消息气泡走 `PlainSurface` + `hapiCardColor` / `hapiCardBorder` / `hapiCardLift`；需要轻玻璃质感的卡面统一走 `Modifier.hapiLightGlassCard`（复用 `rememberLitRim` 随主光源计算受光边薄雾、背光边内阴影、0.5dp 受光沿口与细微颗粒）。**严禁接 Haze 实时模糊与 AGSL 折射**。
 - **Level 2 悬浮交互玻璃**：仅限顶栏胶囊、分段页签槽（`PillTabs`）、输入条、底部状态/操作胶囊等悬浮交互件。统一走 `HapiGlassBackdrop` / `Modifier.hapiLiquidGlass`，常驻模糊半径上限 `12.dp`，受光沿口跟随主光源。
 - **Level 3 模态与全屏浮层**：底部面板、对话框、下拉菜单统一经 `HapiOverlayHost` 同窗口渲染；全屏沉浸查看器统一走 `HapiFullscreenOverlay`。
+- **全屏浮层内的二次确认**：`HapiFullscreenOverlay` 是独立 Dialog 窗口，它内部的确认卡或选择面板必须画在同一个全屏 Dialog 里（同层 `Box` + `AnimatedVisibility` 遮罩与卡片，如 `ShareTargetPicker`），禁止调用主窗口 `HapiOverlayHost` 上的 `HapiAlertDialog` / `HapiModalBottomSheet`，否则会被全屏 Dialog 盖住。确认打开时背景内容 `clearAndSetSemantics {}`、焦点移到确认卡，返回键先收确认再关全屏层。
 
 ### 3. 配色、色彩插值与排版规范
 - **零硬编码色值**：业务代码严禁硬编码 `Color(0x...)`，图表多系列色板与待定占位色统一取自主题语义令牌。
@@ -58,6 +59,7 @@
 1. **顶中共享原点展开/收起（`thread ↔ turns`）**：聊天页点击顶部居中吉祥物进入二级过程总览页（`turns`）时，允许在 `NavTransitions.kt` 中使用以顶栏居中吉祥物为变换原点（`TransformOrigin(0.5f, 0.08f)`）的 GPU 合成等比缩放 + 轻位移 + 淡入展开动画（进场 `Motion.Page` 300ms / 收起 `Motion.Standard` 240ms，遵循 `LocalAmbientMotion` 与系统减弱动效），配合二级页 64dp 吉祥物舞台平滑放大落位；二级至三级及工具详情下钻（`turns → turn/{turnId} → tool/{id}`）仍保持标准横推转场。
 2. **聊天页底栏镜像遮罩与吉祥物柔光**：聊天页底栏镜像铺底部羽化渐变，顶部吉祥物背后叠加无边框径向柔光防正文透字；配对流程页（`PairingScreen`、`QrScanScreen`、`ManualEntryScreen`）根容器保持 `Color.Transparent` 透出根层天光。
 3. **调试入口边界**：调试工具仅限 `BuildConfig.DEBUG` 下挂载于「设置 → 关于」底部，正式外观项与天光控制归入「设置 → 外观」。
+4. **叠卡与回执册页码**（2026-12-30）：图片堆叠与子会话回执册都按时间从旧到新排列，最新一张为 `N / N`；多图正面卡右上角用 `HapiPageFractionBadge` 小徽标，回执册右侧用 `HapiPageFractionFolio` 大号分子 + 小号分母，统一等宽数字 `tabular()`。单张图片不显示徽标，徽标不进读屏语义树（张数由外层统一播报）；连续两条以上终态回执或无附件同级窗口消息才合成回执册，等待授权、未知格式与带附件消息保持整宽卡片。
 
 ---
 

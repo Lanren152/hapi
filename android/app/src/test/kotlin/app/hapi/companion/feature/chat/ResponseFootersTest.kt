@@ -96,6 +96,24 @@ class ResponseFootersTest {
     }
 
     @Test
+    fun `copy text strips rich block json and markdown images`() {
+        val gallery =
+            """{"v":1,"type":"gallery","title":"现场照片","items":[{"url":"https://example.com/a.jpg","alt":"东侧入口","caption":"东侧入口，上午 9 点。"}]}"""
+        val text = responseCopyText(
+            listOf(
+                agentText(
+                    "a",
+                    "先看：\n\n![截图](https://example.com/shot.png)\n\n```hapi-block\n$gallery\n```\n\n结论。",
+                ),
+            ),
+        )
+        assertEquals("先看：\n\n结论。", text)
+        assertTrue("https://" !in text)
+        assertTrue("东侧入口" !in text)
+        assertTrue("hapi-block" !in text)
+    }
+
+    @Test
     fun `latest activity uses tool completion time`() {
         assertEquals(
             5000L,

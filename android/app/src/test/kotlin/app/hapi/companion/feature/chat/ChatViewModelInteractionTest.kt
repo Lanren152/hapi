@@ -676,6 +676,8 @@ class ChatViewModelInteractionTest {
 
         val (_, request) = harness.api.sendCalls.first { it.isNotEmpty() }.single()
         assertEquals("steer", request.deliveryMode)
+        val steeredIds = harness.api.steerCalls.first { it.isNotEmpty() }
+        assertEquals(listOf("local-1"), steeredIds)
         harness.window().state.first { state ->
             state.messages.any { it.localId == "local-1" && it.status == MessageStatus.Queued }
         }

@@ -1,5 +1,11 @@
 package app.hapi.companion.feature.chat.blocks
 
+import app.hapi.protocol.chat.UserTextBlock
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
 /** 父会话收到的子会话通知类别。 */
 internal enum class OrchestratorNoticeKind {
     COMPLETE,
@@ -111,3 +117,22 @@ private fun unknown(firstLine: String) = OrchestratorNotice(
     summaryPreview = null,
     actionable = false,
 )
+
+/** `meta.sentFrom == "orchestrator"` 判定；meta 是原始 wire JSON。 */
+internal fun JsonElement?.isOrchestratorNote(): Boolean {
+    val obj = this as? JsonObject ?: return false
+    val value = obj["sentFrom"] as? JsonPrimitive ?: return false
+    return value.contentOrNull == "orchestrator"
+}
+
+/**
+ * 可收进「子会话回执册」的终态通知：连续出现时并成一本可翻页的书册。
+ * 等待授权必须始终整宽可见，未知格式保留原文兜底，两者都不参与合并。
+ */
+internal fun UserTextBlock.isDeckableOrchestratorNotice(): Boolean {
+    if (!meta.isOrchestratorNote()) return false
+    return when (parseOrchestratorNotice(text).kind) {
+        OrchestratorNoticeKind.COMPLETE, OrchestratorNoticeKind.ENDED -> true
+        else -> false
+    }
+}

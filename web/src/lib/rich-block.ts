@@ -203,9 +203,8 @@ export function richBlockSummary(block: RichBlock): string {
                 ...block.items.map((item, index) => `${index + 1}. ${item.text}${item.url ? ` ${item.url}` : ''}`),
             ].filter((value): value is string => Boolean(value)).join('\n')
         case 'gallery':
-            return [block.title, ...block.items.map((item) => item.caption ?? item.alt ?? '')]
-                .filter((value): value is string => Boolean(value))
-                .join('：')
+            // 图片与图注不进入复制文本。
+            return ''
         case 'tags':
             return [block.title, block.items.map((item) => item.label).join(' / ')]
                 .filter((value): value is string => Boolean(value))
@@ -251,12 +250,299 @@ export function tableCsvText(
     return lines.join('\r\n') + '\r\n'
 }
 
-/** Replace valid hapi-block fences with summaries; leave everything else intact. */
+const IMAGE_MARKER = '\u0000'
+const IMAGE_GAP = /[ \t]*\u0000(?:[ \t]*\u0000)*[ \t]*/g
+const IMAGE_REFERENCE_DEFINITION = /^ {0,3}\[([^\]]+)\]:/
+const HTML_IMAGE_OPEN = /^<img(?=[\s/>])/i
+const CJK_CHAR = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/
+const CLOSING_PUNCTUATION = /^[，。；：！？、,.;:!?)\]}>》」』】]/
+const OPENING_PUNCTUATION = /[（(\[【《「『<]$/
+const IMAGE_ONLY_PREFIX = /^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s*)?$/
+
+type ParsedMarkdownImage = { end: number; referenceLabel?: string }
+
+function normalizeReferenceLabel(label: string): string {
+    return label.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+function parseParenthesizedEnd(line: string, openParen: number): number {
+    let cursor = openParen + 1
+    let parens = 1
+    let quote: string | null = null
+    while (cursor < line.length) {
+        const char = line[cursor]!
+        if (char === '\\') {
+            cursor += 2
+            continue
+        }
+        if (quote !== null) {
+            if (char === quote) quote = null
+        } else if (char === '"' || char === "'") {
+            quote = char
+        } else if (char === '(') {
+            parens += 1
+        } else if (char === ')') {
+            parens -= 1
+            if (parens === 0) return cursor + 1
+        }
+        cursor += 1
+    }
+    return -1
+}
+
+function findClosingBackticks(line: string, from: number, runLength: number): number {
+    let index = from
+    while (index < line.length) {
+        if (line[index] !== '`') {
+            index += 1
+            continue
+        }
+        let length = 1
+        while (line[index + length] === '`') length += 1
+        if (length === runLength) return index
+        index += length
+    }
+    return -1
+}
+
+function parseMarkdownImageAt(line: string, start: number): ParsedMarkdownImage | null {
+    // line[start] === '!' && line[start + 1] === '['
+    let index = start + 2
+    let depth = 1
+    while (index < line.length) {
+        const char = line[index]!
+        if (char === '\\') {
+            index += 2
+            continue
+        }
+        if (char === '[') depth += 1
+        if (char === ']') {
+            depth -= 1
+            if (depth === 0) break
+        }
+        index += 1
+    }
+    if (depth !== 0) return null
+    const alt = line.slice(start + 2, index)
+    const next = line[index + 1]
+    if (next === '(') {
+        const end = parseParenthesizedEnd(line, index + 1)
+        return end === -1 ? null : { end }
+    }
+    if (next === '[') {
+        let cursor = index + 2
+        while (cursor < line.length) {
+            const char = line[cursor]!
+            if (char === '\\') {
+                cursor += 2
+                continue
+            }
+            if (char === ']') {
+                const reference = line.slice(index + 2, cursor).trim()
+                return { end: cursor + 1, referenceLabel: reference || alt }
+            }
+            cursor += 1
+        }
+        return null
+    }
+    return null
+}
+
+function findHtmlTagEnd(line: string, start: number): number {
+    let index = start + 1
+    let quote: string | null = null
+    while (index < line.length) {
+        const char = line[index]!
+        if (quote !== null) {
+            if (char === quote) quote = null
+        } else if (char === '"' || char === "'") {
+            quote = char
+        } else if (char === '>') {
+            return index + 1
+        }
+        index += 1
+    }
+    return -1
+}
+
+function tidyImageMarkers(line: string): string {
+    return line.replace(IMAGE_GAP, (match, offset: number, whole: string) => {
+        const before = offset > 0 ? whole[offset - 1]! : ''
+        const afterIndex = offset + match.length
+        const after = afterIndex < whole.length ? whole[afterIndex]! : ''
+        if (!before || !after || /\s/.test(before) || /\s/.test(after)) return ''
+        if (CLOSING_PUNCTUATION.test(after) || OPENING_PUNCTUATION.test(before)) return ''
+        if (CJK_CHAR.test(before) && CJK_CHAR.test(after)) return ''
+        return ' '
+    })
+}
+
+function stripImagesFromLine(line: string): { text: string; referenceLabels: string[]; changed: boolean } {
+    const referenceLabels: string[] = []
+    let output = ''
+    let changed = false
+    let index = 0
+    while (index < line.length) {
+        const char = line[index]!
+        if (char === '\\' && index + 1 < line.length) {
+            output += line.slice(index, index + 2)
+            index += 2
+            continue
+        }
+        if (char === '`') {
+            let runLength = 1
+            while (line[index + runLength] === '`') runLength += 1
+            const closing = findClosingBackticks(line, index + runLength, runLength)
+            if (closing === -1) {
+                output += line.slice(index, index + runLength)
+                index += runLength
+            } else {
+                output += line.slice(index, closing + runLength)
+                index = closing + runLength
+            }
+            continue
+        }
+        // Linked image: [![alt](src)](href) or [![alt][ref]][link]
+        if (char === '[' && line[index + 1] === '!' && line[index + 2] === '[') {
+            const image = parseMarkdownImageAt(line, index + 1)
+            if (image && line[image.end] === ']') {
+                const after = image.end + 1
+                let linkEnd = -1
+                if (line[after] === '(') {
+                    const end = parseParenthesizedEnd(line, after)
+                    if (end !== -1) linkEnd = end
+                } else if (line[after] === '[') {
+                    let cursor = after + 1
+                    while (cursor < line.length) {
+                        const linkChar = line[cursor]!
+                        if (linkChar === '\\') {
+                            cursor += 2
+                            continue
+                        }
+                        if (linkChar === ']') {
+                            linkEnd = cursor + 1
+                            break
+                        }
+                        cursor += 1
+                    }
+                }
+                if (linkEnd !== -1) {
+                    changed = true
+                    if (image.referenceLabel !== undefined) referenceLabels.push(image.referenceLabel)
+                    output += IMAGE_MARKER
+                    index = linkEnd
+                    continue
+                }
+            }
+        }
+        if (char === '!' && line[index + 1] === '[') {
+            const image = parseMarkdownImageAt(line, index)
+            if (image) {
+                changed = true
+                if (image.referenceLabel !== undefined) referenceLabels.push(image.referenceLabel)
+                output += IMAGE_MARKER
+                index = image.end
+                continue
+            }
+        }
+        if (char === '<' && HTML_IMAGE_OPEN.test(line.slice(index))) {
+            const end = findHtmlTagEnd(line, index)
+            if (end !== -1) {
+                changed = true
+                output += IMAGE_MARKER
+                index = end
+                continue
+            }
+        }
+        output += char
+        index += 1
+    }
+    if (!changed) return { text: line, referenceLabels, changed }
+    return { text: tidyImageMarkers(output).trimEnd(), referenceLabels, changed }
+}
+
+/**
+ * Drop Markdown image syntax and HTML `<img>` tags from copy text, while
+ * leaving fenced code blocks and inline code spans untouched.
+ */
+function stripMarkdownImages(text: string): string {
+    type Entry = { text: string; imageOnly: boolean; referenceDefinition?: string }
+    const entries: Entry[] = []
+    const imageReferenceLabels = new Set<string>()
+    let fence: Fence | null = null
+
+    for (const rawLine of text.split('\n')) {
+        if (fence) {
+            entries.push({ text: rawLine, imageOnly: false })
+            if (isClosingFence(rawLine, fence)) fence = null
+            continue
+        }
+        const opening = openingFence(rawLine)
+        if (opening) {
+            fence = opening
+            entries.push({ text: rawLine, imageOnly: false })
+            continue
+        }
+        const stripped = stripImagesFromLine(stripCarriageReturn(rawLine))
+        for (const label of stripped.referenceLabels) {
+            const normalized = normalizeReferenceLabel(label)
+            if (normalized) imageReferenceLabels.add(normalized)
+        }
+        const definition = IMAGE_REFERENCE_DEFINITION.exec(stripped.text)
+        entries.push({
+            text: stripped.text,
+            imageOnly: stripped.changed && IMAGE_ONLY_PREFIX.test(stripped.text),
+            referenceDefinition: definition?.[1],
+        })
+    }
+
+    const kept = entries.filter((entry) => {
+        if (entry.imageOnly) return false
+        if (entry.referenceDefinition !== undefined) {
+            const label = normalizeReferenceLabel(entry.referenceDefinition)
+            if (imageReferenceLabels.has(label)) return false
+        }
+        return true
+    })
+    return kept.map((entry) => entry.text).join('\n')
+}
+
+/** Collapse blank-line runs outside code fences and trim outer blank lines. */
+function normalizeCopySpacing(text: string): string {
+    const output: string[] = []
+    let fence: Fence | null = null
+    for (const rawLine of text.split('\n')) {
+        const line = stripCarriageReturn(rawLine)
+        if (fence) {
+            output.push(line)
+            if (isClosingFence(line, fence)) fence = null
+            continue
+        }
+        const opening = openingFence(line)
+        if (opening) {
+            fence = opening
+            output.push(line)
+            continue
+        }
+        if (line.trim() === '') {
+            if (output.length === 0 || output[output.length - 1]!.trim() === '') continue
+            output.push('')
+            continue
+        }
+        output.push(line)
+    }
+    return output.join('\n').trim()
+}
+
+/** Replace valid hapi-block fences with summaries; strip image markup from prose. */
 export function richBlockCopyText(text: string): string {
-    return splitRichBlockMarkdown(text)
-        .map((part) => part.kind === 'rich'
-            ? richBlockSummary(part.block) + (part.trailingNewline ? '\n' : '')
-            : part.text)
-        .join('')
-        .trimEnd()
+    const pieces = splitRichBlockMarkdown(text).map((part) => {
+        if (part.kind === 'rich') {
+            const summary = richBlockSummary(part.block)
+            if (!summary) return ''
+            return summary + (part.trailingNewline ? '\n' : '')
+        }
+        return stripMarkdownImages(part.text)
+    })
+    return normalizeCopySpacing(pieces.join(''))
 }

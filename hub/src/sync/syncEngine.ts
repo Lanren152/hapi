@@ -2235,13 +2235,60 @@ export class SyncEngine {
     /** Post the notice as an ordinary message in the parent thread. */
     private deliverChildNotification(notice: ChildNotification | null): void {
         if (!notice) return
-        if (!this.sessionCache.getSession(notice.parentSessionId)) return
-        void this.sendMessage(notice.parentSessionId, {
+        const parentSessionId = notice.parentSessionId
+        const parent = this.sessionCache.getSession(parentSessionId)
+        if (!parent) return
+        const steerableTurn = this.isOrchestratorNoticeSteerable(parent)
+        const localId = `orchestrator-${randomUUID()}`
+        void this.sendMessage(parentSessionId, {
             text: notice.text,
-            sentFrom: 'orchestrator'
-        }).catch((error) => {
-            console.error('[orchestration] failed to notify parent session', error)
+            sentFrom: 'orchestrator',
+            localId
         })
+            .then(() => {
+                if (!steerableTurn) return
+                return this.trySteerOrchestratorNotice(parentSessionId, localId)
+            })
+            .catch((error) => {
+                console.error('[orchestration] failed to notify parent session', error)
+            })
+    }
+
+    /**
+     * Fold a freshly queued child notice into the parent's running turn when
+     * that turn is actively steerable. Any failure leaves the durable queued
+     * row untouched so it is delivered normally when the turn ends.
+     */
+    private async trySteerOrchestratorNotice(sessionId: string, localId: string): Promise<void> {
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+            const session = this.getSession(sessionId)
+            if (!session || !this.isOrchestratorNoticeSteerable(session)) return
+            let result: SteerQueuedMessageResponse
+            try {
+                result = await this.steerQueuedMessage(sessionId, localId)
+            } catch {
+                return
+            }
+            if (result.status === 'steered' || result.status === 'invoked') return
+            const detail = result.status === 'failed' ? result.error ?? '' : ''
+            if (!/Message not in queue/i.test(detail)) return
+            // The hub emits the new-message update before this RPC; give the
+            // CLI a moment to enqueue it before the next steer attempt.
+            await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)))
+        }
+    }
+
+    private isOrchestratorNoticeSteerable(session: Session): boolean {
+        if (!session.active || !session.thinking) return false
+        if (!isSteeringSupportedForSession(session.metadata)) return false
+        if (
+            session.agentState?.controlledByUser === true
+            && !session.metadata?.capabilities?.concurrentClients
+        ) {
+            return false
+        }
+        if (session.metadata?.flavor === 'pi') return true
+        return session.agentState?.steeringActive === true
     }
 
     /**

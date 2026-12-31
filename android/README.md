@@ -30,7 +30,10 @@ pairing and features currently available through the web.
   subtree rule; protected, pinned, task-tagged and routine-workspace rows are
   skipped.
 - **Composer:** optimistic send, queue/steer where supported, drafts and
-  attachments uploaded on selection. The Hub defaults ordinary attachments to
+  attachments uploaded on selection. Sending with「发送并插入当前回合」calls
+  the steer RPC right after the hub accepts the message and retries briefly
+  while the CLI registers the row; the steered row shows
+  「↳ 已插入当前回合」. The Hub defaults ordinary attachments to
   100 MiB and honors `HAPI_MAX_UPLOAD_BYTES`; this client accepts up to 300 MiB
   when the Hub is aligned, streaming sources above 8 MiB instead of holding the
   full file in memory. Images above 4 MiB are downscaled/JPEG-compressed while
@@ -38,6 +41,11 @@ pairing and features currently available through the web.
   while tap positioning, typing, paste and accessibility selection actions
   remain available. Slash suggestions combine session metadata and the
   slash-command RPC; the skills `$` picker has no UI.
+- **Incoming shares:** system Share → HAPI opens a full-screen session picker.
+  The send confirmation card (attachment count, optional text, focus moved to
+  the card) renders inside the same overlay window; Back closes the card before
+  the picker. Confirming opens the session, imports the text and attachments and
+  sends once uploads settle.
 - **Media and offline library:** generated images/video/audio/documents and
   shared file-card (`hapi-block` `file`) copies can be cached for offline use.
   Auto-download uses WorkManager prefetch plus a 15-minute reconciliation scan;
@@ -56,6 +64,11 @@ pairing and features currently available through the web.
   cumulative tool totals, and interaction cards pin below trailing prose. User
   prompts over five lines collapse by default with an inline
   「展开更多 / 收起」 toggle; expanded paragraphs keep one focus per paragraph.
+  Consecutive terminal child-session receipts and attachment-free peer messages
+  fold into a swipeable receipt deck with a large `x / N` folio (single rows,
+  approval waits and attachments stay as cards); steered messages and receipt
+  decks stay inside the running turn. Multi-image stacks show a compact `x / N`
+  badge on the front photo.
 - **Rich output and links:** 22 `hapi-block` types and 15 `openui` components
   render natively (charts, tables, links, file cards, galleries, details,
   artifacts and interactive cards), with TalkBack semantics and full-screen
@@ -63,7 +76,9 @@ pairing and features currently available through the web.
   render as clickable links; ordinary code, commands and mixed/multi-line
   blocks remain code. File cards open in-app previews (or the system handler
   when a format has no preview), link cards open the URL, and HTML artifacts
-  render as a full WebView page.
+  render as a full WebView page. Copying assistant text strips Markdown/HTML
+  images, linked or reference images and `gallery` cards while keeping prose,
+  data-card summaries, inline code and fenced code.
 - **Routing and schedules:** automatic route selection across LAN / Tailscale /
   VPS origins ranks by measured health and latency, fails over on consecutive
   misses, and pauses speed switches during active generation or transfers.
@@ -91,7 +106,7 @@ only a JDK.
 ```sh
 cd android
 ./gradlew :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest --no-configuration-cache --no-build-cache
-./gradlew :app:clean :app:assembleProfile -PhapiVersionCode=1001054 -PhapiVersionName=0.30.7-local.1054 --no-configuration-cache --no-build-cache
+./gradlew :app:clean :app:assembleProfile -PhapiVersionCode=1001068 -PhapiVersionName=0.30.7-local.1068 --no-configuration-cache --no-build-cache
 adb install -r app/build/outputs/apk/profile/app-profile.apk     # signed sideload build
 ./gradlew :app:connectedDebugAndroidTest     # emulator/device instrumentation
 ```

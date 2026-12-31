@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat
 
+import app.hapi.protocol.chat.UserTextBlock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,3 +50,10 @@ internal fun parsePeerStamp(meta: JsonElement?): PeerStamp? {
 
 private fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+/**
+ * 无附件的同级窗口消息可以收进消息册，和前后子会话回执连成同一本。
+ * 带附件的消息保持整宽卡片，附件不藏进翻页。
+ */
+internal fun UserTextBlock.isDeckablePeerMessage(): Boolean =
+    attachments.isNullOrEmpty() && parsePeerStamp(meta) != null

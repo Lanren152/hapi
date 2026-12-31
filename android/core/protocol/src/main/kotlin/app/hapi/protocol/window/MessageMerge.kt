@@ -52,14 +52,16 @@ object MessageMerge {
         }
         for (message in incoming) {
             val current = byId[message.id]
+            var next = message
+            // `steered` is live-only; a later refetch or SSE echo omits it.
+            if (current?.steered == true) next = next.withSteered()
             // JS `existing.invokedAt != null && msg.invokedAt == null` — keep a
             // locally-known invocation stamp when the incoming copy has none
             // (explicit null or absent).
-            byId[message.id] = if (current != null && current.invokedAtOrNull != null && message.invokedAtOrNull == null) {
-                message.withInvokedAt(current.invokedAtOrNull!!)
-            } else {
-                message
+            if (current != null && current.invokedAtOrNull != null && next.invokedAtOrNull == null) {
+                next = next.withInvokedAt(current.invokedAtOrNull!!)
             }
+            byId[message.id] = next
         }
 
         var merged: List<WindowMessage> = byId.values.toList()
@@ -74,10 +76,12 @@ object MessageMerge {
         if (incomingStoredLocalIds.isNotEmpty()) {
             val optimisticStatusByLocalId = HashMap<String, MessageStatus>()
             val optimisticInvokedAtByLocalId = HashMap<String, Long?>()
+            val optimisticSteeredLocalIds = HashSet<String>()
             for (message in merged) {
                 val localId = message.localId ?: continue
                 if (!message.isOptimistic || localId !in incomingStoredLocalIds) continue
                 message.status?.let { optimisticStatusByLocalId[localId] = it }
+                if (message.steered) optimisticSteeredLocalIds.add(localId)
                 if (message.wire.invokedAt is OptionalField.Present) {
                     optimisticInvokedAtByLocalId[localId] = message.invokedAtOrNull
                 }
@@ -86,10 +90,13 @@ object MessageMerge {
                 val localId = message.localId
                 localId == null || localId !in incomingStoredLocalIds || !message.isOptimistic
             }
-            if (optimisticStatusByLocalId.isNotEmpty() || optimisticInvokedAtByLocalId.isNotEmpty()) {
+            if (optimisticStatusByLocalId.isNotEmpty() || optimisticInvokedAtByLocalId.isNotEmpty() || optimisticSteeredLocalIds.isNotEmpty()) {
                 merged = merged.map { message ->
                     val localId = message.localId ?: return@map message
                     var updated = message
+                    if (localId in optimisticSteeredLocalIds) {
+                        updated = updated.withSteered()
+                    }
                     val preservedStatus = optimisticStatusByLocalId[localId]
                     if (preservedStatus != null && message.status == null) {
                         updated = updated.copy(status = preservedStatus)

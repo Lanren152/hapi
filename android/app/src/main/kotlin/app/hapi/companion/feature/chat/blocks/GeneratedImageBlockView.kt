@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.hapi.companion.ui.components.HapiDropdownMenu
 import app.hapi.companion.ui.components.HapiFullscreenOverlay
+import app.hapi.companion.ui.components.HapiPageFractionBadge
 import app.hapi.companion.ui.components.rememberHapiMenuAnchor
 import app.hapi.companion.ui.components.HapiMenuIcon
 import app.hapi.companion.ui.components.hapiMediaFrame
@@ -288,7 +289,8 @@ private val PeekRecede = 2.dp
  *
  * - 当前这张立在中间；前后两张各贴着它露出一条边，不旋转——微信正常状态
  *   就是这样，滑动时的倾斜只是它的动效，不照搬。
- * - 卡上不挂页码、计数角标，跟微信一致；张数由读屏描述播报。
+ * - 多张时当前这张右上角挂小号「x / N」页码（2026-12-30），只有正面这张显示；
+ *   读屏仍由外层统一播报张数，徽标不重复进语义树。
  * - 横向滑动翻页，默认停在新的一张；手动翻走后不再自动跟新图。
  * - 单击整堆打开全屏查看器（整场会话的图，从这里这张开始左右翻）。
  */
@@ -409,6 +411,8 @@ internal fun ImageStackView(images: List<GeneratedImageBlock>, modifier: Modifie
             ) {
                 FanImageCard(
                     image = pageImage,
+                    pageNumber = page.coerceAtMost(count - 1) + 1,
+                    pageCount = count,
                     maxWidth = cardMaxWidth,
                     modifier = if (page == pagerState.currentPage) {
                         Modifier.onSizeChanged { frontSize = it }
@@ -442,6 +446,8 @@ internal fun ImageStackView(images: List<GeneratedImageBlock>, modifier: Modifie
 @Composable
 private fun FanImageCard(
     image: GeneratedImageBlock,
+    pageNumber: Int,
+    pageCount: Int,
     maxWidth: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -451,11 +457,7 @@ private fun FanImageCard(
     val localState = rememberLocalMedia(image, media)
     // 先按 3:4 占位，画出来知道真实比例后再校正一次。
     var ratio by remember(image.imageId) { mutableFloatStateOf(3f / 4f) }
-    SubcomposeAsyncImage(
-        model = localState.file ?: url,
-        imageLoader = media.imageLoader,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
+    Box(
         modifier = modifier
             .widthIn(max = maxWidth)
             .heightIn(max = FanMaxHeight)
@@ -467,36 +469,48 @@ private fun FanImageCard(
                 topLight = false,
             )
             .hapiMediaFrame(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clearAndSetSemantics {},
-        loading = {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-            }
-        },
-        error = {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(R.string.image_load_failed),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(8.dp),
-                )
-            }
-        },
-        success = { state ->
-            val isz = state.painter.intrinsicSize
-            if (isz.width.isFinite() && isz.height.isFinite() && isz.width > 0f && isz.height > 0f) {
-                // 微信的图片卡是 3:4 到 4:3 之间的窗口：长截图裁成 3:4，
-                // 超宽图裁成 4:3，点开才看全图。
-                val real = (isz.width / isz.height).coerceIn(3f / 4f, 4f / 3f)
-                LaunchedEffect(real) {
-                    if (abs(real - ratio) > 0.001f) ratio = real
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    ) {
+        SubcomposeAsyncImage(
+            model = localState.file ?: url,
+            imageLoader = media.imageLoader,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clearAndSetSemantics {},
+            loading = {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                 }
-            }
-            SubcomposeAsyncImageContent()
-        },
-    )
+            },
+            error = {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = stringResource(R.string.image_load_failed),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            },
+            success = { state ->
+                val isz = state.painter.intrinsicSize
+                if (isz.width.isFinite() && isz.height.isFinite() && isz.width > 0f && isz.height > 0f) {
+                    // 微信的图片卡是 3:4 到 4:3 之间的窗口：长截图裁成 3:4，
+                    // 超宽图裁成 4:3，点开才看全图。
+                    val real = (isz.width / isz.height).coerceIn(3f / 4f, 4f / 3f)
+                    LaunchedEffect(real) {
+                        if (abs(real - ratio) > 0.001f) ratio = real
+                    }
+                }
+                SubcomposeAsyncImageContent()
+            },
+        )
+        HapiPageFractionBadge(
+            current = pageNumber,
+            total = pageCount,
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+        )
+    }
 }
 
 /** 左右的邻居照片：和当前这张同尺寸，cover 裁切，只露一条边。纯装饰，不进读屏。 */

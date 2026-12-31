@@ -99,6 +99,8 @@ import app.hapi.companion.ui.components.tapProbeListener
 import app.hapi.companion.ui.components.notifyA11ySubtreeChanged
 import app.hapi.companion.ui.components.HapiAlertDialog
 import app.hapi.companion.ui.components.HapiTextButton
+import app.hapi.companion.feature.chat.blocks.OrchestratorNoticeDeck
+import app.hapi.companion.feature.chat.blocks.isDeckableOrchestratorNotice
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.ToolCallBlock
@@ -147,6 +149,17 @@ data class SingleItem(val block: VisibleChatBlock) : TranscriptItem {
 }
 
 /**
+ * 连续多条子会话终态回执和同级窗口消息收成一册（2026-12-30）。
+ * 只有两条以上才成册；单条仍走 [SingleItem]，等待授权、未知通知和带附件消息不参与合并。
+ */
+data class NoticeDeckItem(val blocks: List<UserTextBlock>) : TranscriptItem {
+    override val id: String get() = "notice-deck:" + blocks.first().stableId
+    override val contentKind: String get() = "notice-deck"
+
+    fun containsBlock(blockId: String): Boolean = blocks.any { it.stableId == blockId }
+}
+
+/**
  * Agent 回合的一「片」（V4 净化版）：
  *
  * 一级聊天流只保留正文、图片堆叠、文件/富卡片以及不可折叠的交互卡（待批准权限、
@@ -171,6 +184,8 @@ data class TurnPieceItem(
     val lastActivityAt: Long,
     /** 非空 = 连续图片的堆叠卡，列表按时间顺序，最后一张是最新。 */
     val imageStack: List<GeneratedImageBlock>? = null,
+    /** 非空 = 插入当前回合的连续回执/同级消息；block 是其中最新的一条。 */
+    val noticeDeck: List<UserTextBlock>? = null,
     /** 本回合被收进二/三级的总过程步数（>0 时尾行显示「过程 · N 步」）。 */
     val processStepCount: Int = 0,
     /** true = 正在运行的纯过程回合，展示轻量跳动三点等待态。 */
@@ -189,6 +204,8 @@ private data class TurnUnit(
     val piece: Int?,
     /** 非空 = 连续图片叠成的堆叠卡；block 是其中最新的一张。 */
     val imageStack: List<GeneratedImageBlock>? = null,
+    /** 非空 = 插入当前回合的连续回执/同级消息；block 是其中最新的一条。 */
+    val noticeDeck: List<UserTextBlock>? = null,
     val waitingDots: Boolean = false,
     val processOnly: Boolean = false,
     /** 合成行的显式行键。 */
@@ -298,6 +315,15 @@ internal fun groupTranscriptItems(
     val unique = blocks.distinctById { it.stableId }
     val result = mutableListOf<TranscriptItem>()
     val turn = mutableListOf<TurnUnit>()
+    val noticeDeck = mutableListOf<UserTextBlock>()
+    fun flushNoticeDeck() {
+        when (noticeDeck.size) {
+            0 -> Unit
+            1 -> result += SingleItem(noticeDeck.single())
+            else -> result += NoticeDeckItem(noticeDeck.toList())
+        }
+        noticeDeck.clear()
+    }
     fun flushTurn(isTailTurn: Boolean) {
         if (turn.isEmpty()) return
         val turnId = turn.first().block.stableId
@@ -342,22 +368,26 @@ internal fun groupTranscriptItems(
             }
             val stableKey = unit.rowKey
                 ?: when {
+                    unit.noticeDeck != null -> "notice-deck:" + unit.noticeDeck.first().stableId
                     unit.piece != null -> "${unit.block.stableId}#piece${unit.piece}"
                     else -> unit.block.stableId
                 }
             val isLast = index == count - 1
+            val visibleDeck = unit.noticeDeck?.takeIf { it.size >= 2 }
+            val pieceBlock = if (unit.noticeDeck != null) unit.noticeDeck.last() else unit.block
             result += TurnPieceItem(
                 turnId = turnId,
                 pieceIndex = index,
                 pieceCount = count,
-                block = unit.block,
+                block = pieceBlock,
                 markdownPiece = unit.piece,
                 gapAboveDp = gap,
-                showTail = isLast && !unit.waitingDots,
+                showTail = isLast && !unit.waitingDots && pieceBlock !is UserTextBlock,
                 copyText = copyText,
                 createdAt = createdAt,
                 lastActivityAt = latestActivity,
                 imageStack = unit.imageStack,
+                noticeDeck = visibleDeck,
                 processStepCount = processStepCount,
                 waitingDots = unit.waitingDots,
                 processOnly = unit.processOnly,
@@ -366,12 +396,52 @@ internal fun groupTranscriptItems(
         }
         turn.clear()
     }
-    unique.forEach { block ->
+    var blockIndex = 0
+    while (blockIndex < unique.size) {
+        val block = unique[blockIndex]
         if (block is UserTextBlock) {
+            val deckable = block.isDeckableOrchestratorNotice() || block.isDeckablePeerMessage()
+            if (block.steered) {
+                flushNoticeDeck()
+                if (deckable) {
+                    // 插进当前回合的连续回执，中间只隔着不可见的过程块时仍合成一册。
+                    var previousVisible = turn.lastIndex
+                    while (previousVisible >= 0 && isProcessBlock(turn[previousVisible].block)) {
+                        previousVisible -= 1
+                    }
+                    val previousDeck = turn.getOrNull(previousVisible)?.takeIf { it.noticeDeck != null }
+                    if (previousDeck?.noticeDeck != null) {
+                        turn[previousVisible] = previousDeck.copy(
+                            block = block,
+                            noticeDeck = previousDeck.noticeDeck + block,
+                        )
+                    } else {
+                        turn += TurnUnit(
+                            block = block,
+                            piece = null,
+                            noticeDeck = listOf(block),
+                            rowKey = "steered-deck:" + block.stableId,
+                        )
+                    }
+                } else {
+                    turn += TurnUnit(block = block, piece = null)
+                }
+                blockIndex += 1
+                continue
+            }
+            if (deckable) {
+                flushTurn(isTailTurn = false)
+                noticeDeck += block
+                blockIndex += 1
+                continue
+            }
+            flushNoticeDeck()
             flushTurn(isTailTurn = false)
             result += SingleItem(block)
-            return@forEach
+            blockIndex += 1
+            continue
         }
+        flushNoticeDeck()
         val pieces = if (block is AgentTextBlock) {
             val raw = markdownPieceCountForBlock?.invoke(block.stableId, block.text)
                 ?: markdownPieceCount(block.text)
@@ -382,8 +452,10 @@ internal fun groupTranscriptItems(
         repeat(pieces) { index ->
             turn += TurnUnit(block, if (block is AgentTextBlock) index else null)
         }
+        blockIndex += 1
     }
     flushTurn(isTailTurn = true)
+    flushNoticeDeck()
     return result
 }
 
@@ -409,7 +481,9 @@ private fun FreeCopyScope(enabled: Boolean, content: @Composable () -> Unit) {
 private fun TranscriptItem.toActionTarget(
     cache: app.hapi.companion.ui.markdown.MarkdownRenderCache?,
 ): MessageActionTarget? = when (this) {
-    is TurnPieceItem -> MessageActionTarget.Turn(
+    is TurnPieceItem -> (block as? UserTextBlock)?.let { user ->
+        MessageActionTarget.User(localId = user.localId, text = user.text)
+    } ?: MessageActionTarget.Turn(
         turnId = turnId,
         replyText = copyText,
         paragraph = (block as? AgentTextBlock)?.let { text ->
@@ -905,7 +979,9 @@ internal fun ChatTranscript(
     LaunchedEffect(pendingJumpId, rows, currentTurnProcesses) {
         val blockId = pendingJumpId ?: return@LaunchedEffect
         val index = rows.indexOfFirst { row ->
-            row.id == blockId || (row as? TurnPieceItem)?.block?.stableId == blockId
+            row.id == blockId ||
+                (row as? TurnPieceItem)?.block?.stableId == blockId ||
+                (row as? NoticeDeckItem)?.containsBlock(blockId) == true
         }
         if (index >= 0) {
             val targetId = rows[index].id
@@ -1036,6 +1112,10 @@ internal fun ChatTranscript(
                                     },
                                 )
                             }
+                            is NoticeDeckItem -> Column(Modifier.fillMaxWidth()) {
+                                Spacer(Modifier.height(RowGap))
+                                OrchestratorNoticeDeck(blocks = row.blocks)
+                            }
                             is TurnPieceItem -> {
                                 val resolvedSteps = turnStepCounts[row.turnId] ?: row.processStepCount
                                 TurnPieceView(
@@ -1048,13 +1128,20 @@ internal fun ChatTranscript(
                                     } else {
                                         null
                                     },
-                                    onMore = if (row.showTail && !row.processOnly) {
-                                        {
-                                            TapProbe.record("FIRE more:" + probeShort(row.turnId))
-                                            actionTarget = row.toActionTarget(markdownCache)
+                                    onMore = when {
+                                        row.block is UserTextBlock -> {
+                                            {
+                                                TapProbe.record("FIRE more:" + probeShort(row.block.stableId))
+                                                actionTarget = row.toActionTarget(markdownCache)
+                                            }
                                         }
-                                    } else {
-                                        null
+                                        row.showTail && !row.processOnly -> {
+                                            {
+                                                TapProbe.record("FIRE more:" + probeShort(row.turnId))
+                                                actionTarget = row.toActionTarget(markdownCache)
+                                            }
+                                        }
+                                        else -> null
                                     },
                                 )
                             }
@@ -1227,6 +1314,7 @@ private val TranscriptItem.blockStableId: String?
     get() = when (this) {
         is TurnPieceItem -> block.stableId
         is SingleItem -> block.stableId
+        is NoticeDeckItem -> blocks.firstOrNull()?.stableId
     }
 
 private class AnchorSnapshot {

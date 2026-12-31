@@ -40,6 +40,23 @@ describe('getAssistantCopyText', () => {
         expect(getAssistantCopyText(parts)).toBe(text)
     })
 
+    it('does not copy markdown images or gallery image details', () => {
+        const gallery =
+            '{"v":1,"type":"gallery","title":"现场照片","items":[{"url":"https://example.com/a.jpg","alt":"东侧入口","caption":"东侧入口，上午 9 点。"}]}'
+        const parts = [
+            {
+                type: 'text',
+                text: `先看这张图：\n\n![截图](https://example.com/shot.png)\n\n\`\`\`hapi-block\n${gallery}\n\`\`\`\n\n结论在这里。`
+            }
+        ] satisfies ThreadAssistantMessagePart[]
+
+        const copy = getAssistantCopyText(parts)
+        expect(copy).toBe('先看这张图：\n\n结论在这里。')
+        expect(copy).not.toContain('https://')
+        expect(copy).not.toContain('东侧入口')
+        expect(copy).not.toContain('hapi-block')
+    })
+
     it('strips trailing AGENT_NOTIFY_SUMMARY when stripNotifySummary is on', () => {
         const parts = [
             {

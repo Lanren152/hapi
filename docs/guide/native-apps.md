@@ -94,8 +94,8 @@ directory browsing and session creation.
 | Capability | Current native behavior |
 |---|---|
 | Chat and permissions | Streaming messages, history, tool inspection, approvals and question answering on both platforms. |
-| Composer | Text, photos/camera/files, drafts, queued-message actions, `/` command suggestions, `@` session references and steering when supported by the session. iOS additionally offers file references for Codex/Copilot (editable text, not inline chips). |
-| Android incoming shares | Share files, photos, text or links to HAPI, choose a session and confirm sending from its composer. The picker can switch paired hubs and explicitly restore stopped sessions. |
+| Composer | Text, photos/camera/files, drafts, queued-message actions, `/` command suggestions, `@` session references and steering when supported by the session. Android's「发送并插入当前回合」calls the steer RPC right after the hub accepts the message and retries briefly while the CLI registers the row; a steered message shows「↳ 已插入当前回合」. iOS additionally offers file references for Codex/Copilot (editable text, not inline chips). |
+| Android incoming shares | Share files, photos, text or links to HAPI, choose a session, confirm in the card inside the session picker (attachment count plus optional text), then open that session and send once uploads settle. The picker can switch paired hubs and explicitly restore stopped sessions. |
 | Session controls | Both support pin, rename, stopping a turn and sending to resume an inactive session. Active sessions can be archived; inactive sessions can be reopened explicitly or deleted. Android also offers multi-select: **⋯ → Select sessions**, where picking a parent takes its whole subtree, and the bottom bar archives or deletes the selection. |
 | Files and Git | Open **Session files** from the chat menu to browse/search files, inspect Git status and read diffs. |
 | Scratchlist | On iOS, tap the tray beside the composer attachment button to enter **Save draft** mode; Android uses the chat menu. Text and attachments sync within the session. |
@@ -117,16 +117,20 @@ how many were deleted, skipped or failed.
 ### Share to an Android session
 
 In another app, choose **Share → HAPI**, then select a session. Use the hub
-menu to choose another paired hub, or search the session list. A stopped
-session asks for restoration before files can upload. HAPI adds the files and
-any accompanying text to the session composer, preserving its existing draft;
-review the content and tap **Send**.
+menu to choose another paired hub, or search the session list. Tapping send
+opens the confirmation card inside the same full-screen picker: it shows the
+target session, the shared file count and an optional message field prefilled
+with shared text. Back closes the confirmation card and returns to the picker.
+Confirming opens the chosen session, puts the text and prepared attachments into
+its composer and sends automatically after uploads settle (up to 15 seconds).
 
-Files use the existing attachment limits and image compression policy. Failed
-files must be retried or removed before continuing. Before import, pending
-content stays in private local storage for up to 24 hours, including while
-pairing or recovering from process recreation. After import, ordinary Android
-attachment behavior applies: leaving the chat discards unsent attachments.
+A stopped session asks for restoration before files can upload. Files use the
+existing attachment limits and image compression policy. Too-large or
+unreadable files show a message and keep the session open without sending.
+Before import, pending content stays in private local storage for up to 24
+hours, including while pairing or recovering from process recreation. After
+import, ordinary Android attachment behavior applies: leaving the chat discards
+unsent attachments.
 
 ### Session-list parity
 

@@ -423,6 +423,70 @@ class RichBlockTest {
         assertTrue(copy.contains("12.8 亿"))
         assertTrue(!copy.contains("\"type\""))
         assertTrue(!copy.contains("hapi-block"))
+        assertEquals("before\n\n营业收入 · 12.8 亿 · +18.6%\n\nafter", copy)
+    }
+
+    @Test
+    fun `copy text keeps code fences and strips markdown images`() {
+        val markdown = """
+            看这两张图：
+
+            ![现场照片](https://example.com/site-1.jpg "上午")
+
+            <img src="https://example.com/site-2.jpg" alt="配电间" />
+
+            这里是[年报](https://example.com/report)链接，`![保留](url)` 保持原样。
+
+            ```md
+            ![代码里的图片](https://example.com/in-code.png)
+            ```
+        """.trimIndent()
+        val expected = """
+            看这两张图：
+
+            这里是[年报](https://example.com/report)链接，`![保留](url)` 保持原样。
+
+            ```md
+            ![代码里的图片](https://example.com/in-code.png)
+            ```
+        """.trimIndent()
+        assertEquals(expected, richBlockCopyText(markdown))
+    }
+
+    @Test
+    fun `copy text drops inline and reference images without stray spacing`() {
+        assertEquals("请看后面。", richBlockCopyText("请看 ![示意图](https://example.com/a.png) 后面。"))
+        assertEquals("A B", richBlockCopyText("A ![img](a.png) B"))
+        assertEquals("前文\n后文", richBlockCopyText("前文\n![图](https://example.com/a.png)\n后文"))
+        assertEquals("查看详情", richBlockCopyText("""查看 <img src="a.png" alt="图" /> 详情"""))
+        assertEquals(
+            "点击查看",
+            richBlockCopyText("点击[![现场照片](https://example.com/a.jpg)](https://example.com/photo)查看"),
+        )
+        assertEquals("正文", richBlockCopyText("> ![引用图](https://example.com/quote.png)\n\n正文"))
+        assertEquals("- 保留条目", richBlockCopyText("- ![列表图](https://example.com/list.png)\n- 保留条目"))
+
+        val reference = listOf(
+            "参考图：",
+            "",
+            "![街景][street]",
+            "",
+            "[street]: https://example.com/street.jpg \"街景标题\"",
+            "",
+            "继续。",
+        ).joinToString("\n")
+        assertEquals("参考图：\n\n继续。", richBlockCopyText(reference))
+    }
+
+    @Test
+    fun `copy text omits gallery cards`() {
+        val gallery = fixture("gallery.json")
+        val markdown = "前面的说明。\n\n```hapi-block\n$gallery\n```\n\n后面的结论。"
+        val copy = richBlockCopyText(markdown)
+        assertEquals("前面的说明。\n\n后面的结论。", copy)
+        assertTrue("现场照片" !in copy)
+        assertTrue("东侧入口" !in copy)
+        assertTrue("example.com" !in copy)
     }
 
     @Test
