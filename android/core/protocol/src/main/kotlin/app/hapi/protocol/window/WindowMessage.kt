@@ -31,6 +31,8 @@ enum class MessageStatus(val wire: String) {
     Sending("sending"),
     Sent("sent"),
     Failed("failed"),
+    /** Hub says delivery is in flight: a steer waiting for the next tool boundary to fold in. */
+    Dispatching("dispatching"),
     Indeterminate("indeterminate"),
     ;
 
@@ -86,7 +88,11 @@ data class WindowMessage(
 fun DecryptedMessage.asWindowMessage(status: MessageStatus? = null): WindowMessage =
     WindowMessage(
         this,
-        status ?: if (deliveryState == "indeterminate") MessageStatus.Indeterminate else null,
+        status ?: when {
+            deliveryPending -> MessageStatus.Dispatching
+            deliveryState == "indeterminate" -> MessageStatus.Indeterminate
+            else -> null
+        },
     )
 
 /**

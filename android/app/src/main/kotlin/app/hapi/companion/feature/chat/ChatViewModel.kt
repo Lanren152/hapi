@@ -256,6 +256,8 @@ data class QueuedRowUi(
     val canSteer: Boolean,
     /** Native delivery outcome is unknown; show explicit retry instead of normal Steer. */
     val indeterminate: Boolean = false,
+    /** Hub is still confirming delivery (steer waiting for the next tool boundary); show progress, no retry. */
+    val delivering: Boolean = false,
     /**
      * 可参与「合并」（2026-10-11，web `getMergeEligibleMessages`）：立即排队、
      * 不是 indeterminate、纯文本非空。定时 / 带附件 / 扣住的留在队列里不动。
@@ -380,6 +382,12 @@ sealed interface ChatNotice {
 
     /** 合并时某条被扣住（发送结果未确认）：没并入，行已还原。 */
     data object QueuedMergeBusy : ChatNotice
+
+    /** 重发请求返回 retry-unavailable：CLI 仍在确认，提示稍候。 */
+    data object QueuedRetryPending : ChatNotice
+
+    /** 重发时发现消息已被移除。 */
+    data object QueuedMessageGone : ChatNotice
     data object PermissionAlreadyHandled : ChatNotice
 
     /** `DELETE` answered 409 — the session is still active (archive first). */
@@ -828,7 +836,7 @@ class ChatViewModel(
         .filterNotNull()
         .flatMapLatest { store ->
             combine(store.state, queuedOpPending, sessionStateFlow()) { window, opPending, session ->
-                buildQueuedRows(window, opPending, session.thinking)
+                buildQueuedRows(window, opPending, sessionActive = session.active, thinking = session.thinking)
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -2173,15 +2181,36 @@ class ChatViewModel(
                     response.localId?.let { awaitWindowStore().markRequeued(listOf(it)) }
                 } else if (response.status == "not-found") {
                     awaitWindowStore().removeMessage(messageId)
-                    _events.tryEmit(ChatEvent.Notice(ChatNotice.CancelQueuedFailed("Message is no longer available")))
+                    _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedMessageGone))
                 } else if (response.status == "retry-unavailable") {
-                    _events.tryEmit(ChatEvent.Notice(ChatNotice.CancelQueuedFailed("Delivery is still being resolved")))
+                    _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedRetryPending))
                 }
             } catch (error: Exception) {
                 _events.tryEmit(ChatEvent.Notice(ChatNotice.CancelQueuedFailed(error.message)))
             } finally {
                 queuedOpPending.value = false
             }
+        }
+    }
+
+    /**
+     * Read-only queued-state check for held rows (true indeterminate or a
+     * stale pending dispatch). Never writes to the hub; returns true while
+     * some queued row still needs resolution.
+     */
+    suspend fun reconcileHeldQueuedRowsOnce(): Boolean {
+        val store = awaitWindowStore()
+        try {
+            // Poll only the hub verdict; tail sync already runs on SSE/reconnect.
+            store.reconcileQueuedState(syncFirst = false)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Offline or transient hub error: keep the row held for the next attempt.
+        }
+        return store.state.value.messages.any {
+            it.isQueuedForInvocation &&
+                (it.status == MessageStatus.Indeterminate || it.status == MessageStatus.Dispatching)
         }
     }
 
@@ -2278,7 +2307,8 @@ class ChatViewModel(
                 .filter { (row, preview) ->
                     isMergeEligible(
                         scheduledAt = row.wire.scheduledAt,
-                        indeterminate = row.status == MessageStatus.Indeterminate,
+                        indeterminate = row.status == MessageStatus.Indeterminate ||
+                            row.status == MessageStatus.Dispatching,
                         text = preview.text,
                         attachmentNames = preview.attachmentNames,
                     )
@@ -2415,6 +2445,7 @@ class ChatViewModel(
     private fun buildQueuedRows(
         window: MessageWindowState,
         opPending: Boolean,
+        sessionActive: Boolean,
         thinking: Boolean,
     ): List<QueuedRowUi> {
         val queued = window.messages.filter { it.isQueuedForInvocation }
@@ -2424,7 +2455,11 @@ class ChatViewModel(
         return sorted.map { row ->
             val preview = queuedPreview(row)
             val hasServerEcho = row.localId == null || row.id != row.localId
-            val canAct = hasServerEcho && !opPending
+            val dispatching = row.status == MessageStatus.Dispatching
+            // Web `deliveryPending = msg.deliveryPending && deliveryActive`.
+            val delivering = dispatching && sessionActive && thinking
+            val needsResolution = row.status == MessageStatus.Indeterminate || (dispatching && !delivering)
+            val canAct = hasServerEcho && !opPending && !delivering
             QueuedRowUi(
                 id = row.id,
                 localId = row.localId,
@@ -2432,12 +2467,12 @@ class ChatViewModel(
                 attachmentNames = preview.attachmentNames,
                 scheduledAt = row.wire.scheduledAt,
                 canAct = canAct,
-                canSteer = canAct && thinking && row.wire.scheduledAt == null
-                    && row.status != MessageStatus.Indeterminate,
-                indeterminate = row.status == MessageStatus.Indeterminate,
+                canSteer = canAct && thinking && row.wire.scheduledAt == null && !needsResolution,
+                indeterminate = needsResolution,
+                delivering = delivering,
                 canMerge = isMergeEligible(
                     scheduledAt = row.wire.scheduledAt,
-                    indeterminate = row.status == MessageStatus.Indeterminate,
+                    indeterminate = needsResolution || delivering,
                     text = preview.text,
                     attachmentNames = preview.attachmentNames,
                 ),

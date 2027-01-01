@@ -99,7 +99,7 @@
 | F32 | 语音输入 | 录音后交给 Hub 转写再发送；不可用时按钮隐藏并说明 | `MediaRecorderDictation.kt` |
 | F33 | 斜杠命令 | `/compact`、`/model`、`/cost` 等，带中文说明，含项目/用户/插件命令 | `SlashCommands.kt` |
 | F34 | 会话提及 | `@` 提另一个会话/子会话 | `SessionMentions.kt` |
-| F35 | 排队与插话 | 运行中先排队，或「发送并插入当前回合」立即插话：提交后主动调用 steer RPC 并短暂重试，已插入的消息标「↳ 已插入当前回合」；父会话运行且可插入时，子会话回执也自动插入，失败保留排队 | `QueuedMessagesBar.kt`、`ChatViewModel.kt`、`UserTextBlockView.kt`、`hub/src/sync/syncEngine.ts` |
+| F35 | 排队与插话 | 运行中先排队，或「发送并插入当前回合」立即插话：提交后主动调用 steer RPC 并短暂重试，已插入的消息标「↳ 已插入当前回合」；等待下一次工具调用期间显示「正在插入当前回合，等待下一次工具调用…」进度，不再误报重试；真正未确认的行显示「尚未确认是否送达」与「重新发送」，聊天页打开时自动只读轮询核对；父会话运行且可插入时，子会话回执也自动插入，失败保留排队 | `QueuedMessagesBar.kt`、`ChatViewModel.kt`、`UserTextBlockView.kt`、`core/protocol/window/*`、`hub/src/sync/syncEngine.ts` |
 | F36 | 定时发送 | 10 分钟/30 分钟/1 小时/今晚/明天/自定义 | `ScheduleSendSheet.kt` |
 | F37 | 草稿保护 | 切换会话草稿不丢，回来自动恢复 | `chat_notice_draft_parked` |
 | F38 | 全屏编辑 | 长文进全屏编辑器 | `ExpandedComposerDialog.kt` |

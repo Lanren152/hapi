@@ -889,8 +889,11 @@
     <string name="chat_search_remote_section">Вся история · %1$d</string>
     <string name="chat_search_remote_failed">Ошибка поиска по истории</string>
     <string name="settings_section_orchestration_group">Оркестрация</string>
-    <string name="chat_queued_unknown">Результат доставки неизвестен</string>
-    <string name="chat_queued_retry">Повторить</string>
+    <string name="chat_queued_unknown">Доставка ещё не подтверждена</string>
+    <string name="chat_queued_retry">Отправить снова</string>
+    <string name="chat_queued_delivering">Вставка в текущий ход — ожидание следующего вызова инструмента…</string>
+    <string name="chat_notice_retry_pending">Доставка всё ещё подтверждается, подождите…</string>
+    <string name="chat_notice_message_gone">Это сообщение больше не существует</string>
     <string name="settings_group_chimes">Звуки</string>
     <string name="settings_group_chat_behavior">Поведение чата</string>
     <string name="settings_group_display">Отображение</string>

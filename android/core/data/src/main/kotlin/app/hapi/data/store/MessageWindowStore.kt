@@ -580,7 +580,11 @@ class MessageWindowStore(
         when (event) {
             is SyncEvent.MessageReceived -> ingestSseMessages(listOf(event.message.asWindowMessage()))
             is SyncEvent.MessagesConsumed -> markConsumed(event.localIds, event.invokedAt, event.steered)
-            is SyncEvent.MessagesIndeterminate -> markIndeterminate(event.localIds)
+            is SyncEvent.MessagesIndeterminate -> if (event.dispatching) {
+                markDispatching(event.localIds)
+            } else {
+                markIndeterminate(event.localIds)
+            }
             is SyncEvent.MessagesRequeued -> markRequeued(event.localIds)
             is SyncEvent.MessageCancelled -> removeMessage(event.messageId)
             is SyncEvent.MessagesInvalidated -> {
@@ -608,6 +612,11 @@ class MessageWindowStore(
 
     suspend fun markIndeterminate(localIds: List<String>) {
         update { MessageWindowLogic.markIndeterminate(it, localIds) }
+        persist()
+    }
+
+    suspend fun markDispatching(localIds: List<String>) {
+        update { MessageWindowLogic.markDispatching(it, localIds) }
         persist()
     }
 
@@ -710,16 +719,19 @@ class MessageWindowStore(
      * 窗口的 gap recovery（[recoverAfterGapResume]）是另一步，由同步目标层
      * 与它并发发起（网页同样是两个 post-gap 调用）。
      */
-    suspend fun reconcileQueuedState() {
-        syncTail(ensureAfterCurrent = true)
+    suspend fun reconcileQueuedState(syncFirst: Boolean = true) {
+        if (syncFirst) syncTail(ensureAfterCurrent = true)
         val candidateLocalIds = queuedReconcileCandidateLocalIds()
         if (candidateLocalIds.isEmpty()) return
+        val baseline = _state.value.messages.associateBy { it.localId }
         val queuedLocalIds = mutableListOf<String>()
+        val dispatchingLocalIds = mutableListOf<String>()
         val indeterminateLocalIds = mutableListOf<String>()
         val invokedLocalMessages = mutableListOf<Pair<String, Long>>()
         candidateLocalIds.chunked(QUEUED_STATE_BATCH_SIZE).forEach { batch ->
             val response = api.getQueuedState(sessionId, batch)
             queuedLocalIds += response.queuedLocalIds
+            dispatchingLocalIds += response.dispatchingLocalIds
             indeterminateLocalIds += response.indeterminateLocalIds
             invokedLocalMessages += response.invokedLocalMessages.map { it.localId to it.invokedAt }
         }
@@ -730,8 +742,20 @@ class MessageWindowStore(
         for ((invokedAt, localIds) in invokedByTimestamp) {
             markConsumed(localIds, invokedAt)
         }
-        markIndeterminate(indeterminateLocalIds)
-        reconcileQueuedLocalIds(candidateLocalIds, queuedLocalIds + indeterminateLocalIds)
+        // Nonterminal snapshots must not overwrite newer SSE or local operations
+        // (web unchanged() by row identity). Hub keeps dispatching ids in
+        // indeterminateLocalIds for old clients; parse dispatchingLocalIds
+        // first so in-flight steers stay pending.
+        val current = _state.value.messages.associateBy { it.localId }
+        fun unchanged(localId: String): Boolean = baseline[localId] === current[localId]
+        val dispatching = dispatchingLocalIds.toSet()
+        markRequeued(queuedLocalIds.filter(::unchanged))
+        markDispatching(dispatchingLocalIds.filter(::unchanged))
+        markIndeterminate(indeterminateLocalIds.filter { it !in dispatching && unchanged(it) })
+        reconcileQueuedLocalIds(
+            candidateLocalIds.filter(::unchanged),
+            queuedLocalIds + indeterminateLocalIds + dispatchingLocalIds,
+        )
     }
 
     // ------------------------------------------------------------ lifecycle --

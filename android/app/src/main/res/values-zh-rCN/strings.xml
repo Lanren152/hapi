@@ -1279,8 +1279,11 @@
     <string name="chat_search_remote_section">全库 · %1$d 条</string>
     <string name="chat_search_remote_failed">全库搜索失败</string>
     <string name="settings_section_orchestration_group">编排</string>
-    <string name="chat_queued_unknown">发送结果未知，可能已经发出</string>
-    <string name="chat_queued_retry">重试</string>
+    <string name="chat_queued_unknown">尚未确认是否送达</string>
+    <string name="chat_queued_retry">重新发送</string>
+    <string name="chat_queued_delivering">正在插入当前回合，等待下一次工具调用…</string>
+    <string name="chat_notice_retry_pending">仍在确认送达，请稍候…</string>
+    <string name="chat_notice_message_gone">这条消息已不存在</string>
     <string name="settings_group_chimes">提示音</string>
     <string name="settings_group_chat_behavior">聊天行为</string>
     <string name="settings_group_display">显示</string>

@@ -153,6 +153,12 @@ Steering works end to end:
   keeps the flag across SSE echoes and refetches. Steered user messages and
   receipt decks stay inside the running turn, and the user message shows
   「↳ 已插入当前回合」.
+- Steering can wait for the next tool boundary. During that `dispatching`
+  window (`deliveryPending`, forwarded by `messages-indeterminate` and
+  `queued-state`) the queued row shows「正在插入当前回合，等待下一次工具调用…」
+  with a progress indicator and no resend action. Genuinely unconfirmed rows
+  show「尚未确认是否送达」with「重新发送」and are checked by a bounded read-only
+  `queued-state` poll while the chat screen is open; polling never sends.
 
 ## 5. Other Android additions
 

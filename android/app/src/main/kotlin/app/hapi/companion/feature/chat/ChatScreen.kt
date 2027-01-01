@@ -149,6 +149,7 @@ import app.hapi.protocol.chat.LatestUsage
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -211,6 +212,22 @@ internal fun ChatScreen(
     val codexPlanActions by viewModel.codexPlanActions.collectAsState()
     val queuedRows by viewModel.queuedRows.collectAsState()
     val queuedOpInFlight by viewModel.queuedOpInFlight.collectAsState()
+    // Held rows get a short read-only queued-state poll while this screen is
+    // composed: resolve automatically when the hub answers, leave the explicit
+    // resend button as the fallback once the window passes.
+    val heldQueuedKey = queuedRows
+        .filter { it.indeterminate }
+        .map { it.localId ?: it.id }
+        .distinct()
+        .sorted()
+        .joinToString(",")
+    LaunchedEffect(viewModel, heldQueuedKey) {
+        if (heldQueuedKey.isEmpty()) return@LaunchedEffect
+        for (waitMs in longArrayOf(1_500L, 2_000L, 3_000L, 5_000L, 8_000L, 10_000L)) {
+            delay(waitMs)
+            if (!viewModel.reconcileHeldQueuedRowsOnce()) return@LaunchedEffect
+        }
+    }
     val sessionNames by viewModel.sessionNames.collectAsState()
     val configState by viewModel.config.collectAsState()
     val toolbarHeight = maxOf(64.dp, with(LocalDensity.current) { 24.sp.toDp() + 16.sp.toDp() } + 16.dp)
@@ -1579,6 +1596,8 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(notice.atMillis)),
     )
     ChatNotice.QueuedMergeBusy -> context.getString(R.string.chat_notice_merge_busy)
+    ChatNotice.QueuedRetryPending -> context.getString(R.string.chat_notice_retry_pending)
+    ChatNotice.QueuedMessageGone -> context.getString(R.string.chat_notice_message_gone)
     ChatNotice.PermissionAlreadyHandled -> context.getString(R.string.chat_notice_request_already_handled)
     ChatNotice.DeleteConflictActive -> context.getString(R.string.sessions_error_delete_active)
     is ChatNotice.ModelErrorFailed -> notice.detail ?: context.getString(R.string.chat_model_error_failed)
@@ -1605,6 +1624,8 @@ private fun ChatNotice.isQueuedActionNotice(): Boolean = when (this) {
     ChatNotice.ScheduledTimeInvalid,
     ChatNotice.ScheduledRescheduleNoAttachments,
     ChatNotice.ScheduledRescheduleKept,
+    ChatNotice.QueuedRetryPending,
+    ChatNotice.QueuedMessageGone,
     is ChatNotice.ScheduledRescheduled,
     is ChatNotice.CancelQueuedFailed -> true
     else -> false

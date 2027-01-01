@@ -127,8 +127,10 @@ class MessageWindowStoreTest {
             return responses.receive()
         }
 
+        var queuedStateResponse: QueuedStateResponse = QueuedStateResponse(emptyList(), emptyList())
+
         override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse =
-            QueuedStateResponse(emptyList(), emptyList())
+            queuedStateResponse
 
         override suspend fun getMessageContext(
             sessionId: String,
@@ -454,6 +456,55 @@ class MessageWindowStoreTest {
         assertNull(state.epoch)
         assertNull(state.newestPosition)
         assertEquals(1000L to 1L, state.oldestPosition!!.let { it.at to it.seq })
+    }
+
+    @Test
+    fun `queued reconciliation keeps dispatching rows pending until hub resolves them`() = runTest {
+        val api = GatedMessagesApi()
+        val row = DecryptedMessage(
+            id = "srv-1",
+            seq = 1,
+            localId = "l-1",
+            createdAt = 1000,
+            invokedAt = OptionalField.Present(null),
+            content = buildJsonObject {
+                put("role", "user")
+                put("content", buildJsonObject {
+                    put("type", "text")
+                    put("text", "插入当前回合")
+                })
+            },
+        ).asWindowMessage(MessageStatus.Queued)
+        val store = MessageWindowStore(
+            "s",
+            api,
+            backgroundScope,
+            initialState = MessageWindowState("s", messages = listOf(row)),
+        )
+
+        api.queuedStateResponse = QueuedStateResponse(
+            queuedLocalIds = emptyList(),
+            invokedLocalMessages = emptyList(),
+            indeterminateLocalIds = listOf("l-1"),
+            dispatchingLocalIds = listOf("l-1"),
+        )
+        store.reconcileQueuedState(syncFirst = false)
+        assertEquals(MessageStatus.Dispatching, store.state.value.messages.single().status)
+
+        api.queuedStateResponse = QueuedStateResponse(
+            queuedLocalIds = emptyList(),
+            invokedLocalMessages = emptyList(),
+            indeterminateLocalIds = listOf("l-1"),
+        )
+        store.reconcileQueuedState(syncFirst = false)
+        assertEquals(MessageStatus.Indeterminate, store.state.value.messages.single().status)
+
+        api.queuedStateResponse = QueuedStateResponse(
+            queuedLocalIds = listOf("l-1"),
+            invokedLocalMessages = emptyList(),
+        )
+        store.reconcileQueuedState(syncFirst = false)
+        assertEquals(MessageStatus.Queued, store.state.value.messages.single().status)
     }
 
     // ------------------------------------------------------ mutex discipline --

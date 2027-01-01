@@ -638,16 +638,29 @@ object MessageWindowLogic {
     }
 
     /** Mark a row's native delivery outcome as unknown without invoking it. */
-    fun markIndeterminate(previous: MessageWindowState, localIds: List<String>): MessageWindowState {
+    fun markIndeterminate(previous: MessageWindowState, localIds: List<String>): MessageWindowState =
+        markUnconfirmedDelivery(previous, localIds, MessageStatus.Indeterminate)
+
+    /** Hub is still confirming delivery (e.g. a steer waiting for the next tool boundary). */
+    fun markDispatching(previous: MessageWindowState, localIds: List<String>): MessageWindowState =
+        markUnconfirmedDelivery(previous, localIds, MessageStatus.Dispatching)
+
+    private fun markUnconfirmedDelivery(
+        previous: MessageWindowState,
+        localIds: List<String>,
+        status: MessageStatus,
+    ): MessageWindowState {
         if (localIds.isEmpty()) return previous
         val ids = localIds.toSet()
         var changed = false
         val messages = previous.messages.map { message ->
-            if (message.localId == null || message.localId !in ids || message.status == MessageStatus.Indeterminate) {
+            if (message.localId == null || message.localId !in ids || message.invokedAtOrNull != null ||
+                message.status == status
+            ) {
                 message
             } else {
                 changed = true
-                message.copy(status = MessageStatus.Indeterminate)
+                message.copy(status = status)
             }
         }
         return if (changed) previous.withMessages(messages) else previous
@@ -658,7 +671,9 @@ object MessageWindowLogic {
         val ids = localIds.toSet()
         var changed = false
         val messages = previous.messages.map { message ->
-            if (message.localId == null || message.localId !in ids || message.status != MessageStatus.Indeterminate) {
+            if (message.localId == null || message.localId !in ids ||
+                (message.status != MessageStatus.Indeterminate && message.status != MessageStatus.Dispatching)
+            ) {
                 message
             } else {
                 changed = true

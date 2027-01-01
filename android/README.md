@@ -33,7 +33,12 @@ pairing and features currently available through the web.
   attachments uploaded on selection. Sending with「发送并插入当前回合」calls
   the steer RPC right after the hub accepts the message and retries briefly
   while the CLI registers the row; the steered row shows
-  「↳ 已插入当前回合」. The Hub defaults ordinary attachments to
+  「↳ 已插入当前回合」. While the CLI holds a steer in `dispatching` (steering
+  waits for the next tool boundary), the queued row shows
+  「正在插入当前回合，等待下一次工具调用…」with a progress indicator and no
+  resend action. Truly unconfirmed rows show「尚未确认是否送达」with
+  「重新发送」, while a short bounded read-only `queued-state` poll resolves them
+  automatically. The Hub defaults ordinary attachments to
   100 MiB and honors `HAPI_MAX_UPLOAD_BYTES`; this client accepts up to 300 MiB
   when the Hub is aligned, streaming sources above 8 MiB instead of holding the
   full file in memory. Images above 4 MiB are downscaled/JPEG-compressed while

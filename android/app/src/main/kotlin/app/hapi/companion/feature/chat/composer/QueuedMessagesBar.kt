@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -221,11 +223,19 @@ private fun QueuedRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (row.indeterminate) {
+                if (row.delivering) {
+                    Text(
+                        text = stringResource(R.string.chat_queued_delivering),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("chat-queued-delivering-status"),
+                    )
+                } else if (row.indeterminate) {
                     Text(
                         text = stringResource(R.string.chat_queued_unknown),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.hapi.hint,
+                        modifier = Modifier.testTag("chat-queued-indeterminate-status"),
                     )
                 }
                 row.scheduledAt?.let { scheduledAt ->
@@ -239,8 +249,21 @@ private fun QueuedRow(
                     )
                 }
             }
-            if (row.indeterminate) {
-                HapiTextButton(onClick = { onRetry(row.id) }, enabled = row.canAct) { Text(stringResource(R.string.chat_queued_retry)) }
+            if (row.delivering) {
+                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp).clearAndSetSemantics {},
+                        strokeWidth = 2.dp,
+                    )
+                }
+            } else if (row.indeterminate) {
+                HapiTextButton(
+                    onClick = { onRetry(row.id) },
+                    enabled = row.canAct,
+                    modifier = Modifier.testTag("chat-queued-retry"),
+                ) {
+                    Text(stringResource(R.string.chat_queued_retry))
+                }
             } else if (row.scheduledAt != null) {
                 // 已触发/已发送的行不会进队列（invokedAt 一旦落盘就离开 isQueuedForInvocation），
                 // 所以这里只剩「还没到点」的行，改期/取消是安全的。

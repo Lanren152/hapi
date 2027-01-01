@@ -22,6 +22,7 @@ import app.hapi.data.store.SessionScratchlist
 import app.hapi.data.store.StoreSyncTargets
 import app.hapi.protocol.catalog.PermissionMode
 import app.hapi.protocol.window.MessageStatus
+import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.AgentStateRequest
 import app.hapi.protocol.wire.ApprovePermissionRequest
@@ -32,6 +33,7 @@ import app.hapi.protocol.wire.CodexModelsResponse
 import app.hapi.protocol.wire.DecryptedMessage
 import app.hapi.protocol.wire.DeleteUploadResponse
 import app.hapi.protocol.wire.HapiJson
+import app.hapi.protocol.wire.InvokedLocalMessage
 import app.hapi.protocol.wire.Machine
 import app.hapi.protocol.wire.MessagesPage
 import app.hapi.protocol.wire.MessagesResponse
@@ -74,6 +76,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.buildJsonObject
@@ -187,6 +190,9 @@ private class RecordingChatApi : ChatSessionApi {
 
     var codexModelsResult: CodexModelsResponse = CodexModelsResponse(success = false, error = "not scripted")
 
+    var queuedStateOverride: ((String, List<String>) -> QueuedStateResponse)? = null
+    val queuedStateCalls = MutableStateFlow(0)
+
     override suspend fun getMessages(sessionId: String, query: MessagesQuery): MessagesResponse =
         MessagesResponse(
             messages = emptyList(),
@@ -205,8 +211,11 @@ private class RecordingChatApi : ChatSessionApi {
             ),
         )
 
-    override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse =
-        QueuedStateResponse(queuedLocalIds = localIds, invokedLocalMessages = emptyList())
+    override suspend fun getQueuedState(sessionId: String, localIds: List<String>): QueuedStateResponse {
+        queuedStateCalls.value += 1
+        return queuedStateOverride?.invoke(sessionId, localIds)
+            ?: QueuedStateResponse(queuedLocalIds = localIds, invokedLocalMessages = emptyList())
+    }
 
     override suspend fun getMessageContext(
         sessionId: String,
@@ -982,6 +991,108 @@ class ChatViewModelInteractionTest {
         harness.viewModel.editQueuedMessage("srv-3")
         harness.viewModel.composer.first { it.text == "edit me" }
         assertEquals(listOf("srv-3"), harness.api.cancelCalls.value)
+    }
+
+    @Test
+    fun `dispatching steer row shows inserting wait state while active`() = runTest {
+        val harness = InteractionHarness(this, detail(thinking = true))
+        harness.api.queuedStateOverride = { _, ids ->
+            QueuedStateResponse(
+                queuedLocalIds = emptyList(),
+                invokedLocalMessages = emptyList(),
+                indeterminateLocalIds = ids,
+                dispatchingLocalIds = ids,
+            )
+        }
+        harness.viewModel.start()
+        val window = harness.window()
+        window.ingestSseMessages(
+            listOf(
+                queuedServerRow("srv-d", "l-d", "插入一下")
+                    .copy(deliveryState = "indeterminate", deliveryPending = true)
+                    .asWindowMessage(),
+            ),
+        )
+
+        val rows = harness.viewModel.queuedRows.first { it.isNotEmpty() }
+        val row = rows.single()
+        assertTrue(row.delivering, "row=$row statuses=${window.state.value.messages.map { it.status }}")
+        assertFalse(row.indeterminate)
+        assertFalse(row.canAct)
+        assertFalse(row.canSteer)
+        assertFalse(row.canMerge)
+
+        // Once the turn stops thinking the pending steer falls back to explicit resend.
+        val finished = detail(thinking = false)
+        harness.sessionStore.detailToLoad = finished
+        harness.sessionStore.setDetail(finished)
+        val held = harness.viewModel.queuedRows.first { rows ->
+            rows.isNotEmpty() && !rows.single().delivering
+        }.single()
+        assertTrue(held.indeterminate, "held=$held")
+        assertFalse(held.delivering)
+        assertTrue(held.canAct)
+    }
+
+    @Test
+    fun `dispatching SSE event keeps a queued row pending instead of unknown`() = runTest {
+        val harness = InteractionHarness(this, detail(thinking = true))
+        harness.viewModel.start()
+        val window = harness.window()
+        window.ingestSseMessages(
+            listOf(app.hapi.protocol.window.WindowMessage(queuedServerRow("srv-e", "l-e", "插入当前回合"))),
+        )
+        harness.viewModel.queuedRows.first { rows -> rows.any { it.id == "srv-e" && it.canAct } }
+
+        window.onMessageEvent(
+            SyncEvent.MessagesIndeterminate(sessionId = IX_SESSION, localIds = listOf("l-e"), dispatching = true),
+        )
+        val row = harness.viewModel.queuedRows.first { rows ->
+            rows.isNotEmpty() && !rows.single().canAct
+        }.single()
+        assertTrue(row.delivering, "row=$row")
+        assertFalse(row.indeterminate)
+        assertFalse(row.canAct)
+    }
+
+    @Test
+    fun `held row poll resolves to delivered without manual resend`() = runTest {
+        val harness = InteractionHarness(this)
+        harness.api.queuedStateOverride = { _, ids ->
+            QueuedStateResponse(
+                queuedLocalIds = emptyList(),
+                invokedLocalMessages = emptyList(),
+                indeterminateLocalIds = ids,
+            )
+        }
+        harness.viewModel.start()
+        val window = harness.window()
+        window.ingestSseMessages(
+            listOf(
+                app.hapi.protocol.window.WindowMessage(
+                    queuedServerRow("srv-h", "l-h", "结果未知"),
+                    status = MessageStatus.Indeterminate,
+                ),
+            ),
+        )
+        val before = harness.viewModel.queuedRows.first { it.isNotEmpty() }.singleOrNull()
+        assertNotNull(before, "store=${window.state.value.messages.map { it.status }}")
+        assertTrue(before.indeterminate, "before=$before")
+
+        var polls = 0
+        harness.api.queuedStateOverride = { _, _ ->
+            polls += 1
+            QueuedStateResponse(
+                queuedLocalIds = emptyList(),
+                invokedLocalMessages = listOf(InvokedLocalMessage("l-h", 777L)),
+                indeterminateLocalIds = emptyList(),
+            )
+        }
+        assertFalse(harness.viewModel.reconcileHeldQueuedRowsOnce())
+        val row = window.state.value.messages.single { it.localId == "l-h" }
+        assertEquals(777L, row.invokedAtOrNull)
+        assertEquals(MessageStatus.Sent, row.status)
+        assertEquals(1, polls)
     }
 
     // --------------------------------------------------------- permissions --

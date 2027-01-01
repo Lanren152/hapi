@@ -112,6 +112,8 @@ sealed interface SyncEvent {
         override val namespace: String? = null,
         val sessionId: String,
         val localIds: List<String>,
+        /** Hub: still dispatching (e.g. steer awaiting the next tool call), not yet truly unknown. */
+        val dispatching: Boolean = false,
     ) : SyncEvent
 
     @Serializable

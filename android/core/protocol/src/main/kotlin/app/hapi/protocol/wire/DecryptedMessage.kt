@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 
 /**
@@ -40,6 +41,8 @@ data class DecryptedMessage(
     val invokedAt: OptionalField<Long?> = OptionalField.Absent,
     val scheduledAt: Long? = null,
     val deliveryState: String? = null,
+    /** Hub: this indeterminate row is still dispatching (e.g. a steer awaiting the next tool boundary). */
+    val deliveryPending: Boolean = false,
     /** Server-maintained readable-content revision (read-state contract). */
     val contentRevision: Long? = null,
 ) {
@@ -75,6 +78,7 @@ internal object DecryptedMessageSerializer : KSerializer<DecryptedMessage> {
             },
             scheduledAt = obj["scheduledAt"].longOrNull,
             deliveryState = obj["deliveryState"].stringOrNull,
+            deliveryPending = (obj["deliveryPending"] as? JsonPrimitive)?.booleanOrNull == true,
         )
     }
 
@@ -93,6 +97,7 @@ internal object DecryptedMessageSerializer : KSerializer<DecryptedMessage> {
             }
             value.scheduledAt?.let { put("scheduledAt", JsonPrimitive(it)) }
             value.deliveryState?.let { put("deliveryState", JsonPrimitive(it)) }
+            if (value.deliveryPending) put("deliveryPending", JsonPrimitive(true))
         })
     }
 }

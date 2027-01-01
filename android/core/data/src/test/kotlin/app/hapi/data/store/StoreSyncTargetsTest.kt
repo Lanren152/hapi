@@ -239,6 +239,32 @@ class StoreSyncTargetsTest {
     }
 
     @Test
+    fun `global messages-indeterminate dispatching marks rows pending, plain marks unknown`() = runTest {
+        val (windows, store) = openWindow(backgroundScope)
+        store.appendOptimistic(localId = "l1", text = "inserting", createdAt = 5)
+        store.updateStatus("l1", app.hapi.protocol.window.MessageStatus.Queued)
+        val router = SyncEventRouter(
+            StoreSyncTargets(FakeSessionListStore(), FakeMachineListStore(), backgroundScope, windows),
+        )
+
+        router.route(
+            global,
+            sync("""{"type":"messages-indeterminate","sessionId":"s1","localIds":["l1"],"dispatching":true}"""),
+        )
+        store.state.first {
+            it.messages.singleOrNull()?.status == app.hapi.protocol.window.MessageStatus.Dispatching
+        }
+
+        router.route(
+            global,
+            sync("""{"type":"messages-indeterminate","sessionId":"s1","localIds":["l1"]}"""),
+        )
+        store.state.first {
+            it.messages.singleOrNull()?.status == app.hapi.protocol.window.MessageStatus.Indeterminate
+        }
+    }
+
+    @Test
     fun `session-removed clears the open window`() = runTest {
         val (windows, store) = openWindow(backgroundScope)
         store.appendOptimistic(localId = "l1", text = "row", createdAt = 5)

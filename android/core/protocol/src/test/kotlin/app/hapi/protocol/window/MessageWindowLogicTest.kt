@@ -160,6 +160,70 @@ class MessageWindowLogicTest {
         assertEquals(listOf("m4", "m5", "m6"), next.messages.map { it.id })
     }
 
+    @Test
+    fun `deliveryPending maps to dispatching while plain indeterminate stays unknown`() {
+        fun wire(pending: Boolean) = DecryptedMessage(
+            id = "srv-pending",
+            seq = 1,
+            localId = "local-pending",
+            createdAt = 1000,
+            invokedAt = OptionalField.Present(null),
+            deliveryState = "indeterminate",
+            deliveryPending = pending,
+            content = buildJsonObject {
+                put("role", "user")
+                put("content", buildJsonObject {
+                    put("type", "text")
+                    put("text", "插入当前回合")
+                })
+            },
+        )
+
+        assertEquals(MessageStatus.Dispatching, wire(pending = true).asWindowMessage().status)
+        assertEquals(MessageStatus.Indeterminate, wire(pending = false).asWindowMessage().status)
+    }
+
+    @Test
+    fun `dispatching transitions through indeterminate requeued or consumed`() {
+        val local = WindowMessage(
+            wire = DecryptedMessage(
+                id = "srv-2",
+                seq = 1,
+                localId = "local-2",
+                createdAt = 1000,
+                invokedAt = OptionalField.Present(null),
+                content = buildJsonObject {
+                    put("role", "user")
+                    put("content", buildJsonObject {
+                        put("type", "text")
+                        put("text", "插入当前回合")
+                    })
+                },
+            ),
+            status = MessageStatus.Queued,
+        )
+        val previous = MessageWindowLogic.createState("s").copy(messages = listOf(local))
+
+        val dispatching = MessageWindowLogic.markDispatching(previous, listOf("local-2"))
+        assertEquals(MessageStatus.Dispatching, dispatching.messages.single().status)
+
+        val held = MessageWindowLogic.markIndeterminate(dispatching, listOf("local-2"))
+        assertEquals(MessageStatus.Indeterminate, held.messages.single().status)
+
+        val requeued = MessageWindowLogic.markRequeued(held, listOf("local-2"))
+        assertEquals(MessageStatus.Queued, requeued.messages.single().status)
+
+        val consumed = MessageWindowLogic.markConsumed(
+            MessageWindowLogic.markDispatching(requeued, listOf("local-2")),
+            listOf("local-2"),
+            2500,
+            steered = true,
+        ).messages.single()
+        assertEquals(MessageStatus.Sent, consumed.status)
+        assertEquals(2500L, consumed.invokedAtOrNull)
+        assertTrue(consumed.steered)
+    }
+
     private fun WindowMessage.textForTest(): String =
         (wire.content as kotlinx.serialization.json.JsonObject)["content"]!!
             .let { it as kotlinx.serialization.json.JsonObject }["data"]!!
